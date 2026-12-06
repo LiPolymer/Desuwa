@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Desuwa.Coup/Desuwa.Coup.csproj" />
+  <Project Path="Desuwa.Coup.Avalonia/Desuwa.Coup.Avalonia.csproj" />
+  <Project Path="Desuwa/Desuwa.csproj" />
+</Solution>

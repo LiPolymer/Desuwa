@@ -1,0 +1,191 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Desuwa.ViewModels"
+        xmlns:sys="using:System"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="960" d:DesignHeight="640"
+        x:Class="Desuwa.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Desuwa · 桌面接管诊断"
+        Width="960" Height="640"
+        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+        RequestedThemeVariant="Dark" Foreground="#E5EFF7"
+        Background="#091421" TransparencyBackgroundFallback="#091421">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <Window.Styles>
+        <Style Selector="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.label">
+            <Setter Property="Foreground" Value="#7DD9D9" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TextBlock.readout">
+            <Setter Property="Foreground" Value="#B8CDDF" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="Border.section">
+            <Setter Property="BorderBrush" Value="#294356" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="0,10,0,0" />
+        </Style>
+        <Style Selector="Button.action">
+            <Setter Property="Margin" Value="0,0,6,6" />
+            <Setter Property="Padding" Value="10,6" />
+        </Style>
+    </Window.Styles>
+
+    <Grid>
+        <Border x:Name="CanvasBackdrop" IsHitTestVisible="False">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                    <GradientStop Offset="0" Color="#182B43" />
+                    <GradientStop Offset="0.53" Color="#0B192B" />
+                    <GradientStop Offset="1" Color="#061018" />
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
+        <Border IsHitTestVisible="False">
+            <Border.Background>
+                <DrawingBrush DestinationRect="0,0,32,32" TileMode="Tile">
+                    <DrawingBrush.Drawing>
+                        <GeometryDrawing Brush="#45527391" Geometry="M0,0 H32 V1 H1 V32 H0 Z" />
+                    </DrawingBrush.Drawing>
+                </DrawingBrush>
+            </Border.Background>
+        </Border>
+
+        <Grid Margin="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="448" />
+                <ColumnDefinition Width="80" />
+            </Grid.ColumnDefinitions>
+
+            <Border VerticalAlignment="Top" Background="#F20B1726" BorderBrush="#39546A"
+                    BorderThickness="1" CornerRadius="14" ClipToBounds="True">
+                <ScrollViewer Padding="16" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="10">
+                        <StackPanel Spacing="3">
+                            <TextBlock Classes="label" Text="DESUWA  /  COUP" />
+                            <TextBlock FontSize="24" FontWeight="SemiBold" Text="桌面接管诊断" />
+                        </StackPanel>
+                        <Border Background="#122D3D" BorderBrush="#33616D" BorderThickness="1"
+                                CornerRadius="8" Padding="10,7">
+                            <StackPanel Spacing="3">
+                                <TextBlock Classes="label" Text="{Binding ModeText}" />
+                                <TextBlock Text="{Binding StatusText}" />
+                            </StackPanel>
+                        </Border>
+                        <WrapPanel>
+                            <Button Classes="action accent" Click="OnTakeover" Content="接管桌面" />
+                            <Button Classes="action" Click="OnUnderlay" Content="壁纸层 (WallpaperUnderlay)" />
+                            <Button Classes="action" Click="OnDetach" Content="脱离为普通窗" />
+                            <Button Classes="action" Click="OnProbe" Content="重新探测拓扑" />
+                            <Button Classes="action" Click="OnExit" Content="退出 Desuwa" />
+                        </WrapPanel>
+
+                        <StackPanel Spacing="4">
+                            <CheckBox Content="隐藏原生桌面图标（Explorer 原生开关）"
+                                      IsChecked="{Binding HideDesktopIcons, Mode=TwoWay}" />
+                            <CheckBox Content="壁纸层指针观察（只读悬停/滚轮）"
+                                      IsChecked="{Binding IsUnderlayPointerObserverEnabled, Mode=TwoWay}" />
+                            <TextBlock Classes="readout" Text="{Binding UnderlayScreenPositionText}" />
+                            <TextBlock Classes="readout" Text="{Binding UnderlayLocalPositionText}" />
+                            <TextBlock Classes="readout"
+                                       Text="{Binding UnderlayWheelTotal, StringFormat='会话滚轮累计（原始量，120 = 一格）  {0}'}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="5">
+                            <TextBlock Classes="label" Text="中文输入法测试" />
+                            <TextBox Text="{Binding ImeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="中文输入法测试"
+                                     PlaceholderText="试试输入「桌面接管测试」" />
+                        </StackPanel>
+
+                        <Border Classes="section">
+                            <StackPanel Spacing="4">
+                                <TextBlock Classes="label" Text="显示器  /  虚线为工作区" />
+                                <TextBlock Classes="readout" Text="{Binding MonitorText}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="section">
+                            <StackPanel Spacing="4">
+                                <TextBlock Classes="label" Text="合成后端 / 透明状态" />
+                                <TextBlock Classes="readout" Text="{Binding CompositionText}" />
+                                <TextBlock Classes="readout" Text="{Binding ActualTransparencyText}" />
+                                <CheckBox Content="纯透明底板（Opacity = 0）"
+                                          IsVisible="{Binding IsTransparencyEnabled}"
+                                          IsChecked="{Binding ClearBackdrop, Mode=TwoWay}"
+                                          IsCheckedChanged="OnClearBackdropChanged" />
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="section">
+                            <StackPanel Spacing="4">
+                                <TextBlock Classes="label" Text="Explorer 窗口树" />
+                                <TextBlock Classes="readout" Text="{Binding TreeText}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="section">
+                            <StackPanel Spacing="4">
+                                <TextBlock Classes="label" Text="Progman 直接子窗（Z 序由上到下）" />
+                                <TextBlock Classes="readout" Text="{Binding ProgmanChildrenText}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="section">
+                            <StackPanel Spacing="4">
+                                <TextBlock Classes="label" Text="脱离热键 / 最近挂载结果" />
+                                <TextBlock Classes="readout" Text="{Binding HotKeyText}" />
+                                <TextBlock Classes="readout" Text="{Binding AttachText}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="section">
+                            <StackPanel Spacing="4">
+                                <TextBlock Classes="label" Text="最近事件" />
+                                <ItemsControl ItemsSource="{Binding EventLog}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="sys:String">
+                                            <TextBlock Classes="readout" Margin="0,0,0,5" Text="{Binding}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <Rectangle Margin="{Binding WorkAreaMargin}" IsHitTestVisible="False"
+                   Stroke="#AC76CCD9" StrokeThickness="1" StrokeDashArray="6,4" />
+
+        <!-- No Canvas background: only the token intercepts pointer input over the HUD. -->
+        <Canvas x:Name="CanvasSurface" ClipToBounds="True">
+            <Border x:Name="DragToken" Width="84" Height="54" CornerRadius="9"
+                    Background="#146D77" BorderBrush="#7ADFE1" BorderThickness="1"
+                    Cursor="SizeAll" PointerPressed="OnTokenPressed" PointerMoved="OnTokenMoved"
+                    PointerReleased="OnTokenReleased" PointerCaptureLost="OnTokenCaptureLost">
+                <StackPanel IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="拖动 · DIP" FontSize="12" FontWeight="SemiBold" TextAlignment="Center" />
+                    <TextBlock x:Name="TokenCoordinates" FontFamily="Consolas" FontSize="10" TextAlignment="Center" />
+                </StackPanel>
+            </Border>
+            <Grid Width="20" Height="20" IsHitTestVisible="False"
+                  IsVisible="{Binding IsUnderlayPointerHere}"
+                  Canvas.Left="{Binding UnderlayPointerPosition.X}" Canvas.Top="{Binding UnderlayPointerPosition.Y}">
+                <Grid.RenderTransform>
+                    <TranslateTransform X="-10" Y="-10" />
+                </Grid.RenderTransform>
+                <Ellipse Stroke="#031018" StrokeThickness="4" />
+                <Ellipse Stroke="#E8FFFF" StrokeThickness="2" />
+            </Grid>
+        </Canvas>
+    </Grid>
+
+</Window>
