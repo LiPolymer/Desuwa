@@ -1,0 +1,19 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:services="using:Desuwa.Services"
+        x:Class="Desuwa.Views.DisplayIdentifierWindow" x:DataType="services:DisplayInfo"
+        Title="Desuwa · 识别显示器" Width="136" Height="104"
+        ShowActivated="False" ShowInTaskbar="False" Topmost="True"
+        WindowDecorations="None" CanResize="False" WindowStartupLocation="Manual"
+        Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
+        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <Window.Background>
+        <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.72" />
+    </Window.Background>
+    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+            CornerRadius="{DynamicResource OverlayCornerRadius}">
+        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="52"
+                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" Text="{Binding Number}" />
+    </Border>
+</Window>

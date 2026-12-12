@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:vm="using:Desuwa.ViewModels"
+             x:Class="Desuwa.Views.SettingsPage" x:DataType="vm:SettingsViewModel">
+    <ScrollViewer Classes="page">
+        <StackPanel MaxWidth="1080" Spacing="6">
+            <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="设置" />
+            <TextBlock Classes="section" Text="外观" />
+            <ui:FASettingsExpander Header="窗口主题" IconSource="DarkTheme" Description="更改 Desuwa 主窗口的明暗主题。">
+                <ui:FASettingsExpander.Footer>
+                    <ComboBox MinWidth="148" AutomationProperties.Name="窗口主题"
+                              ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ThemeOption">
+                                <TextBlock Text="{Binding Name}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </ui:FASettingsExpander.Footer>
+            </ui:FASettingsExpander>
+            <ui:FASettingsExpander Header="云母效果" IconSource="ColorBackground" IsVisible="{Binding SupportsMica}"
+                                   Description="在系统允许透明效果时，让窗口背景融入桌面色彩。">
+                <ui:FASettingsExpander.Footer>
+                    <ToggleSwitch AutomationProperties.Name="云母效果" OnContent="开" OffContent="关"
+                                  IsChecked="{Binding UseMica, Mode=TwoWay}" />
+                </ui:FASettingsExpander.Footer>
+            </ui:FASettingsExpander>
+            <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
+                       Margin="2,4,0,0" Text="外观设置仅在本次运行期间生效。" />
+
+            <TextBlock Classes="section" Text="关于" />
+            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="16">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                    <Image Source="/Assets/Desuwa.ico" Width="40" Height="40" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                        <TextBlock FontWeight="SemiBold" Text="Desuwa" />
+                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding Version, StringFormat='版本 {0}'}" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="退出 Desuwa" Command="{Binding ExitCommand}" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

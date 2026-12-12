@@ -1,0 +1,77 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:vm="using:Desuwa.ViewModels"
+             xmlns:services="using:Desuwa.Services"
+             x:Class="Desuwa.Views.HomePage" x:DataType="vm:HomeViewModel">
+    <ScrollViewer Classes="page">
+        <StackPanel MaxWidth="1080" Spacing="6">
+            <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="主页" Margin="0,0,0,14" />
+            <Border Height="184" CornerRadius="8" Padding="28,0">
+                <Border.Background>
+                    <ImageBrush Source="/Assets/Dusk.jpg" Stretch="UniformToFill" AlignmentX="Right" />
+                </Border.Background>
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left" Spacing="6">
+                    <TextBlock FontSize="24" FontWeight="SemiBold" Foreground="White" Text="我的桌面" />
+                    <TextBlock Foreground="#E8E9F9" Text="{Binding Desktop.Status}" />
+                    <ThemeVariantScope RequestedThemeVariant="Light" Margin="0,14,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Classes="accent" Command="{Binding ToggleDesktopCommand}">
+                                <Panel>
+                                    <TextBlock IsVisible="{Binding !Desktop.IsEnabled}" Text="启用桌面" />
+                                    <TextBlock IsVisible="{Binding Desktop.IsEnabled}" Text="停用桌面" />
+                                </Panel>
+                            </Button>
+                            <Button Command="{Binding IdentifyDisplaysCommand}" Content="识别显示器" />
+                        </StackPanel>
+                    </ThemeVariantScope>
+                </StackPanel>
+            </Border>
+
+            <ui:FASettingsExpander Header="桌面模式" IconSource="BackToWindow" Margin="0,6,0,0"
+                                   Description="{Binding SelectedMode.Description}">
+                <ui:FASettingsExpander.Footer>
+                    <ComboBox MinWidth="148" AutomationProperties.Name="桌面模式"
+                              ItemsSource="{Binding Modes}" SelectedItem="{Binding SelectedMode, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DesktopModeOption">
+                                <TextBlock Text="{Binding Mode}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </ui:FASettingsExpander.Footer>
+            </ui:FASettingsExpander>
+            <TextBlock Margin="2,4,0,0" TextWrapping="Wrap" FontSize="12"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       IsVisible="{Binding Desktop.IsPanicHotKeyRegistered}" Text="紧急停用：Ctrl + Shift + Alt + D" />
+            <TextBlock Margin="2,4,0,0" TextWrapping="Wrap" Text="{Binding Desktop.Notice}"
+                       IsVisible="{Binding Desktop.Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+
+            <TextBlock Classes="section" Text="显示器" />
+            <ItemsControl ItemsSource="{Binding Desktop.Displays}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="services:DisplayInfo">
+                        <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="6" Padding="18,16" Margin="0,0,0,4">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="16">
+                                <PathIcon Width="20" Height="20" Data="M2,3 H22 V17 H2 Z M3.5,4.5 V15.5 H20.5 V4.5 Z M11.25,17 H12.75 V20 H17 V21.5 H7 V20 H11.25 Z" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                                    <TextBlock VerticalAlignment="Center" Text="{Binding Number, StringFormat='显示器 {0}'}" />
+                                    <TextBlock VerticalAlignment="Center" IsVisible="{Binding IsPrimary}" FontSize="12"
+                                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Text="主显示器" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                    <Run Text="{Binding Width}" /><Run Text=" × " /><Run Text="{Binding Height}" />
+                                </TextBlock>
+                                <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Scale, StringFormat='缩放 {0:0%}'}"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

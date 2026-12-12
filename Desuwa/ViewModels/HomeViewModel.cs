@@ -1,0 +1,39 @@
+using System.Collections.Generic;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Desuwa.Models;
+using Desuwa.Services;
+
+namespace Desuwa.ViewModels;
+
+public sealed record DesktopModeOption(DesktopMode Mode, string Description);
+
+public sealed partial class HomeViewModel : ViewModelBase {
+    public IReadOnlyList<DesktopModeOption> Modes { get; } = [
+        new(DesktopMode.Wallpaper, "画布位于原生图标下方，保留 Windows 桌面交互。"),
+        new(DesktopMode.Coup, "画布位于原生图标上方，可能拦截桌面点击。")
+    ];
+
+    [ObservableProperty] public partial DesktopModeOption SelectedMode { get; set; }
+    public DesktopService Desktop { get; }
+    public IRelayCommand IdentifyDisplaysCommand { get; }
+
+    internal HomeViewModel(DesktopService desktop) {
+        Desktop = desktop;
+        SelectedMode = Modes[0];
+        IdentifyDisplaysCommand = new RelayCommand(desktop.IdentifyDisplays);
+    }
+
+    partial void OnSelectedModeChanged(DesktopModeOption value) {
+        if (Desktop.IsEnabled)
+            Desktop.Enable(value.Mode);
+    }
+
+    [RelayCommand]
+    void ToggleDesktop() {
+        if (Desktop.IsEnabled)
+            Desktop.Disable();
+        else
+            Desktop.Enable(SelectedMode.Mode);
+    }
+}

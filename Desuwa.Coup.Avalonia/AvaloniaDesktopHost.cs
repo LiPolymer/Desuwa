@@ -39,6 +39,8 @@ public sealed class AvaloniaDesktopHost : IDisposable
     }
 
     public CoupMode CurrentMode { get; private set; }
+    public bool IsRecovering => _rebuildPending;
+    public bool ShowDetachedWindows { get; init; } = true;
     public DesktopTreeSnapshot LastTree { get; private set; }
     public IReadOnlyList<MonitorInfo> Monitors { get; private set; } = [];
     public bool IsPanicHotKeyRegistered { get => _coordinator?.IsPanicHotKeyRegistered == true; }
@@ -67,10 +69,14 @@ public sealed class AvaloniaDesktopHost : IDisposable
     public event EventHandler? LastDetachedWindowClosed;
     public event EventHandler<UnderlayPointerSample>? UnderlayPointerObserved;
 
-    public void Start()
+    public void Start() => Start(CoupMode.ProgmanTakeover);
+
+    public void Start(CoupMode initialMode)
     {
         Dispatcher.UIThread.VerifyAccess();
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!Enum.IsDefined(initialMode))
+            throw new ArgumentOutOfRangeException(nameof(initialMode));
         if (_coordinator is null)
         {
             _coordinator = new DesktopCoupCoordinator(_options);
@@ -81,7 +87,7 @@ public sealed class AvaloniaDesktopHost : IDisposable
             _coordinator.UnderlayPointerObserved += OnUnderlayPointerObserved;
         }
 
-        SwitchMode(CoupMode.ProgmanTakeover);
+        ChangeMode(initialMode, panic: false);
     }
 
     public void SwitchMode(CoupMode mode)
@@ -417,6 +423,9 @@ public sealed class AvaloniaDesktopHost : IDisposable
 
     void EnsureDetachedSurfaces()
     {
+        if (!ShowDetachedWindows)
+            return;
+
         foreach (MonitorInfo monitor in Monitors)
         {
             if (_surfaces.TryGetValue(monitor.MonitorId, out Surface? surface))
