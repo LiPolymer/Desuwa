@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Elements.Clock;
 using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.CorePlugin.Elements.Note;
-using Desuwa.CorePlugin.Elements.Shader;
 using Desuwa.CorePlugin.Elements.SystemStats;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Motion;
@@ -19,7 +20,7 @@ using Desuwa.Framework.Scene;
 
 namespace Desuwa.Services;
 
-public enum SceneTemplate { AuroraClock, FluidDashboard, Blank }
+public enum SceneTemplate { GradientClock, FluidDashboard, Blank }
 
 public sealed record ScenePresetInfo(string Id, string Name, DateTimeOffset UpdatedAt);
 
@@ -51,7 +52,7 @@ public sealed class SceneLibrary {
             if (File.Exists(legacy))
                 ImportLegacy(legacy);
             else
-                CreateFromTemplate(SceneTemplate.AuroraClock, "极光时钟");
+                CreateFromTemplate(SceneTemplate.GradientClock, "流光时钟");
         }
 
         ActiveSceneId = !string.IsNullOrWhiteSpace(preferredActiveId) && _presets.Any(p => p.Id == preferredActiveId)
@@ -156,39 +157,50 @@ public sealed class SceneLibrary {
     }
 
     public SceneDocument CreateTemplateDocument(SceneTemplate template) => template switch {
-        SceneTemplate.AuroraClock => BuildAuroraClock(),
+        SceneTemplate.GradientClock => BuildGradientClock(),
         SceneTemplate.FluidDashboard => BuildFluidDashboard(),
         SceneTemplate.Blank => new SceneDocument(new ContainerElement { Name = "Desktop" }),
         _ => new SceneDocument(new ContainerElement { Name = "Desktop" })
     };
 
     static string DefaultTemplateName(SceneTemplate template) => template switch {
-        SceneTemplate.AuroraClock => "极光时钟",
-        SceneTemplate.FluidDashboard => "流体信息桌面",
+        SceneTemplate.GradientClock => "流光时钟",
+        SceneTemplate.FluidDashboard => "极简信息桌面",
         SceneTemplate.Blank => "空白画布",
         _ => "新建壁纸"
     };
 
-    static SceneDocument BuildAuroraClock() {
+    static SceneDocument BuildGradientClock() {
         var root = new ContainerElement { Name = "Desktop" };
         var layout = (FreeArrangement)root.Arrangement;
 
-        var shader = new ShaderElement {
-            Name = "极光背景",
-            IsLocked = true,
-            Preset = ShaderPreset.Aurora,
-            PrimaryColor = Color.FromArgb(255, 20, 62, 198),
-            SecondaryColor = Color.FromArgb(255, 134, 46, 232),
-            AccentColor = Color.FromArgb(255, 18, 224, 196),
-            Speed = 0.85,
-            Scale = 1.0
+        var backdrop = new ContainerElement {
+            Name = "流光渐变背景",
+            IsLocked = true
         };
-        root.Children.Add(shader);
-        var shaderPlacement = layout.GetPlacement(shader);
-        shaderPlacement.X = 0;
-        shaderPlacement.Y = 0;
-        shaderPlacement.Width = 1920;
-        shaderPlacement.Height = 1080;
+        backdrop.Modifiers.Add(new BackgroundModifier {
+            Brush = new LinearSpec(
+                ImmutableArray.Create(
+                    new ColorStop(0.0, Color.FromArgb(255, 13, 21, 56)),
+                    new ColorStop(0.45, Color.FromArgb(255, 36, 48, 128)),
+                    new ColorStop(0.8, Color.FromArgb(255, 92, 42, 146)),
+                    new ColorStop(1.0, Color.FromArgb(255, 16, 118, 136))),
+                new Point(0, 0),
+                new Point(1, 1)),
+            CornerRadius = 0
+        });
+        backdrop.Modifiers.Add(new CursorSpotlightModifier {
+            Color = Color.FromArgb(72, 110, 224, 255),
+            Radius = 360,
+            CornerRadius = 0,
+            Opacity = 0.75
+        });
+        root.Children.Add(backdrop);
+        var backdropPlacement = layout.GetPlacement(backdrop);
+        backdropPlacement.X = 0;
+        backdropPlacement.Y = 0;
+        backdropPlacement.Width = 1920;
+        backdropPlacement.Height = 1080;
 
         var clock = new ClockElement { Name = "主时钟", Format = "HH:mm" };
         clock.Modifiers.Add(new TypographyModifier {
@@ -218,22 +230,32 @@ public sealed class SceneLibrary {
         var root = new ContainerElement { Name = "Desktop" };
         var layout = (FreeArrangement)root.Arrangement;
 
-        var shader = new ShaderElement {
-            Name = "流体背景",
-            IsLocked = true,
-            Preset = ShaderPreset.MeshGradient,
-            PrimaryColor = Color.FromArgb(255, 36, 72, 224),
-            SecondaryColor = Color.FromArgb(255, 168, 52, 214),
-            AccentColor = Color.FromArgb(255, 255, 136, 92),
-            Speed = 0.7,
-            Scale = 1.1
+        var backdrop = new ContainerElement {
+            Name = "渐变背景",
+            IsLocked = true
         };
-        root.Children.Add(shader);
-        var shaderPlacement = layout.GetPlacement(shader);
-        shaderPlacement.X = 0;
-        shaderPlacement.Y = 0;
-        shaderPlacement.Width = 1920;
-        shaderPlacement.Height = 1080;
+        backdrop.Modifiers.Add(new BackgroundModifier {
+            Brush = new LinearSpec(
+                ImmutableArray.Create(
+                    new ColorStop(0.0, Color.FromArgb(255, 28, 42, 112)),
+                    new ColorStop(0.55, Color.FromArgb(255, 112, 46, 152)),
+                    new ColorStop(1.0, Color.FromArgb(255, 214, 96, 86))),
+                new Point(0, 0.2),
+                new Point(1, 0.85)),
+            CornerRadius = 0
+        });
+        backdrop.Modifiers.Add(new CursorSpotlightModifier {
+            Color = Color.FromArgb(64, 255, 210, 180),
+            Radius = 320,
+            CornerRadius = 0,
+            Opacity = 0.7
+        });
+        root.Children.Add(backdrop);
+        var backdropPlacement = layout.GetPlacement(backdrop);
+        backdropPlacement.X = 0;
+        backdropPlacement.Y = 0;
+        backdropPlacement.Width = 1920;
+        backdropPlacement.Height = 1080;
 
         var clock = new ClockElement { Name = "时间", Format = "HH:mm:ss" };
         clock.Modifiers.Add(new BackgroundModifier {
@@ -271,7 +293,7 @@ public sealed class SceneLibrary {
         var note = new NoteElement {
             Name = "桌面便签",
             Title = "今日备忘",
-            Text = "在主页点击「编辑桌面」即可自由调整布局、颜色、动效或更换动态着色器。"
+            Text = "在主页点击「编辑桌面」即可自由调整布局、颜色、动效，或更换视频、GIF 与幻灯片壁纸。"
         };
         note.Modifiers.Add(new BackgroundModifier {
             Brush = new AcrylicSpec(Color.FromArgb(255, 24, 24, 36), 0.55, 0.45, Color.FromArgb(170, 24, 24, 36)),

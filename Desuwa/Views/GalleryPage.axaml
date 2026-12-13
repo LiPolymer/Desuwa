@@ -15,10 +15,10 @@
                 <Button Grid.Column="1" Classes="accent" VerticalAlignment="Center" Content="新建壁纸">
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
-                            <MenuItem Header="极光时钟（Aurora 着色器 + 视差时钟）"
+                            <MenuItem Header="流光时钟（流光渐变背景 + 视差时钟）"
                                       Command="{Binding CreateTemplateCommand}"
-                                      CommandParameter="{x:Static services:SceneTemplate.AuroraClock}" />
-                            <MenuItem Header="流体信息桌面（流体渐变 + 状态 + 便签）"
+                                      CommandParameter="{x:Static services:SceneTemplate.GradientClock}" />
+                            <MenuItem Header="极简信息桌面（渐变背景 + 状态 + 便签）"
                                       Command="{Binding CreateTemplateCommand}"
                                       CommandParameter="{x:Static services:SceneTemplate.FluidDashboard}" />
                             <MenuItem Header="空白画布"
