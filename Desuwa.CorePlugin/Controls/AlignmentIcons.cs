@@ -1,117 +1,121 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Media;
+using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Controls;
 
 internal static class AlignmentIcons {
-    static readonly IBrush FallbackStroke = new SolidColorBrush(Color.FromArgb(220, 128, 128, 128));
+    static readonly Geometry HorizontalLeftData = Build(ctx => {
+        AddRoundedRect(ctx, 2, 2, 1, 12, 0.5);
+        AddHollowRect(ctx, 4.5, 4, 9.5, 3.5, 1, 1);
+        AddHollowRect(ctx, 4.5, 8.5, 6.5, 3.5, 1, 1);
+    });
 
-    internal static Control HorizontalLeft() {
-        var canvas = CreateCanvas();
-        AddLine(canvas, 2.5, 2, 2.5, 14);
-        AddBox(canvas, 5, 4, 8.5, 3);
-        AddBox(canvas, 5, 9, 5.5, 3);
-        return canvas;
-    }
+    static readonly Geometry HorizontalCenterData = Build(ctx => {
+        AddRoundedRect(ctx, 7.5, 2, 1, 2, 0.5);
+        AddRoundedRect(ctx, 7.5, 7.5, 1, 1, 0);
+        AddRoundedRect(ctx, 7.5, 12, 1, 2, 0.5);
+        AddHollowRect(ctx, 2.5, 4, 11, 3.5, 1, 1);
+        AddHollowRect(ctx, 4.5, 8.5, 7, 3.5, 1, 1);
+    });
 
-    internal static Control HorizontalCenter() {
-        var canvas = CreateCanvas();
-        AddLine(canvas, 8, 2, 8, 4);
-        AddLine(canvas, 8, 7, 8, 9);
-        AddLine(canvas, 8, 12, 8, 14);
-        AddBox(canvas, 3, 4, 10, 3);
-        AddBox(canvas, 5, 9, 6, 3);
-        return canvas;
-    }
+    static readonly Geometry HorizontalRightData = Build(ctx => {
+        AddRoundedRect(ctx, 13, 2, 1, 12, 0.5);
+        AddHollowRect(ctx, 2, 4, 9.5, 3.5, 1, 1);
+        AddHollowRect(ctx, 5, 8.5, 6.5, 3.5, 1, 1);
+    });
 
-    internal static Control HorizontalRight() {
-        var canvas = CreateCanvas();
-        AddLine(canvas, 13.5, 2, 13.5, 14);
-        AddBox(canvas, 2.5, 4, 8.5, 3);
-        AddBox(canvas, 5.5, 9, 5.5, 3);
-        return canvas;
-    }
+    static readonly Geometry HorizontalStretchData = Build(ctx => {
+        AddRoundedRect(ctx, 2, 2, 1, 12, 0.5);
+        AddRoundedRect(ctx, 13, 2, 1, 12, 0.5);
+        AddHollowRect(ctx, 4.5, 4, 7, 3.5, 1, 1);
+        AddHollowRect(ctx, 4.5, 8.5, 7, 3.5, 1, 1);
+    });
 
-    internal static Control HorizontalStretch() {
-        var canvas = CreateCanvas();
-        AddLine(canvas, 2.5, 2, 2.5, 14);
-        AddLine(canvas, 13.5, 2, 13.5, 14);
-        AddBox(canvas, 5, 4, 6, 3);
-        AddBox(canvas, 5, 9, 6, 3);
-        return canvas;
-    }
+    static readonly Geometry VerticalTopData = Build(ctx => {
+        AddRoundedRect(ctx, 2, 2, 12, 1, 0.5);
+        AddHollowRect(ctx, 4, 4.5, 3.5, 9.5, 1, 1);
+        AddHollowRect(ctx, 8.5, 4.5, 3.5, 6.5, 1, 1);
+    });
 
-    internal static Control VerticalTop() {
-        var canvas = CreateCanvas();
-        AddLine(canvas, 2, 2.5, 14, 2.5);
-        AddBox(canvas, 4, 5, 3, 8.5);
-        AddBox(canvas, 9, 5, 3, 5.5);
-        return canvas;
-    }
+    static readonly Geometry VerticalCenterData = Build(ctx => {
+        AddRoundedRect(ctx, 2, 7.5, 2, 1, 0.5);
+        AddRoundedRect(ctx, 7.5, 7.5, 1, 1, 0);
+        AddRoundedRect(ctx, 12, 7.5, 2, 1, 0.5);
+        AddHollowRect(ctx, 4, 2.5, 3.5, 11, 1, 1);
+        AddHollowRect(ctx, 8.5, 4.5, 3.5, 7, 1, 1);
+    });
 
-    internal static Control VerticalCenter() {
-        var canvas = CreateCanvas();
-        AddLine(canvas, 2, 8, 4, 8);
-        AddLine(canvas, 7, 8, 9, 8);
-        AddLine(canvas, 12, 8, 14, 8);
-        AddBox(canvas, 4, 3, 3, 10);
-        AddBox(canvas, 9, 5, 3, 6);
-        return canvas;
-    }
+    static readonly Geometry VerticalBottomData = Build(ctx => {
+        AddRoundedRect(ctx, 2, 13, 12, 1, 0.5);
+        AddHollowRect(ctx, 4, 2, 3.5, 9.5, 1, 1);
+        AddHollowRect(ctx, 8.5, 5, 3.5, 6.5, 1, 1);
+    });
 
-    internal static Control VerticalBottom() {
-        var canvas = CreateCanvas();
-        AddLine(canvas, 2, 13.5, 14, 13.5);
-        AddBox(canvas, 4, 2.5, 3, 8.5);
-        AddBox(canvas, 9, 5.5, 3, 5.5);
-        return canvas;
-    }
+    static readonly Geometry VerticalStretchData = Build(ctx => {
+        AddRoundedRect(ctx, 2, 2, 12, 1, 0.5);
+        AddRoundedRect(ctx, 2, 13, 12, 1, 0.5);
+        AddHollowRect(ctx, 4, 4.5, 3.5, 7, 1, 1);
+        AddHollowRect(ctx, 8.5, 4.5, 3.5, 7, 1, 1);
+    });
 
-    internal static Control VerticalStretch() {
-        var canvas = CreateCanvas();
-        AddLine(canvas, 2, 2.5, 14, 2.5);
-        AddLine(canvas, 2, 13.5, 14, 13.5);
-        AddBox(canvas, 4, 5, 3, 6);
-        AddBox(canvas, 9, 5, 3, 6);
-        return canvas;
-    }
+    internal static Control HorizontalLeft() => Icon(HorizontalLeftData);
+    internal static Control HorizontalCenter() => Icon(HorizontalCenterData);
+    internal static Control HorizontalRight() => Icon(HorizontalRightData);
+    internal static Control HorizontalStretch() => Icon(HorizontalStretchData);
+    internal static Control VerticalTop() => Icon(VerticalTopData);
+    internal static Control VerticalCenter() => Icon(VerticalCenterData);
+    internal static Control VerticalBottom() => Icon(VerticalBottomData);
+    internal static Control VerticalStretch() => Icon(VerticalStretchData);
 
-    static Canvas CreateCanvas() => new() {
+    static Control Icon(Geometry data) => new FAPathIcon {
+        Data = data,
         Width = 16,
         Height = 16,
+        Stretch = Stretch.Uniform,
         IsHitTestVisible = false
     };
 
-    static void AddLine(Canvas canvas, double x1, double y1, double x2, double y2) {
-        var line = new Line {
-            StartPoint = new Point(x1, y1),
-            EndPoint = new Point(x2, y2),
-            StrokeThickness = 1.3,
-            StrokeLineCap = PenLineCap.Round,
-            Stroke = FallbackStroke
-        };
-        BindStroke(line);
-        canvas.Children.Add(line);
+    static Geometry Build(Action<StreamGeometryContext> draw) {
+        var geometry = new StreamGeometry();
+        using var ctx = geometry.Open();
+        ctx.SetFillRule(FillRule.EvenOdd);
+        draw(ctx);
+        return geometry;
     }
 
-    static void AddBox(Canvas canvas, double x, double y, double width, double height) {
-        var box = new Rectangle {
-            Width = width,
-            Height = height,
-            RadiusX = 1,
-            RadiusY = 1,
-            Fill = Brushes.Transparent,
-            StrokeThickness = 1.3,
-            Stroke = FallbackStroke
-        };
-        Canvas.SetLeft(box, x);
-        Canvas.SetTop(box, y);
-        BindStroke(box);
-        canvas.Children.Add(box);
+    static void AddHollowRect(StreamGeometryContext ctx, double x, double y, double width, double height, double radius, double thickness) {
+        AddRoundedRect(ctx, x, y, width, height, radius);
+        double ix = x + thickness;
+        double iy = y + thickness;
+        double iw = width - 2 * thickness;
+        double ih = height - 2 * thickness;
+        if (iw > 0 && ih > 0)
+            AddRoundedRect(ctx, ix, iy, iw, ih, Math.Max(0, radius - thickness * 0.7));
     }
 
-    static void BindStroke(Shape shape) =>
-        shape.Bind(Shape.StrokeProperty, shape.GetResourceObservable("TextFillColorPrimaryBrush"));
+    static void AddRoundedRect(StreamGeometryContext ctx, double x, double y, double width, double height, double radius) {
+        double r = Math.Clamp(radius, 0, Math.Min(width, height) / 2);
+        if (r <= 0.01) {
+            ctx.BeginFigure(new Point(x, y), isFilled: true);
+            ctx.LineTo(new Point(x + width, y));
+            ctx.LineTo(new Point(x + width, y + height));
+            ctx.LineTo(new Point(x, y + height));
+            ctx.EndFigure(isClosed: true);
+            return;
+        }
+
+        var corner = new Size(r, r);
+        ctx.BeginFigure(new Point(x + r, y), isFilled: true);
+        ctx.LineTo(new Point(x + width - r, y));
+        ctx.ArcTo(new Point(x + width, y + r), corner, 0, isLargeArc: false, SweepDirection.Clockwise);
+        ctx.LineTo(new Point(x + width, y + height - r));
+        ctx.ArcTo(new Point(x + width - r, y + height), corner, 0, isLargeArc: false, SweepDirection.Clockwise);
+        ctx.LineTo(new Point(x + r, y + height));
+        ctx.ArcTo(new Point(x, y + height - r), corner, 0, isLargeArc: false, SweepDirection.Clockwise);
+        ctx.LineTo(new Point(x, y + r));
+        ctx.ArcTo(new Point(x + r, y), corner, 0, isLargeArc: false, SweepDirection.Clockwise);
+        ctx.EndFigure(isClosed: true);
+    }
 }
