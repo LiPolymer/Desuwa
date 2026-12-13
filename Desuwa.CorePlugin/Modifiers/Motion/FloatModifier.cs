@@ -1,0 +1,120 @@
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Modifiers.Appearance;
+using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Runtime;
+using FluentAvalonia.UI.Controls;
+
+namespace Desuwa.CorePlugin.Modifiers.Motion;
+
+public sealed partial class FloatModifier : Modifier {
+    internal const double MaxAmplitude = 200;
+    internal const double MinPeriod = 0.2;
+    internal const double MaxPeriod = 60;
+
+    [ObservableProperty] public partial double AmplitudeX { get; set; }
+    [ObservableProperty] public partial double AmplitudeY { get; set; } = 8;
+    [ObservableProperty] public partial double PeriodSeconds { get; set; } = 4;
+    [ObservableProperty] public partial double PhaseOffset { get; set; }
+
+    internal static void Register(PluginBuilder builder) {
+        builder.Modifier<FloatModifier>("float")
+            .Catalog("呼吸漂浮", "动效", static () => new FASymbolIcon { Symbol = FASymbol.WeatherCloudy, FontSize = 16 })
+            .Runtime<FloatRuntime>()
+            .Inspector<FloatInspector>("呼吸漂浮")
+            .State(write: static (model, data) => {
+                data["amplitudeX"] = Validate(model.AmplitudeX, "amplitudeX", 0, MaxAmplitude);
+                data["amplitudeY"] = Validate(model.AmplitudeY, "amplitudeY", 0, MaxAmplitude);
+                data["periodSeconds"] = Validate(model.PeriodSeconds, "periodSeconds", MinPeriod, MaxPeriod);
+                data["phaseOffset"] = Validate(model.PhaseOffset, "phaseOffset", 0, 360);
+            }, read: static (model, data) => {
+                var ax = Validate(CorePlugin.Required<double>(data, "amplitudeX"), "amplitudeX", 0, MaxAmplitude);
+                var ay = Validate(CorePlugin.Required<double>(data, "amplitudeY"), "amplitudeY", 0, MaxAmplitude);
+                var period = Validate(CorePlugin.Required<double>(data, "periodSeconds"), "periodSeconds", MinPeriod, MaxPeriod);
+                var phase = Validate(CorePlugin.Required<double>(data, "phaseOffset"), "phaseOffset", 0, 360);
+                model.AmplitudeX = ax;
+                model.AmplitudeY = ay;
+                model.PeriodSeconds = period;
+                model.PhaseOffset = phase;
+            });
+    }
+
+    static double Validate(double value, string field, double min, double max) =>
+        value >= min && value <= max ? value : throw new JsonException($"Expected '{field}' between {min} and {max}.");
+}
+
+internal sealed class FloatRuntime : Decorator, IModifierRuntime<FloatModifier> {
+    readonly TranslateTransform _transform = new();
+    FloatModifier? _model;
+    ModifierContext? _context;
+    double _elapsed;
+    bool _ticking;
+
+    public Decorator Mount(FloatModifier model, ModifierContext context) {
+        _model = model;
+        _context = context;
+        RenderTransform = _transform;
+        return this;
+    }
+
+    public void Update(FloatModifier model) {
+        bool shouldTick = model.AmplitudeX > 0 || model.AmplitudeY > 0;
+        if (shouldTick && !_ticking && _context != null) {
+            _ticking = true;
+            _context.FrameTick += OnFrameTick;
+        } else if (!shouldTick && _ticking && _context != null) {
+            _ticking = false;
+            _context.FrameTick -= OnFrameTick;
+        }
+        Apply();
+    }
+
+    void OnFrameTick(TimeSpan delta) {
+        _elapsed += delta.TotalSeconds;
+        Apply();
+    }
+
+    void Apply() {
+        if (_model is not { } model)
+            return;
+        var period = Math.Max(FloatModifier.MinPeriod, model.PeriodSeconds);
+        var angle = (_elapsed / period) * Math.Tau + (model.PhaseOffset * Math.PI / 180.0);
+        _transform.X = Math.Sin(angle) * model.AmplitudeX;
+        _transform.Y = Math.Cos(angle) * model.AmplitudeY;
+    }
+
+    public void Unmount() {
+        if (_ticking && _context != null)
+            _context.FrameTick -= OnFrameTick;
+        _ticking = false;
+        _context = null;
+        _model = null;
+        RenderTransform = null;
+    }
+}
+
+internal sealed class FloatInspector : AppearanceInspector<FloatModifier> {
+    readonly FANumberBox _ampX, _ampY, _period, _phase;
+
+    public FloatInspector() {
+        _ampX = Number("水平幅度（DIP）", static (m, v) => m.AmplitudeX = v, FloatModifier.MaxAmplitude);
+        _ampY = Number("垂直幅度（DIP）", static (m, v) => m.AmplitudeY = v, FloatModifier.MaxAmplitude);
+        _period = Number("周期（秒）", static (m, v) => m.PeriodSeconds = v, FloatModifier.MaxPeriod, FloatModifier.MinPeriod);
+        _phase = Number("相位偏移（°）", static (m, v) => m.PhaseOffset = v, 360);
+        Content = new UniformGrid {
+            Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
+            Children = { _ampX, _ampY, _period, _phase }
+        };
+    }
+
+    protected override void ShowValues(FloatModifier target) {
+        _ampX.Value = target.AmplitudeX;
+        _ampY.Value = target.AmplitudeY;
+        _period.Value = target.PeriodSeconds;
+        _phase.Value = target.PhaseOffset;
+    }
+}

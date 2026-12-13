@@ -12,6 +12,7 @@ using Desuwa.CorePlugin.Elements.Note;
 using Desuwa.CorePlugin.Elements.Shortcut;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Hover;
+using Desuwa.CorePlugin.Modifiers.Motion;
 using Desuwa.CorePlugin.Modifiers.Typography;
 using Desuwa.Framework.Plugins;
 using FluentAvalonia.UI.Controls;
@@ -24,6 +25,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
     public void Register(PluginBuilder builder) {
         AppearanceModifiers.Register(builder);
         TypographyModifier.Register(builder);
+        MotionModifiers.Register(builder);
         HoverModifiers.Register(builder);
         builder.Element<ContainerElement>("container")
             .Catalog("容器", "布局", static () => new FASymbolIcon { Symbol = FASymbol.DockLeft, FontSize = 16 })
