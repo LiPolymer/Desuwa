@@ -36,7 +36,10 @@ public sealed record MonitorInfo(
     PixelRect MonitorBounds,
     PixelRect WorkAreaBounds,
     PixelInsets WorkAreaInsets,
-    double DpiScale);
+    double DpiScale,
+    string PersistentId = "",
+    string FriendlyName = "",
+    double RefreshRateHz = 60);
 
 public readonly record struct DesktopTreeSnapshot(
     DesktopTopologyKind TopologyKind,

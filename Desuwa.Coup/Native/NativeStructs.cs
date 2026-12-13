@@ -106,3 +106,87 @@ internal struct RawMouseInput
     public RawInputHeader Header;
     public RawMouse Mouse;
 }
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct Luid
+{
+    public uint LowPart;
+    public int HighPart;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct DisplayConfigRational
+{
+    public uint Numerator;
+    public uint Denominator;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct DisplayConfigPathSourceInfo
+{
+    public Luid AdapterId;
+    public uint Id;
+    public uint ModeInfoIdx;
+    public uint StatusFlags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct DisplayConfigPathTargetInfo
+{
+    public Luid AdapterId;
+    public uint Id;
+    public uint ModeInfoIdx;
+    public uint OutputTechnology;
+    public uint Rotation;
+    public uint Scaling;
+    public DisplayConfigRational RefreshRate;
+    public uint ScanLineOrdering;
+    public int TargetAvailable;
+    public uint StatusFlags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct DisplayConfigPathInfo
+{
+    public DisplayConfigPathSourceInfo SourceInfo;
+    public DisplayConfigPathTargetInfo TargetInfo;
+    public uint Flags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct DisplayConfigModeInfo
+{
+    public uint InfoType;
+    public uint Id;
+    public Luid AdapterId;
+    public fixed ulong ModeData[6];
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct DisplayConfigDeviceInfoHeader
+{
+    public uint Type;
+    public uint Size;
+    public Luid AdapterId;
+    public uint Id;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct DisplayConfigSourceDeviceName
+{
+    public DisplayConfigDeviceInfoHeader Header;
+    public fixed char ViewGdiDeviceName[32];
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct DisplayConfigTargetDeviceName
+{
+    public DisplayConfigDeviceInfoHeader Header;
+    public uint Flags;
+    public uint OutputTechnology;
+    public ushort EdidManufactureId;
+    public ushort EdidProductCodeId;
+    public uint ConnectorInstance;
+    public fixed char MonitorFriendlyDeviceName[64];
+    public fixed char MonitorDevicePath[128];
+}

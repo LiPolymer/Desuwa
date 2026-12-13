@@ -40,8 +40,14 @@ internal sealed class EditorSession : IDisposable {
         _workspace.SelectionChanged += UpdateSelection;
     }
 
-    internal string? Open(Window main, AvaloniaDesktopHost host, IReadOnlyDictionary<nint, DesktopWindow> desktops) {
-        foreach (var monitor in host.Monitors) {
+    internal string? Open(Window main, AvaloniaDesktopHost host, IReadOnlyList<(MonitorInfo Monitor, DesktopWindow Desktop)> targets) {
+        if (targets.Count == 0)
+            return "没有正在显示此壁纸的显示器。";
+
+        foreach (var (monitor, desktop) in targets) {
+            if (desktop.Content is not SceneSurface surface)
+                return "目标显示器的画布不可用。";
+
             var window = new EditorOverlayWindow(monitor);
             _windows.Add(window);
             Prepare(window, main);
@@ -55,7 +61,6 @@ internal sealed class EditorSession : IDisposable {
             if (!result.Succeeded)
                 return result.FailureReason ?? "无法挂载编辑层。";
 
-            var surface = (SceneSurface)desktops[monitor.MonitorId].Content!;
             _workspace.Add(surface, window.Canvas);
         }
 

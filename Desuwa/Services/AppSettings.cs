@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.Versioning;
 using System.Text.Json;
@@ -17,9 +18,11 @@ public sealed class AppSettings {
     public bool UseMica { get; set; } = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
     public DesktopMode DesktopMode { get; set; } = DesktopMode.Wallpaper;
     public WallpaperPausePolicy PausePolicy { get; set; } = WallpaperPausePolicy.Fullscreen;
-    public int TargetFps { get; set; } = 60;
+    public int TargetFps { get; set; } = FrameRateLimits.Default;
     public bool AutoEnableWallpaper { get; set; }
     public string? ActiveSceneId { get; set; }
+    public Dictionary<string, string> WallpaperAssignments { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, int> DisplayTargetFps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public static string DefaultDirectory => Path.Combine(
         Environment.GetEnvironmentVariable("LOCALAPPDATA")
@@ -63,7 +66,26 @@ public sealed class AppSettings {
             DesktopMode = DesktopMode.Wallpaper;
         if (!Enum.IsDefined(PausePolicy))
             PausePolicy = WallpaperPausePolicy.Fullscreen;
-        TargetFps = TargetFps == 30 ? 30 : 60;
+        TargetFps = FrameRateLimits.Normalize(TargetFps);
+        var normalized = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (WallpaperAssignments is not null) {
+            foreach (var (key, value) in WallpaperAssignments) {
+                if (string.IsNullOrWhiteSpace(key))
+                    continue;
+                normalized[key.Trim()] = string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim();
+            }
+        }
+        WallpaperAssignments = normalized;
+
+        var normalizedDisplayFps = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (DisplayTargetFps is not null) {
+            foreach (var (key, value) in DisplayTargetFps) {
+                if (string.IsNullOrWhiteSpace(key) || !FrameRateLimits.IsValid(value))
+                    continue;
+                normalizedDisplayFps[key.Trim()] = value;
+            }
+        }
+        DisplayTargetFps = normalizedDisplayFps;
     }
 
     public static bool GetLaunchAtStartup() {

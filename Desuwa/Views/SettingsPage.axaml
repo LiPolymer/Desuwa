@@ -57,10 +57,10 @@
                     </ComboBox>
                 </ui:FASettingsExpander.Footer>
             </ui:FASettingsExpander>
-            <ui:FASettingsExpander Header="动画帧率上限" IconSource="Play"
-                                   Description="控制壁纸动效、GIF/视频与幻灯片渐变的最高渲染帧率。">
+            <ui:FASettingsExpander Header="默认帧率上限" IconSource="Play"
+                                   Description="控制壁纸动效、GIF/视频与幻灯片渐变的默认最高帧率，可在主页按显示器单独覆盖；垂直同步将匹配各显示器刷新率。">
                 <ui:FASettingsExpander.Footer>
-                    <ComboBox MinWidth="168" AutomationProperties.Name="动画帧率上限"
+                    <ComboBox MinWidth="168" AutomationProperties.Name="默认帧率上限"
                               ItemsSource="{Binding FpsOptions}" SelectedItem="{Binding TargetFps, Mode=TwoWay}">
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:FpsOption">

@@ -52,7 +52,7 @@ public partial class App : Application {
 
             desktop.ShutdownRequested += (_, e) => {
                 displays.CloseEditor();
-                if (!_exiting && !displays.Storage.Flush()) {
+                if (!_exiting && !displays.FlushAll()) {
                     e.Cancel = true;
                     ShowMainWindowInternal();
                 }
@@ -88,12 +88,15 @@ public partial class App : Application {
 
         _exiting = true;
         _displays.CloseEditor();
-        var storage = _displays.Storage;
-        while (!storage.Flush()) {
+        while (!_displays.FlushAll()) {
             ShowMainWindowInternal();
+            var failures = _displays.SaveFailures;
+            var details = failures.Count > 0
+                ? string.Join(Environment.NewLine, failures.Select(static f => f.Message).Distinct())
+                : "部分场景尚未保存。";
             var result = await new FAContentDialog {
                 Title = "场景尚未保存",
-                Content = storage.Failure,
+                Content = details,
                 PrimaryButtonText = "重试保存",
                 SecondaryButtonText = "不保存并退出",
                 CloseButtonText = "取消",

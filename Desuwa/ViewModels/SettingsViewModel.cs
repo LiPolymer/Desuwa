@@ -29,8 +29,13 @@ public sealed partial class SettingsViewModel : ViewModelBase {
     ];
 
     public IReadOnlyList<FpsOption> FpsOptions { get; } = [
-        new("30 FPS", 30),
-        new("60 FPS", 60)
+        new("30 FPS", FrameRateLimits.Fps30),
+        new("60 FPS", FrameRateLimits.Fps60),
+        new("120 FPS", FrameRateLimits.Fps120),
+        new("165 FPS", FrameRateLimits.Fps165),
+        new("240 FPS", FrameRateLimits.Fps240),
+        new("无限制", FrameRateLimits.Unlimited),
+        new("垂直同步", FrameRateLimits.VSync)
     ];
 
     public bool SupportsMica { get; } = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
@@ -52,7 +57,8 @@ public sealed partial class SettingsViewModel : ViewModelBase {
         Theme = Themes[Math.Clamp(settings.ThemeIndex, 0, Themes.Count - 1)];
         UseMica = SupportsMica && settings.UseMica;
         PausePolicy = PausePolicies.FirstOrDefault(p => p.Policy == settings.PausePolicy) ?? PausePolicies[1];
-        TargetFps = FpsOptions.FirstOrDefault(f => f.Fps == settings.TargetFps) ?? FpsOptions[1];
+        int normalizedTargetFps = FrameRateLimits.Normalize(settings.TargetFps);
+        TargetFps = FpsOptions.FirstOrDefault(f => f.Fps == normalizedTargetFps) ?? FpsOptions[1];
         AutoEnableWallpaper = settings.AutoEnableWallpaper;
         LaunchAtStartup = AppSettings.GetLaunchAtStartup();
         ExitCommand = new RelayCommand(exit);

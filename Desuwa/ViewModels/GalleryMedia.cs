@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -119,23 +120,46 @@ public sealed partial class GalleryViewModel {
             added = _library.Add(source.Name, document);
         }
         Refresh();
+        NotifyLibraryChanged();
         SelectedPreset = _allPresets.FirstOrDefault(p => p.Id == added.Id) ?? SelectedPreset;
-        if (apply)
-            await ApplyAsync(added.Id, !scene, token);
+        if (apply) {
+            string[]? targets;
+            if (_desktop.Displays.Count >= 2) {
+                Progress = string.Empty;
+                targets = await PickTargetDisplaysAsync(added.Id, added.Name);
+                if (targets == null)
+                    return;
+                Progress = "正在应用壁纸…";
+            } else {
+                targets = _desktop.Displays.Count == 1 ? [_desktop.Displays[0].PersistentId] : [];
+            }
+            await ApplyToTargetsAsync(added.Id, targets, validated: !scene, enable: true, token);
+        }
     }
 
-    async Task ApplyAsync(string id, bool validated, CancellationToken token, bool enable = true) {
-        if (!validated) {
-            var references = await ReadMediaAsync(id);
-            foreach (var reference in references.Distinct()) {
-                token.ThrowIfCancellationRequested();
-                if (await Task.Run(() => reference.Missing, token))
-                    throw new IOException($"找不到素材，请先重新定位：{reference.Path}");
-                await _media.PrepareAsync(new WallpaperSource(reference.Kind, "", [reference.Path]), false, token);
-            }
+    async Task ValidateMediaAsync(string id, CancellationToken token) {
+        var references = await ReadMediaAsync(id);
+        foreach (var reference in references.Distinct()) {
+            token.ThrowIfCancellationRequested();
+            if (await Task.Run(() => reference.Missing, token))
+                throw new IOException($"找不到素材，请先重新定位：{reference.Path}");
+            await _media.PrepareAsync(new WallpaperSource(reference.Kind, "", [reference.Path]), false, token);
         }
+    }
+
+    async Task ApplyToTargetsAsync(
+        string id,
+        IReadOnlyList<string> targetPersistentIds,
+        bool validated,
+        bool enable,
+        CancellationToken token) {
+        if (!validated)
+            await ValidateMediaAsync(id, token);
         token.ThrowIfCancellationRequested();
-        if (!_desktop.SwitchScene(id, enable))
+        bool applied = targetPersistentIds.Count > 0
+            ? _desktop.AssignDisplays(targetPersistentIds, id, enable)
+            : _desktop.SwitchScene(id, enable);
+        if (!applied)
             Notice = _desktop.Notice ?? "未能启用壁纸，已保留原有设置。";
     }
 
@@ -160,15 +184,18 @@ public sealed partial class GalleryViewModel {
             throw new IOException("请选择相同类型的素材。");
         var replacement = await _media.PrepareAsync(source, _assets.IsManaged(missing.Path), token);
         token.ThrowIfCancellationRequested();
-        var active = item.Id == _desktop.ActiveSceneId;
+
+        var activeStorage = _desktop.GetActiveStorage(item.Id);
+        var active = activeStorage != null;
         var file = active ? null : _library.OpenScene(item.Id);
-        var document = active ? _desktop.Storage.Document : file!.Load(out _);
-        if (document == null || (active ? _desktop.Storage.IsReadOnly : file!.IsReadOnly))
+        var document = active ? activeStorage!.Document : file!.Load(out _);
+        if (document == null || (active ? activeStorage!.IsReadOnly : file!.IsReadOnly))
             throw new IOException("场景不可写，无法重新定位素材。");
+
         // Restoring identical content can resolve to the same hash path. The live
         // media views saw a failed load and won't receive a path change in that case.
         if (active && missing.Path == replacement) {
-            if (!_desktop.SwitchScene(item.Id, enable: false, reload: true))
+            if (!_desktop.ReloadScene(item.Id))
                 Notice = _desktop.Notice;
             return;
         }
@@ -182,6 +209,7 @@ public sealed partial class GalleryViewModel {
         }
         _library.Touch(item.Id);
         Refresh();
+        NotifyLibraryChanged();
     }
 
     async Task RunMediaOperation(string progress, Func<CancellationToken, Task> action) {
@@ -241,8 +269,8 @@ public sealed partial class GalleryViewModel {
     }
 
     Task<MediaReference[]> ReadMediaAsync(string id) {
-        if (_desktop.ActiveSceneId == id && !_desktop.Storage.IsUnavailable)
-            return Task.FromResult(MediaReference.Enumerate(_desktop.Storage.Document.Root).ToArray());
+        if (_desktop.GetActiveStorage(id) is { IsUnavailable: false } storage)
+            return Task.FromResult(MediaReference.Enumerate(storage.Document.Root).ToArray());
         var file = _library.OpenScene(id);
         return Task.Run(() => {
             var document = file.Load(out _) ?? throw new IOException(file.Notice ?? "找不到场景文件。");

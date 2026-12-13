@@ -40,6 +40,10 @@ internal static unsafe partial class NativeMethods
     internal const uint MonitorInfoPrimary = 1;
     internal const int MdtEffectiveDpi = 0;
     internal const nint DpiAwarenessPerMonitorV2 = -4;
+    internal const uint QdcOnlyActivePaths = 0x00000002;
+    internal const uint DisplayConfigDeviceInfoGetSourceName = 1;
+    internal const uint DisplayConfigDeviceInfoGetTargetName = 2;
+    internal const int ErrorInsufficientBuffer = 122;
 
     internal const uint WmDestroy = 0x0002;
     internal const uint WmPaint = 0x000F;
@@ -144,6 +148,16 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("shcore.dll")]
     internal static partial int GetDpiForMonitor(nint monitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int GetDisplayConfigBufferSizes(uint flags, out uint numPathArrayElements, out uint numModeInfoArrayElements);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int QueryDisplayConfig(uint flags, ref uint numPathArrayElements, DisplayConfigPathInfo* pathArray,
+        ref uint numModeInfoArrayElements, DisplayConfigModeInfo* modeInfoArray, nint currentTopologyId);
+
+    [LibraryImport("user32.dll")]
+    internal static partial int DisplayConfigGetDeviceInfo(DisplayConfigDeviceInfoHeader* requestPacket);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     internal static partial int MapWindowPoints(nint from, nint to, NativeRect* rect, uint pointCount);

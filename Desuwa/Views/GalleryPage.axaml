@@ -136,6 +136,9 @@
                                                 <MenuItem Header="{Binding ApplyLabel}"
                                                           Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyOrEditCommand}"
                                                           CommandParameter="{Binding}" />
+                                                <MenuItem Header="应用到其他显示器…" IsVisible="{Binding CanApplyToOtherDisplays}"
+                                                          Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyToDisplaysCommand}"
+                                                          CommandParameter="{Binding}" />
                                                 <MenuItem Header="{Binding FavoriteTooltip}"
                                                           Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ToggleFavoriteCommand}"
                                                           CommandParameter="{Binding}" />
@@ -170,7 +173,7 @@
                                                             IsHitTestVisible="False">
                                                     <Border IsVisible="{Binding IsActive}" CornerRadius="4" Padding="6,2"
                                                             Background="{DynamicResource AccentFillColorDefaultBrush}">
-                                                        <TextBlock Text="使用中" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                                        <TextBlock Text="{Binding ActiveBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
                                                     </Border>
                                                     <Border IsVisible="{Binding HasMediaIssue}" CornerRadius="4" Padding="6,2"
                                                             Background="{DynamicResource SystemFillColorCriticalBrush}">
@@ -201,34 +204,47 @@
                                                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                                             Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyOrEditCommand}"
                                                             CommandParameter="{Binding}" />
-                                                    <Button Grid.Column="1" Width="32" Height="32" Padding="0"
-                                                            HorizontalContentAlignment="Center"
-                                                            ToolTip.Tip="更多操作" AutomationProperties.Name="更多操作">
-                                                        <ui:FASymbolIcon Symbol="More" FontSize="15" />
-                                                        <Button.Flyout>
-                                                            <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                                                <MenuItem Header="查看详情"
-                                                                          Command="{Binding #Root.((vm:GalleryViewModel)DataContext).OpenDetailCommand}"
-                                                                          CommandParameter="{Binding}" />
-                                                                <MenuItem Header="重新定位素材…" IsVisible="{Binding CanRelocate}"
-                                                                          Command="{Binding #Root.((vm:GalleryViewModel)DataContext).RelocateCommand}"
-                                                                          CommandParameter="{Binding}" />
-                                                                <MenuItem Header="复制"
-                                                                          Command="{Binding #Root.((vm:GalleryViewModel)DataContext).DuplicatePresetCommand}"
-                                                                          CommandParameter="{Binding}" />
-                                                                <MenuItem Header="重命名"
-                                                                          Command="{Binding #Root.((vm:GalleryViewModel)DataContext).RenamePresetCommand}"
-                                                                          CommandParameter="{Binding}" />
-                                                                <MenuItem Header="导出"
-                                                                          Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ExportPresetCommand}"
-                                                                          CommandParameter="{Binding}" />
-                                                                <Separator />
-                                                                <MenuItem Header="删除" IsEnabled="{Binding CanDelete}"
-                                                                          Command="{Binding #Root.((vm:GalleryViewModel)DataContext).DeletePresetCommand}"
-                                                                          CommandParameter="{Binding}" />
-                                                            </MenuFlyout>
-                                                        </Button.Flyout>
-                                                    </Button>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                                        <Button Width="32" Height="32" Padding="0"
+                                                                HorizontalContentAlignment="Center"
+                                                                IsVisible="{Binding CanApplyToOtherDisplays}"
+                                                                Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyToDisplaysCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip.Tip="应用到其他显示器…" AutomationProperties.Name="应用到其他显示器">
+                                                            <ui:FAFontIcon Classes="windows" Glyph="&#xE7F4;" FontSize="14" />
+                                                        </Button>
+                                                        <Button Width="32" Height="32" Padding="0"
+                                                                HorizontalContentAlignment="Center"
+                                                                ToolTip.Tip="更多操作" AutomationProperties.Name="更多操作">
+                                                            <ui:FASymbolIcon Symbol="More" FontSize="15" />
+                                                            <Button.Flyout>
+                                                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                                    <MenuItem Header="查看详情"
+                                                                              Command="{Binding #Root.((vm:GalleryViewModel)DataContext).OpenDetailCommand}"
+                                                                              CommandParameter="{Binding}" />
+                                                                    <MenuItem Header="应用到其他显示器…" IsVisible="{Binding CanApplyToOtherDisplays}"
+                                                                              Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyToDisplaysCommand}"
+                                                                              CommandParameter="{Binding}" />
+                                                                    <MenuItem Header="重新定位素材…" IsVisible="{Binding CanRelocate}"
+                                                                              Command="{Binding #Root.((vm:GalleryViewModel)DataContext).RelocateCommand}"
+                                                                              CommandParameter="{Binding}" />
+                                                                    <MenuItem Header="复制"
+                                                                              Command="{Binding #Root.((vm:GalleryViewModel)DataContext).DuplicatePresetCommand}"
+                                                                              CommandParameter="{Binding}" />
+                                                                    <MenuItem Header="重命名"
+                                                                              Command="{Binding #Root.((vm:GalleryViewModel)DataContext).RenamePresetCommand}"
+                                                                              CommandParameter="{Binding}" />
+                                                                    <MenuItem Header="导出"
+                                                                              Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ExportPresetCommand}"
+                                                                              CommandParameter="{Binding}" />
+                                                                    <Separator />
+                                                                    <MenuItem Header="删除" IsEnabled="{Binding CanDelete}"
+                                                                              Command="{Binding #Root.((vm:GalleryViewModel)DataContext).DeletePresetCommand}"
+                                                                              CommandParameter="{Binding}" />
+                                                                </MenuFlyout>
+                                                            </Button.Flyout>
+                                                        </Button>
+                                                    </StackPanel>
                                                 </Grid>
                                             </StackPanel>
                                         </StackPanel>
@@ -282,12 +298,17 @@
                         </Grid>
 
                         <!-- 状态与更新时间 -->
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Border IsVisible="{Binding IsActive}" CornerRadius="4" Padding="7,2"
-                                    Background="{DynamicResource AccentFillColorDefaultBrush}">
-                                <TextBlock Text="当前使用" FontSize="11" FontWeight="SemiBold" Foreground="White" />
-                            </Border>
-                            <TextBlock Text="{Binding UpdatedText}" FontSize="12" VerticalAlignment="Center"
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Border IsVisible="{Binding IsActive}" CornerRadius="4" Padding="7,2"
+                                        Background="{DynamicResource AccentFillColorDefaultBrush}">
+                                    <TextBlock Text="{Binding ActiveBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                </Border>
+                                <TextBlock Text="{Binding UpdatedText}" FontSize="12" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding AssignedDisplaysText}" FontSize="12" TextWrapping="Wrap"
+                                       IsVisible="{Binding HasAssignedDisplaysText}"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
 
@@ -298,10 +319,17 @@
                         </Border>
 
                         <!-- 主操作 -->
-                        <Button Classes="accent" Content="{Binding ApplyLabel}"
-                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyOrEditCommand}"
-                                CommandParameter="{Binding}" />
+                        <StackPanel Spacing="8">
+                            <Button Classes="accent" Content="{Binding ApplyLabel}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyOrEditCommand}"
+                                    CommandParameter="{Binding}" />
+                            <Button Content="应用到其他显示器…"
+                                    IsVisible="{Binding CanApplyToOtherDisplays}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyToDisplaysCommand}"
+                                    CommandParameter="{Binding}" />
+                        </StackPanel>
 
                         <!-- 管理操作 -->
                         <UniformGrid Columns="2" ColumnSpacing="8" RowSpacing="8">

@@ -2,8 +2,26 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              xmlns:vm="using:Desuwa.ViewModels"
-             xmlns:services="using:Desuwa.Services"
-             x:Class="Desuwa.Views.HomePage" x:DataType="vm:HomeViewModel">
+             x:Class="Desuwa.Views.HomePage" x:DataType="vm:HomeViewModel"
+             x:Name="Root">
+    <UserControl.Styles>
+        <Style Selector="TextBlock.displayStatus">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style Selector="TextBlock.displayStatus.running">
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TextBlock.displayStatus.warning">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TextBlock.displayStatus.error">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+    </UserControl.Styles>
+
     <ScrollViewer Classes="page">
         <StackPanel MaxWidth="1080" Spacing="6">
             <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="主页" Margin="0,0,0,14" />
@@ -43,6 +61,7 @@
                     </ComboBox>
                 </ui:FASettingsExpander.Footer>
             </ui:FASettingsExpander>
+
             <TextBlock Margin="2,4,0,0" TextWrapping="Wrap" FontSize="12"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                        IsVisible="{Binding Desktop.IsPanicHotKeyRegistered}" Text="紧急停用：Ctrl + Shift + Alt + D" />
@@ -50,35 +69,98 @@
                        IsVisible="{Binding Desktop.Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                        Foreground="{DynamicResource SystemFillColorCautionBrush}" />
 
-            <TextBlock Margin="2,4,0,0" TextWrapping="Wrap" Text="{Binding Desktop.Storage.Notice}"
-                       IsVisible="{Binding Desktop.Storage.Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="2,4,0,0"
-                  IsVisible="{Binding Desktop.Storage.Failure, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                <TextBlock Text="{Binding Desktop.Storage.Failure}" TextWrapping="Wrap" VerticalAlignment="Center"
-                           Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
-                <Button Grid.Column="1" Command="{Binding Desktop.Storage.SaveCommand}" Content="重试保存" />
-            </Grid>
-            <TextBlock Classes="section" Text="显示器" />
-            <ItemsControl ItemsSource="{Binding Desktop.Displays}">
+            <ItemsControl ItemsSource="{Binding Desktop.SceneNotices}" IsVisible="{Binding HasSceneNotices}" Margin="2,4,0,0">
                 <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="services:DisplayInfo">
+                    <DataTemplate x:DataType="x:String">
+                        <TextBlock Margin="0,0,0,2" TextWrapping="Wrap" Text="{Binding}"
+                                   Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <ItemsControl ItemsSource="{Binding SaveFailures}" IsVisible="{Binding Desktop.HasSaveFailures}" Margin="2,4,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SaveFailureItemViewModel">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,0,0,4">
+                            <TextBlock Text="{Binding DisplayText}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                            <Button Grid.Column="1" Content="重试保存"
+                                    Command="{Binding #Root.((vm:HomeViewModel)DataContext).RetrySaveCommand}"
+                                    CommandParameter="{Binding SceneId}" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Classes="section" Text="显示器" />
+            <ItemsControl ItemsSource="{Binding DisplayItems}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DisplayItemViewModel">
                         <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                                CornerRadius="6" Padding="18,16" Margin="0,0,0,4">
-                            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="16">
-                                <ui:FAFontIcon Classes="windows" Glyph="&#xE7F4;" FontSize="20" VerticalAlignment="Center" />
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
-                                    <TextBlock VerticalAlignment="Center" Text="{Binding Number, StringFormat='显示器 {0}'}" />
-                                    <TextBlock VerticalAlignment="Center" IsVisible="{Binding IsPrimary}" FontSize="12"
-                                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Text="主显示器" />
-                                </StackPanel>
-                                <TextBlock Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                                    <Run Text="{Binding Width}" /><Run Text=" × " /><Run Text="{Binding Height}" />
-                                </TextBlock>
-                                <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Scale, StringFormat='缩放 {0:0%}'}"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </Grid>
+                                CornerRadius="6" Padding="18,14" Margin="0,0,0,6">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                                    <ui:FAFontIcon Classes="windows" Glyph="&#xE7F4;" FontSize="22" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock FontWeight="SemiBold" Text="{Binding Title}" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding Name}" IsVisible="{Binding HasDistinctName}"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <Border IsVisible="{Binding IsPrimary}" CornerRadius="4" Padding="6,1"
+                                                    VerticalAlignment="Center"
+                                                    Background="{DynamicResource AccentFillColorDefaultBrush}">
+                                                <TextBlock Text="主显示器" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                            </Border>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="12">
+                                            <TextBlock FontSize="12" Text="{Binding ResolutionText}"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock FontSize="12" Text="{Binding ScaleText}"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <Border Grid.Column="2" VerticalAlignment="Center" CornerRadius="4" Padding="8,3"
+                                            Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                        <TextBlock Classes="displayStatus" FontSize="12" Text="{Binding StatusText}"
+                                                   Classes.running="{Binding IsRunning}"
+                                                   Classes.warning="{Binding IsWarningStatus}"
+                                                   Classes.error="{Binding IsErrorStatus}" />
+                                    </Border>
+                                </Grid>
+
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                    <ComboBox HorizontalAlignment="Stretch"
+                                              AutomationProperties.Name="{Binding SelectorAutomationName}"
+                                              ItemsSource="{Binding WallpaperOptions}"
+                                              SelectedItem="{Binding SelectedWallpaper, Mode=TwoWay}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:WallpaperOption">
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <ComboBox Grid.Column="1" MinWidth="164"
+                                              ToolTip.Tip="显示器帧率上限"
+                                              AutomationProperties.Name="{Binding FpsSelectorAutomationName}"
+                                              ItemsSource="{Binding FpsOptions}"
+                                              SelectedItem="{Binding SelectedFpsOption, Mode=TwoWay}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:DisplayFpsOption">
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <Button Grid.Column="2" Content="编辑" MinWidth="68"
+                                            IsEnabled="{Binding CanEdit}"
+                                            Command="{Binding EditCommand}" />
+                                </Grid>
+
+                                <TextBlock Text="{Binding ErrorNotice}" TextWrapping="Wrap" FontSize="12"
+                                           IsVisible="{Binding HasError}"
+                                           Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                            </StackPanel>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>

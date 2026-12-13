@@ -6,6 +6,8 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -45,6 +47,10 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
     [ObservableProperty] public partial DateTimeOffset UpdatedAt { get; set; }
     [ObservableProperty] public partial bool IsFavorite { get; set; }
     [ObservableProperty] public partial bool IsActive { get; set; }
+    [ObservableProperty] public partial string ActiveBadgeText { get; set; } = "使用中";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasAssignedDisplaysText))]
+    public partial string? AssignedDisplaysText { get; set; }
+    [ObservableProperty] public partial bool CanApplyToOtherDisplays { get; set; }
     [ObservableProperty] public partial bool IsSelected { get; set; }
     [ObservableProperty] public partial bool CanDelete { get; set; }
     [ObservableProperty] public partial string ApplyLabel { get; set; } = "应用";
@@ -57,6 +63,7 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
     public ObservableCollection<PresetMediaItemViewModel> MediaItems { get; } = [];
     public bool HasMediaItems => MediaItems.Count > 0;
     public bool HasNoMediaItems => MediaItems.Count == 0 && MediaError == null;
+    public bool HasAssignedDisplaysText => !string.IsNullOrWhiteSpace(AssignedDisplaysText);
     public string UpdatedText => $"更新于 {UpdatedAt:yyyy-MM-dd HH:mm}";
     public string FavoriteTooltip => IsFavorite ? "取消收藏" : "收藏";
 
@@ -90,8 +97,9 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     readonly Window _owner;
     readonly GalleryPreviews _previews;
     readonly List<ScenePresetItemViewModel> _allPresets = [];
-    ScenePersistence _observedStorage;
     bool _autoCollapsedDetail;
+
+    internal event Action? LibraryChanged;
 
     public ObservableCollection<ScenePresetItemViewModel> FilteredPresets { get; } = [];
     [ObservableProperty] public partial string? Notice { get; private set; }
@@ -115,9 +123,8 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         _library = library;
         _owner = owner;
         _previews = new GalleryPreviews(library);
-        _observedStorage = desktop.Storage;
-        _observedStorage.Saved += OnSceneSaved;
         Notice = library.RecoveryNotice;
+        _desktop.SceneSaved += OnSceneSaved;
         _desktop.ActiveSceneChanged += Refresh;
         _desktop.PropertyChanged += OnDesktopPropertyChanged;
         Refresh();
@@ -164,19 +171,14 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         }
     }
 
-    void OnSceneSaved() {
+    void OnSceneSaved(string sceneId) {
         if (_visible)
-            _previews.Invalidate(_desktop.ActiveSceneId);
+            _previews.Invalidate(sceneId);
     }
 
     void OnDesktopPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
-        if (e.PropertyName is nameof(DesktopService.IsEnabled) or nameof(DesktopService.CanEdit))
+        if (e.PropertyName is nameof(DesktopService.IsEnabled) or nameof(DesktopService.CanEdit) or nameof(DesktopService.Displays))
             RefreshActionLabels();
-        else if (e.PropertyName == nameof(DesktopService.Storage)) {
-            _observedStorage.Saved -= OnSceneSaved;
-            _observedStorage = _desktop.Storage;
-            _observedStorage.Saved += OnSceneSaved;
-        }
     }
 
     void Refresh() {
@@ -189,15 +191,13 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
                 item.Name = preset.Name;
                 item.UpdatedAt = preset.UpdatedAt;
                 item.IsFavorite = preset.IsFavorite;
-                item.IsActive = preset.Id == _desktop.ActiveSceneId;
                 item.CanDelete = canDelete;
             } else {
                 item = new ScenePresetItemViewModel(preset, _previews) {
-                    IsActive = preset.Id == _desktop.ActiveSceneId,
                     CanDelete = canDelete
                 };
             }
-            UpdateItemLabel(item);
+            UpdateItemState(item);
             _allPresets.Add(item);
         }
 
@@ -255,14 +255,42 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
 
     void RefreshActionLabels() {
         foreach (var item in _allPresets)
-            UpdateItemLabel(item);
+            UpdateItemState(item);
     }
 
-    void UpdateItemLabel(ScenePresetItemViewModel item) {
-        item.ApplyLabel = item.IsActive && _desktop.IsEnabled
-            ? (_desktop.CanEdit ? "编辑壁纸" : "使用中")
-            : "应用";
+    void UpdateItemState(ScenePresetItemViewModel item) {
+        var displays = _desktop.Displays;
+        int totalDisplays = displays.Count;
+        var assignedDisplays = _desktop.GetDisplaysForScene(item.Id);
+        bool isRunning = _desktop.IsSceneRunning(item.Id);
+        bool canEdit = _desktop.CanEditScene(item.Id);
+        bool isAssigned = assignedDisplays.Count > 0 ||
+            (totalDisplays == 0 && string.Equals(item.Id, _desktop.ActiveSceneId, StringComparison.Ordinal));
+
+        item.IsActive = isAssigned;
+        item.ActiveBadgeText = totalDisplays >= 2 && assignedDisplays.Count > 0 && assignedDisplays.Count < totalDisplays
+            ? $"使用中 · {assignedDisplays.Count}/{totalDisplays}"
+            : "使用中";
+        item.AssignedDisplaysText = assignedDisplays.Count > 0
+            ? $"已分配：{string.Join("、", assignedDisplays.Select(static d => $"显示器 {d.Number}"))}"
+            : null;
+
+        bool hasOtherDisplays = totalDisplays >= 2 && assignedDisplays.Count < totalDisplays;
+        item.CanApplyToOtherDisplays = isRunning && hasOtherDisplays;
+
+        if (isRunning) {
+            item.ApplyLabel = canEdit ? "编辑壁纸"
+                : hasOtherDisplays ? "应用到其他显示器…"
+                : "使用中";
+        } else {
+            item.ApplyLabel = "应用";
+        }
     }
+
+    string GetPresetName(string sceneId) =>
+        _library.Presets.FirstOrDefault(p => string.Equals(p.Id, sceneId, StringComparison.Ordinal))?.Name ?? sceneId;
+
+    void NotifyLibraryChanged() => LibraryChanged?.Invoke();
 
     [RelayCommand]
     void SelectPreset(ScenePresetItemViewModel item) => SelectedPreset = item;
@@ -306,6 +334,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         try {
             var created = _library.CreateFromTemplate(template);
             Refresh();
+            NotifyLibraryChanged();
             SelectedPreset = _allPresets.FirstOrDefault(p => p.Id == created.Id) ?? SelectedPreset;
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
             Notice = $"创建壁纸失败：{ex.Message}";
@@ -316,18 +345,170 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     async Task ApplyOrEditAsync(ScenePresetItemViewModel item) {
         Notice = null;
         SelectedPreset = item;
-        if (item.Id == _desktop.ActiveSceneId && _desktop.IsEnabled) {
-            if (_desktop.CanEdit)
-                _desktop.EditDesktop();
-            return;
+        if (_desktop.IsSceneRunning(item.Id)) {
+            if (_desktop.CanEditScene(item.Id)) {
+                _desktop.EditScene(item.Id);
+                return;
+            }
+            if (!item.CanApplyToOtherDisplays)
+                return;
         }
-        await RunMediaOperation("正在检查素材…", token => ApplyAsync(item.Id, false, token));
+        await ApplyToDisplaysAsync(item);
+    }
+
+    [RelayCommand]
+    async Task ApplyToDisplaysAsync(ScenePresetItemViewModel item) {
+        Notice = null;
+        SelectedPreset = item;
+        var targets = await PickTargetDisplaysAsync(item.Id, item.Name);
+        if (targets == null)
+            return;
+        await RunMediaOperation("正在检查素材…", token => ApplyToTargetsAsync(item.Id, targets, validated: false, enable: true, token));
+    }
+
+    async Task<string[]?> PickTargetDisplaysAsync(string sceneId, string sceneName) {
+        var displays = _desktop.Displays;
+        if (displays.Count == 0)
+            return [];
+        if (displays.Count == 1)
+            return [displays[0].PersistentId];
+
+        bool isRunning = _desktop.IsSceneRunning(sceneId);
+        bool anyAssigned = displays.Any(d => string.Equals(d.AssignedSceneId, sceneId, StringComparison.Ordinal));
+        bool allAssigned = displays.All(d => string.Equals(d.AssignedSceneId, sceneId, StringComparison.Ordinal));
+
+        var dialog = new FAContentDialog {
+            Title = "选择目标显示器",
+            PrimaryButtonText = "应用",
+            CloseButtonText = "取消",
+            DefaultButton = FAContentDialogButton.Primary
+        };
+
+        var items = new List<(string PersistentId, CheckBox Box)>(displays.Count);
+        bool syncing = false;
+        var selectAll = new CheckBox {
+            Content = "全选",
+            FontWeight = FontWeight.SemiBold,
+            IsThreeState = false
+        };
+
+        void UpdateSelectAllAndButton() {
+            int checkedCount = items.Count(static x => x.Box.IsChecked == true);
+            dialog.IsPrimaryButtonEnabled = checkedCount > 0;
+            syncing = true;
+            try {
+                selectAll.IsChecked = checkedCount == items.Count ? true
+                    : checkedCount == 0 ? false
+                    : null;
+            } finally {
+                syncing = false;
+            }
+        }
+
+        selectAll.IsCheckedChanged += (_, _) => {
+            if (syncing)
+                return;
+            bool target = selectAll.IsChecked == true;
+            syncing = true;
+            try {
+                foreach (var (_, box) in items)
+                    box.IsChecked = target;
+            } finally {
+                syncing = false;
+            }
+            dialog.IsPrimaryButtonEnabled = target && items.Count > 0;
+        };
+
+        var list = new StackPanel { Spacing = 8 };
+        foreach (var display in displays) {
+            bool assignedHere = string.Equals(display.AssignedSceneId, sceneId, StringComparison.Ordinal);
+            bool defaultChecked = isRunning && anyAssigned && !allAssigned ? !assignedHere
+                : anyAssigned && !allAssigned ? assignedHere
+                : true;
+
+            var title = $"显示器 {display.Number}";
+            var headerRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            headerRow.Children.Add(new TextBlock {
+                Text = title,
+                FontWeight = FontWeight.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            if (!string.IsNullOrWhiteSpace(display.Name) && !string.Equals(display.Name, title, StringComparison.Ordinal)) {
+                headerRow.Children.Add(new TextBlock {
+                    Text = display.Name,
+                    Opacity = 0.72,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+            if (display.IsPrimary) {
+                headerRow.Children.Add(new TextBlock {
+                    Text = "主显示器",
+                    FontSize = 11,
+                    FontWeight = FontWeight.SemiBold,
+                    Opacity = 0.85,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+
+            var currentName = display.AssignedSceneId is { } curId
+                ? $"当前：{GetPresetName(curId)}"
+                : "当前：原生桌面";
+            var content = new StackPanel {
+                Spacing = 2,
+                Children = {
+                    headerRow,
+                    new TextBlock {
+                        Text = currentName,
+                        FontSize = 12,
+                        Opacity = 0.72,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    }
+                }
+            };
+
+            var check = new CheckBox {
+                IsChecked = defaultChecked,
+                Content = content
+            };
+            check.IsCheckedChanged += (_, _) => {
+                if (!syncing)
+                    UpdateSelectAllAndButton();
+            };
+            items.Add((display.PersistentId, check));
+            list.Children.Add(check);
+        }
+
+        UpdateSelectAllAndButton();
+
+        dialog.Content = new StackPanel {
+            Spacing = 10,
+            Children = {
+                new TextBlock {
+                    Text = $"选择要应用“{sceneName}”的显示器：",
+                    TextWrapping = TextWrapping.Wrap
+                },
+                selectAll,
+                new ScrollViewer {
+                    MaxHeight = 320,
+                    Content = list
+                }
+            }
+        };
+
+        var result = await dialog.ShowAsync(_owner);
+        if (result != FAContentDialogResult.Primary)
+            return null;
+
+        return items.Where(static x => x.Box.IsChecked == true)
+            .Select(static x => x.PersistentId)
+            .ToArray();
     }
 
     bool EnsureSaved(string id) {
-        if (_desktop.ActiveSceneId != id || _desktop.Storage.Flush())
+        if (_desktop.FlushScene(id, out var failure))
             return true;
-        Notice = _desktop.Storage.Failure;
+        Notice = failure ?? "保存场景失败，请重试。";
         return false;
     }
 
@@ -339,6 +520,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         try {
             var copy = _library.Duplicate(item.Id);
             Refresh();
+            NotifyLibraryChanged();
             SelectedPreset = _allPresets.FirstOrDefault(p => p.Id == copy.Id) ?? SelectedPreset;
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
             Notice = $"复制壁纸失败：{ex.Message}";
@@ -361,6 +543,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         try {
             _library.Rename(item.Id, input.Text);
             Refresh();
+            NotifyLibraryChanged();
         } catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) {
             Notice = $"重命名失败：{ex.Message}";
         }
@@ -381,17 +564,29 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         if (result != FAContentDialogResult.Primary)
             return;
 
-        if (_desktop.ActiveSceneId == item.Id) {
-            var fallback = _library.Presets.FirstOrDefault(p => p.Id != item.Id);
-            if (fallback == null)
+        var fallback = _library.Presets.FirstOrDefault(p => p.Id != item.Id);
+        if (fallback == null)
+            return;
+
+        if (_desktop.IsSceneAssigned(item.Id)) {
+            bool replaced = false;
+            await RunMediaOperation("正在切换壁纸…", async token => {
+                await ValidateMediaAsync(fallback.Id, token);
+                token.ThrowIfCancellationRequested();
+                replaced = _desktop.ReplaceScene(item.Id, fallback.Id, enable: false);
+                if (!replaced)
+                    Notice = _desktop.Notice ?? "未能切换壁纸，已取消删除。";
+            });
+            if (!replaced)
                 return;
-            await RunMediaOperation("正在切换壁纸…", token => ApplyAsync(fallback.Id, false, token, enable: false));
-            if (_desktop.ActiveSceneId != fallback.Id)
-                return;
+        } else {
+            _desktop.ReplaceScene(item.Id, fallback.Id, enable: false);
         }
+
         try {
             if (_library.Delete(item.Id)) {
                 Refresh();
+                NotifyLibraryChanged();
                 await _previews.RemoveAsync(item.Id);
             }
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
@@ -419,7 +614,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     public void Dispose() {
         SetGalleryVisible(false);
         _operation?.Cancel();
-        _observedStorage.Saved -= OnSceneSaved;
+        _desktop.SceneSaved -= OnSceneSaved;
         _desktop.ActiveSceneChanged -= Refresh;
         _desktop.PropertyChanged -= OnDesktopPropertyChanged;
     }

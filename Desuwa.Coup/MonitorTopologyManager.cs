@@ -11,19 +11,19 @@ public static unsafe class MonitorTopologyManager
     public static IReadOnlyList<MonitorInfo> EnumerateMonitors()
     {
         using PhysicalDpiScope dpi = new PhysicalDpiScope();
-        List<MonitorInfo> monitors = new List<MonitorInfo>();
-        GCHandle state = GCHandle.Alloc(monitors);
+        EnumerationState state = new EnumerationState(QueryDisplayIdentities());
+        GCHandle handle = GCHandle.Alloc(state);
         try
         {
-            if (EnumDisplayMonitors(0, 0, &ReadMonitor, GCHandle.ToIntPtr(state)) == 0)
+            if (EnumDisplayMonitors(0, 0, &ReadMonitor, GCHandle.ToIntPtr(handle)) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
         }
         finally
         {
-            state.Free();
+            handle.Free();
         }
 
-        return monitors;
+        return state.Monitors;
     }
 
     public static PixelRect MapToHostClientRect(MonitorInfo monitor, nint hostHwnd)
@@ -53,10 +53,118 @@ public static unsafe class MonitorTopologyManager
         PixelRect work = info.WorkArea.ToPixelRect();
         PixelInsets insets = new PixelInsets(work.Left - bounds.Left, work.Top - bounds.Top,
                                              bounds.Right - work.Right, bounds.Bottom - work.Bottom);
-        List<MonitorInfo> monitors = (List<MonitorInfo>)GCHandle.FromIntPtr(data).Target!;
-        monitors.Add(new MonitorInfo(monitor, new string(info.DeviceName), (info.Flags & MonitorInfoPrimary) != 0,
-            bounds, work, insets, dpi / 96d));
+        string deviceName = ReadFixedString(info.DeviceName, 32);
+        EnumerationState state = (EnumerationState)GCHandle.FromIntPtr(data).Target!;
+        state.Identities.TryGetValue(deviceName, out DisplayIdentity identity);
+        string persistentId = string.IsNullOrWhiteSpace(identity.PersistentId) ? deviceName : identity.PersistentId;
+        string friendlyName = string.IsNullOrWhiteSpace(identity.FriendlyName) ? deviceName : identity.FriendlyName;
+        double refreshRateHz = identity.RefreshRateHz is >= 15 and <= 1000 ? identity.RefreshRateHz : 60;
+        state.Monitors.Add(new MonitorInfo(monitor, deviceName, (info.Flags & MonitorInfoPrimary) != 0,
+            bounds, work, insets, dpi / 96d, persistentId, friendlyName, refreshRateHz));
         return 1;
+    }
+
+    static Dictionary<string, DisplayIdentity> QueryDisplayIdentities()
+    {
+        Dictionary<string, DisplayIdentity> identities = new Dictionary<string, DisplayIdentity>(StringComparer.OrdinalIgnoreCase);
+
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            if (GetDisplayConfigBufferSizes(QdcOnlyActivePaths, out uint pathCount, out uint modeCount) != 0 || pathCount == 0)
+                return identities;
+
+            DisplayConfigPathInfo[] paths = new DisplayConfigPathInfo[pathCount];
+            DisplayConfigModeInfo[] modes = new DisplayConfigModeInfo[Math.Max(1u, modeCount)];
+            int status;
+            fixed (DisplayConfigPathInfo* pPaths = paths)
+            fixed (DisplayConfigModeInfo* pModes = modes)
+            {
+                status = QueryDisplayConfig(QdcOnlyActivePaths, ref pathCount, pPaths, ref modeCount, pModes, 0);
+            }
+
+            if (status == ErrorInsufficientBuffer)
+                continue;
+            if (status != 0)
+                return identities;
+
+            int count = (int)Math.Min(pathCount, (uint)paths.Length);
+            for (int i = 0; i < count; i++)
+            {
+                DisplayConfigPathInfo path = paths[i];
+                DisplayConfigSourceDeviceName source = default;
+                source.Header = new DisplayConfigDeviceInfoHeader
+                {
+                    Type = DisplayConfigDeviceInfoGetSourceName,
+                    Size = (uint)sizeof(DisplayConfigSourceDeviceName),
+                    AdapterId = path.SourceInfo.AdapterId,
+                    Id = path.SourceInfo.Id,
+                };
+                if (DisplayConfigGetDeviceInfo(&source.Header) != 0)
+                    continue;
+
+                string sourceName = ReadFixedString(source.ViewGdiDeviceName, 32);
+                if (string.IsNullOrWhiteSpace(sourceName))
+                    continue;
+
+                double refreshRateHz = NormalizeRefreshRate(path.TargetInfo.RefreshRate);
+
+                DisplayConfigTargetDeviceName target = default;
+                target.Header = new DisplayConfigDeviceInfoHeader
+                {
+                    Type = DisplayConfigDeviceInfoGetTargetName,
+                    Size = (uint)sizeof(DisplayConfigTargetDeviceName),
+                    AdapterId = path.TargetInfo.AdapterId,
+                    Id = path.TargetInfo.Id,
+                };
+                string devicePath = string.Empty;
+                string friendlyName = string.Empty;
+                if (DisplayConfigGetDeviceInfo(&target.Header) == 0)
+                {
+                    devicePath = ReadFixedString(target.MonitorDevicePath, 128).Trim();
+                    friendlyName = ReadFixedString(target.MonitorFriendlyDeviceName, 64).Trim();
+                }
+
+                if (identities.TryGetValue(sourceName, out DisplayIdentity existing))
+                {
+                    identities[sourceName] = new DisplayIdentity(
+                        string.IsNullOrWhiteSpace(existing.PersistentId) ? devicePath : existing.PersistentId,
+                        string.IsNullOrWhiteSpace(existing.FriendlyName) ? friendlyName : existing.FriendlyName,
+                        existing.RefreshRateHz > 0 ? existing.RefreshRateHz : refreshRateHz);
+                }
+                else
+                {
+                    identities[sourceName] = new DisplayIdentity(devicePath, friendlyName, refreshRateHz);
+                }
+            }
+
+            return identities;
+        }
+
+        return identities;
+    }
+
+    static double NormalizeRefreshRate(DisplayConfigRational rate)
+    {
+        if (rate.Denominator == 0)
+            return 0;
+
+        double hz = (double)rate.Numerator / rate.Denominator;
+        return double.IsFinite(hz) && hz is >= 15 and <= 1000 ? hz : 0;
+    }
+
+    static string ReadFixedString(char* buffer, int capacity)
+    {
+        ReadOnlySpan<char> span = new ReadOnlySpan<char>(buffer, capacity);
+        int length = span.IndexOf('\0');
+        return length < 0 ? new string(span) : new string(span[..length]);
+    }
+
+    readonly record struct DisplayIdentity(string PersistentId, string FriendlyName, double RefreshRateHz);
+
+    sealed class EnumerationState(Dictionary<string, DisplayIdentity> identities)
+    {
+        public Dictionary<string, DisplayIdentity> Identities { get; } = identities;
+        public List<MonitorInfo> Monitors { get; } = [];
     }
 
     internal readonly ref struct PhysicalDpiScope

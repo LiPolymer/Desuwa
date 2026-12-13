@@ -10,7 +10,7 @@ namespace Desuwa.Coup.Avalonia;
 public sealed class AvaloniaDesktopHost : IDisposable
 {
     static readonly TimeSpan RefreshDelay = TimeSpan.FromMilliseconds(200);
-    readonly Func<MonitorInfo, CoupMode, Window> _windowFactory;
+    readonly Func<MonitorInfo, CoupMode, Window?> _windowFactory;
     readonly CoupOptions? _options;
     readonly Dictionary<nint, Surface> _surfaces = [];
     readonly Dictionary<nint, AttachResult> _attachResults = [];
@@ -27,7 +27,7 @@ public sealed class AvaloniaDesktopHost : IDisposable
     bool _rebuildPending;
     bool _disposed;
 
-    public AvaloniaDesktopHost(Func<MonitorInfo, CoupMode, Window> windowFactory, CoupOptions? options = null)
+    public AvaloniaDesktopHost(Func<MonitorInfo, CoupMode, Window?> windowFactory, CoupOptions? options = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         ArgumentNullException.ThrowIfNull(windowFactory);
@@ -97,6 +97,64 @@ public sealed class AvaloniaDesktopHost : IDisposable
             throw new ArgumentOutOfRangeException(nameof(mode));
 
         ChangeMode(mode, panic: false);
+    }
+
+    public void SyncMonitors()
+    {
+        VerifyStarted();
+        ChangeMode(CurrentMode, panic: false);
+    }
+
+    public void SyncMonitor(nint monitorId)
+    {
+        VerifyStarted();
+        if (CurrentMode != CoupMode.Detached && _rebuildPending)
+            return;
+
+        bool monitorsChanged = false;
+        MonitorInfo? monitor = FindMonitor(monitorId);
+        if (monitor is null)
+        {
+            monitorsChanged = RefreshMonitors();
+            monitor = FindMonitor(monitorId);
+            if (monitorsChanged)
+                QueueRefresh();
+        }
+
+        if (_surfaces.Remove(monitorId, out Surface? existing))
+            CloseSurface(existing);
+        _attachResults.Remove(monitorId);
+
+        try
+        {
+            if (monitor is null)
+                return;
+
+            if (CurrentMode == CoupMode.Detached)
+            {
+                if (ShowDetachedWindows)
+                    ShowSurface(monitor);
+                return;
+            }
+
+            if (!Coordinator.IsValidWindow(LastTree.GetHostHwnd(CurrentMode)))
+            {
+                LastTree = Coordinator.ProbeDesktopTree(allowSpawnWorker: CurrentMode == CoupMode.WallpaperUnderlay);
+                if (!Coordinator.IsValidWindow(LastTree.GetHostHwnd(CurrentMode)))
+                {
+                    QueueAttachedRecovery();
+                    return;
+                }
+            }
+
+            if (AttachSurface(monitor))
+                _status = $"{CurrentMode} active.";
+        }
+        finally
+        {
+            UpdatePointerObserver();
+            Notify(monitorsChanged);
+        }
     }
 
     public DesktopTreeSnapshot ProbeDesktopTree()
@@ -301,7 +359,8 @@ public sealed class AvaloniaDesktopHost : IDisposable
 
         foreach (MonitorInfo previous in Monitors)
         {
-            if (monitors.Any(monitor => monitor.MonitorId == previous.MonitorId))
+            if (monitors.Any(monitor => monitor.MonitorId == previous.MonitorId &&
+                    string.Equals(monitor.PersistentId, previous.PersistentId, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
             if (_surfaces.Remove(previous.MonitorId, out Surface? surface))
@@ -382,34 +441,58 @@ public sealed class AvaloniaDesktopHost : IDisposable
 
     void AddAttachedSurfaces()
     {
-        nint host = LastTree.GetHostHwnd(CurrentMode);
         foreach (MonitorInfo monitor in Monitors)
         {
             if (_surfaces.ContainsKey(monitor.MonitorId))
                 continue;
 
-            Surface surface = ShowSurface(monitor);
-            AttachResult result = surface.IsClosed || !Coordinator.IsValidWindow(surface.Hwnd)
-                ? new AttachResult(false, "The canvas window has no live HWND.", host, null)
-                : Coordinator.Attach(CurrentMode, monitor, surface.Hwnd, LastTree);
-            if (result.Succeeded && (surface.IsClosed || !Coordinator.IsAttached(CurrentMode, surface.Hwnd, LastTree)))
-                result = new(false, "The desktop host or canvas changed during attachment.", host, null);
-            _attachResults[monitor.MonitorId] = result;
-
-            if (!result.Succeeded)
-            {
-                if (LastTree != Coordinator.ProbeDesktopTree())
-                {
-                    QueueAttachedRecovery();
-                    return;
-                }
-
-                EnterDetached($"Detached: {monitor.DeviceName}: {result.FailureReason}");
+            if (!AttachSurface(monitor))
                 return;
-            }
         }
 
         _status = $"{CurrentMode} active.";
+    }
+
+    bool AttachSurface(MonitorInfo monitor)
+    {
+        nint host = LastTree.GetHostHwnd(CurrentMode);
+        Surface? surface = ShowSurface(monitor);
+        if (surface is null)
+        {
+            _attachResults.Remove(monitor.MonitorId);
+            return true;
+        }
+
+        AttachResult result = surface.IsClosed || !Coordinator.IsValidWindow(surface.Hwnd)
+            ? new AttachResult(false, "The canvas window has no live HWND.", host, null)
+            : Coordinator.Attach(CurrentMode, monitor, surface.Hwnd, LastTree);
+        if (result.Succeeded && (surface.IsClosed || !Coordinator.IsAttached(CurrentMode, surface.Hwnd, LastTree)))
+            result = new(false, "The desktop host or canvas changed during attachment.", host, null);
+        _attachResults[monitor.MonitorId] = result;
+
+        if (result.Succeeded)
+            return true;
+
+        if (LastTree != Coordinator.ProbeDesktopTree())
+        {
+            if (_surfaces.Remove(monitor.MonitorId, out Surface? failed))
+                CloseSurface(failed);
+            QueueAttachedRecovery();
+            return false;
+        }
+
+        EnterDetached($"Detached: {monitor.DeviceName}: {result.FailureReason}");
+        return false;
+    }
+
+    MonitorInfo? FindMonitor(nint monitorId)
+    {
+        foreach (MonitorInfo monitor in Monitors)
+        {
+            if (monitor.MonitorId == monitorId)
+                return monitor;
+        }
+        return null;
     }
 
     void EnterDetached(string status)
@@ -440,9 +523,11 @@ public sealed class AvaloniaDesktopHost : IDisposable
         }
     }
 
-    Surface ShowSurface(MonitorInfo monitor)
+    Surface? ShowSurface(MonitorInfo monitor)
     {
-        Window window = _windowFactory(monitor, CurrentMode);
+        Window? window = _windowFactory(monitor, CurrentMode);
+        if (window is null)
+            return null;
         bool detached = CurrentMode == CoupMode.Detached;
         window.WindowDecorations = detached ? WindowDecorations.Full : WindowDecorations.None;
         window.CanResize = window.CanMinimize = window.CanMaximize = detached;
@@ -512,7 +597,10 @@ public sealed class AvaloniaDesktopHost : IDisposable
 
         if (CurrentMode != CoupMode.Detached)
         {
-            Coordinator.ReleaseHost(surface.Hwnd);
+            _surfaces.Remove(monitorId);
+            _attachResults.Remove(monitorId);
+            CloseSurface(surface);
+            UpdatePointerObserver();
             QueueRefresh();
             return;
         }
