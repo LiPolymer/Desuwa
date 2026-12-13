@@ -19,18 +19,29 @@ public partial class MainWindow : FAAppWindow {
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragEnterHandler(this, OnDragOver);
         DragDrop.AddDragOverHandler(this, OnDragOver);
+        DragDrop.AddDragLeaveHandler(this, OnDragLeave);
         DragDrop.AddDropHandler(this, OnDrop);
     }
 
     void OnDragOver(object? sender, DragEventArgs e) {
         e.Handled = true;
-        e.DragEffects = DataContext is MainViewModel { Gallery.IsBusy: false } && e.DataTransfer.Contains(DataFormat.File)
-            ? e.DragEffects & DragDropEffects.Copy : DragDropEffects.None;
+        var canDrop = DataContext is MainViewModel { Gallery.IsBusy: false } && e.DataTransfer.Contains(DataFormat.File);
+        e.DragEffects = canDrop ? e.DragEffects & DragDropEffects.Copy : DragDropEffects.None;
+        if (DataContext is MainViewModel model)
+            model.Gallery.IsDragOver = canDrop && e.DragEffects != DragDropEffects.None;
+    }
+
+    void OnDragLeave(object? sender, DragEventArgs e) {
+        if (DataContext is MainViewModel model)
+            model.Gallery.IsDragOver = false;
     }
 
     async void OnDrop(object? sender, DragEventArgs e) {
         OnDragOver(sender, e);
-        if (e.DragEffects == DragDropEffects.None || DataContext is not MainViewModel model)
+        if (DataContext is not MainViewModel model)
+            return;
+        model.Gallery.IsDragOver = false;
+        if (e.DragEffects == DragDropEffects.None)
             return;
         // The transfer belongs to the drag source and expires when this event returns.
         var paths = e.DataTransfer.TryGetFiles()?.Select(file => file.TryGetLocalPath() ?? "").ToArray() ?? [];

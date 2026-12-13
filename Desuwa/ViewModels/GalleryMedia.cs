@@ -119,6 +119,7 @@ public sealed partial class GalleryViewModel {
             added = _library.Add(source.Name, document);
         }
         Refresh();
+        SelectedPreset = _allPresets.FirstOrDefault(p => p.Id == added.Id) ?? SelectedPreset;
         if (apply)
             await ApplyAsync(added.Id, !scene, token);
     }
@@ -139,9 +140,17 @@ public sealed partial class GalleryViewModel {
     }
 
     [RelayCommand]
-    Task RelocateAsync(ScenePresetItemViewModel item) => RunMediaOperation("正在重新定位素材…", async token => {
-        if (item.MissingMedia is not { } missing)
-            return;
+    Task RelocateAsync(ScenePresetItemViewModel item) => item.MissingMedia is { } missing
+        ? RunMediaOperation("正在重新定位素材…", token => RelocateCoreAsync(item, missing, token))
+        : Task.CompletedTask;
+
+    [RelayCommand]
+    Task RelocateMediaItemAsync(PresetMediaItemViewModel mediaItem) =>
+        SelectedPreset is { } item && mediaItem.IsMissing
+            ? RunMediaOperation("正在重新定位素材…", token => RelocateCoreAsync(item, mediaItem.Reference, token))
+            : Task.CompletedTask;
+
+    async Task RelocateCoreAsync(ScenePresetItemViewModel item, MediaReference missing, CancellationToken token) {
         var path = missing.Kind == MediaKind.Folder ? await PickFolder()
             : (await PickFiles(missing.Kind == MediaKind.Video ? MediaFiles.Videos : MediaFiles.Images)).FirstOrDefault();
         if (path == null)
@@ -173,7 +182,7 @@ public sealed partial class GalleryViewModel {
         }
         _library.Touch(item.Id);
         Refresh();
-    });
+    }
 
     async Task RunMediaOperation(string progress, Func<CancellationToken, Task> action) {
         if (IsBusy)
@@ -246,27 +255,45 @@ public sealed partial class GalleryViewModel {
         var generation = ++_scan;
         if (!_visible || IsBusy)
             return;
-        for (int i = 0; i < Presets.Count; i++) {
-            var item = Presets[i];
+        bool viewDirty = false;
+        for (int i = 0; i < _allPresets.Count; i++) {
+            var item = _allPresets[i];
             try {
                 var media = await ReadMediaAsync(item.Id);
-                var missing = media.Length == 0 ? null : await Task.Run(() => media.FirstOrDefault(m => m.Missing));
+                var details = media.Length == 0
+                    ? []
+                    : await Task.Run(() => media.Distinct().Select(m =>
+                        new PresetMediaItemViewModel(m, _assets.IsManaged(m.Path), m.Missing)).ToArray());
                 if (generation != _scan)
                     return;
+                var missing = details.FirstOrDefault(d => d.IsMissing)?.Reference;
+                bool hadIssue = item.HasMediaIssue;
                 item.MissingMedia = missing;
-                item.CanRelocate = item.MissingMedia != null;
-                item.MediaStatus = item.MissingMedia is { } lost ? $"缺少素材：{lost.Path}"
-                    : media.Length switch {
-                        0 => null,
-                        1 => _assets.IsManaged(media[0].Path) ? "已托管" : "引用原文件",
-                        _ => $"{media.Length} 项素材"
+                item.CanRelocate = missing != null;
+                item.HasMediaIssue = missing != null;
+                item.SetMediaItems(details, error: null);
+                item.MediaStatus = missing is { } lost ? $"缺少素材：{lost.Path}"
+                    : details.Length switch {
+                        0 => "纯场景（无外部素材）",
+                        1 => details[0].StatusLabel,
+                        _ => $"{details.Length} 项素材"
                     };
+                if (hadIssue != item.HasMediaIssue || !string.IsNullOrWhiteSpace(SearchText))
+                    viewDirty = true;
             } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) {
                 if (generation != _scan)
                     return;
+                bool hadIssue = item.HasMediaIssue;
+                item.MissingMedia = null;
                 item.CanRelocate = false;
+                item.HasMediaIssue = true;
+                item.SetMediaItems([], error: ex.Message);
                 item.MediaStatus = ex.Message;
+                if (!hadIssue)
+                    viewDirty = true;
             }
         }
+        if (viewDirty && generation == _scan && (FilterIndex == 2 || !string.IsNullOrWhiteSpace(SearchText)))
+            ApplyView();
     }
 }

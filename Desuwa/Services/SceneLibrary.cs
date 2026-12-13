@@ -9,7 +9,7 @@ using Desuwa.Framework.Scene;
 
 namespace Desuwa.Services;
 
-public sealed record ScenePresetInfo(string Id, string Name, DateTimeOffset UpdatedAt);
+public sealed record ScenePresetInfo(string Id, string Name, DateTimeOffset UpdatedAt, bool IsFavorite = false);
 
 public sealed class SceneLibrary {
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -104,6 +104,14 @@ public sealed class SceneLibrary {
             throw new ArgumentException("壁纸名称不能为空。", nameof(newName));
         var index = Find(id);
         SaveIndex(_presets.SetItem(index, _presets[index] with { Name = newName.Trim(), UpdatedAt = DateTimeOffset.Now }));
+    }
+
+    public void SetFavorite(string id, bool isFavorite) {
+        var index = Find(id);
+        var current = _presets[index];
+        if (current.IsFavorite == isFavorite)
+            return;
+        SaveIndex(_presets.SetItem(index, current with { IsFavorite = isFavorite }));
     }
 
     public bool Delete(string id) {
