@@ -7,6 +7,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Desuwa.Framework\Desuwa.Framework.csproj" />
+        <PackageReference Include="Avalonia.Skia" Version="12.2.1" />
         <PackageReference Include="FluentAvaloniaUI" Version="3.1.0" />
     </ItemGroup>
 </Project>

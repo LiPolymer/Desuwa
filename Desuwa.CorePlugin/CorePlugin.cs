@@ -9,7 +9,10 @@ using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.CorePlugin.Elements.Folder;
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Elements.Note;
+using Desuwa.CorePlugin.Elements.Shader;
 using Desuwa.CorePlugin.Elements.Shortcut;
+using Desuwa.CorePlugin.Elements.Slideshow;
+using Desuwa.CorePlugin.Elements.SystemStats;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Hover;
 using Desuwa.CorePlugin.Modifiers.Motion;
@@ -107,6 +110,28 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<ShortcutView>()
             .State(ShortcutState.Write, ShortcutState.Read)
             .Inspector<ShortcutInspector>("快捷方式设置");
+        builder.Element<SlideshowElement>("slideshow")
+            .Catalog("幻灯片壁纸", "壁纸", static () => new FASymbolIcon { Symbol = FASymbol.SlideShow, FontSize = 16 },
+                creator: static async context => {
+                    var path = await FolderInspector.PickFolder(context.Owner);
+                    return path is null || context.CancellationToken.IsCancellationRequested
+                        ? null : new SlideshowElement { FolderPath = path };
+                })
+            .View<SlideshowView>()
+            .State(SlideshowState.Write, SlideshowState.Read)
+            .Inspector<SlideshowInspector>("幻灯片壁纸设置");
+        builder.Element<ShaderElement>("shader")
+            .Catalog("动态着色器", "壁纸", static () => new FASymbolIcon { Symbol = FASymbol.StarEmphasis, FontSize = 16 })
+            .View<ShaderView>()
+            .State(ShaderState.Write, ShaderState.Read)
+            .Inspector<ShaderInspector>("动态着色器设置");
+        builder.Service(static () => new SystemStatsService());
+        builder.Element<SystemStatsElement>("system-stats")
+            .Catalog("系统状态", "信息", static () => new FASymbolIcon { Symbol = FASymbol.Sync, FontSize = 16 },
+                creator: static _ => ValueTask.FromResult<SystemStatsElement?>(SystemStatsElement.CreateDefault()))
+            .View<SystemStatsView>()
+            .State(SystemStatsState.Write, SystemStatsState.Read)
+            .Inspector<SystemStatsInspector>("系统状态设置");
     }
 
     internal static T Required<T>(JsonObject data, string key) =>

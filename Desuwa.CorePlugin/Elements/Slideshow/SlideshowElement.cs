@@ -1,0 +1,70 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Elements;
+
+namespace Desuwa.CorePlugin.Elements.Slideshow;
+
+public sealed partial class SlideshowElement : Element {
+    internal const int MinIntervalSeconds = 3;
+    internal const int MaxIntervalSeconds = 86_400;
+    internal const int MaxTransitionMs = 5_000;
+
+    [ObservableProperty] public partial string FolderPath { get; set; } = string.Empty;
+    [ObservableProperty] public partial int IntervalSeconds { get; set; } = 30;
+    [ObservableProperty] public partial int TransitionMs { get; set; } = 1200;
+    [ObservableProperty] public partial bool Shuffle { get; set; }
+    [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.UniformToFill;
+    [ObservableProperty] public partial AlignmentX AlignmentX { get; set; } = AlignmentX.Center;
+    [ObservableProperty] public partial AlignmentY AlignmentY { get; set; } = AlignmentY.Center;
+
+    internal event Action? SkipRequested;
+    internal void RequestNext() => SkipRequested?.Invoke();
+}
+
+internal static class SlideshowState {
+    internal static void Write(SlideshowElement slideshow, JsonObject data) {
+        data["folderPath"] = slideshow.FolderPath ?? string.Empty;
+        data["intervalSeconds"] = ValidateInterval(slideshow.IntervalSeconds);
+        data["transitionMs"] = ValidateTransition(slideshow.TransitionMs);
+        data["shuffle"] = slideshow.Shuffle;
+        data["stretch"] = slideshow.Stretch.ToString();
+        data["alignmentX"] = slideshow.AlignmentX.ToString();
+        data["alignmentY"] = slideshow.AlignmentY.ToString();
+    }
+
+    internal static void Read(SlideshowElement slideshow, JsonObject data) {
+        var folder = CorePlugin.Required<string>(data, "folderPath");
+        var interval = ValidateInterval(CorePlugin.Required<int>(data, "intervalSeconds"));
+        var transition = ValidateTransition(CorePlugin.Required<int>(data, "transitionMs"));
+        var shuffle = CorePlugin.Required<bool>(data, "shuffle");
+        var stretch = Choice<Stretch>(data, "stretch");
+        var alignX = Choice<AlignmentX>(data, "alignmentX");
+        var alignY = Choice<AlignmentY>(data, "alignmentY");
+
+        slideshow.FolderPath = folder;
+        slideshow.IntervalSeconds = interval;
+        slideshow.TransitionMs = transition;
+        slideshow.Shuffle = shuffle;
+        slideshow.Stretch = stretch;
+        slideshow.AlignmentX = alignX;
+        slideshow.AlignmentY = alignY;
+    }
+
+    static int ValidateInterval(int value) =>
+        value is >= SlideshowElement.MinIntervalSeconds and <= SlideshowElement.MaxIntervalSeconds
+            ? value
+            : throw new JsonException($"Expected 'intervalSeconds' between {SlideshowElement.MinIntervalSeconds} and {SlideshowElement.MaxIntervalSeconds}.");
+
+    static int ValidateTransition(int value) =>
+        value is >= 0 and <= SlideshowElement.MaxTransitionMs
+            ? value
+            : throw new JsonException($"Expected 'transitionMs' between 0 and {SlideshowElement.MaxTransitionMs}.");
+
+    static T Choice<T>(JsonObject data, string key) where T : struct, Enum {
+        var name = CorePlugin.Required<string>(data, key);
+        return Enum.TryParse<T>(name, out var value) && Enum.GetName(value) == name
+            ? value : throw new JsonException($"Invalid slideshow {key}.");
+    }
+}
