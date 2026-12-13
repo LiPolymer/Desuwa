@@ -12,7 +12,7 @@ internal abstract class AppearanceInspector<T> : UserControl, IInspector<T> wher
     bool _refreshing;
     protected T? Editing => _refreshing ? null : _target;
 
-    public void Mount(T target, InspectorContext context) {
+    public virtual void Mount(T target, InspectorContext context) {
         _target = target;
         target.PropertyChanged += OnChanged;
         Refresh(target);
@@ -37,9 +37,9 @@ internal abstract class AppearanceInspector<T> : UserControl, IInspector<T> wher
 
     protected abstract void ShowValues(T target);
 
-    protected FANumberBox Number(string label, Action<T, double> commit, double maximum = AppearanceModifiers.MaxDip) {
+    protected FANumberBox Number(string label, Action<T, double> commit, double maximum = AppearanceModifiers.MaxDip, double minimum = 0) {
         var box = new FANumberBox {
-            Header = label, Minimum = 0, Maximum = maximum,
+            Header = label, Minimum = minimum, Maximum = maximum,
             SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact
         };
         AutomationProperties.SetName(box, label);
@@ -47,7 +47,7 @@ internal abstract class AppearanceInspector<T> : UserControl, IInspector<T> wher
             if (Editing is not { } target)
                 return;
             // FANumberBox commits on Enter, focus loss or spin; an empty field commits NaN.
-            if (e.NewValue >= 0 && e.NewValue <= maximum)
+            if (e.NewValue >= minimum && e.NewValue <= maximum)
                 commit(target, e.NewValue);
             else
                 Refresh(target);

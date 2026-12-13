@@ -1,13 +1,16 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Clock;
 
 public partial class ClockView : UserControl, IElementView<ClockElement> {
+    static readonly FontFamily DefaultFont = new("Consolas");
     ClockService? _service;
     ClockElement? _element;
     TimeZoneInfo? _zone;
+    IDisposable? _textStyle;
     bool _invalidFormat;
 
     public ClockView() => InitializeComponent();
@@ -17,6 +20,7 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
             ?? throw new InvalidOperationException("A clock requires the session clock service.");
         _element = element;
         _invalidFormat = false;
+        _textStyle = TextStyle.Bind(TimeText, defaultFontFamily: DefaultFont, defaultFontSize: 44);
         TimeZoneInfo.TryFindSystemTimeZoneById(element.TimeZoneId, out _zone);
         element.PropertyChanged += OnSettingsChanged;
         _service.Tick += RenderTime;
@@ -48,6 +52,8 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
     }
 
     public void Unmount() {
+        _textStyle?.Dispose();
+        _textStyle = null;
         if (_service is not null)
             _service.Tick -= RenderTime;
         if (_element is not null)

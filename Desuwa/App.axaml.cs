@@ -7,6 +7,7 @@ using Avalonia.Markup.Xaml;
 using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Elements.Clock;
 using Desuwa.CorePlugin.Elements.Container;
+using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 using Desuwa.Services;
@@ -69,6 +70,8 @@ public partial class App : Application {
     static SceneDocument CreateDesktopScene() {
         var root = new ContainerElement { Name = "Desktop" };
         var clock = new ClockElement { Name = "Clock" };
+        clock.Modifiers.Add(new BackgroundModifier());
+        clock.Modifiers.Add(new PaddingModifier { Left = 24, Top = 12, Right = 24, Bottom = 12 });
         root.Children.Add(clock);
         var position = ((FreeArrangement)root.Arrangement).GetPlacement(clock);
         position.X = 128;

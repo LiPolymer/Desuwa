@@ -29,6 +29,44 @@ internal struct MovementLimits {
         return limited == overlay ? offset : Transform(limited, _toParent);
     }
 
+    // Resizing keeps the opposite edge stationary. Allow shrinking even if the
+    // original slot is clipped, but never extend it farther outside the display.
+    public readonly Rect Resize(Rect start, int horizontal, int vertical, Vector overlayOffset) {
+        var delta = Transform(overlayOffset, _toParent);
+        var result = start;
+        if (horizontal != 0 && delta.X != 0) {
+            var width = ResizeLength(start.Width, horizontal * delta.X, start, new Vector(horizontal, 0));
+            var x = horizontal < 0 ? start.X + (start.Width - width) : start.X;
+            result = new Rect(x, start.Y, width, start.Height);
+        }
+        if (vertical != 0 && delta.Y != 0) {
+            var height = ResizeLength(start.Height, vertical * delta.Y, result, new Vector(0, vertical));
+            var y = vertical < 0 ? start.Y + (start.Height - height) : start.Y;
+            result = new Rect(result.X, y, result.Width, height);
+        }
+        return result;
+    }
+
+    readonly double ResizeLength(double length, double change, Rect slot, Vector direction) {
+        var requested = Math.Clamp(length + change, FreePlacement.MinDimension, FreePlacement.MaxDimension);
+        if (requested <= length)
+            return requested;
+        var axis = Transform(direction, _toOverlay);
+        var bounds = slot.TransformToAABB(_toOverlay);
+        var maximum = Math.Min(
+            Remaining(axis.X, bounds.Left, _viewport.Width - bounds.Right),
+            Remaining(axis.Y, bounds.Top, _viewport.Height - bounds.Bottom));
+        var limited = Math.Min(requested, length + Math.Max(0, maximum));
+        // An empty Auto slot may not even have room for the minimum fixed size.
+        return limited < FreePlacement.MinDimension ? length : limited;
+    }
+
+    static double Remaining(double scale, double before, double after) => scale switch {
+        > 0 => after / scale,
+        < 0 => before / -scale,
+        _ => double.PositiveInfinity
+    };
+
     // Displacements use only the linear part of the transform, not its translation.
     static Vector Transform(Vector offset, Matrix matrix) => new(
         offset.X * matrix.M11 + offset.Y * matrix.M21,

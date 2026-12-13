@@ -1,0 +1,137 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+
+namespace Desuwa.CorePlugin.Paint;
+
+/// <summary>Paints behind the decorated child without clipping it or changing its opacity.</summary>
+public class BrushSurface : Decorator {
+    readonly BrushResolver _resolver = new();
+    IBrush? _fill;
+    TopLevel? _window;
+    ExperimentalAcrylicBorder? _acrylic;
+
+    public BrushSpec? Value {
+        get;
+        set {
+            if (field == value)
+                return;
+            field = value;
+            if (VisualRoot != null)
+                UpdatePaint(value);
+        }
+    }
+
+    public CornerRadius CornerRadius {
+        get;
+        set {
+            if (field == value)
+                return;
+            field = value;
+            if (_acrylic != null)
+                _acrylic.CornerRadius = value;
+            InvalidateVisual();
+        }
+    }
+
+    public bool ImageFailed => _resolver.ImageFailed;
+    public event Action? ImageFailedChanged;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
+        base.OnAttachedToVisualTree(e);
+        UpdatePaint(Value);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
+        UpdatePaint(null);
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    void UpdatePaint(BrushSpec? value) {
+        var window = value is AcrylicSpec ? TopLevel.GetTopLevel(this) : null;
+        if (_window != window) {
+            if (_window != null)
+                _window.PropertyChanged -= OnWindowChanged;
+            _window = window;
+            if (_window != null)
+                _window.PropertyChanged += OnWindowChanged;
+        }
+
+        bool failed = ImageFailed;
+        if (value is AcrylicSpec spec && window != null && window.ActualTransparencyLevel != WindowTransparencyLevel.None) {
+            _fill = _resolver.Resolve(null, default);
+            UpdateAcrylic(spec);
+        } else {
+            if (_acrylic != null) {
+                VisualChildren.Remove(_acrylic);
+                _acrylic = null;
+            }
+            _fill = _resolver.Resolve(value, Bounds.Size);
+        }
+        InvalidateVisual();
+        if (failed != ImageFailed)
+            ImageFailedChanged?.Invoke();
+    }
+
+    void OnWindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e) {
+        if (e.Property == TopLevel.ActualTransparencyLevelProperty)
+            UpdatePaint(Value);
+    }
+
+    void UpdateAcrylic(AcrylicSpec spec) {
+        if (_acrylic == null) {
+            // This is a visual underlay, not Decorator.Child. Blur only what's already been
+            // painted inside the app, never punch through the window to the desktop.
+            _acrylic = new ExperimentalAcrylicBorder {
+                IsHitTestVisible = false, ZIndex = int.MinValue, ClipToBounds = true,
+                CornerRadius = CornerRadius, BackdropEffect = new BlurEffect { Radius = 12 }
+            };
+            VisualChildren.Insert(0, _acrylic);
+            InvalidateMeasure();
+        }
+
+        var material = _acrylic.Material ??= new ExperimentalAcrylicMaterial { BackgroundSource = AcrylicBackgroundSource.None };
+        material.PlatformTransparencyCompensationLevel = 0;
+        material.TintColor = Color.FromRgb(spec.Tint.R, spec.Tint.G, spec.Tint.B);
+        material.TintOpacity = spec.TintOpacity * spec.Tint.A / 255;
+        material.MaterialOpacity = spec.MaterialOpacity;
+        material.FallbackColor = spec.Fallback;
+
+        // Skia applies visual opacity to the backdrop, but its native acrylic shader
+        // draws the material separately. Mask that pass on the underlay alone.
+        _acrylic.Opacity = spec.Opacity;
+        if (spec.Opacity == 1)
+            _acrylic.OpacityMask = null;
+        else if (_acrylic.OpacityMask is SolidColorBrush mask)
+            mask.Opacity = spec.Opacity;
+        else
+            _acrylic.OpacityMask = new SolidColorBrush(Colors.White, spec.Opacity);
+    }
+
+    protected override Size MeasureOverride(Size availableSize) {
+        _acrylic?.Measure(availableSize);
+        return base.MeasureOverride(availableSize);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize) {
+        _acrylic?.Arrange(new Rect(finalSize));
+        if (_fill is ImageBrush)
+            _fill = _resolver.Resolve(Value, finalSize);
+        return base.ArrangeOverride(finalSize);
+    }
+
+    public override void Render(DrawingContext context) {
+        if (_fill == null || Bounds.Width <= 0 || Bounds.Height <= 0)
+            return;
+        var bounds = new RoundedRect(new Rect(Bounds.Size), CornerRadius);
+        if (_fill is ImageBrush { Source: Bitmap bitmap } image) {
+            // Avoid rasterizing a viewport-sized tile on each drag frame.
+            using var clip = context.PushClip(bounds);
+            using var opacity = context.PushOpacity(image.Opacity);
+            context.DrawImage(bitmap, image.DestinationRect.ToPixels(Bounds.Size));
+        } else {
+            context.DrawRectangle(_fill, null, bounds);
+        }
+    }
+}

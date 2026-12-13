@@ -9,13 +9,14 @@ public sealed class FreeArrangementPresenter(FreeArrangement arrangement)
 
     protected override void ApplyPlacement(ElementHost child, FreePlacement placement) {
         Panel.InvalidateMeasure();
-        Canvas.SetLeft(child, placement.X);
-        Canvas.SetTop(child, placement.Y);
+        placement.Slot.Apply(child);
     }
 
     protected override void ClearPlacement(ElementHost child) {
         Panel.InvalidateMeasure();
         child.ClearValue(Canvas.LeftProperty);
         child.ClearValue(Canvas.TopProperty);
+        child.ClearValue(Control.WidthProperty);
+        child.ClearValue(Control.HeightProperty);
     }
 }

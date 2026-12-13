@@ -3,7 +3,7 @@ using Desuwa.Framework.Elements;
 
 namespace Desuwa.CorePlugin.Elements.Clock;
 
-public sealed partial class ClockElement : Element {
+public sealed partial class ClockElement : Element, ITextElement {
     [ObservableProperty] public partial string Format { get; set; } = "HH:mm:ss";
     [ObservableProperty] public partial string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
 

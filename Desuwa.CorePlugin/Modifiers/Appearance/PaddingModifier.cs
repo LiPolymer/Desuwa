@@ -13,11 +13,13 @@ public sealed partial class PaddingModifier : Modifier {
     [ObservableProperty] public partial double Top { get; set; } = 16;
     [ObservableProperty] public partial double Right { get; set; } = 16;
     [ObservableProperty] public partial double Bottom { get; set; } = 16;
+
+    internal Thickness Insets => new(Left, Top, Right, Bottom);
 }
 
 internal sealed class PaddingRuntime : Decorator, IModifierRuntime<PaddingModifier> {
     public Decorator Mount(PaddingModifier model, ModifierContext context) => this;
-    public void Update(PaddingModifier model) => Padding = new Thickness(model.Left, model.Top, model.Right, model.Bottom);
+    public void Update(PaddingModifier model) => Padding = model.Insets;
 }
 
 internal sealed class PaddingInspector : AppearanceInspector<PaddingModifier> {

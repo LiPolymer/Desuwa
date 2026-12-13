@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Layout;
 using Desuwa.CorePlugin.Arrangements.Grid;
 using Desuwa.CorePlugin.Arrangements.Stack;
@@ -9,6 +10,11 @@ namespace Desuwa.CorePlugin.Arrangements;
 
 internal static class Layouts {
     internal const double MaxSpacing = 512;
+
+    // Scrollable views need a finite viewport even when measured on an Auto axis.
+    internal static Size Viewport(Size available, Size preferred) => new(
+        double.IsInfinity(available.Width) ? preferred.Width : available.Width,
+        double.IsInfinity(available.Height) ? preferred.Height : available.Height);
 
     internal static void Register(PluginBuilder builder) {
         builder.Arrangement<GridArrangement>("grid")

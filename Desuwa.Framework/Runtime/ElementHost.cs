@@ -17,6 +17,7 @@ public sealed class ElementHost : Decorator, IDisposable {
 
     public event Action? RuntimesChanged;
     public object? GetRuntime(Modifier modifier) => _chain?.GetRuntime(modifier);
+    public Control? GetLayer(Modifier modifier) => _chain?.GetLayer(modifier);
     internal void NotifyRuntimesChanged() => RuntimesChanged?.Invoke();
 
     public ElementContext Context { get; }

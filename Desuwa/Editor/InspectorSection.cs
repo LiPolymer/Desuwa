@@ -41,6 +41,15 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
     public override Size OverlaySize => _workspace.ActiveLayer.Overlay.Bounds.Size;
     public override Matrix ParentToOverlay => _workspace.ActiveLayer.Transform(SelectedHosts[0].GetVisualParent()!);
     public override bool IsPreviewing => _workspace.IsDragging;
+    public override bool CancelGesture() {
+        if (!IsPreviewing || Lifetime.IsCancellationRequested)
+            return false;
+        _workspace.CancelGesture();
+        return true;
+    }
+
+    protected override IDisposable ActivateGizmo(object target, GizmoRegistration registration, Func<ElementHost, Control?> resolve) =>
+        _workspace.RequestGizmo(this, target, registration, resolve);
     public override event Action? PreviewChanged;
 
     internal InspectorSection(EditorWorkspace workspace, IReadOnlyList<Element> selection,
@@ -143,6 +152,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         _workspace.PreviewChanged -= OnPreviewChanged;
         Panel.RemoveHandler(InputElement.PointerPressedEvent, OnPressed);
         Panel.GotFocus -= OnGotFocus;
+        _workspace.ReleaseGizmo(this);
         if (IsFocused)
             _workspace.Focus(null);
         _lifetime.Cancel();

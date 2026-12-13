@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Desuwa.CorePlugin.Arrangements;
 using Desuwa.CorePlugin.Sources.Directory;
 using Desuwa.CorePlugin.Sources.Files;
 using Desuwa.Framework.Runtime;
@@ -16,6 +17,7 @@ namespace Desuwa.CorePlugin.Elements.Folder;
 
 internal sealed partial class FolderView : Grid, IElementView<FolderViewElement> {
     static readonly SolidColorBrush HitSurface = new(Color.FromArgb(1, 0, 0, 0));
+    static readonly Size PreferredSize = new(640, 400);
     readonly Canvas _canvas = new() { Background = HitSurface };
     readonly Canvas _header = new() { Height = 34, ClipToBounds = true, IsVisible = false };
     readonly ScrollViewer _scroll;
@@ -70,7 +72,6 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
         _watcher = (DirectoryWatcher)context.Services.GetService(typeof(DirectoryWatcher))!;
         _mounted = true;
         _model.PropertyChanged += OnSettings;
-        ApplySize();
         ApplyTheme();
         Subscribe();
     }
@@ -148,10 +149,6 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
             case nameof(FolderViewElement.Path):
                 Subscribe();
                 return;
-            case nameof(FolderViewElement.Width):
-            case nameof(FolderViewElement.Height):
-                ApplySize();
-                break;
             case nameof(FolderViewElement.Mode):
                 CancelInput();
                 _scroll.Offset = default;
@@ -170,9 +167,10 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
         QueueLayout();
     }
 
-    void ApplySize() {
-        Width = _model.Width;
-        Height = _model.Height;
+    protected override Size MeasureOverride(Size availableSize) {
+        var viewport = Layouts.Viewport(availableSize, PreferredSize);
+        base.MeasureOverride(viewport);
+        return viewport;
     }
 
     void ApplyTheme() {
@@ -193,8 +191,14 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
         }, DispatcherPriority.Loaded);
     }
 
-    Size Viewport => _scroll.Viewport is { Width: > 0, Height: > 0 } size
-        ? size : new Size(Width, Math.Max(1, Height - (_header.IsVisible ? _header.Height : 0)));
+    Size Viewport {
+        get {
+            if (_scroll.Viewport is { Width: > 0, Height: > 0 } viewport)
+                return viewport;
+            var size = IsArrangeValid ? Bounds.Size : PreferredSize;
+            return new Size(size.Width, Math.Max(1, size.Height - (_header.IsVisible ? _header.Height : 0)));
+        }
+    }
 
     void Relayout() {
         _layoutQueued = false;

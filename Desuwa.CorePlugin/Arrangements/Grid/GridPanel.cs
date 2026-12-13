@@ -11,6 +11,7 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
     readonly GridArrangement _layout;
     readonly Dictionary<ElementHost, Slot> _slots = [];
     readonly Dictionary<GridCell, ElementHost> _reserved = [];
+    Size _cellSize;
 
     public Panel Panel => this;
     internal Size Pitch { get; private set; }
@@ -93,6 +94,7 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
             lastRow = Math.Max(lastRow, cell.Row);
             lastColumn = Math.Max(lastColumn, cell.Column);
         }
+        _cellSize = new Size(width, height);
         Pitch = new Size(width + _layout.Spacing, height + _layout.Spacing);
         return new Size(lastColumn * Pitch.Width + width, lastRow * Pitch.Height + height);
     }
@@ -101,7 +103,7 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
         foreach (ElementHost host in Children) {
             var cell = _slots[host].Position;
             var origin = new Point(cell.Column * Pitch.Width, cell.Row * Pitch.Height);
-            host.Arrange(new Rect(origin, host.DesiredSize));
+            host.Arrange(new Rect(origin, _cellSize));
         }
         return finalSize;
     }

@@ -34,9 +34,9 @@ internal sealed class StackArrangementPresenter : StackPanel, IArrangementPresen
     }
 
     public void Attach(ElementHost child) {
-        // Don't stretch a small icon's hit target across the entire container.
-        child.HorizontalAlignment = HorizontalAlignment.Left;
-        child.VerticalAlignment = VerticalAlignment.Top;
+        // StackPanel allocates the desired length and the full cross-axis span.
+        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+        child.VerticalAlignment = VerticalAlignment.Stretch;
     }
 
     public void Detach(ElementHost child) {

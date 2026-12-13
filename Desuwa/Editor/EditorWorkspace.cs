@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
@@ -18,6 +19,45 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
     IPointer? _pointer;
     IGizmoGesture? _gesture;
     InspectorSection? _focus;
+    internal PropertyGizmo? Property { get; private set; }
+
+    internal sealed class PropertyGizmo(EditorWorkspace workspace, InspectorSection owner, object target,
+        GizmoRegistration registration, Func<ElementHost, Control?> resolve) : IDisposable {
+        internal InspectorSection Owner => owner;
+        internal GizmoSlot? Create(EditorLayer layer, ElementHost host) =>
+            resolve(host) is { } visual && (visual == host || host.IsVisualAncestorOf(visual))
+                ? new GizmoSlot(layer, host, target, registration, visual) : null;
+
+        public void Dispose() {
+            if (workspace.Property != this)
+                return;
+            workspace.CancelGesture();
+            workspace.Property = null;
+            workspace.Focus(null);
+            foreach (var layer in workspace._layers)
+                layer.UpdateSelection();
+        }
+    }
+
+    internal IDisposable RequestGizmo(InspectorSection owner, object target, GizmoRegistration registration,
+        Func<ElementHost, Control?> resolve) {
+        CancelGesture();
+        var request = new PropertyGizmo(this, owner, target, registration, resolve);
+        Property = request;
+        try {
+            foreach (var layer in _layers)
+                layer.UpdateSelection();
+            return request;
+        } catch {
+            request.Dispose();
+            throw;
+        }
+    }
+
+    internal void ReleaseGizmo(InspectorSection owner) {
+        if (Property?.Owner == owner)
+            Property.Dispose();
+    }
 
     public event Action? SelectionChanged;
     public int SelectionCount => _selection.Count;
@@ -87,6 +127,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
         try {
             edit();
             if (selectAfter != null) {
+                Property = null;
                 _focus = null;
                 _selection.Clear();
                 _selection.AddRange(selectAfter);
@@ -108,6 +149,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
     }
 
     void PublishSelection() {
+        Property = null;
         _focus = null;
         foreach (var layer in _layers)
             layer.UpdateSelection();
@@ -211,6 +253,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
         _layers.Clear();
         _selection.Clear();
         _active = null;
+        Property = null;
         _focus = null;
     }
 }

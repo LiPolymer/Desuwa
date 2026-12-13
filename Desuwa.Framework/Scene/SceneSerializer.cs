@@ -14,7 +14,7 @@ public sealed class UnsupportedSceneVersionException(int version, SceneDocument?
 }
 
 public sealed class SceneSerializer(PluginRegistry registry) {
-    const int Version = 4;
+    const int Version = 5;
     const int MaxDepth = 256;
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = MaxDepth };
 
@@ -35,6 +35,8 @@ public sealed class SceneSerializer(PluginRegistry registry) {
             throw new JsonException("Invalid scene version.");
         if (version is 2 or 3)
             UpgradeFolders(Object(data["root"]), root: true);
+        if (version < 5)
+            UpgradeLayout(Object(data["root"]), root: true);
         var reader = new Reader(registry);
         if (version <= Version)
             return reader.Read(data);
@@ -47,6 +49,105 @@ public sealed class SceneSerializer(PluginRegistry registry) {
             // Incompatible future schema. Do not fall back to an older backup.
         }
         throw new UnsupportedSceneVersionException(version, preview);
+    }
+
+    // Version 5 moves fixed dimensions to the parent and makes the former clock
+    // chrome editable. Unknown plugin state and inactive layout records survive.
+    static void UpgradeLayout(JsonObject element, bool root = false) {
+        var modifiers = element["modifiers"] as JsonArray ?? throw new JsonException("Expected modifiers.");
+        bool background = false;
+        foreach (var node in modifiers) {
+            var record = Object(node);
+            if (record["type"]?.ToString() != "desuwa.core:background")
+                continue;
+            background = true;
+            var state = State(record);
+            if (state.Remove("color", out var color))
+                state["brush"] = new JsonObject { ["kind"] = "solid", ["color"] = color, ["opacity"] = 1d };
+        }
+        if (element["type"]?.ToString() == "desuwa.core:clock") {
+            if (!background)
+                AddModifier("background", new JsonObject {
+                    ["brush"] = new JsonObject { ["kind"] = "solid", ["color"] = "#A0202020", ["opacity"] = 1d },
+                    ["cornerRadius"] = 12d
+                });
+            AddModifier("padding", new JsonObject { ["left"] = 24d, ["right"] = 24d, ["top"] = 12d, ["bottom"] = 12d });
+        }
+        if (element["children"] is not JsonArray children)
+            return;
+
+        Dictionary<Guid, (int? Width, int? Height)> sizes = [];
+        foreach (var node in children) {
+            var child = Object(node);
+            UpgradeLayout(child);
+            if (child["type"]?.ToString() is not ("desuwa.core:folder-view" or "desuwa.core:container"))
+                continue;
+            var state = State(child);
+            var width = Dimension(state, "width");
+            var height = Dimension(state, "height");
+            if ((width != null || height != null) && child["id"] is JsonValue id && id.TryGetValue<Guid>(out var key))
+                sizes[key] = (width, height);
+        }
+        if (root && element["type"]?.ToString() == "desuwa.core:container") {
+            // Root dimensions were ignored by the desktop viewport.
+            State(element).Remove("width");
+            State(element).Remove("height");
+        }
+        if (sizes.Count == 0)
+            return;
+        bool hasFree = false;
+        UpgradePlacements(Object(element["arrangement"]));
+        if (element["inactiveArrangements"] is JsonArray inactive)
+            foreach (var layout in inactive)
+                UpgradePlacements(Object(layout));
+        if (!hasFree && element["type"]?.ToString() == "desuwa.core:container") {
+            // Retain the former preference for a later switch from Grid/Stack to Free.
+            var free = new JsonObject {
+                ["id"] = Guid.NewGuid(), ["type"] = "desuwa.core:free", ["placements"] = new JsonArray()
+            };
+            UpgradePlacements(free);
+            if (element["inactiveArrangements"] == null)
+                element["inactiveArrangements"] = new JsonArray();
+            if (element["inactiveArrangements"] is JsonArray layouts)
+                layouts.Add(free);
+        }
+
+        void AddModifier(string type, JsonObject state) => modifiers.Add(new JsonObject {
+            ["id"] = Guid.NewGuid(), ["type"] = $"desuwa.core:{type}", ["isEnabled"] = true, ["state"] = state
+        });
+
+        static int? Dimension(JsonObject state, string key) {
+            if (!state.ContainsKey(key))
+                return null;
+            int value = Take<int>(state, key);
+            return value is >= 96 and <= 16384 ? value : throw new JsonException("Invalid legacy dimensions.");
+        }
+
+        void UpgradePlacements(JsonObject layout) {
+            if (layout["type"]?.ToString() != "desuwa.core:free")
+                return;
+            hasFree = true;
+            var placements = layout["placements"] as JsonArray ?? throw new JsonException("Expected placements.");
+            var remaining = new HashSet<Guid>(sizes.Keys);
+            foreach (var node in placements) {
+                var record = Object(node);
+                if (record["childId"] is JsonValue id && id.TryGetValue<Guid>(out var key) && remaining.Remove(key))
+                    Apply(State(record), key);
+            }
+            foreach (var key in remaining) {
+                var state = new JsonObject { ["x"] = 0d, ["y"] = 0d };
+                Apply(state, key);
+                placements.Add(new JsonObject { ["childId"] = key, ["state"] = state });
+            }
+        }
+
+        void Apply(JsonObject state, Guid key) {
+            var (width, height) = sizes[key];
+            if (width.HasValue)
+                state["width"] = (double)width.Value;
+            if (height.HasValue)
+                state["height"] = (double)height.Value;
+        }
     }
 
     // Normalize schema 2's mixed containers to schema 3 records before converting

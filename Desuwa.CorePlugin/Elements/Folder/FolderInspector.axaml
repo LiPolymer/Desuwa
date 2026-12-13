@@ -9,14 +9,6 @@
                        TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             <Button x:Name="Browse" Grid.Column="1" Content="更改文件夹…" />
         </Grid>
-        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
-            <TextBlock Text="宽度 · DIP" />
-            <TextBlock Grid.Column="1" Text="高度 · DIP" />
-            <NumericUpDown Grid.Row="1" Value="{Binding Width, Mode=TwoWay}" Minimum="96" Maximum="16384"
-                           Increment="8" ClipValueToMinMax="True" ParsingNumberStyle="Integer" AutomationProperties.Name="文件夹视图宽度" />
-            <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Height, Mode=TwoWay}" Minimum="96" Maximum="16384"
-                           Increment="8" ClipValueToMinMax="True" ParsingNumberStyle="Integer" AutomationProperties.Name="文件夹视图高度" />
-        </Grid>
         <StackPanel Spacing="4">
             <TextBlock Text="查看方式" />
             <ListBox x:Name="Modes" AutomationProperties.Name="查看方式" SelectionMode="AlwaysSelected"

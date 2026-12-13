@@ -5,12 +5,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Editor;
 
-internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object target, GizmoRegistration registration) : IDisposable {
+internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object target, GizmoRegistration registration,
+    Control? drawingTarget = null) : IDisposable {
     MountedContext? _context;
 
     internal ElementHost Host => host;
@@ -27,10 +29,15 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
             GizmoActivation.Focused => selected && section != null && Matches(section),
             _ => false
         };
-        if (active && _context == null)
-            _context = new MountedContext(layer, host, registration, target);
-        else if (!active)
+        if (!active) {
             Dispose();
+            return;
+        }
+        var visual = drawingTarget ?? (target is Modifier modifier ? host.GetLayer(modifier) : null) ?? host;
+        if (_context?.Target == visual)
+            return;
+        Dispose();
+        _context = new MountedContext(layer, host, visual, registration, target);
     }
 
     internal void UpdateGeometry() => _context?.UpdateGeometry();
@@ -49,15 +56,17 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
         Size _size;
 
         public override ElementHost Host { get; }
+        public override Control Target { get; }
         public override IReadOnlyList<ElementHost> Selection => _layer.SelectedHosts;
         public override CancellationToken Lifetime { get; }
         public override Size OverlaySize => _layer.Overlay.Bounds.Size;
         public override Matrix LocalToOverlay => _local;
         public override Matrix ParentToOverlay => _parent;
 
-        public MountedContext(EditorLayer layer, ElementHost host, GizmoRegistration registration, object target) {
+        public MountedContext(EditorLayer layer, ElementHost host, Control visual, GizmoRegistration registration, object target) {
             _layer = layer;
             Host = host;
+            Target = visual;
             Lifetime = _lifetime.Token;
             UpdateGeometry();
             try {
@@ -74,7 +83,7 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
         }
 
         internal void UpdateGeometry() {
-            var local = _layer.Transform(Host);
+            var local = _layer.Transform(Target);
             if (Host.GetVisualParent() is not { } panel)
                 return;
             var parent = _layer.Transform(panel);

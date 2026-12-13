@@ -1,0 +1,130 @@
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Editing;
+using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Runtime;
+using FluentAvalonia.UI.Controls;
+
+namespace Desuwa.CorePlugin.Modifiers.Appearance;
+
+public sealed partial class AlignmentModifier : Modifier {
+    [ObservableProperty] public partial HorizontalAlignment Horizontal { get; set; } = HorizontalAlignment.Stretch;
+    [ObservableProperty] public partial VerticalAlignment Vertical { get; set; } = VerticalAlignment.Stretch;
+
+    internal static void Register(PluginBuilder builder) {
+        builder.Modifier<AlignmentModifier>("alignment")
+            .Catalog("对齐", "外观", static () => new FASymbolIcon { Symbol = FASymbol.DockLeft, FontSize = 16 })
+            .Runtime<AlignmentRuntime>()
+            .Inspector<AlignmentInspector>("对齐")
+            .Gizmo<AlignmentGizmo>(GizmoActivation.Focused)
+            .State(write: static (model, data) => {
+                data["horizontal"] = model.Horizontal switch {
+                    HorizontalAlignment.Stretch => "stretch",
+                    HorizontalAlignment.Left => "left",
+                    HorizontalAlignment.Center => "center",
+                    HorizontalAlignment.Right => "right",
+                    _ => throw new JsonException("Invalid horizontal alignment.")
+                };
+                data["vertical"] = model.Vertical switch {
+                    VerticalAlignment.Stretch => "stretch",
+                    VerticalAlignment.Top => "top",
+                    VerticalAlignment.Center => "center",
+                    VerticalAlignment.Bottom => "bottom",
+                    _ => throw new JsonException("Invalid vertical alignment.")
+                };
+            }, read: static (model, data) => {
+                var horizontal = CorePlugin.Required<string>(data, "horizontal") switch {
+                    "stretch" => HorizontalAlignment.Stretch,
+                    "left" => HorizontalAlignment.Left,
+                    "center" => HorizontalAlignment.Center,
+                    "right" => HorizontalAlignment.Right,
+                    _ => throw new JsonException("Invalid horizontal alignment.")
+                };
+                var vertical = CorePlugin.Required<string>(data, "vertical") switch {
+                    "stretch" => VerticalAlignment.Stretch,
+                    "top" => VerticalAlignment.Top,
+                    "center" => VerticalAlignment.Center,
+                    "bottom" => VerticalAlignment.Bottom,
+                    _ => throw new JsonException("Invalid vertical alignment.")
+                };
+                model.Horizontal = horizontal;
+                model.Vertical = vertical;
+            });
+    }
+}
+
+internal sealed class AlignmentRuntime : Decorator, IModifierRuntime<AlignmentModifier> {
+    internal HorizontalAlignment Horizontal { get; private set; }
+    internal VerticalAlignment Vertical { get; private set; }
+
+    public Decorator Mount(AlignmentModifier model, ModifierContext context) => this;
+    public void Update(AlignmentModifier model) => Align(model.Horizontal, model.Vertical);
+
+    internal void Align(HorizontalAlignment horizontal, VerticalAlignment vertical) {
+        if (Horizontal == horizontal && Vertical == vertical)
+            return;
+        Horizontal = horizontal;
+        Vertical = vertical;
+        InvalidateArrange();
+    }
+
+    // The wrapper fills its slot. Only the remaining, inner modifier chain is aligned.
+    protected override Size ArrangeOverride(Size finalSize) {
+        if (Child is not { } child)
+            return finalSize;
+        var width = Horizontal == HorizontalAlignment.Stretch ? finalSize.Width : Math.Min(child.DesiredSize.Width, finalSize.Width);
+        var height = Vertical == VerticalAlignment.Stretch ? finalSize.Height : Math.Min(child.DesiredSize.Height, finalSize.Height);
+        var x = Horizontal switch {
+            HorizontalAlignment.Center => (finalSize.Width - width) / 2,
+            HorizontalAlignment.Right => finalSize.Width - width,
+            _ => 0
+        };
+        var y = Vertical switch {
+            VerticalAlignment.Center => (finalSize.Height - height) / 2,
+            VerticalAlignment.Bottom => finalSize.Height - height,
+            _ => 0
+        };
+        child.Arrange(new Rect(x, y, width, height));
+        return finalSize;
+    }
+}
+
+internal sealed class AlignmentInspector : AppearanceInspector<AlignmentModifier> {
+    // Both selectors use Avalonia's alignment enum order.
+    internal static readonly IReadOnlyList<string> HorizontalLabels = ["拉伸", "靠左", "居中", "靠右"];
+    internal static readonly IReadOnlyList<string> VerticalLabels = ["拉伸", "靠上", "居中", "靠下"];
+
+    readonly ComboBox _horizontal = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = HorizontalLabels };
+    readonly ComboBox _vertical = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = VerticalLabels };
+
+    public AlignmentInspector() {
+        _horizontal.SelectionChanged += (_, _) => {
+            if (Editing is { } target && _horizontal.SelectedIndex >= 0)
+                target.Horizontal = (HorizontalAlignment)_horizontal.SelectedIndex;
+        };
+        _vertical.SelectionChanged += (_, _) => {
+            if (Editing is { } target && _vertical.SelectedIndex >= 0)
+                target.Vertical = (VerticalAlignment)_vertical.SelectedIndex;
+        };
+        Content = new UniformGrid {
+            Columns = 2, ColumnSpacing = 10,
+            Children = { Field("水平对齐", _horizontal), Field("垂直对齐", _vertical) }
+        };
+    }
+
+    static StackPanel Field(string label, ComboBox field) {
+        AutomationProperties.SetName(field, label);
+        return new StackPanel { Spacing = 4, Children = { new TextBlock { Text = label }, field } };
+    }
+
+    protected override void ShowValues(AlignmentModifier target) {
+        _horizontal.SelectedIndex = (int)target.Horizontal;
+        _vertical.SelectedIndex = (int)target.Vertical;
+    }
+}

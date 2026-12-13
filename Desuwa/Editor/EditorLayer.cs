@@ -24,6 +24,7 @@ internal sealed class EditorLayer : IDisposable {
     readonly Dictionary<Element, ElementHost> _hosts = [];
     readonly List<Modifier> _modifiers = [];
     readonly List<GizmoSlot> _slots = [];
+    int _registeredCount;
     readonly List<ElementHost> _selected = [];
     ElementHost? _hover;
 
@@ -87,6 +88,7 @@ internal sealed class EditorLayer : IDisposable {
                     Register(host, modifier);
             }
         }
+        _registeredCount = _slots.Count;
         _workspace.PruneSelection(this);
         UpdateSelection();
         _workspace.RefreshInspectors(this);
@@ -105,6 +107,7 @@ internal sealed class EditorLayer : IDisposable {
         foreach (var slot in _slots)
             slot.Dispose();
         _slots.Clear();
+        _registeredCount = 0;
         foreach (var modifier in _modifiers)
             modifier.PropertyChanged -= OnModelChanged;
         _modifiers.Clear();
@@ -130,10 +133,23 @@ internal sealed class EditorLayer : IDisposable {
     }
 
     internal void UpdateSelection() {
+        // Property slots form a short-lived suffix and share normal routing and disposal.
+        for (int i = _slots.Count - 1; i >= _registeredCount; i--) {
+            _slots[i].Dispose();
+            _slots.RemoveAt(i);
+        }
+        if (!_selected.Select(host => host.Context.Element).SequenceEqual(_workspace.Selection)) {
+            // Mount-time contributions (e.g. single-selection handles) depend on the whole group.
+            foreach (var slot in _slots)
+                slot.Dispose();
+        }
         _selected.Clear();
         foreach (var element in _workspace.Selection) {
-            if (_hosts.TryGetValue(element, out var host))
-                _selected.Add(host);
+            if (!_hosts.TryGetValue(element, out var host))
+                continue;
+            _selected.Add(host);
+            if (_workspace.Property?.Create(this, host) is { } slot)
+                _slots.Add(slot);
         }
         RefreshGizmos();
     }
@@ -149,7 +165,8 @@ internal sealed class EditorLayer : IDisposable {
     internal void RefreshGizmos() {
         var section = _workspace.FocusedSection;
         bool hasFocusedGizmo = false;
-        if (section != null) {
+        bool propertyActive = _slots.Count > _registeredCount;
+        if (!propertyActive && section != null) {
             foreach (var slot in _slots) {
                 if (_selected.Contains(slot.Host) && slot.Matches(section)) {
                     hasFocusedGizmo = true;
@@ -157,8 +174,13 @@ internal sealed class EditorLayer : IDisposable {
                 }
             }
         }
-        foreach (var slot in _slots)
-            slot.Refresh(hasFocusedGizmo ? section : null, _selected.Contains(slot.Host), _hover == slot.Host);
+        for (int i = 0; i < _slots.Count; i++) {
+            var slot = _slots[i];
+            if (propertyActive && i < _registeredCount)
+                slot.Dispose();
+            else
+                slot.Refresh(hasFocusedGizmo ? section : null, _selected.Contains(slot.Host), _hover == slot.Host);
+        }
         _outline.InvalidateVisual();
     }
 

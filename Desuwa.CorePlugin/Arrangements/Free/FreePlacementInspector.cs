@@ -11,7 +11,7 @@ using Desuwa.Framework.Editing;
 namespace Desuwa.CorePlugin.Arrangements.Free;
 
 public sealed class FreePlacementInspector : UserControl, IInspector<FreePlacement> {
-    readonly PositionFields _fields = new("X", "Y");
+    readonly PlacementFields _fields = new(multi: false);
 
     public FreePlacementInspector() => Content = _fields;
 
@@ -20,7 +20,7 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
 }
 
 public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadOnlyList<FreePlacement>> {
-    readonly PositionFields _fields = new("ΔX", "ΔY");
+    readonly PlacementFields _fields = new(multi: true);
 
     public FreePlacementMultiInspector() => Content = _fields;
 
@@ -30,30 +30,47 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
     public void Unmount() => _fields.Unmount();
 }
 
-internal sealed class PositionFields : Avalonia.Controls.Grid {
-    readonly TextBox _x = new();
-    readonly TextBox _y = new();
+internal sealed class PlacementFields : Avalonia.Controls.Grid {
+    readonly TextBox _x, _y;
+    readonly TextBox? _width, _height;
     InspectorContext? _context;
     FreePlacement? _first;
     IReadOnlyList<FreePlacement>? _group;
 
-    public PositionFields(string xLabel, string yLabel) {
+    public PlacementFields(bool multi) {
         ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,*,Auto");
-        ColumnSpacing = 8;
-        AddField(_x, xLabel, 0);
-        AddField(_y, yLabel, 2);
+        RowDefinitions = new RowDefinitions(multi ? "Auto" : "Auto,Auto,Auto");
+        ColumnSpacing = RowSpacing = 8;
+        _x = AddField(multi ? "ΔX" : "X", 0, 0);
+        _y = AddField(multi ? "ΔY" : "Y", 0, 2);
         var unit = new TextBlock { Text = "DIP", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         SetColumn(unit, 4);
+        SetRowSpan(unit, multi ? 1 : 2);
         Children.Add(unit);
+        if (!multi) {
+            _width = AddField("宽", 1, 0);
+            _height = AddField("高", 1, 2);
+            _width.PlaceholderText = _height.PlaceholderText = "自动";
+            var hint = new TextBlock { Text = "宽、高可分别留空，恢复自动尺寸。", FontSize = 12, Opacity = 0.75 };
+            SetRow(hint, 2);
+            SetColumnSpan(hint, 5);
+            Children.Add(hint);
+        }
     }
 
-    void AddField(TextBox field, string label, int column) {
+    TextBox AddField(string label, int row, int column) {
         var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+        var field = new TextBox();
+        SetRow(caption, row);
+        SetRow(field, row);
         SetColumn(caption, column);
         SetColumn(field, column + 1);
         AutomationProperties.SetName(field, $"{label}（DIP）");
+        field.KeyDown += OnKeyDown;
+        field.LostFocus += OnLostFocus;
         Children.Add(caption);
         Children.Add(field);
+        return field;
     }
 
     public void Mount(InspectorContext context, FreePlacement first, IReadOnlyList<FreePlacement>? group = null) {
@@ -63,10 +80,6 @@ internal sealed class PositionFields : Avalonia.Controls.Grid {
         if (group is null)
             first.PropertyChanged += OnPositionChanged;
         context.PreviewChanged += Refresh;
-        _x.KeyDown += OnKeyDown;
-        _y.KeyDown += OnKeyDown;
-        _x.LostFocus += OnLostFocus;
-        _y.LostFocus += OnLostFocus;
         Refresh();
     }
 
@@ -75,10 +88,6 @@ internal sealed class PositionFields : Avalonia.Controls.Grid {
             _first.PropertyChanged -= OnPositionChanged;
         if (_context is not null)
             _context.PreviewChanged -= Refresh;
-        _x.KeyDown -= OnKeyDown;
-        _y.KeyDown -= OnKeyDown;
-        _x.LostFocus -= OnLostFocus;
-        _y.LostFocus -= OnLostFocus;
         _first = null;
         _group = null;
         _context = null;
@@ -89,21 +98,38 @@ internal sealed class PositionFields : Avalonia.Controls.Grid {
             RefreshField(_x);
         else if (e.PropertyName == nameof(FreePlacement.Y))
             RefreshField(_y);
+        else if (e.PropertyName == nameof(FreePlacement.Width))
+            RefreshField(_width!);
+        else if (e.PropertyName == nameof(FreePlacement.Height))
+            RefreshField(_height!);
     }
 
     void Refresh() {
-        var context = _context!;
-        _x.IsReadOnly = _y.IsReadOnly = context.IsPreviewing;
         RefreshField(_x);
         RefreshField(_y);
+        if (_width != null && _height != null) {
+            RefreshField(_width);
+            RefreshField(_height);
+        }
     }
 
     void RefreshField(TextBox field) {
+        var context = _context!;
+        field.IsReadOnly = context.IsPreviewing;
+        var host = context.SelectedHosts[0];
+        var first = _first!;
+        if (field == _width || field == _height) {
+            double? size = field == _width ? first.Width : first.Height;
+            if (context.IsPreviewing) {
+                var preview = field == _width ? host.Width : host.Height;
+                size = double.IsNaN(preview) ? null : preview;
+            }
+            field.Text = size?.ToString(context.IsPreviewing ? "0.##" : null, CultureInfo.CurrentCulture);
+            return;
+        }
         var horizontal = field == _x;
-        var host = _context!.SelectedHosts[0];
-        var start = _first!.Position;
-        var position = horizontal ? start.X : start.Y;
-        if (_context!.IsPreviewing) {
+        var position = horizontal ? first.X : first.Y;
+        if (context.IsPreviewing) {
             // Every member receives the same translation, so one host gives the group's offset.
             var preview = horizontal ? Canvas.GetLeft(host) : Canvas.GetTop(host);
             field.Text = (_group is null ? preview : preview - position).ToString("0.##", CultureInfo.CurrentCulture);
@@ -113,7 +139,7 @@ internal sealed class PositionFields : Avalonia.Controls.Grid {
     }
 
     void OnKeyDown(object? sender, KeyEventArgs e) {
-        if (sender is not TextBox field || e.Key is not (Key.Enter or Key.Escape))
+        if (_context == null || sender is not TextBox field || e.Key is not (Key.Enter or Key.Escape))
             return;
         e.Handled = true;
         if (e.Key == Key.Enter)
@@ -126,10 +152,20 @@ internal sealed class PositionFields : Avalonia.Controls.Grid {
     void OnLostFocus(object? sender, RoutedEventArgs e) => Commit((TextBox)sender!);
 
     void Commit(TextBox field) {
-        if (_context!.IsPreviewing || _context.Lifetime.IsCancellationRequested)
+        if (_context == null || _context.IsPreviewing || _context.Lifetime.IsCancellationRequested)
             return;
-        if (double.TryParse(field.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var value) && double.IsFinite(value))
+        var valid = double.TryParse(field.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var value);
+        if (field == _width || field == _height) {
+            bool auto = string.IsNullOrWhiteSpace(field.Text);
+            if (auto || valid && value is >= FreePlacement.MinDimension and <= FreePlacement.MaxDimension) {
+                if (field == _width)
+                    _first!.Width = auto ? null : value;
+                else
+                    _first!.Height = auto ? null : value;
+            }
+        } else if (valid && double.IsFinite(value)) {
             Move(field == _x, value);
+        }
         // Revert invalid input, show the constrained value, or consume a one-shot offset.
         RefreshField(field);
     }

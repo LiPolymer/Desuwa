@@ -7,8 +7,12 @@ using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Elements.Clock;
 using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.CorePlugin.Elements.Folder;
+using Desuwa.CorePlugin.Elements.Image;
+using Desuwa.CorePlugin.Elements.Note;
+using Desuwa.CorePlugin.Elements.Shortcut;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Hover;
+using Desuwa.CorePlugin.Modifiers.Typography;
 using Desuwa.Framework.Plugins;
 using FluentAvalonia.UI.Controls;
 
@@ -19,20 +23,11 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
 
     public void Register(PluginBuilder builder) {
         AppearanceModifiers.Register(builder);
+        TypographyModifier.Register(builder);
         HoverModifiers.Register(builder);
         builder.Element<ContainerElement>("container")
             .Catalog("容器", "布局", static () => new FASymbolIcon { Symbol = FASymbol.DockLeft, FontSize = 16 })
-            .View(ContainerView.Create)
-            .State(write: static (container, data) => {
-                data["width"] = Dimension(container.Width);
-                data["height"] = Dimension(container.Height);
-            }, read: static (container, data) => {
-                if (data.ContainsKey("width"))
-                    container.Width = Dimension(Required<int>(data, "width"));
-                if (data.ContainsKey("height"))
-                    container.Height = Dimension(Required<int>(data, "height"));
-            })
-            .Inspector<ContainerInspector>("容器尺寸");
+            .View(ContainerView.Create);
         builder.Arrangement<FreeArrangement>("free")
             .Catalog("自由布局")
             .Presenter(static layout => new FreeArrangementPresenter(layout))
@@ -47,14 +42,18 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 ValidatePosition(placement.X, placement.Y);
                 data["x"] = placement.X;
                 data["y"] = placement.Y;
+                WriteDimension(data, "width", placement.Width);
+                WriteDimension(data, "height", placement.Height);
             }, read: static (placement, data) => {
                 var x = Required<double>(data, "x");
                 var y = Required<double>(data, "y");
                 ValidatePosition(x, y);
                 placement.X = x;
                 placement.Y = y;
+                placement.Width = ReadDimension(data, "width");
+                placement.Height = ReadDimension(data, "height");
             })
-            .Inspector<FreePlacementInspector>("位置 · 自由布局")
+            .Inspector<FreePlacementInspector>("位置与尺寸 · 自由布局")
             .MultiInspector<FreePlacementMultiInspector>("整体偏移");
         Layouts.Register(builder);
         builder.Service(static () => new FileIcons());
@@ -85,6 +84,27 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 clock.TimeZoneId = timeZoneId;
             })
             .Inspector<ClockInspector>("时钟设置");
+        builder.Element<NoteElement>("note")
+            .Catalog("便签", "文本", static () => new FASymbolIcon { Symbol = FASymbol.Memo, FontSize = 16 },
+                creator: static _ => ValueTask.FromResult<NoteElement?>(NoteElement.CreateDefault()))
+            .View<NoteView>()
+            .State(NoteState.Write, NoteState.Read)
+            .Inspector<NoteInspector>("便签设置");
+        builder.Element<ImageElement>("image")
+            .Catalog("图片", "媒体", static () => new FASymbolIcon { Symbol = FASymbol.Image, FontSize = 16 },
+                creator: static async context => {
+                    var path = await ImageInspector.PickImage(context.Owner);
+                    return path is null || context.CancellationToken.IsCancellationRequested
+                        ? null : new ImageElement { Path = path };
+                })
+            .View<ImageView>()
+            .State(ImageState.Write, ImageState.Read)
+            .Inspector<ImageInspector>("图片设置");
+        builder.Element<ShortcutElement>("shortcut")
+            .Catalog("快捷方式", "文件", static () => new FASymbolIcon { Symbol = FASymbol.Link, FontSize = 16 })
+            .View<ShortcutView>()
+            .State(ShortcutState.Write, ShortcutState.Read)
+            .Inspector<ShortcutInspector>("快捷方式设置");
     }
 
     internal static T Required<T>(JsonObject data, string key) =>
@@ -92,8 +112,18 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             ? result
             : throw new JsonException($"Missing or invalid '{key}'.");
 
-    internal static int Dimension(int value) => value is >= 96 and <= 16384
-        ? value : throw new JsonException("Dimensions must be between 96 and 16384 DIP.");
+    static void WriteDimension(JsonObject data, string key, double? dimension) {
+        if (dimension is { } value)
+            data[key] = Dimension(value);
+        else
+            data.Remove(key);
+    }
+
+    static double? ReadDimension(JsonObject data, string key) =>
+        data[key] == null ? null : Dimension(Required<double>(data, key));
+
+    static double Dimension(double value) => value is >= FreePlacement.MinDimension and <= FreePlacement.MaxDimension
+        ? value : throw new JsonException("Free placement dimensions must be between 1 and 16384 DIP.");
 
     static void ValidatePosition(double x, double y) {
         if (!double.IsFinite(x) || !double.IsFinite(y))

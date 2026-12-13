@@ -11,8 +11,6 @@ public enum FolderSort { Manual, Name, Modified, Type, Size }
 
 public sealed partial class FolderViewElement : Element {
     [ObservableProperty] public partial string Path { get; set; } = string.Empty;
-    [ObservableProperty] public partial int Width { get; set; } = 640;
-    [ObservableProperty] public partial int Height { get; set; } = 400;
     [ObservableProperty] public partial FolderViewMode Mode { get; set; } = FolderViewMode.Desktop;
     [ObservableProperty] public partial int IconSize { get; set; } = 48;
     [ObservableProperty] public partial bool AutoArrange { get; set; }

@@ -11,7 +11,11 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
 
     public void Mount(FreeArrangement target, GizmoContext context) {
         _context = context;
-        context.BeginGesture = pointer => new Drag(target, context, pointer.Position);
+        if (context.Selection.Count == 1)
+            context.Visual = new ResizeHandles(context);
+        context.BeginGesture = pointer =>
+            (context.Visual as ResizeHandles)?.BeginResize(target, pointer.Position)
+            ?? new Drag(target, context, pointer.Position);
         context.KeyPressed = (key, modifiers) => {
             if ((modifiers & ~KeyModifiers.Shift) != 0)
                 return false;
@@ -43,6 +47,10 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
 
     public void Unmount() {
         if (_context is not null) {
+            if (_context.Visual is ResizeHandles handles) {
+                handles.Dispose();
+                _context.Visual = null;
+            }
             _context.BeginGesture = null;
             _context.KeyPressed = null;
             _context = null;
@@ -50,7 +58,7 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
     }
 
     sealed class Drag : IGizmoGesture {
-        readonly record struct Item(ElementHost Host, FreePlacement Placement, Point Start);
+        readonly record struct Item(ElementHost Host, FreePlacement Placement, FreeSlot Start);
         readonly Item[] _items;
         readonly Point _origin;
         readonly MovementLimits _limits;
@@ -65,7 +73,7 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
                 var host = context.Selection[i];
                 var placement = arrangement.GetPlacement(host.Context.Element);
                 _limits.Include(host, placement);
-                _items[i] = new Item(host, placement, placement.Position);
+                _items[i] = new Item(host, placement, placement.Slot);
             }
         }
 
@@ -73,21 +81,21 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             // Keep the preview local. Other displays and saves see the last committed values.
             var delta = _limits.Constrain(pointer.Position - _origin);
             foreach (var item in _items) {
-                Canvas.SetLeft(item.Host, item.Start.X + delta.X);
-                Canvas.SetTop(item.Host, item.Start.Y + delta.Y);
+                Canvas.SetLeft(item.Host, item.Start.Position.X + delta.X);
+                Canvas.SetTop(item.Host, item.Start.Position.Y + delta.Y);
             }
         }
 
         public void Complete(GizmoPointer pointer) {
             foreach (var item in _items) {
-                if (item.Placement.Position != item.Start) {
+                if (item.Placement.Slot != item.Start) {
                     Cancel();
                     return;
                 }
             }
             var delta = _limits.Constrain(pointer.Position - _origin);
             foreach (var item in _items)
-                item.Placement.Position = item.Start + delta;
+                item.Placement.Position = item.Start.Position + delta;
             RestorePreview();
         }
 

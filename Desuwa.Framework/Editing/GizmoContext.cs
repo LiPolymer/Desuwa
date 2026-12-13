@@ -12,7 +12,8 @@ public abstract class GizmoContext {
     public abstract CancellationToken Lifetime { get; }
 
     // Coordinates are DIPs on this display's overlay. Parent is the actual layout panel.
-    public Size TargetSize => Host.Bounds.Size;
+    public abstract Control Target { get; }
+    public Size TargetSize => Target.Bounds.Size;
     public abstract Size OverlaySize { get; }
     public abstract Matrix LocalToOverlay { get; }
     public abstract Matrix ParentToOverlay { get; }

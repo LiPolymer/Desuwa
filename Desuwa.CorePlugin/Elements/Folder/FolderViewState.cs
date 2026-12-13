@@ -9,8 +9,6 @@ namespace Desuwa.CorePlugin.Elements.Folder;
 internal static class FolderViewState {
     internal static void Write(FolderViewElement model, JsonObject data) {
         data["path"] = FolderPath(model.Path);
-        data["width"] = Dimension(model.Width);
-        data["height"] = Dimension(model.Height);
         data["mode"] = EnumName(model.Mode);
         data["iconSize"] = IconSize(model.IconSize);
         data["autoArrange"] = model.AutoArrange;
@@ -39,8 +37,6 @@ internal static class FolderViewState {
 
     internal static void Read(FolderViewElement model, JsonObject data) {
         model.Path = FolderPath(Required<string>(data, "path"));
-        model.Width = Dimension(Optional(data, "width", model.Width));
-        model.Height = Dimension(Optional(data, "height", model.Height));
         model.Mode = Choice(data, "mode", model.Mode);
         model.IconSize = IconSize(Optional(data, "iconSize", model.IconSize));
         model.AutoArrange = Optional(data, "autoArrange", model.AutoArrange);

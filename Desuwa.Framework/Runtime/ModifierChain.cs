@@ -10,6 +10,7 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
     ModifierCollection Models => host.Context.Element.Modifiers;
 
     internal object? GetRuntime(Modifier model) => _mounts.GetValueOrDefault(model)?.Runtime;
+    internal Control? GetLayer(Modifier model) => _mounts.GetValueOrDefault(model)?.Context.Layer;
 
     internal void Start() {
         Models.CollectionChanged += OnCollectionChanged;

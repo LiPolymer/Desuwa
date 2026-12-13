@@ -1,5 +1,6 @@
 using System.Text.Json;
-using Avalonia.Media;
+using Desuwa.CorePlugin.Paint;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 using FluentAvalonia.UI.Controls;
 
@@ -12,6 +13,7 @@ internal static class AppearanceModifiers {
         builder.Modifier<PaddingModifier>("padding")
             .Catalog("内边距", "外观", static () => Icon(FASymbol.FullScreenMinimize))
             .Runtime<PaddingRuntime>()
+            .Gizmo<PaddingGizmo>(GizmoActivation.Focused)
             .Inspector<PaddingInspector>("内边距")
             .State(write: static (model, data) => {
                 data["left"] = Validate(model.Left, "left");
@@ -28,20 +30,23 @@ internal static class AppearanceModifiers {
                 model.Right = right;
                 model.Bottom = bottom;
             });
+        AlignmentModifier.Register(builder);
+        SizeModifier.Register(builder);
+        BorderModifier.Register(builder);
+        ClipModifier.Register(builder);
+        ShadowModifier.Register(builder);
         builder.Modifier<BackgroundModifier>("background")
             .Catalog("背景", "外观", static () => Icon(FASymbol.ColorBackground))
             .Runtime<BackgroundRuntime>()
             .Inspector<BackgroundInspector>("背景")
             .State(write: static (model, data) => {
-                data["color"] = $"#{model.Color.ToUInt32():X8}";
+                data["brush"] = BrushState.Write(model.Brush);
                 data["cornerRadius"] = Validate(model.CornerRadius, "cornerRadius");
             }, read: static (model, data) => {
-                var hex = CorePlugin.Required<string>(data, "color");
-                if (hex.Length != 9 || hex[0] != '#' || !Color.TryParse(hex, out var color))
-                    throw new JsonException("Expected a background color in #AARRGGBB format.");
-                var radius = Validate(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius");
-                model.Color = color;
-                model.CornerRadius = radius;
+                if (!data.TryGetPropertyValue("brush", out var brush))
+                    throw new JsonException("Missing background brush.");
+                model.Brush = BrushState.Read(brush);
+                model.CornerRadius = Validate(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius");
             });
         builder.Modifier<OpacityModifier>("opacity")
             .Catalog("不透明度", "外观", static () => Icon(FASymbol.View))
