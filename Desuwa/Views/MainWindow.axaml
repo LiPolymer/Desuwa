@@ -14,6 +14,9 @@
         <DataTemplate DataType="vm:HomeViewModel">
             <views:HomePage />
         </DataTemplate>
+        <DataTemplate DataType="vm:GalleryViewModel">
+            <views:GalleryPage />
+        </DataTemplate>
         <DataTemplate DataType="vm:SettingsViewModel">
             <views:SettingsPage />
         </DataTemplate>
@@ -44,6 +47,7 @@
                              SelectionChanged="OnSelectionChanged" Content="{Binding CurrentPage}">
             <ui:FANavigationView.MenuItems>
                 <ui:FANavigationViewItem x:Name="HomeItem" Content="主页" IconSource="Home" />
+                <ui:FANavigationViewItem x:Name="GalleryItem" Content="壁纸库" IconSource="Pictures" />
             </ui:FANavigationView.MenuItems>
             <ui:FANavigationView.FooterMenuItems>
                 <ui:FANavigationViewItem x:Name="SettingsItem" Content="设置" IconSource="Settings" />

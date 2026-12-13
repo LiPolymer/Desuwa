@@ -26,8 +26,22 @@
                                   IsChecked="{Binding UseMica, Mode=TwoWay}" />
                 </ui:FASettingsExpander.Footer>
             </ui:FASettingsExpander>
-            <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
-                       Margin="2,4,0,0" Text="外观设置仅在本次运行期间生效。" />
+
+            <TextBlock Classes="section" Text="启动与行为" />
+            <ui:FASettingsExpander Header="开机自动启动" IconSource="GoToStart" IsVisible="{Binding SupportsStartup}"
+                                   Description="登录 Windows 时静默启动并驻留系统托盘。">
+                <ui:FASettingsExpander.Footer>
+                    <ToggleSwitch AutomationProperties.Name="开机自动启动" OnContent="开" OffContent="关"
+                                  IsChecked="{Binding LaunchAtStartup, Mode=TwoWay}" />
+                </ui:FASettingsExpander.Footer>
+            </ui:FASettingsExpander>
+            <ui:FASettingsExpander Header="启动时自动启用壁纸" IconSource="Pictures"
+                                   Description="启动 Desuwa 后自动应用上次使用的壁纸与桌面模式。">
+                <ui:FASettingsExpander.Footer>
+                    <ToggleSwitch AutomationProperties.Name="启动时自动启用壁纸" OnContent="开" OffContent="关"
+                                  IsChecked="{Binding AutoEnableWallpaper, Mode=TwoWay}" />
+                </ui:FASettingsExpander.Footer>
+            </ui:FASettingsExpander>
 
             <TextBlock Classes="section" Text="壁纸性能" />
             <ui:FASettingsExpander Header="遮挡自动暂停" IconSource="Pause"

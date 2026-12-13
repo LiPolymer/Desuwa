@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Coup;
 using Desuwa.Coup.Avalonia;
 using Desuwa.Editor;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 using Desuwa.Models;
@@ -19,18 +20,22 @@ public sealed record DisplayInfo(int Number, int Width, int Height, double Scale
 
 public sealed partial class DesktopService : ObservableObject, IDisposable {
     readonly Window _main;
+    readonly PluginRegistry _registry;
+    readonly SceneLibrary _library;
+    readonly AppSettings _settings;
     readonly Dictionary<nint, DesktopWindow> _windows = [];
     readonly HashSet<nint> _pausedMonitors = [];
     EditorSession? _editor;
     readonly Screens _screens;
-    readonly SceneSession _session;
+    SceneSession _session;
     readonly List<DisplayIdentifierWindow> _identifiers = [];
     AvaloniaDesktopHost? _host;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
     readonly DispatcherTimer _pauseTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    WallpaperPausePolicy _pausePolicy = WallpaperPausePolicy.Fullscreen;
-    int _targetFps = 60;
+    WallpaperPausePolicy _pausePolicy;
+    int _targetFps;
 
+    [ObservableProperty] public partial ScenePersistence Storage { get; private set; }
     [ObservableProperty] public partial IReadOnlyList<DisplayInfo> Displays { get; private set; } = [];
     [ObservableProperty] public partial bool IsEnabled { get; private set; }
     [ObservableProperty] public partial bool CanEdit { get; private set; }
@@ -38,7 +43,8 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     [ObservableProperty] public partial string Status { get; private set; } = "未启用";
     [ObservableProperty] public partial string? Notice { get; private set; }
 
-    public ScenePersistence Storage { get; }
+    public string ActiveSceneId => _library.ActiveSceneId;
+    public event Action? ActiveSceneChanged;
 
     public WallpaperPausePolicy PausePolicy {
         get => _pausePolicy;
@@ -64,15 +70,72 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         }
     }
 
-    internal DesktopService(Window main, SceneSession session, ScenePersistence storage) {
-        Storage = storage;
+    internal DesktopService(Window main, PluginRegistry registry, SceneLibrary library, AppSettings settings) {
         _main = main;
+        _registry = registry;
+        _library = library;
+        _settings = settings;
+        _pausePolicy = settings.PausePolicy;
+        _targetFps = settings.TargetFps;
         _screens = main.Screens;
-        _session = session;
+
+        Storage = new ScenePersistence(_library.GetScenePath(_library.ActiveSceneId), _registry,
+            () => _library.CreateTemplateDocument(SceneTemplate.Blank));
+        _session = new SceneSession(Storage.Document, _registry);
+
         _screens.Changed += OnScreensChanged;
         _timer.Tick += (_, _) => CloseIdentifiers();
         _pauseTimer.Tick += (_, _) => EvaluatePauseState();
         RefreshDisplays();
+    }
+
+    internal bool SwitchScene(string sceneId) {
+        if (_library.ActiveSceneId == sceneId)
+            return true;
+
+        FinishEditing();
+        if (!Storage.Flush()) {
+            Notice = "当前场景尚未保存，请先解决保存问题后再切换壁纸。";
+            return false;
+        }
+
+        var previousStorage = Storage;
+        var previousSession = _session;
+        var nextStorage = new ScenePersistence(_library.GetScenePath(sceneId), _registry,
+            () => _library.CreateTemplateDocument(SceneTemplate.Blank));
+        var nextSession = new SceneSession(nextStorage.Document, _registry);
+
+        foreach (var window in _windows.Values) {
+            string? displayName = null;
+            if (window.Content is SceneSurface oldSurface) {
+                displayName = oldSurface.DisplayName;
+                oldSurface.PointerPreviewRequirementChanged -= UpdatePointerObserver;
+                window.Content = null;
+                oldSurface.Dispose();
+            }
+            var newSurface = nextSession.CreateSurface(displayName);
+            newSurface.TargetFps = _targetFps;
+            newSurface.PointerPreviewRequirementChanged += UpdatePointerObserver;
+            window.Content = newSurface;
+        }
+
+        _session = nextSession;
+        Storage = nextStorage;
+        _library.SetActive(sceneId);
+        _settings.ActiveSceneId = sceneId;
+        _settings.Save();
+
+        previousSession.Dispose();
+        previousStorage.Dispose();
+
+        if (_host is { IsRecovering: false } host && host.CurrentMode != CoupMode.Detached) {
+            CanEdit = !Storage.IsReadOnly && host.Monitors.Count != 0 && _windows.Count == host.Monitors.Count;
+            UpdatePointerObserver();
+            UpdatePauseEvaluation();
+            UpdateStatusText();
+        }
+        ActiveSceneChanged?.Invoke();
+        return true;
     }
 
     public void Enable(DesktopMode mode) {
@@ -143,7 +206,8 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 FinishEditing();
         };
         window.Closed += (_, _) => {
-            surface.PointerPreviewRequirementChanged -= UpdatePointerObserver;
+            if (window.Content is SceneSurface currentSurface)
+                currentSurface.PointerPreviewRequirementChanged -= UpdatePointerObserver;
             _windows.Remove(monitor.MonitorId);
             _pausedMonitors.Remove(monitor.MonitorId);
             CanEdit = false;
@@ -181,6 +245,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         UpdatePointerObserver();
         UpdatePauseEvaluation();
         Storage.Save();
+        _library.Touch(_library.ActiveSceneId);
     }
 
     void FinishEditing() {
@@ -338,5 +403,8 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         _screens.Changed -= OnScreensChanged;
         CloseIdentifiers();
         Disable();
+        Storage.Flush();
+        Storage.Dispose();
+        _session.Dispose();
     }
 }

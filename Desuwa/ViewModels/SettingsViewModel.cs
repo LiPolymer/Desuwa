@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -14,6 +15,8 @@ public sealed record FpsOption(string Name, int Fps);
 
 public sealed partial class SettingsViewModel : ViewModelBase {
     readonly DesktopService _desktop;
+    readonly AppSettings _settings;
+    readonly bool _initializing;
 
     public IReadOnlyList<ThemeOption> Themes { get; } = [
         new("跟随系统", null), new("浅色", ThemeVariant.Light), new("深色", ThemeVariant.Dark)
@@ -31,6 +34,7 @@ public sealed partial class SettingsViewModel : ViewModelBase {
     ];
 
     public bool SupportsMica { get; } = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+    public bool SupportsStartup { get; } = OperatingSystem.IsWindows();
     public string Version { get; } = typeof(App).Assembly.GetName().Version!.ToString(3);
     public IRelayCommand ExitCommand { get; }
 
@@ -38,23 +42,73 @@ public sealed partial class SettingsViewModel : ViewModelBase {
     [ObservableProperty] public partial bool UseMica { get; set; }
     [ObservableProperty] public partial PausePolicyOption PausePolicy { get; set; }
     [ObservableProperty] public partial FpsOption TargetFps { get; set; }
+    [ObservableProperty] public partial bool LaunchAtStartup { get; set; }
+    [ObservableProperty] public partial bool AutoEnableWallpaper { get; set; }
 
-    internal SettingsViewModel(DesktopService desktop, Action exit) {
+    internal SettingsViewModel(DesktopService desktop, AppSettings settings, Action exit) {
         _desktop = desktop;
-        Theme = Themes[0];
-        UseMica = SupportsMica;
-        PausePolicy = PausePolicies[1];
-        TargetFps = FpsOptions[1];
+        _settings = settings;
+        _initializing = true;
+        Theme = Themes[Math.Clamp(settings.ThemeIndex, 0, Themes.Count - 1)];
+        UseMica = SupportsMica && settings.UseMica;
+        PausePolicy = PausePolicies.FirstOrDefault(p => p.Policy == settings.PausePolicy) ?? PausePolicies[1];
+        TargetFps = FpsOptions.FirstOrDefault(f => f.Fps == settings.TargetFps) ?? FpsOptions[1];
+        AutoEnableWallpaper = settings.AutoEnableWallpaper;
+        LaunchAtStartup = AppSettings.GetLaunchAtStartup();
         ExitCommand = new RelayCommand(exit);
+        _initializing = false;
+    }
+
+    partial void OnThemeChanged(ThemeOption value) {
+        if (_initializing || value is null)
+            return;
+        for (int i = 0; i < Themes.Count; i++) {
+            if (Themes[i] == value) {
+                _settings.ThemeIndex = i;
+                _settings.Save();
+                break;
+            }
+        }
+    }
+
+    partial void OnUseMicaChanged(bool value) {
+        if (_initializing)
+            return;
+        _settings.UseMica = value;
+        _settings.Save();
     }
 
     partial void OnPausePolicyChanged(PausePolicyOption value) {
-        if (value is not null)
-            _desktop.PausePolicy = value.Policy;
+        if (value is null)
+            return;
+        _desktop.PausePolicy = value.Policy;
+        if (!_initializing) {
+            _settings.PausePolicy = value.Policy;
+            _settings.Save();
+        }
     }
 
     partial void OnTargetFpsChanged(FpsOption value) {
-        if (value is not null)
-            _desktop.TargetFps = value.Fps;
+        if (value is null)
+            return;
+        _desktop.TargetFps = value.Fps;
+        if (!_initializing) {
+            _settings.TargetFps = value.Fps;
+            _settings.Save();
+        }
+    }
+
+    partial void OnAutoEnableWallpaperChanged(bool value) {
+        if (_initializing)
+            return;
+        _settings.AutoEnableWallpaper = value;
+        _settings.Save();
+    }
+
+    partial void OnLaunchAtStartupChanged(bool value) {
+        if (_initializing)
+            return;
+        if (!AppSettings.SetLaunchAtStartup(value))
+            LaunchAtStartup = AppSettings.GetLaunchAtStartup();
     }
 }

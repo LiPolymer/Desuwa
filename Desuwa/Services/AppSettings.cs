@@ -1,0 +1,111 @@
+using System;
+using System.IO;
+using System.Runtime.Versioning;
+using System.Text.Json;
+using Desuwa.Models;
+using Microsoft.Win32;
+
+namespace Desuwa.Services;
+
+public sealed class AppSettings {
+    const string RunRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string RunValueName = "Desuwa";
+
+    static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    public int ThemeIndex { get; set; }
+    public bool UseMica { get; set; } = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+    public DesktopMode DesktopMode { get; set; } = DesktopMode.Wallpaper;
+    public WallpaperPausePolicy PausePolicy { get; set; } = WallpaperPausePolicy.Fullscreen;
+    public int TargetFps { get; set; } = 60;
+    public bool AutoEnableWallpaper { get; set; }
+    public string? ActiveSceneId { get; set; }
+
+    public static string DefaultDirectory => Path.Combine(
+        Environment.GetEnvironmentVariable("LOCALAPPDATA")
+        ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Desuwa");
+
+    public static string DefaultPath => Path.Combine(DefaultDirectory, "settings.json");
+
+    public static AppSettings Load(string? path = null) {
+        var target = Path.GetFullPath(path ?? DefaultPath);
+        try {
+            if (File.Exists(target)) {
+                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllBytes(target), JsonOptions);
+                if (loaded is not null) {
+                    loaded.Normalize();
+                    return loaded;
+                }
+            }
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
+            // Fall back to defaults if settings file is unreadable or corrupt.
+        }
+        return new AppSettings();
+    }
+
+    public void Save(string? path = null) {
+        Normalize();
+        var target = Path.GetFullPath(path ?? DefaultPath);
+        try {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var temp = $"{target}.{Guid.NewGuid():N}.tmp";
+            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, JsonOptions));
+            File.Move(temp, target, overwrite: true);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
+            // Best-effort settings save.
+        }
+    }
+
+    void Normalize() {
+        ThemeIndex = Math.Clamp(ThemeIndex, 0, 2);
+        if (!Enum.IsDefined(DesktopMode))
+            DesktopMode = DesktopMode.Wallpaper;
+        if (!Enum.IsDefined(PausePolicy))
+            PausePolicy = WallpaperPausePolicy.Fullscreen;
+        TargetFps = TargetFps == 30 ? 30 : 60;
+    }
+
+    public static bool GetLaunchAtStartup() {
+        if (!OperatingSystem.IsWindows())
+            return false;
+        return ReadStartupRegistry();
+    }
+
+    public static bool SetLaunchAtStartup(bool enabled) {
+        if (!OperatingSystem.IsWindows())
+            return false;
+        return WriteStartupRegistry(enabled);
+    }
+
+    [SupportedOSPlatform("windows")]
+    static bool ReadStartupRegistry() {
+        try {
+            using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: false);
+            return key?.GetValue(RunValueName) is string value && !string.IsNullOrWhiteSpace(value);
+        } catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) {
+            return false;
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    static bool WriteStartupRegistry(bool enabled) {
+        try {
+            using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true)
+                ?? Registry.CurrentUser.CreateSubKey(RunRegistryPath, writable: true);
+            if (key is null)
+                return false;
+            if (enabled) {
+                var exe = Environment.ProcessPath;
+                if (string.IsNullOrWhiteSpace(exe))
+                    return false;
+                key.SetValue(RunValueName, $"\"{exe}\" --silent", RegistryValueKind.String);
+            } else {
+                key.DeleteValue(RunValueName, throwOnMissingValue: false);
+            }
+            return true;
+        } catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) {
+            return false;
+        }
+    }
+}

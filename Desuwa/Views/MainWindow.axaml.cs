@@ -27,7 +27,10 @@ public partial class MainWindow : FAAppWindow {
     }
 
     void OnSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
-        if (DataContext is MainViewModel model)
-            model.CurrentPage = e.SelectedItem == SettingsItem ? model.Settings : model.Home;
+        if (DataContext is MainViewModel model) {
+            model.CurrentPage = e.SelectedItem == SettingsItem ? model.Settings
+                : e.SelectedItem == GalleryItem ? model.Gallery
+                : model.Home;
+        }
     }
 }
