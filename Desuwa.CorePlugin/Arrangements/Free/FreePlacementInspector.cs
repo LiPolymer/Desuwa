@@ -59,11 +59,9 @@ internal sealed class PlacementFields : StackPanel {
     readonly AutoDimensionField? _widthField, _heightField;
     readonly CheckBox? _autoAlignCheck;
     readonly SegmentedChoice? _hChoice, _vChoice;
-    readonly Avalonia.Controls.Grid? _marginGrid;
-    readonly FANumberBox? _hBox1, _hBox2, _vBox1, _vBox2;
-    readonly TextBlock? _hint;
+    readonly FANumberBox? _hDistance, _vDistance;
 
-    double _shownH1 = double.NaN, _shownH2 = double.NaN, _shownV1 = double.NaN, _shownV2 = double.NaN;
+    double _shownH = double.NaN, _shownV = double.NaN;
     InspectorContext? _context;
     FreePlacement? _first;
     IReadOnlyList<FreePlacement>? _group;
@@ -103,7 +101,7 @@ internal sealed class PlacementFields : StackPanel {
             Content = "自动调整对齐",
             IsChecked = FreePlacementGizmo.AutoAdjustAlignmentOnDrag
         };
-        ToolTip.SetTip(_autoAlignCheck, "拖动元素后自动吸附到更贴近的边缘或中心锚点");
+        ToolTip.SetTip(_autoAlignCheck, "拖动元素后自动吸附到更贴近的边缘锚点");
         _autoAlignCheck.IsCheckedChanged += (_, _) => {
             if (!_refreshing)
                 FreePlacementGizmo.AutoAdjustAlignmentOnDrag = _autoAlignCheck.IsChecked == true;
@@ -121,47 +119,16 @@ internal sealed class PlacementFields : StackPanel {
                 OnPinChanged(horizontal: false, idx);
         };
 
-        _hBox1 = CreateMarginBox(v => CommitHorizontal1(v));
-        _hBox2 = CreateMarginBox(v => CommitHorizontal2(v));
-        _vBox1 = CreateMarginBox(v => CommitVertical1(v));
-        _vBox2 = CreateMarginBox(v => CommitVertical2(v));
-
-        _marginGrid = new Avalonia.Controls.Grid {
-            ColumnDefinitions = new ColumnDefinitions("*,*"),
-            RowDefinitions = new RowDefinitions("Auto,Auto"),
-            ColumnSpacing = 10,
-            RowSpacing = 8,
-            Children = { _hBox1, _hBox2, _vBox1, _vBox2 }
-        };
-
-        var footer = new Avalonia.Controls.Grid {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 8
-        };
-        _hint = new TextBlock {
-            Text = "边距与偏移单位为 DIP。",
-            FontSize = 12,
-            Opacity = 0.75,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap
-        };
-        var fill = new Button {
-            Content = "铺满父容器",
-            FontSize = 12,
-            Padding = new Thickness(10, 4)
-        };
-        fill.Click += (_, _) => FillCanvas();
-        Avalonia.Controls.Grid.SetColumn(fill, 1);
-        footer.Children.Add(_hint);
-        footer.Children.Add(fill);
+        _hDistance = CreateDistanceBox("水平距离（DIP）", horizontal: true);
+        _vDistance = CreateDistanceBox("垂直距离（DIP）", horizontal: false);
 
         Children.Add(_widthField);
         Children.Add(_heightField);
         Children.Add(_autoAlignCheck);
         Children.Add(LabeledRow("水平对齐", _hChoice));
         Children.Add(LabeledRow("竖直对齐", _vChoice));
-        Children.Add(_marginGrid);
-        Children.Add(footer);
+        Children.Add(LabeledRow("水平距离", _hDistance));
+        Children.Add(LabeledRow("垂直距离", _vDistance));
     }
 
     bool CanEdit => _context != null && !_context.IsPreviewing && !_context.Lifetime.IsCancellationRequested;
@@ -181,7 +148,7 @@ internal sealed class PlacementFields : StackPanel {
         return row;
     }
 
-    FANumberBox CreateMarginBox(Action<double> commit) {
+    FANumberBox CreateDistanceBox(string accessibleName, bool horizontal) {
         var box = new FANumberBox {
             Minimum = -FreePlacement.MaxDimension,
             Maximum = FreePlacement.MaxDimension,
@@ -191,26 +158,20 @@ internal sealed class PlacementFields : StackPanel {
             SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
+        AutomationProperties.SetName(box, accessibleName);
         box.ValueChanged += (_, e) => {
             if (_refreshing || !CanEdit || !double.IsFinite(e.NewValue))
                 return;
-            double shown = GetShownValue(box);
+            double shown = horizontal ? _shownH : _shownV;
             if (!double.IsNaN(shown) && Math.Abs(e.NewValue - shown) < 1e-6)
                 return;
-            SetShownValue(box, e.NewValue);
-            commit(e.NewValue);
+            if (horizontal)
+                _shownH = e.NewValue;
+            else
+                _shownV = e.NewValue;
+            CommitDistance(horizontal, e.NewValue);
         };
         return box;
-    }
-
-    double GetShownValue(FANumberBox box) =>
-        box == _hBox1 ? _shownH1 : box == _hBox2 ? _shownH2 : box == _vBox1 ? _shownV1 : _shownV2;
-
-    void SetShownValue(FANumberBox box, double value) {
-        if (box == _hBox1) _shownH1 = value;
-        else if (box == _hBox2) _shownH2 = value;
-        else if (box == _vBox1) _shownV1 = value;
-        else if (box == _vBox2) _shownV2 = value;
     }
 
     TextBox AddMultiField(Avalonia.Controls.Grid grid, int column, string label) {
@@ -271,10 +232,45 @@ internal sealed class PlacementFields : StackPanel {
         var host = _context!.SelectedHosts.Count > 0 ? _context.SelectedHosts[0] : null;
         var current = first.ResolveRect(containerSize, host?.Bounds.Size ?? default);
 
-        if (horizontal)
-            first.ConvertHorizontalPin(HorizontalPins[index], containerSize.Width, current.X, current.Width);
-        else
-            first.ConvertVerticalPin(VerticalPins[index], containerSize.Height, current.Y, current.Height);
+        if (horizontal) {
+            var next = HorizontalPins[index];
+            switch (next) {
+                case HorizontalPin.Center:
+                    if (first.HorizontalPin == HorizontalPin.Stretch)
+                        first.Width = Math.Clamp(current.Width, FreePlacement.MinDimension, FreePlacement.MaxDimension);
+                    first.HorizontalPin = HorizontalPin.Center;
+                    first.OffsetX = 0;
+                    break;
+                case HorizontalPin.Stretch:
+                    first.HorizontalPin = HorizontalPin.Stretch;
+                    first.Left = 0;
+                    first.Right = 0;
+                    first.Width = null;
+                    break;
+                default:
+                    first.ConvertHorizontalPin(next, containerSize.Width, current.X, current.Width);
+                    break;
+            }
+        } else {
+            var next = VerticalPins[index];
+            switch (next) {
+                case VerticalPin.Center:
+                    if (first.VerticalPin == VerticalPin.Stretch)
+                        first.Height = Math.Clamp(current.Height, FreePlacement.MinDimension, FreePlacement.MaxDimension);
+                    first.VerticalPin = VerticalPin.Center;
+                    first.OffsetY = 0;
+                    break;
+                case VerticalPin.Stretch:
+                    first.VerticalPin = VerticalPin.Stretch;
+                    first.Top = 0;
+                    first.Bottom = 0;
+                    first.Height = null;
+                    break;
+                default:
+                    first.ConvertVerticalPin(next, containerSize.Height, current.Y, current.Height);
+                    break;
+            }
+        }
 
         Refresh();
     }
@@ -319,154 +315,69 @@ internal sealed class PlacementFields : StackPanel {
             _hChoice.SelectedIndex = Array.IndexOf(HorizontalPins, first.HorizontalPin);
             _vChoice.SelectedIndex = Array.IndexOf(VerticalPins, first.VerticalPin);
 
-            UpdateMargins(first, host, readOnly);
-
-            if (_hint != null) {
-                _hint.Text = first.IsFill
-                    ? "已铺满父容器，四边边距决定留白，画布手柄已隐藏防误触。"
-                    : "边距与偏移单位为 DIP；取消勾选自动后可固定宽高。";
-            }
+            UpdateDistances(first, host, readOnly);
         } finally {
             _refreshing = false;
         }
     }
 
-    void UpdateMargins(FreePlacement first, Framework.Runtime.ElementHost? host, bool readOnly) {
-        bool hStretch = first.HorizontalPin == HorizontalPin.Stretch;
-        bool vStretch = first.VerticalPin == VerticalPin.Stretch;
+    void UpdateDistances(FreePlacement first, Framework.Runtime.ElementHost? host, bool readOnly) {
+        bool hEditable = !readOnly && first.HorizontalPin is HorizontalPin.Left or HorizontalPin.Right;
+        bool vEditable = !readOnly && first.VerticalPin is VerticalPin.Top or VerticalPin.Bottom;
+        _hDistance!.IsEnabled = hEditable;
+        _vDistance!.IsEnabled = vEditable;
 
-        _hBox1!.IsEnabled = !readOnly;
-        _hBox2!.IsEnabled = !readOnly;
-        _vBox1!.IsEnabled = !readOnly;
-        _vBox2!.IsEnabled = !readOnly;
-
-        string h1Label = first.HorizontalPin switch {
-            HorizontalPin.Right => "右边距（DIP）",
-            HorizontalPin.Center => "水平偏移（DIP）",
-            _ => "左边距（DIP）"
-        };
-        string v1Label = first.VerticalPin switch {
-            VerticalPin.Bottom => "下边距（DIP）",
-            VerticalPin.Center => "竖直偏移（DIP）",
-            _ => "上边距（DIP）"
-        };
-
-        SetMarginHeader(_hBox1, h1Label);
-        SetMarginHeader(_hBox2, "右边距（DIP）");
-        SetMarginHeader(_vBox1, v1Label);
-        SetMarginHeader(_vBox2, "下边距（DIP）");
-
-        _hBox2.IsVisible = hStretch;
-        _vBox2.IsVisible = vStretch;
-
-        if (!hStretch && !vStretch) {
-            Place(_hBox1, 0, 0);
-            Place(_vBox1, 0, 1);
-        } else if (hStretch && !vStretch) {
-            Place(_hBox1, 0, 0);
-            Place(_hBox2, 0, 1);
-            Place(_vBox1, 1, 0);
-        } else if (!hStretch && vStretch) {
-            Place(_hBox1, 0, 0);
-            Place(_vBox1, 1, 0);
-            Place(_vBox2, 1, 1);
-        } else {
-            Place(_hBox1, 0, 0);
-            Place(_hBox2, 0, 1);
-            Place(_vBox1, 1, 0);
-            Place(_vBox2, 1, 1);
-        }
-
+        double hVal, vVal;
         if (readOnly && host?.Parent is FreeCanvas canvas && canvas.TryGetPreview(host, out var rect)) {
             var size = canvas.Bounds.Size;
-            SetBoxValue(_hBox1, first.HorizontalPin switch {
-                HorizontalPin.Left or HorizontalPin.Stretch => rect.Left,
+            hVal = first.HorizontalPin switch {
                 HorizontalPin.Right => size.Width - rect.Right,
                 HorizontalPin.Center => (rect.Left + rect.Width / 2) - size.Width / 2,
                 _ => rect.Left
-            });
-            SetBoxValue(_hBox2, size.Width - rect.Right);
-            SetBoxValue(_vBox1, first.VerticalPin switch {
-                VerticalPin.Top or VerticalPin.Stretch => rect.Top,
+            };
+            vVal = first.VerticalPin switch {
                 VerticalPin.Bottom => size.Height - rect.Bottom,
                 VerticalPin.Center => (rect.Top + rect.Height / 2) - size.Height / 2,
                 _ => rect.Top
-            });
-            SetBoxValue(_vBox2, size.Height - rect.Bottom);
-            return;
+            };
+        } else {
+            hVal = first.HorizontalPin switch {
+                HorizontalPin.Right => first.Right,
+                HorizontalPin.Center => first.OffsetX,
+                _ => first.Left
+            };
+            vVal = first.VerticalPin switch {
+                VerticalPin.Bottom => first.Bottom,
+                VerticalPin.Center => first.OffsetY,
+                _ => first.Top
+            };
         }
 
-        SetBoxValue(_hBox1, first.HorizontalPin switch {
-            HorizontalPin.Right => first.Right,
-            HorizontalPin.Center => first.OffsetX,
-            _ => first.Left
-        });
-        SetBoxValue(_hBox2, first.Right);
-        SetBoxValue(_vBox1, first.VerticalPin switch {
-            VerticalPin.Bottom => first.Bottom,
-            VerticalPin.Center => first.OffsetY,
-            _ => first.Top
-        });
-        SetBoxValue(_vBox2, first.Bottom);
+        double roundedH = double.IsFinite(hVal) ? Math.Round(hVal, 2) : 0;
+        double roundedV = double.IsFinite(vVal) ? Math.Round(vVal, 2) : 0;
+        _shownH = roundedH;
+        _shownV = roundedV;
+        _hDistance.Value = roundedH;
+        _vDistance.Value = roundedV;
     }
 
-    static void SetMarginHeader(FANumberBox box, string header) {
-        box.Header = header;
-        AutomationProperties.SetName(box, header);
-    }
-
-    static void Place(Control control, int row, int column) {
-        Avalonia.Controls.Grid.SetRow(control, row);
-        Avalonia.Controls.Grid.SetColumn(control, column);
-    }
-
-    void SetBoxValue(FANumberBox box, double modelValue) {
-        double rounded = double.IsFinite(modelValue) ? Math.Round(modelValue, 2) : 0;
-        SetShownValue(box, rounded);
-        box.Value = rounded;
-    }
-
-    void CommitHorizontal1(double value) {
+    void CommitDistance(bool horizontal, double value) {
         if (_first is not { } first)
             return;
-        if (first.HorizontalPin == HorizontalPin.Stretch)
-            first.Left = value;
-        else
-            MoveSingle(horizontal: true, value);
-    }
-
-    void CommitHorizontal2(double value) {
-        if (_first is { HorizontalPin: HorizontalPin.Stretch } first)
-            first.Right = value;
-    }
-
-    void CommitVertical1(double value) {
-        if (_first is not { } first)
+        if (horizontal && first.HorizontalPin is not (HorizontalPin.Left or HorizontalPin.Right))
             return;
-        if (first.VerticalPin == VerticalPin.Stretch)
-            first.Top = value;
-        else
-            MoveSingle(horizontal: false, value);
-    }
+        if (!horizontal && first.VerticalPin is not (VerticalPin.Top or VerticalPin.Bottom))
+            return;
 
-    void CommitVertical2(double value) {
-        if (_first is { VerticalPin: VerticalPin.Stretch } first)
-            first.Bottom = value;
+        MoveSingle(horizontal, value);
+        Refresh();
     }
 
     void MoveSingle(bool horizontal, double value) {
         var first = _first!;
         var current = horizontal
-            ? first.HorizontalPin switch {
-                HorizontalPin.Right => first.Right,
-                HorizontalPin.Center => first.OffsetX,
-                _ => first.Left
-            }
-            : first.VerticalPin switch {
-                VerticalPin.Bottom => first.Bottom,
-                VerticalPin.Center => first.OffsetY,
-                _ => first.Top
-            };
+            ? (first.HorizontalPin == HorizontalPin.Right ? first.Right : first.Left)
+            : (first.VerticalPin == VerticalPin.Bottom ? first.Bottom : first.Top);
 
         double distance = horizontal
             ? (first.HorizontalPin == HorizontalPin.Right ? current - value : value - current)
@@ -486,17 +397,15 @@ internal sealed class PlacementFields : StackPanel {
 
         if ((horizontal && delta.X == distance) || (!horizontal && delta.Y == distance)) {
             if (horizontal) {
-                switch (first.HorizontalPin) {
-                    case HorizontalPin.Left: first.Left = value; break;
-                    case HorizontalPin.Right: first.Right = value; break;
-                    case HorizontalPin.Center: first.OffsetX = value; break;
-                }
+                if (first.HorizontalPin == HorizontalPin.Right)
+                    first.Right = value;
+                else
+                    first.Left = value;
             } else {
-                switch (first.VerticalPin) {
-                    case VerticalPin.Top: first.Top = value; break;
-                    case VerticalPin.Bottom: first.Bottom = value; break;
-                    case VerticalPin.Center: first.OffsetY = value; break;
-                }
+                if (first.VerticalPin == VerticalPin.Bottom)
+                    first.Bottom = value;
+                else
+                    first.Top = value;
             }
         } else {
             first.ApplyDelta(delta);
@@ -549,13 +458,6 @@ internal sealed class PlacementFields : StackPanel {
             if (!placement.IsFill)
                 placement.ApplyDelta(delta);
         }
-    }
-
-    void FillCanvas() {
-        if (!CanEdit || _first is not { } first)
-            return;
-        first.SetFill(0);
-        Refresh();
     }
 
     Size ResolveContainerSize() {

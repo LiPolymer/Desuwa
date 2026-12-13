@@ -136,16 +136,12 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
                 var finalRect = new Rect(item.StartRect.Position + delta, item.StartRect.Size);
                 if (canvasSize.Width > 0 && item.Placement.HorizontalPin != HorizontalPin.Stretch) {
                     double cx = (finalRect.Left + finalRect.Width / 2) / canvasSize.Width;
-                    var nextH = Math.Abs(cx - 0.5) <= 0.12
-                        ? HorizontalPin.Center
-                        : (cx < 0.5 ? HorizontalPin.Left : HorizontalPin.Right);
+                    var nextH = cx < 0.5 ? HorizontalPin.Left : HorizontalPin.Right;
                     item.Placement.ConvertHorizontalPin(nextH, canvasSize.Width, finalRect.X, finalRect.Width);
                 }
                 if (canvasSize.Height > 0 && item.Placement.VerticalPin != VerticalPin.Stretch) {
                     double cy = (finalRect.Top + finalRect.Height / 2) / canvasSize.Height;
-                    var nextV = Math.Abs(cy - 0.5) <= 0.12
-                        ? VerticalPin.Center
-                        : (cy < 0.5 ? VerticalPin.Top : VerticalPin.Bottom);
+                    var nextV = cy < 0.5 ? VerticalPin.Top : VerticalPin.Bottom;
                     item.Placement.ConvertVerticalPin(nextV, canvasSize.Height, finalRect.Y, finalRect.Height);
                 }
             }
