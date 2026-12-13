@@ -1,6 +1,9 @@
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Desuwa.ViewModels;
 using FluentAvalonia.UI.Controls;
 using FluentAvalonia.UI.Windowing;
@@ -13,6 +16,26 @@ public partial class MainWindow : FAAppWindow {
         TitleBar.ExtendsContentIntoTitleBar = true;
         TitleBar.Height = 44;
         Navigation.SelectedItem = HomeItem;
+        DragDrop.SetAllowDrop(this, true);
+        DragDrop.AddDragEnterHandler(this, OnDragOver);
+        DragDrop.AddDragOverHandler(this, OnDragOver);
+        DragDrop.AddDropHandler(this, OnDrop);
+    }
+
+    void OnDragOver(object? sender, DragEventArgs e) {
+        e.Handled = true;
+        e.DragEffects = DataContext is MainViewModel { Gallery.IsBusy: false } && e.DataTransfer.Contains(DataFormat.File)
+            ? e.DragEffects & DragDropEffects.Copy : DragDropEffects.None;
+    }
+
+    async void OnDrop(object? sender, DragEventArgs e) {
+        OnDragOver(sender, e);
+        if (e.DragEffects == DragDropEffects.None || DataContext is not MainViewModel model)
+            return;
+        // The transfer belongs to the drag source and expires when this event returns.
+        var paths = e.DataTransfer.TryGetFiles()?.Select(file => file.TryGetLocalPath() ?? "").ToArray() ?? [];
+        Navigation.SelectedItem = GalleryItem;
+        await model.Gallery.DropAsync(paths);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {

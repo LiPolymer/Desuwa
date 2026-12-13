@@ -21,11 +21,13 @@ public sealed class SceneLibrary {
     bool _preserveIndex;
     string? _indexReadError;
 
+    internal string BaseDirectory { get; }
     public IReadOnlyList<ScenePresetInfo> Presets => _presets;
     public string? RecoveryNotice { get; private set; }
 
     public SceneLibrary(string baseDirectory, PluginRegistry registry) {
-        _scenesDir = Path.GetFullPath(Path.Combine(baseDirectory, "scenes"));
+        BaseDirectory = Path.GetFullPath(baseDirectory);
+        _scenesDir = Path.Combine(BaseDirectory, "scenes");
         _indexPath = Path.Combine(_scenesDir, "library.json");
         _serializer = new SceneSerializer(registry);
         Directory.CreateDirectory(_scenesDir);
@@ -60,7 +62,9 @@ public sealed class SceneLibrary {
         return Add(string.IsNullOrWhiteSpace(title) ? "导入的壁纸" : title, document);
     }
 
-    ScenePresetInfo Add(string name, SceneDocument document) =>
+    internal SceneFile OpenScene(string id) => new(GetScenePath(id), _serializer);
+
+    internal ScenePresetInfo Add(string name, SceneDocument document) =>
         Insert(NextName(name), _serializer.Serialize(document), 0, DateTimeOffset.Now);
 
     public ScenePresetInfo Duplicate(string sourceId) {

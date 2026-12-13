@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
 
@@ -140,10 +141,7 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
     internal static async Task<string?> PickImage(TopLevel owner) {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
             Title = "选择图片或动图", AllowMultiple = false,
-            FileTypeFilter = [
-                new FilePickerFileType("图片 / 动图") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.webp"] },
-                FilePickerFileTypes.All
-            ]
+            FileTypeFilter = [MediaFiles.Images, FilePickerFileTypes.All]
         });
         using var file = files.FirstOrDefault();
         return file?.TryGetLocalPath();

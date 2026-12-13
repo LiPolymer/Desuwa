@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.CorePlugin.Elements.Video;
 
@@ -73,7 +74,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         if (OperatingSystem.IsWindows() && _player != null) {
             switch (e.PropertyName) {
                 case nameof(VideoElement.IsMuted):
-                    _player.SetMuted(element.IsMuted);
+                    _player.SetMuted(_context?.Purpose == ScenePurpose.Preview || element.IsMuted);
                     break;
                 case nameof(VideoElement.Volume):
                     _player.SetVolume(element.Volume);
@@ -127,7 +128,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
             return;
         _loadedPath = path;
         player.SetPaused(_context?.IsPaused == true);
-        player.SetMuted(element.IsMuted);
+        player.SetMuted(_context?.Purpose == ScenePurpose.Preview || element.IsMuted);
         player.SetVolume(element.Volume);
         player.SetPlaybackSpeed(element.PlaybackSpeed);
         player.SetLoop(element.IsLooping);

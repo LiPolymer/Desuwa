@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.CorePlugin.Elements.Slideshow;
 
@@ -14,9 +15,6 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
     static readonly IBrush PlaceholderFill = new SolidColorBrush(Color.FromArgb(90, 32, 32, 32));
     static readonly Pen PlaceholderBorder = new(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 1);
     static readonly IBrush PlaceholderText = new SolidColorBrush(Color.FromArgb(220, 255, 255, 255));
-    static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase) {
-        ".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"
-    };
 
     SlideshowElement? _element;
     ElementContext? _context;
@@ -78,23 +76,10 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
         }
     }
 
-    internal static string[] ScanImages(string? folder) {
-        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-            return [];
-        try {
-            return Directory.EnumerateFiles(folder)
-                .Where(path => SupportedExtensions.Contains(Path.GetExtension(path)))
-                .OrderBy(static path => path, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            return [];
-        }
-    }
-
     void ReloadFolder() {
         ReleaseBitmaps();
         _loadedFolder = _element?.FolderPath ?? string.Empty;
-        _files = ScanImages(_element?.FolderPath);
+        _files = MediaFiles.ScanImages(_element?.FolderPath);
         _index = -1;
         _holdElapsed = 0;
         _fadeProgress = 1;
@@ -114,7 +99,7 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
     void Advance() {
         if (_element is null || VisualRoot == null)
             return;
-        var latest = ScanImages(_element.FolderPath);
+        var latest = MediaFiles.ScanImages(_element.FolderPath);
         if (latest.Length == 0) {
             ReloadFolder();
             return;
@@ -198,7 +183,8 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
             redraw = true;
         } else if (_files.Length > 1) {
             _holdElapsed += delta.TotalSeconds;
-            if (_holdElapsed >= element.IntervalSeconds) {
+            var interval = _context?.Purpose == ScenePurpose.Preview ? SlideshowElement.MinIntervalSeconds : element.IntervalSeconds;
+            if (_holdElapsed >= interval) {
                 Advance();
                 return;
             }

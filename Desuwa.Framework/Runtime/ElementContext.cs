@@ -1,5 +1,6 @@
 using Avalonia;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Runtime;
 
@@ -19,6 +20,7 @@ public sealed class ElementContext {
     public ElementContext? Parent { get; }
     public CancellationToken Lifetime { get; }
     public string? DisplayName => Surface.DisplayName;
+    public ScenePurpose Purpose => Surface.Session.Purpose;
     public IServiceProvider Services => Surface.Session.Services;
     public bool IsPaused => _isPaused;
     public Point? PointerPosition => Surface.PointerPosition;

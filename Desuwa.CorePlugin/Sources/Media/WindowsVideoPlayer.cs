@@ -28,6 +28,8 @@ internal sealed class WindowsVideoPlayer : IDisposable {
     static bool _mfStarted;
 
     readonly NotifySink _sink;
+    readonly bool _preview;
+    bool _previewCaptured;
     IMFMediaEngine? _engine;
     IWICImagingFactory? _wicFactory;
     IWICBitmap? _wicBitmap;
@@ -54,10 +56,24 @@ internal sealed class WindowsVideoPlayer : IDisposable {
     public event Action? MetadataChanged;
     public event Action? ErrorChanged;
 
-    public WindowsVideoPlayer() {
+    public WindowsVideoPlayer(bool preview = false) {
         EnsureMediaFoundationStarted();
         _sink = new NotifySink(this);
-        InitializeEngine();
+        _preview = preview;
+        try {
+            InitializeEngine();
+        } catch {
+            Dispose();
+            throw;
+        }
+    }
+
+    internal Bitmap TakePreview() {
+        if (!_previewCaptured || _bitmap == null)
+            throw new InvalidDataException("未能读取视频画面。");
+        var frame = _bitmap;
+        _bitmap = null;
+        return frame;
     }
 
     static void EnsureMediaFoundationStarted() {
@@ -100,6 +116,7 @@ internal sealed class WindowsVideoPlayer : IDisposable {
         if (_disposed || _engine == null)
             return;
 
+        _previewCaptured = false;
         _ready = false;
         HasError = false;
         _durationSeconds = 0;
@@ -194,7 +211,8 @@ internal sealed class WindowsVideoPlayer : IDisposable {
     }
 
     void HandleMediaEvent(uint eventId) {
-        if (_disposed || _engine == null)
+        // Keep the first successful transfer intact until the awaiting caller takes ownership.
+        if (_disposed || _engine == null || _previewCaptured)
             return;
 
         const uint evtError = 5;
@@ -228,8 +246,10 @@ internal sealed class WindowsVideoPlayer : IDisposable {
                         _engine.Pause();
                     else
                         _engine.Play();
-                    if (TransferCurrentFrame())
+                    if (TransferCurrentFrame()) {
+                        _previewCaptured = _preview;
                         FrameReady?.Invoke();
+                    }
                 }
                 MetadataChanged?.Invoke();
                 break;
@@ -250,8 +270,9 @@ internal sealed class WindowsVideoPlayer : IDisposable {
         if (_engine.GetNativeVideoSize(out var w, out var h) < 0 || w == 0 || h == 0)
             return;
 
-        var width = (int)Math.Min(w, MaxVideoDimension);
-        var height = (int)Math.Min(h, MaxVideoDimension);
+        var (width, height) = _preview
+            ? PreviewFrame.Fit(w, h)
+            : ((int)Math.Min(w, MaxVideoDimension), (int)Math.Min(h, MaxVideoDimension));
         var duration = _engine.GetDuration();
         _durationSeconds = double.IsFinite(duration) && duration > 0 ? duration : 0;
 

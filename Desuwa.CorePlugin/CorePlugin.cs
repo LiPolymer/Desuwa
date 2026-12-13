@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Desuwa.CorePlugin.Arrangements;
 using Desuwa.CorePlugin.Sources.Directory;
 using Desuwa.CorePlugin.Sources.Files;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.CorePlugin.Elements.Clock;
 using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.CorePlugin.Elements.Folder;
@@ -33,6 +34,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<ContainerElement>("container")
             .Catalog("容器", "布局", static () => new FASymbolIcon { Symbol = FASymbol.DockLeft, FontSize = 16 })
             .View(static (model, context) => new ContainerView(model, context))
+            .Preview()
             .Inspector<ContainerInspector>("容器设置")
             .State(write: static (container, data) => {
                 if (container.Overflow is { } overflow) {
@@ -74,6 +76,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<ClockElement>("clock")
             .Catalog("时钟", "时间", static () => new FASymbolIcon { Symbol = FASymbol.Clock, FontSize = 16 })
             .View<ClockView>()
+            .Preview()
             .State(write: static (clock, data) => {
                 ValidateClock(clock.Format, clock.TimeZoneId);
                 data["format"] = clock.Format;
@@ -92,6 +95,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<NoteView>()
             .State(NoteState.Write, NoteState.Read)
             .Inspector<NoteInspector>("便签设置");
+        builder.Service(static () => new PreviewMedia());
         builder.Element<ImageElement>("image")
             .Catalog("图片 / 动图", "媒体", static () => new FASymbolIcon { Symbol = FASymbol.Image, FontSize = 16 },
                 creator: static async context => {
@@ -100,6 +104,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                         ? null : new ImageElement { Path = path };
                 })
             .View<ImageView>()
+            .Preview(PreviewMedia.Image)
             .State(ImageState.Write, ImageState.Read)
             .Inspector<ImageInspector>("图片设置");
         builder.Element<ShortcutElement>("shortcut")
@@ -115,6 +120,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                         ? null : new SlideshowElement { FolderPath = path };
                 })
             .View<SlideshowView>()
+            .Preview(PreviewMedia.Slideshow)
             .State(SlideshowState.Write, SlideshowState.Read)
             .Inspector<SlideshowInspector>("幻灯片壁纸设置");
         builder.Element<VideoElement>("video")
@@ -125,6 +131,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                         ? null : new VideoElement { Path = path };
                 })
             .View<VideoView>()
+            .Preview(PreviewMedia.Video)
             .State(VideoState.Write, VideoState.Read)
             .Inspector<VideoInspector>("视频壁纸设置");
         builder.Service(static () => new SystemStatsService());

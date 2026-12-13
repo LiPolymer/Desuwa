@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -96,9 +97,12 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         RefreshDisplays();
     }
 
-    internal bool SwitchScene(string sceneId) {
-        if (ActiveSceneId == sceneId && !Storage.IsUnavailable)
-            return true;
+    internal bool SwitchScene(string sceneId, bool enable, bool reload = false) {
+        if (!reload && ActiveSceneId == sceneId && !Storage.IsUnavailable) {
+            if (enable && !IsEnabled)
+                Enable(_settings.DesktopMode);
+            return !enable || IsEnabled;
+        }
 
         FinishEditing();
         if (!Storage.Flush()) {
@@ -116,23 +120,49 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         }
         var nextSession = new SceneSession(nextStorage.Document, _registry);
 
-        foreach (var window in _windows.Values) {
-            string? displayName = null;
-            if (window.Content is SceneSurface oldSurface) {
-                displayName = oldSurface.DisplayName;
-                oldSurface.PointerPreviewRequirementChanged -= UpdatePointerObserver;
-                window.Content = null;
-                oldSurface.Dispose();
+        // Keep the old session and its surfaces alive until every display accepts the new one.
+        var previousId = ActiveSceneId;
+        var oldSurfaces = new List<(DesktopWindow Window, SceneSurface Surface)>(_windows.Count);
+        var startHost = enable && !IsEnabled;
+        bool applied = false;
+        try {
+            foreach (var window in _windows.Values) {
+                var old = (SceneSurface)window.Content!;
+                var surface = nextSession.CreateSurface(old.DisplayName);
+                surface.TargetFps = _targetFps;
+                oldSurfaces.Add((window, old));
+                window.Content = surface;
+                surface.PointerPreviewRequirementChanged += UpdatePointerObserver;
             }
-            var newSurface = nextSession.CreateSurface(displayName);
-            newSurface.TargetFps = _targetFps;
-            newSurface.PointerPreviewRequirementChanged += UpdatePointerObserver;
-            window.Content = newSurface;
-        }
 
-        _session = nextSession;
-        ActiveSceneId = sceneId;
-        Storage = nextStorage;
+            _session = nextSession;
+            ActiveSceneId = sceneId;
+            Storage = nextStorage;
+            if (startHost) {
+                Enable(_settings.DesktopMode);
+                if (!IsEnabled)
+                    return false;
+            }
+            applied = true;
+        } catch (Exception ex) when (ex is COMException or InvalidOperationException or IOException or UnauthorizedAccessException) {
+            Notice = $"无法应用壁纸：{ex.Message}";
+            return false;
+        } finally {
+            if (!applied) {
+                if (startHost && _host != null) {
+                    var error = Notice;
+                    Disable();
+                    Notice = error;
+                }
+                _session = previousSession;
+                ActiveSceneId = previousId;
+                Storage = previousStorage;
+                foreach (var (window, surface) in oldSurfaces)
+                    window.Content = surface;
+                nextSession.Dispose();
+                nextStorage.Dispose();
+            }
+        }
         _settings.ActiveSceneId = sceneId;
         _settings.Save();
 

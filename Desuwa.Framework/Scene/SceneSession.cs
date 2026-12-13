@@ -3,6 +3,8 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Scene;
 
+public enum ScenePurpose { Runtime, Editor, Preview, Thumbnail }
+
 public sealed class SceneSession : IDisposable {
     readonly HashSet<SceneSurface> _surfaces = [];
     readonly SessionServices _services;
@@ -12,10 +14,21 @@ public sealed class SceneSession : IDisposable {
     public PluginRegistry Registry { get; }
     public IServiceProvider Services => _services;
 
-    public SceneSession(SceneDocument document, PluginRegistry registry) {
+    public ScenePurpose Purpose { get; private set; }
+    internal bool IsPreview => Purpose is ScenePurpose.Preview or ScenePurpose.Thumbnail;
+
+    public SceneSession(SceneDocument document, PluginRegistry registry, ScenePurpose purpose = ScenePurpose.Runtime) {
+        Purpose = purpose;
         Document = document;
         Registry = registry;
         _services = new SessionServices(registry);
+    }
+
+    // The editor operates on the mounted desktop, not a second copy of the document.
+    public void SetEditing(bool editing) {
+        if (IsPreview)
+            throw new InvalidOperationException("A preview cannot be edited.");
+        Purpose = editing ? ScenePurpose.Editor : ScenePurpose.Runtime;
     }
 
     public SceneSurface CreateSurface(string? displayName = null) {

@@ -22,6 +22,7 @@ public sealed partial class ScenePersistence : ObservableObject, IDisposable {
     bool _queued;
 
     internal SceneDocument Document { get; }
+    internal event Action? Saved;
     internal bool IsReadOnly => IsUnavailable || _file is { IsReadOnly: true };
     internal bool IsUnavailable { get; }
     public string? Notice { get; }
@@ -96,12 +97,15 @@ public sealed partial class ScenePersistence : ObservableObject, IDisposable {
         _writing = null;
         try {
             write.GetAwaiter().GetResult();
-            _saved = _writingRevision;
-            Failure = null;
-            SaveStatus = _saved == _revision ? "已保存" : "待保存";
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
             Failed(ex);
+            return;
         }
+        _saved = _writingRevision;
+        Failure = null;
+        SaveStatus = _saved == _revision ? "已保存" : "待保存";
+        if (_saved == _revision)
+            Saved?.Invoke();
     }
 
     void Failed(Exception error) {

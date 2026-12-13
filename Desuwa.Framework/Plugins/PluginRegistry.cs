@@ -34,6 +34,7 @@ public sealed class PluginRegistration {
 
     internal bool Published { get; set; }
     internal Action<ElementHost>? ViewFactory { get; set; }
+    internal Action<ElementHost>? PreviewFactory { get; set; }
     internal Func<Arrangement, IArrangementPresenter>? PresenterFactory { get; set; }
     internal Func<Arrangement, Element, Placement>? PlacementResolver { get; set; }
     internal Action<Arrangement, Element, Point>? ChildPositioner { get; set; }

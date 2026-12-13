@@ -78,6 +78,9 @@ public sealed class SceneSurface : Decorator, IDisposable {
     internal SceneSurface(SceneSession session, string? displayName) {
         Session = session;
         DisplayName = displayName;
+        _isPaused = session.Purpose == ScenePurpose.Thumbnail;
+        if (session.IsPreview)
+            IsHitTestVisible = false;
         ClipToBounds = true;
         _frameTimer = new DispatcherTimer(FrameInterval(_targetFps), DispatcherPriority.Render, OnFrameTick);
         _frameTimer.Stop();

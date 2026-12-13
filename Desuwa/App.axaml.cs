@@ -38,7 +38,8 @@ public partial class App : Application {
             _mainWindow = main;
             var displays = new DesktopService(main, Plugins.Registry, library, settings);
             _displays = displays;
-            main.DataContext = new MainViewModel(displays, library, settings, main, RequestExit);
+            var model = new MainViewModel(displays, library, settings, main, RequestExit);
+            main.DataContext = model;
             main.Closing += (_, e) => {
                 if (e.CloseReason == WindowCloseReason.WindowClosing) {
                     e.Cancel = true;
@@ -57,6 +58,7 @@ public partial class App : Application {
                 }
             };
             desktop.Exit += (_, _) => {
+                model.Gallery.Dispose();
                 displays.Dispose();
             };
 

@@ -25,11 +25,13 @@ internal sealed class EditorSession : IDisposable {
     InspectorSession? _inspector;
     readonly HierarchyCommands _commands;
     readonly ScenePersistence _storage;
+    readonly SceneSession _session;
     readonly Action _finish;
     bool _disposed;
 
     internal EditorSession(SceneSession session, ScenePersistence storage, Action finish) {
         _finish = finish;
+        _session = session;
         _storage = storage;
         _toolbar.DataContext = storage;
         _toolbar.SaveRequested += Save;
@@ -57,6 +59,7 @@ internal sealed class EditorSession : IDisposable {
             _workspace.Add(surface, window.Canvas);
         }
 
+        _session.SetEditing(true);
         Prepare(_toolbar, main);
         _tools.Initialize(main, _commands);
         _tools.AddHandler(InputElement.KeyDownEvent, OnSaveKey, RoutingStrategies.Tunnel);
@@ -174,6 +177,7 @@ internal sealed class EditorSession : IDisposable {
         if (_disposed)
             return;
         _disposed = true;
+        _session.SetEditing(false);
         _workspace.SelectionChanged -= UpdateSelection;
         _toolbar.SaveRequested -= Save;
         _tools.RemoveHandler(InputElement.KeyDownEvent, OnSaveKey);

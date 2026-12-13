@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
 
@@ -147,10 +148,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
     internal static async Task<string?> PickVideo(TopLevel owner) {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
             Title = "选择视频", AllowMultiple = false,
-            FileTypeFilter = [
-                new FilePickerFileType("视频文件") { Patterns = ["*.mp4", "*.webm", "*.mkv", "*.mov", "*.wmv", "*.m4v", "*.avi"] },
-                FilePickerFileTypes.All
-            ]
+            FileTypeFilter = [MediaFiles.Videos, FilePickerFileTypes.All]
         });
         using var file = files.FirstOrDefault();
         return file?.TryGetLocalPath();

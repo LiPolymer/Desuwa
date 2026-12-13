@@ -14,7 +14,7 @@ public partial class MainViewModel : ViewModelBase {
 
     internal MainViewModel(DesktopService displays, SceneLibrary library, AppSettings settings, Window owner, Action exit) {
         Home = new HomeViewModel(displays, settings);
-        Gallery = new GalleryViewModel(displays, library, settings, owner);
+        Gallery = new GalleryViewModel(displays, library, owner, new AssetStore(AppSettings.DefaultDirectory));
         Settings = new SettingsViewModel(displays, settings, exit);
         CurrentPage = Home;
     }

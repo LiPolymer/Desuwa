@@ -25,11 +25,17 @@ public sealed class ElementHost : Decorator, IDisposable {
 
     internal ElementHost(SceneSurface surface, Element element, ElementContext? parent) {
         var entry = surface.Session.Registry[element.GetType()];
-        var mount = entry.ViewFactory ?? throw new InvalidOperationException($"No view registered for '{entry.Id}'.");
+        var mount = surface.Session.IsPreview ? entry.PreviewFactory
+            : entry.ViewFactory ?? throw new InvalidOperationException($"No view registered for '{entry.Id}'.");
         Context = new ElementContext(surface, this, element, parent, _lifetime.Token);
         SetValue(ContextProperty, Context);
         surface.Register(Context);
         IsEnabled = element.IsEnabled;
+        // Disabled and private elements must never start a view, service or modifier in a preview.
+        if (mount == null || surface.Session.IsPreview && !element.IsEnabled) {
+            IsVisible = false;
+            return;
+        }
         IsVisible = element.IsEnabled;
         element.PropertyChanged += OnElementChanged;
         try {

@@ -20,10 +20,16 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
     [ObservableProperty] public partial bool IsActive { get; set; }
     [ObservableProperty] public partial bool CanDelete { get; set; }
     [ObservableProperty] public partial string ApplyLabel { get; set; } = "应用";
+    [ObservableProperty] public partial string? MediaStatus { get; internal set; }
+    [ObservableProperty] public partial bool CanRelocate { get; internal set; }
+    internal MediaReference? MissingMedia { get; set; }
 
     public string UpdatedText => $"更新于 {UpdatedAt:yyyy-MM-dd HH:mm}";
 
-    internal ScenePresetItemViewModel(ScenePresetInfo info) {
+    internal GalleryPreviews Previews { get; }
+
+    internal ScenePresetItemViewModel(ScenePresetInfo info, GalleryPreviews previews) {
+        Previews = previews;
         Id = info.Id;
         Name = info.Name;
         UpdatedAt = info.UpdatedAt;
@@ -35,39 +41,55 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
 public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     readonly DesktopService _desktop;
     readonly SceneLibrary _library;
-    readonly AppSettings _settings;
     readonly Window _owner;
+    readonly GalleryPreviews _previews;
+    ScenePersistence _observedStorage;
 
     public ObservableCollection<ScenePresetItemViewModel> Presets { get; } = [];
     [ObservableProperty] public partial string? Notice { get; private set; }
 
-    internal GalleryViewModel(DesktopService desktop, SceneLibrary library, AppSettings settings, Window owner) {
+    internal GalleryViewModel(DesktopService desktop, SceneLibrary library, Window owner, AssetStore assets) {
+        _assets = assets;
+        _media = new WallpaperMedia(assets);
         _desktop = desktop;
         _library = library;
-        _settings = settings;
         _owner = owner;
+        _previews = new GalleryPreviews(library);
+        _observedStorage = desktop.Storage;
+        _observedStorage.Saved += OnSceneSaved;
         Notice = library.RecoveryNotice;
         _desktop.ActiveSceneChanged += Refresh;
         _desktop.PropertyChanged += OnDesktopPropertyChanged;
         Refresh();
     }
 
+    void OnSceneSaved() {
+        if (_visible)
+            _previews.Invalidate(_desktop.ActiveSceneId);
+    }
+
     void OnDesktopPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
         if (e.PropertyName is nameof(DesktopService.IsEnabled) or nameof(DesktopService.CanEdit))
             RefreshActionLabels();
+        else if (e.PropertyName == nameof(DesktopService.Storage)) {
+            _observedStorage.Saved -= OnSceneSaved;
+            _observedStorage = _desktop.Storage;
+            _observedStorage.Saved += OnSceneSaved;
+        }
     }
 
     void Refresh() {
         Presets.Clear();
         bool canDelete = _library.Presets.Count > 1;
         foreach (var preset in _library.Presets) {
-            var item = new ScenePresetItemViewModel(preset) {
+            var item = new ScenePresetItemViewModel(preset, _previews) {
                 IsActive = preset.Id == _desktop.ActiveSceneId,
                 CanDelete = canDelete
             };
             UpdateItemLabel(item);
             Presets.Add(item);
         }
+        RefreshMedia();
     }
 
     void RefreshActionLabels() {
@@ -93,20 +115,14 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     }
 
     [RelayCommand]
-    void ApplyOrEdit(ScenePresetItemViewModel item) {
+    async Task ApplyOrEditAsync(ScenePresetItemViewModel item) {
         Notice = null;
         if (item.Id == _desktop.ActiveSceneId && _desktop.IsEnabled) {
             if (_desktop.CanEdit)
                 _desktop.EditDesktop();
             return;
         }
-        if (!_desktop.SwitchScene(item.Id)) {
-            Notice = _desktop.Notice;
-            return;
-        }
-        if (!_desktop.IsEnabled)
-            _desktop.Enable(_settings.DesktopMode);
-        Refresh();
+        await RunMediaOperation("正在检查素材…", token => ApplyAsync(item.Id, false, token));
     }
 
     bool EnsureSaved(string id) {
@@ -167,14 +183,17 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
 
         if (_desktop.ActiveSceneId == item.Id) {
             var fallback = _library.Presets.FirstOrDefault(p => p.Id != item.Id);
-            if (fallback == null || !_desktop.SwitchScene(fallback.Id)) {
-                Notice = _desktop.Notice;
+            if (fallback == null)
                 return;
-            }
+            await RunMediaOperation("正在切换壁纸…", token => ApplyAsync(fallback.Id, false, token, enable: false));
+            if (_desktop.ActiveSceneId != fallback.Id)
+                return;
         }
         try {
-            _library.Delete(item.Id);
-            Refresh();
+            if (_library.Delete(item.Id)) {
+                Refresh();
+                await _previews.RemoveAsync(item.Id);
+            }
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
             Notice = $"删除壁纸失败：{ex.Message}";
         }
@@ -197,26 +216,10 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         }
     }
 
-    [RelayCommand]
-    async Task ImportPresetAsync() {
-        Notice = null;
-        try {
-            var files = await _owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
-                Title = "导入壁纸场景",
-                AllowMultiple = false,
-                FileTypeFilter = [new FilePickerFileType("Desuwa 场景") { Patterns = ["*.json"] }, FilePickerFileTypes.All]
-            });
-            using var file = files.FirstOrDefault();
-            if (file?.TryGetLocalPath() is not { } path)
-                return;
-            _library.Import(path);
-            Refresh();
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) {
-            Notice = $"导入失败：{ex.Message}";
-        }
-    }
-
     public void Dispose() {
+        SetGalleryVisible(false);
+        _operation?.Cancel();
+        _observedStorage.Saved -= OnSceneSaved;
         _desktop.ActiveSceneChanged -= Refresh;
         _desktop.PropertyChanged -= OnDesktopPropertyChanged;
     }

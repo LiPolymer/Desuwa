@@ -1,0 +1,151 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
+
+namespace Desuwa.Services;
+
+internal sealed class GalleryPreviews(SceneLibrary library) {
+    // Do not run third-party state readers, arrangements or modifiers just because the library is visible.
+    static readonly PluginRegistry Registry = PreviewRegistry();
+    static readonly SceneSerializer Serializer = new(Registry);
+    readonly CoverCache _cache = new(library.BaseDirectory);
+    readonly SemaphoreSlim _render = new(1, 1);
+    Action? _stopPreview;
+
+    internal bool Visible { get; private set; }
+    internal event Action<string?>? Invalidated;
+
+    static PluginRegistry PreviewRegistry() {
+        var loader = new PluginLoader();
+        loader.Load(new CorePlugin.CorePlugin());
+        loader.Load(new MissingContentPlugin());
+        return loader.Registry;
+    }
+
+    internal void SetVisible(bool visible) {
+        if (Visible == visible)
+            return;
+        Visible = visible;
+        Invalidate();
+    }
+
+    internal void Invalidate(string? id = null) => Invalidated?.Invoke(id);
+
+    internal void StopPreview() => _stopPreview?.Invoke();
+
+    internal void ClaimPreview(Action stop) {
+        StopPreview();
+        _stopPreview = stop;
+    }
+
+    internal void ReleasePreview(Action stop) {
+        if (_stopPreview == stop)
+            _stopPreview = null;
+    }
+
+    internal async Task RemoveAsync(string id) {
+        await _render.WaitAsync();
+        try {
+            await Task.Run(() => _cache.Remove(id));
+        } finally {
+            _render.Release();
+        }
+    }
+
+    internal async Task<(Bitmap Image, bool HasMotion)> CoverAsync(string id, Decorator mount, CancellationToken token) {
+        var file = new SceneFile(library.GetScenePath(id), Serializer);
+        await _render.WaitAsync(token);
+        try {
+            var (document, key, cached) = await Task.Run(() => {
+                var scene = file.Load(out var bytes) ?? throw new IOException(file.Notice ?? "找不到场景。");
+                var key = CoverCache.Identify(id, bytes!, MediaReference.Enumerate(scene.Root), token);
+                return (scene, key, _cache.Read(key));
+            }, token);
+            var hasMotion = PreviewMedia.HasMotion(document.Root);
+            if (cached != null)
+                return (cached, hasMotion);
+            token.ThrowIfCancellationRequested();
+            using var preview = await GalleryPreview.CreateAsync(document, Registry, ScenePurpose.Thumbnail, token);
+            var bitmap = preview.Capture(mount);
+            try {
+                await Task.Run(() => _cache.Write(key, bitmap, token), token);
+                return (bitmap, hasMotion);
+            } catch {
+                bitmap.Dispose();
+                throw;
+            }
+        } finally {
+            _render.Release();
+        }
+    }
+
+    internal async Task<GalleryPreview> AnimateAsync(string id, CancellationToken token) {
+        var file = new SceneFile(library.GetScenePath(id), Serializer);
+        var scene = await Task.Run(() => file.Load(out _) ?? throw new IOException(file.Notice), token);
+        return await GalleryPreview.CreateAsync(scene, Registry, ScenePurpose.Preview, token);
+    }
+}
+
+internal sealed class GalleryPreview : IDisposable {
+    readonly SceneSession _session;
+    internal Viewbox View { get; }
+    internal SceneSurface Surface { get; }
+
+    GalleryPreview(SceneSession session) {
+        _session = session;
+        var surface = Surface = session.CreateSurface();
+        // Preserve desktop coordinates (pins, typography, nested clipping) before scaling the whole scene.
+        surface.Width = 1920;
+        surface.Height = 1080;
+        surface.TargetFps = 24;
+        View = new Viewbox { Child = surface, Stretch = Stretch.Uniform, IsHitTestVisible = false };
+    }
+
+    internal static async Task<GalleryPreview> CreateAsync(SceneDocument document, PluginRegistry registry,
+        ScenePurpose purpose, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        var session = new SceneSession(document, registry, purpose);
+        try {
+            var preview = new GalleryPreview(session);
+            await PreviewMedia.LoadAsync(session, token);
+            token.ThrowIfCancellationRequested();
+            return preview;
+        } catch {
+            session.Dispose();
+            throw;
+        }
+    }
+
+    internal RenderTargetBitmap Capture(Decorator mount) {
+        var pixels = new PixelSize(384, 216);
+        var bitmap = new RenderTargetBitmap(pixels);
+        try {
+            // Attach briefly for theme inheritance and ScrollViewer templates. The parent is transparent.
+            mount.Child = View;
+            var size = new Size(pixels.Width, pixels.Height);
+            View.Measure(size);
+            View.Arrange(new Rect(size));
+            bitmap.Render(View);
+            return bitmap;
+        } catch {
+            bitmap.Dispose();
+            throw;
+        } finally {
+            mount.Child = null;
+        }
+    }
+
+    public void Dispose() {
+        View.Child = null;
+        _session.Dispose();
+    }
+}

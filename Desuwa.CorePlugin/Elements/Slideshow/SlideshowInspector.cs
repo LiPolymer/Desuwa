@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Elements.Folder;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
 
@@ -139,7 +140,7 @@ public sealed class SlideshowInspector : UserControl, IInspector<SlideshowElemen
         try {
             _folder.Text = string.IsNullOrWhiteSpace(target.FolderPath) ? "尚未选择文件夹" : target.FolderPath;
             ToolTip.SetTip(_folder, string.IsNullOrWhiteSpace(target.FolderPath) ? null : target.FolderPath);
-            var images = SlideshowView.ScanImages(target.FolderPath);
+            var images = MediaFiles.ScanImages(target.FolderPath);
             _count.Text = string.IsNullOrWhiteSpace(target.FolderPath)
                 ? "请选择包含壁纸图片的本地文件夹。"
                 : $"共检测到 {images.Length} 张可用图片";

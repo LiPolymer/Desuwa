@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.CorePlugin.Elements.Clock;
 
@@ -23,7 +24,8 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
         _textStyle = TextStyle.Bind(TimeText, defaultFontFamily: DefaultFont, defaultFontSize: 44);
         TimeZoneInfo.TryFindSystemTimeZoneById(element.TimeZoneId, out _zone);
         element.PropertyChanged += OnSettingsChanged;
-        _service.Tick += RenderTime;
+        if (context.Purpose != ScenePurpose.Thumbnail)
+            _service.Tick += RenderTime;
         RenderTime(_service.UtcNow);
     }
 

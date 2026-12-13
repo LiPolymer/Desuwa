@@ -77,6 +77,8 @@ internal sealed class SceneFile(string path, SceneSerializer serializer) {
         }
     }
 
+    internal void SaveDocument(SceneDocument document) => Save(serializer.Serialize(document));
+
     internal void Save(byte[] snapshot) {
         if (IsReadOnly) throw new IOException(Notice);
         var hash = SHA256.HashData(snapshot);

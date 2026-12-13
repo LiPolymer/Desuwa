@@ -3,16 +3,13 @@
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              xmlns:vm="using:Desuwa.ViewModels"
              xmlns:services="using:Desuwa.Services"
+             xmlns:views="using:Desuwa.Views"
              x:Class="Desuwa.Views.GalleryPage" x:DataType="vm:GalleryViewModel">
     <ScrollViewer Classes="page">
         <StackPanel MaxWidth="1080" Spacing="12">
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,6">
-                <StackPanel Spacing="4">
-                    <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="壁纸库" />
-                    <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="新建或导入的壁纸会加入库中，点击「应用」切换桌面。" />
-                </StackPanel>
-                <Button Grid.Column="1" Classes="accent" VerticalAlignment="Center" Content="新建壁纸">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" IsEnabled="{Binding !IsBusy}">
+                <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="壁纸库" VerticalAlignment="Center" />
+                <Button Grid.Column="1" VerticalAlignment="Center" Content="从模板新建">
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
                             <MenuItem Header="流光时钟（流光渐变背景 + 视差时钟）"
@@ -27,8 +24,25 @@
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
-                <Button Grid.Column="2" VerticalAlignment="Center" Content="导入场景…"
-                        Command="{Binding ImportPresetCommand}" />
+                <Button Grid.Column="2" VerticalAlignment="Center" Classes="accent" Content="添加壁纸">
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuItem Header="选择图片、视频或场景…" Command="{Binding PickFilesCommand}" />
+                            <MenuItem Header="选择图片文件夹…" Command="{Binding PickFolderCommand}" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+            </Grid>
+
+            <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Text="拖入图片、GIF、视频、图片文件夹或场景 JSON。多张图片可制作为幻灯片。" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12"
+                  IsVisible="{Binding Progress, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <StackPanel Spacing="6" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Progress}" />
+                    <ProgressBar IsIndeterminate="{Binding IsBusy}" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="取消" Command="{Binding CancelImportCommand}" />
             </Grid>
 
             <TextBlock TextWrapping="Wrap"
@@ -36,33 +50,39 @@
                        IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                        Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
 
-            <ItemsControl ItemsSource="{Binding Presets}">
+            <ItemsControl ItemsSource="{Binding Presets}" IsEnabled="{Binding !IsBusy}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:ScenePresetItemViewModel">
                         <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                                 BorderThickness="1" CornerRadius="8" Padding="18,14" Margin="0,0,0,8">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-                                <Border Width="42" Height="42" CornerRadius="8"
-                                        Background="{DynamicResource SubtleFillColorSecondaryBrush}"
-                                        VerticalAlignment="Center">
-                                    <ui:FASymbolIcon Symbol="Pictures" FontSize="20"
-                                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="14" RowSpacing="12">
+                                <Border Grid.RowSpan="2" Width="160" Height="90" CornerRadius="6" ClipToBounds="True"
+                                        Background="{DynamicResource SubtleFillColorSecondaryBrush}" VerticalAlignment="Center">
+                                    <views:GalleryCover />
                                 </Border>
                                 <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"
-                                                   VerticalAlignment="Center" />
+                                                   MaxWidth="300" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <Border IsVisible="{Binding IsActive}" CornerRadius="4" Padding="7,2"
                                                 VerticalAlignment="Center"
                                                 Background="{DynamicResource AccentFillColorDefaultBrush}">
                                             <TextBlock Text="当前使用" FontSize="11" FontWeight="SemiBold" Foreground="White" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="{Binding UpdatedText}" FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                        <TextBlock Text="{Binding UpdatedText}" FontSize="12"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding MediaStatus}" FontSize="12"
+                                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding MediaStatus}"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
                                 </StackPanel>
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <WrapPanel Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right" ItemSpacing="6" LineSpacing="6">
+                                    <Button Content="重新定位…" IsVisible="{Binding CanRelocate}"
+                                            Command="{Binding $parent[ItemsControl].((vm:GalleryViewModel)DataContext).RelocateCommand}"
+                                            CommandParameter="{Binding}" />
                                     <Button Classes="accent" Content="{Binding ApplyLabel}"
                                             Command="{Binding $parent[ItemsControl].((vm:GalleryViewModel)DataContext).ApplyOrEditCommand}"
                                             CommandParameter="{Binding}" />
@@ -78,7 +98,7 @@
                                     <Button Content="删除" IsEnabled="{Binding CanDelete}"
                                             Command="{Binding $parent[ItemsControl].((vm:GalleryViewModel)DataContext).DeletePresetCommand}"
                                             CommandParameter="{Binding}" />
-                                </StackPanel>
+                                </WrapPanel>
                             </Grid>
                         </Border>
                     </DataTemplate>
