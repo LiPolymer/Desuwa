@@ -75,6 +75,23 @@ internal sealed class EditorLayer : IDisposable {
     internal Point Origin(Element element) =>
         _hosts.TryGetValue(element, out var host) ? default(Point).Transform(Transform(host)) : default;
 
+    internal Size ChildViewportSize(IContainer parent) {
+        _surface.UpdateLayout();
+        if (!_hosts.TryGetValue((Element)parent, out var host))
+            return default;
+        if (host.GetVisualDescendants().OfType<ScrollViewer>()
+                .FirstOrDefault(view => ElementHost.GetContext(view) == host.Context) is { } scroll &&
+            scroll.Bounds.Width > 0 && scroll.Bounds.Height > 0) {
+            var inner = scroll.Bounds.Size.Deflate(scroll.BorderThickness).Deflate(scroll.Padding);
+            if (inner.Width > 0 && inner.Height > 0)
+                return inner;
+        }
+        return host.Bounds.Size;
+    }
+
+    internal Size HostSize(Element element) =>
+        _hosts.TryGetValue(element, out var host) ? host.Bounds.Size : default;
+
     internal void ShowBoundary(bool visible) => _outline.ShowBoundary(visible);
 
     internal void Rebuild() {

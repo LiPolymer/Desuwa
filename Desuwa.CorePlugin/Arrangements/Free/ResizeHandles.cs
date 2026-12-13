@@ -97,7 +97,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
             _placement = layout.GetPlacement(_host.Context.Element);
             _start = _placement.Slot;
             _bounds = new Rect(_start.Position, new Size(_start.Width ?? _host.Bounds.Width, _start.Height ?? _host.Bounds.Height));
-            _limits = new MovementLimits(context.OverlaySize, context.ParentToOverlay);
+            _limits = MovementLimits.For(_host, context.OverlaySize, context.ParentToOverlay);
             _origin = origin;
             _horizontal = horizontal;
             _vertical = vertical;

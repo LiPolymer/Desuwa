@@ -32,7 +32,30 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         HoverModifiers.Register(builder);
         builder.Element<ContainerElement>("container")
             .Catalog("容器", "布局", static () => new FASymbolIcon { Symbol = FASymbol.DockLeft, FontSize = 16 })
-            .View(ContainerView.Create);
+            .View(ContainerView.Create)
+            .State(write: static (container, data) => {
+                if (container.Overflow is { } overflow) {
+                    data["overflow"] = overflow switch {
+                        ContainerOverflow.Clip => "clip",
+                        ContainerOverflow.Scroll => "scroll",
+                        ContainerOverflow.Visible => "visible",
+                        _ => throw new JsonException("Invalid container overflow.")
+                    };
+                } else {
+                    data.Remove("overflow");
+                }
+            }, read: static (container, data) => {
+                if (data["overflow"] == null) {
+                    container.Overflow = null;
+                    return;
+                }
+                container.Overflow = Required<string>(data, "overflow") switch {
+                    "clip" => ContainerOverflow.Clip,
+                    "scroll" => ContainerOverflow.Scroll,
+                    "visible" => ContainerOverflow.Visible,
+                    _ => throw new JsonException("Invalid container overflow.")
+                };
+            });
         builder.Arrangement<FreeArrangement>("free")
             .Catalog("自由布局")
             .Presenter(static layout => new FreeArrangementPresenter(layout))

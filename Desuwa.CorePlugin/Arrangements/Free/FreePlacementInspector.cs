@@ -197,7 +197,7 @@ internal sealed class PlacementFields : Avalonia.Controls.Grid {
         Vector delta;
         if (_context.OverlaySize.Width > 0 && _context.OverlaySize.Height > 0 &&
             _context.ParentToOverlay.TryInvert(out _)) {
-            var limits = new MovementLimits(_context.OverlaySize, _context.ParentToOverlay);
+            var limits = MovementLimits.For(hosts[0], _context.OverlaySize, _context.ParentToOverlay);
             limits.Include(hosts[0], first);
             if (_group is not null) {
                 for (int i = 1; i < _group.Count; i++)

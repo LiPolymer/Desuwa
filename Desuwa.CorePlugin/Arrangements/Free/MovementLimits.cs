@@ -1,4 +1,7 @@
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Arrangements.Free;
@@ -7,26 +10,67 @@ internal struct MovementLimits {
     readonly Size _viewport;
     readonly Matrix _toOverlay;
     readonly Matrix _toParent;
+    readonly bool _clampLocalMinZero;
+    readonly Size? _localMaxSize;
     Rect? _bounds;
+    Rect? _localBounds;
 
-    public MovementLimits(Size viewport, Matrix parentToOverlay) {
+    public MovementLimits(Size viewport, Matrix parentToOverlay, bool clampLocalMinZero = false, Size? localMaxSize = null) {
         _viewport = viewport;
         _toOverlay = parentToOverlay;
         _toParent = parentToOverlay.Invert();
+        _clampLocalMinZero = clampLocalMinZero;
+        _localMaxSize = localMaxSize;
+    }
+
+    public static MovementLimits For(ElementHost sampleHost, Size viewport, Matrix parentToOverlay) {
+        bool nested = sampleHost.Context.Parent?.Parent != null;
+        Size? localMaxSize = null;
+        if (nested && sampleHost.Context.Parent?.Element is ContainerElement container &&
+            container.ResolveOverflow(isRoot: false) != ContainerOverflow.Scroll) {
+            localMaxSize = ResolveContainerViewport(sampleHost);
+        }
+        return new MovementLimits(viewport, parentToOverlay, nested, localMaxSize);
+    }
+
+    static Size? ResolveContainerViewport(ElementHost sampleHost) {
+        for (var ancestor = sampleHost.GetVisualParent(); ancestor != null; ancestor = ancestor.GetVisualParent()) {
+            if (ancestor is ElementHost)
+                break;
+            if (ancestor is ScrollViewer scroll && scroll.Bounds.Width > 0 && scroll.Bounds.Height > 0) {
+                var inner = scroll.Bounds.Size.Deflate(scroll.BorderThickness).Deflate(scroll.Padding);
+                if (inner.Width > 0 && inner.Height > 0)
+                    return inner;
+            }
+        }
+        return sampleHost.GetVisualParent() is { Bounds: { Width: > 0, Height: > 0 } bounds } ? bounds.Size : null;
     }
 
     // A local Canvas preview must never become the origin of the next move.
     public void Include(ElementHost host, FreePlacement placement) {
-        var bounds = new Rect(placement.Position, host.Bounds.Size).TransformToAABB(_toOverlay);
+        var local = new Rect(placement.Position, host.Bounds.Size);
+        _localBounds = _localBounds?.Union(local) ?? local;
+        var bounds = local.TransformToAABB(_toOverlay);
         _bounds = _bounds?.Union(bounds) ?? bounds;
     }
 
-    public readonly Vector Constrain(Vector overlayOffset) => Transform(Clamp(overlayOffset), _toParent);
+    public readonly Vector Constrain(Vector overlayOffset) => ClampLocalDelta(Transform(Clamp(overlayOffset), _toParent));
 
     public readonly Vector ConstrainParent(Vector offset) {
         var overlay = Transform(offset, _toOverlay);
         var limited = Clamp(overlay);
-        return limited == overlay ? offset : Transform(limited, _toParent);
+        var parentDelta = limited == overlay ? offset : Transform(limited, _toParent);
+        return ClampLocalDelta(parentDelta);
+    }
+
+    readonly Vector ClampLocalDelta(Vector delta) {
+        if (!_clampLocalMinZero || _localBounds is not { } local)
+            return delta;
+        double minDx = -local.Left;
+        double maxDx = _localMaxSize is { Width: > 0 } maxW ? maxW.Width - local.Right : double.PositiveInfinity;
+        double minDy = -local.Top;
+        double maxDy = _localMaxSize is { Height: > 0 } maxH ? maxH.Height - local.Bottom : double.PositiveInfinity;
+        return new Vector(Clamp(delta.X, minDx, maxDx), Clamp(delta.Y, minDy, maxDy));
     }
 
     // Resizing keeps the opposite edge stationary. Allow shrinking even if the
@@ -57,6 +101,19 @@ internal struct MovementLimits {
             Remaining(axis.X, bounds.Left, _viewport.Width - bounds.Right),
             Remaining(axis.Y, bounds.Top, _viewport.Height - bounds.Bottom));
         var limited = Math.Min(requested, length + Math.Max(0, maximum));
+        if (_clampLocalMinZero) {
+            double localRemaining = double.PositiveInfinity;
+            if (direction.X < 0)
+                localRemaining = Math.Min(localRemaining, slot.Left);
+            else if (direction.X > 0 && _localMaxSize is { Width: > 0 } maxW)
+                localRemaining = Math.Min(localRemaining, maxW.Width - slot.Right);
+            if (direction.Y < 0)
+                localRemaining = Math.Min(localRemaining, slot.Top);
+            else if (direction.Y > 0 && _localMaxSize is { Height: > 0 } maxH)
+                localRemaining = Math.Min(localRemaining, maxH.Height - slot.Bottom);
+            if (!double.IsInfinity(localRemaining))
+                limited = Math.Min(limited, length + Math.Max(0, localRemaining));
+        }
         // An empty Auto slot may not even have room for the minimum fixed size.
         return limited < FreePlacement.MinDimension ? length : limited;
     }

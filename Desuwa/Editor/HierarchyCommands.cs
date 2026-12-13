@@ -155,8 +155,27 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
 
         var layer = workspace.ActiveLayer;
         var hasSpace = layer.ChildSpace(destination).TryInvert(out var toDestination);
-        var positions = items.Select((item, i) =>
-            hasSpace ? layer.Origin(item).Transform(toDestination) : new Point(i * 24, i * 24)).ToArray();
+        bool clampToContainer = !ReferenceEquals(destination, Root);
+        var destSize = clampToContainer ? layer.ChildViewportSize(destination) : default;
+        var positions = new Point[items.Length];
+        for (int i = 0; i < items.Length; i++) {
+            var item = items[i];
+            var pos = hasSpace ? layer.Origin(item).Transform(toDestination) : new Point(i * 24, i * 24);
+            if (clampToContainer && hasSpace) {
+                var itemSize = layer.HostSize(item);
+                double maxX = destSize.Width > 0 ? Math.Max(0, destSize.Width - itemSize.Width) : double.PositiveInfinity;
+                double maxY = destSize.Height > 0 ? Math.Max(0, destSize.Height - itemSize.Height) : double.PositiveInfinity;
+                bool outOfBounds = pos.X < 0 || pos.Y < 0 ||
+                    (destSize.Width > 0 && pos.X >= destSize.Width) ||
+                    (destSize.Height > 0 && pos.Y >= destSize.Height);
+                if (outOfBounds) {
+                    pos = new Point(
+                        Math.Clamp(pos.X + (pos.X < 0 ? i * 16 : 0), 0, maxX),
+                        Math.Clamp(pos.Y + (pos.Y < 0 ? i * 16 : 0), 0, maxY));
+                }
+            }
+            positions[i] = pos;
+        }
         workspace.EditStructure(() => {
             for (int i = 0; i < items.Length; i++) {
                 var item = items[i];

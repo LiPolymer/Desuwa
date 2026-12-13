@@ -29,8 +29,8 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             };
             if (offset == default)
                 return false;
-            var limits = new MovementLimits(context.OverlaySize, context.ParentToOverlay);
             var hosts = context.Selection;
+            var limits = MovementLimits.For(hosts[0], context.OverlaySize, context.ParentToOverlay);
             for (int i = 0; i < hosts.Count; i++) {
                 var host = hosts[i];
                 limits.Include(host, target.GetPlacement(host.Context.Element));
@@ -66,7 +66,7 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
 
         public Drag(FreeArrangement arrangement, GizmoContext context, Point point) {
             _arrangement = arrangement;
-            _limits = new MovementLimits(context.OverlaySize, context.ParentToOverlay);
+            _limits = MovementLimits.For(context.Selection[0], context.OverlaySize, context.ParentToOverlay);
             _origin = point;
             _items = new Item[context.Selection.Count];
             for (int i = 0; i < _items.Length; i++) {
