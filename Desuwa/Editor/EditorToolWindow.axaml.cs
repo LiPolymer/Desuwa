@@ -37,7 +37,7 @@ public partial class EditorToolWindow : Window {
             var area = screen.WorkingArea;
             double scale = screen.Scaling;
             const int inset = 24;
-            MinWidth = 520;
+            MinWidth = 560;
             MinHeight = 260;
             Width = Math.Clamp(area.Width / scale - 2 * inset, MinWidth, Width);
             Height = Math.Clamp(area.Height / scale - 2 * inset, MinHeight, Height);
@@ -72,7 +72,7 @@ public partial class EditorToolWindow : Window {
     internal void SetInspectorCount(int count) {
         SectionScroll.Offset = default;
         EmptyHint.IsVisible = count == 0;
-        SectionScroll.IsVisible = count != 0;
+        InspectorNav.IsVisible = count != 0;
     }
 
     internal void SyncSelection() {

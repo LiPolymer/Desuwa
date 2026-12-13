@@ -59,15 +59,8 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         : this(workspace, selection, registration, targets, parentLayout, new StackPanel { Spacing = 8 }) {
         var children = ((StackPanel)Panel).Children;
         var caption = registration.Title ?? title;
-        if (selection.Count == 1) {
-            // Keep the stack within reach without unmounting collapsed plugin controls.
-            var body = new Decorator { Child = View, IsVisible = parentLayout != null && selection[0].Modifiers.Count == 0 };
-            children.Add(Disclosure(caption, body));
-            children.Add(body);
-        } else {
-            children.Add(new TextBlock { Text = caption, FontWeight = FontWeight.SemiBold });
-            children.Add(View!);
-        }
+        children.Add(new TextBlock { Text = caption, FontWeight = FontWeight.SemiBold });
+        children.Add(View!);
     }
 
     // A modifier's focus scope includes its header, even if it has no inspector.
