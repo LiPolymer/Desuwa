@@ -13,9 +13,13 @@ public sealed partial class GridArrangement : Arrangement<GridPlacement> {
     internal const int MaxRows = 1_000_000;
 
     [ObservableProperty] public partial int Columns { get; set; } = 4;
-    [ObservableProperty] public partial GridColumnSizing ColumnSizing { get; set; } = GridColumnSizing.UniformAuto;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ScrollAxes))]
+    public partial GridColumnSizing ColumnSizing { get; set; } = GridColumnSizing.UniformAuto;
     [ObservableProperty] public partial double ColumnSpacing { get; set; } = 8;
     [ObservableProperty] public partial double RowSpacing { get; set; } = 8;
+
+    public override ScrollAxes ScrollAxes =>
+        ColumnSizing == GridColumnSizing.EqualStretch ? ScrollAxes.Vertical : ScrollAxes.Both;
 }
 
 public readonly record struct GridCell(int Row, int Column) {

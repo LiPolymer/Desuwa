@@ -1,7 +1,4 @@
 using Avalonia;
-using Avalonia.Controls;
-using Avalonia.VisualTree;
-using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Arrangements.Free;
@@ -27,27 +24,11 @@ internal struct MovementLimits {
 
     public static MovementLimits For(ElementHost sampleHost, Size viewport, Matrix parentToOverlay) {
         bool nested = sampleHost.Context.Parent?.Parent != null;
-        var resolvedViewport = ResolveContainerViewport(sampleHost);
-        Size? localMaxSize = null;
-        if (nested && sampleHost.Context.Parent?.Element is ContainerElement container &&
-            container.ResolveOverflow(isRoot: false) != ContainerOverflow.Scroll) {
-            localMaxSize = resolvedViewport;
-        }
-        var parentSize = resolvedViewport ?? (sampleHost.GetVisualParent() is { } p ? p.Bounds.Size : default);
-        return new MovementLimits(viewport, parentToOverlay, nested, localMaxSize, parentSize);
-    }
-
-    static Size? ResolveContainerViewport(ElementHost sampleHost) {
-        for (var ancestor = sampleHost.GetVisualParent(); ancestor != null; ancestor = ancestor.GetVisualParent()) {
-            if (ancestor is ElementHost)
-                break;
-            if (ancestor is ScrollViewer scroll && scroll.Bounds.Width > 0 && scroll.Bounds.Height > 0) {
-                var inner = scroll.Bounds.Size.Deflate(scroll.BorderThickness).Deflate(scroll.Padding);
-                if (inner.Width > 0 && inner.Height > 0)
-                    return inner;
-            }
-        }
-        return sampleHost.GetVisualParent() is { Bounds: { Width: > 0, Height: > 0 } bounds } ? bounds.Size : null;
+        var canvas = (FreeCanvas)sampleHost.Parent!;
+        var parent = canvas.Viewport;
+        var size = parent?.ViewportSize is { Width: > 0, Height: > 0 } inner ? inner : canvas.Bounds.Size;
+        return new MovementLimits(viewport, parentToOverlay, nested,
+            nested && parent is { CanScroll: false } ? size : null, size);
     }
 
     // A local Canvas preview must never become the origin of the next move.

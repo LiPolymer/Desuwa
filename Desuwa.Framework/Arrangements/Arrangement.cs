@@ -3,8 +3,21 @@ using Desuwa.Framework.Elements;
 
 namespace Desuwa.Framework.Arrangements;
 
+[Flags]
+public enum ScrollAxes {
+    None = 0,
+    Horizontal = 1,
+    Vertical = 2,
+    Both = Horizontal | Vertical
+}
+
 public abstract class Arrangement : ObservableObject {
     public Guid Id { get; internal set; } = Guid.NewGuid();
+
+    // Only these axes may be measured unbounded in a scrolling container.
+    // A dynamic layout raises PropertyChanged for ScrollAxes when its policy changes.
+    public virtual ScrollAxes ScrollAxes => ScrollAxes.Both;
+
     internal virtual Placement? CreatePlacement() => null;
 }
 

@@ -67,10 +67,12 @@ internal sealed class EditorLayer : IDisposable {
         _surface.UpdateLayout();
         if (!_hosts.TryGetValue((Element)parent, out var host))
             return default;
-        var panel = host.GetVisualDescendants().OfType<ArrangementHost>()
-            .FirstOrDefault(view => ElementHost.GetContext(view) == host.Context)?.Child;
-        return Transform(panel ?? host);
+        return Transform(FindArrangementHost(host)?.Child ?? host);
     }
+
+    static ArrangementHost? FindArrangementHost(ElementHost host) =>
+        host.GetVisualDescendants().OfType<ArrangementHost>()
+            .FirstOrDefault(view => ElementHost.GetContext(view) == host.Context);
 
     internal Point Origin(Element element) =>
         _hosts.TryGetValue(element, out var host) ? default(Point).Transform(Transform(host)) : default;
@@ -79,14 +81,8 @@ internal sealed class EditorLayer : IDisposable {
         _surface.UpdateLayout();
         if (!_hosts.TryGetValue((Element)parent, out var host))
             return default;
-        if (host.GetVisualDescendants().OfType<ScrollViewer>()
-                .FirstOrDefault(view => ElementHost.GetContext(view) == host.Context) is { } scroll &&
-            scroll.Bounds.Width > 0 && scroll.Bounds.Height > 0) {
-            var inner = scroll.Bounds.Size.Deflate(scroll.BorderThickness).Deflate(scroll.Padding);
-            if (inner.Width > 0 && inner.Height > 0)
-                return inner;
-        }
-        return host.Bounds.Size;
+        return FindArrangementHost(host)?.Viewport?.ViewportSize is { Width: > 0, Height: > 0 } inner
+            ? inner : host.Bounds.Size;
     }
 
     internal Size HostSize(Element element) =>

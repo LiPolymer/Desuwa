@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Layout;
+using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Arrangements.Grid;
 using Desuwa.CorePlugin.Arrangements.Stack;
 using Desuwa.Framework.Plugins;
@@ -17,6 +18,8 @@ internal static class Layouts {
         double.IsInfinity(available.Height) ? preferred.Height : available.Height);
 
     internal static void Register(PluginBuilder builder) {
+        FreeLayout.Register(builder);
+
         builder.Arrangement<GridArrangement>("grid")
             .Catalog("网格布局")
             .Presenter(static layout => new GridPanel(layout))

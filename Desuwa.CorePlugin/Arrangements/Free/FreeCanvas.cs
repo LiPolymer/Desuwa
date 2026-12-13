@@ -1,7 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.VisualTree;
-using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Arrangements.Free;
@@ -26,50 +24,16 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
 
     internal bool TryGetPreview(ElementHost host, out Rect rect) => _previews.TryGetValue(host, out rect);
 
-    internal Size ResolveViewportSize(Size fallback = default) {
-        for (Visual? ancestor = this; ancestor != null; ancestor = ancestor.GetVisualParent()) {
-            if (ancestor is ElementHost)
-                break;
-            if (ancestor is ContainerView container) {
-                var constraint = container.MeasuringConstraint;
-                var innerW = !double.IsInfinity(constraint.Width)
-                    ? Math.Max(0, constraint.Width - container.BorderThickness.Left - container.BorderThickness.Right - container.Padding.Left - container.Padding.Right)
-                    : (container.Bounds.Width > 0
-                        ? Math.Max(0, container.Bounds.Width - container.BorderThickness.Left - container.BorderThickness.Right - container.Padding.Left - container.Padding.Right)
-                        : double.PositiveInfinity);
-                var innerH = !double.IsInfinity(constraint.Height)
-                    ? Math.Max(0, constraint.Height - container.BorderThickness.Top - container.BorderThickness.Bottom - container.Padding.Top - container.Padding.Bottom)
-                    : (container.Bounds.Height > 0
-                        ? Math.Max(0, container.Bounds.Height - container.BorderThickness.Top - container.BorderThickness.Bottom - container.Padding.Top - container.Padding.Bottom)
-                        : double.PositiveInfinity);
-                return new Size(innerW, innerH);
-            }
-        }
-        return fallback;
-    }
+    internal IArrangementViewport? Viewport => (Parent as ArrangementHost)?.Viewport;
 
-    Size ResolveMeasureReferenceSize(Size availableSize) {
-        double width = availableSize.Width;
-        double height = availableSize.Height;
-        if (double.IsInfinity(width) || double.IsInfinity(height)) {
-            for (Visual? ancestor = this; ancestor != null; ancestor = ancestor.GetVisualParent()) {
-                if (ancestor is ElementHost)
-                    break;
-                if (ancestor is ContainerView container) {
-                    var constraint = container.MeasuringConstraint;
-                    if (double.IsInfinity(width) && !double.IsInfinity(constraint.Width))
-                        width = Math.Max(0, constraint.Width - container.BorderThickness.Left - container.BorderThickness.Right - container.Padding.Left - container.Padding.Right);
-                    if (double.IsInfinity(height) && !double.IsInfinity(constraint.Height))
-                        height = Math.Max(0, constraint.Height - container.BorderThickness.Top - container.BorderThickness.Bottom - container.Padding.Top - container.Padding.Bottom);
-                    break;
-                }
-            }
-        }
-        return new Size(width, height);
-    }
+    internal Size ResolveViewportSize() => Viewport is { } viewport
+        ? Layouts.Viewport(viewport.MeasureConstraint, viewport.ViewportSize)
+        : Bounds.Size;
 
     protected override Size MeasureOverride(Size availableSize) {
-        var refSize = ResolveMeasureReferenceSize(availableSize);
+        var refSize = Viewport is { } viewport
+            ? Layouts.Viewport(availableSize, viewport.MeasureConstraint)
+            : availableSize;
         double right = 0, bottom = 0;
 
         foreach (ElementHost host in Children) {

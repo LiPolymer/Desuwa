@@ -7,7 +7,16 @@ using IContainer = Desuwa.Framework.Elements.IContainer;
 
 namespace Desuwa.Framework.Runtime;
 
+// Per display: the viewport can be smaller than the arranged panel's scroll extent.
+public interface IArrangementViewport {
+    Size MeasureConstraint { get; }
+    Size ViewportSize { get; }
+    bool CanScroll { get; }
+}
+
 public sealed class ArrangementHost : Decorator {
+    public IArrangementViewport? Viewport { get; init; }
+
     // Switching layouts moves the existing child views to a different panel.
     readonly Dictionary<Element, ElementHost> _hosts = new(ReferenceEqualityComparer.Instance);
     ElementContext? _context;

@@ -463,7 +463,7 @@ internal sealed class PlacementFields : StackPanel {
     Size ResolveContainerSize() {
         if (_context!.SelectedHosts.Count > 0 && _context.SelectedHosts[0].GetVisualParent() is { } parent) {
             if (parent is FreeCanvas canvas) {
-                var viewport = canvas.ResolveViewportSize(canvas.Bounds.Size);
+                var viewport = canvas.ResolveViewportSize();
                 if (!double.IsInfinity(viewport.Width) && !double.IsInfinity(viewport.Height) &&
                     viewport.Width > 0 && viewport.Height > 0)
                     return viewport;

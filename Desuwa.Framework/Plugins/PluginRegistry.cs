@@ -102,6 +102,7 @@ public sealed class PluginRegistry {
     readonly Dictionary<string, PluginRegistration> _byId = new(StringComparer.Ordinal);
     readonly Dictionary<Type, PluginRegistration> _byType = [];
     readonly Dictionary<Type, Func<object>> _services = [];
+    Action<int, JsonObject>? _sceneMigrations;
 
     internal PluginRegistry() { }
 
@@ -168,6 +169,9 @@ public sealed class PluginRegistry {
 
     internal object? CreateService(Type type) => _services.GetValueOrDefault(type)?.Invoke();
 
+    internal void MigrateScene(int version, JsonObject root) =>
+        _sceneMigrations?.Invoke(version, root);
+
     internal void Register(PluginBuilder builder) {
         // Validate the entire plugin before publishing any factories.
         foreach (var type in builder.Services.Keys) {
@@ -196,5 +200,6 @@ public sealed class PluginRegistry {
         }
         foreach (var (type, factory) in builder.Services)
             _services.Add(type, factory);
+        _sceneMigrations += builder.SceneMigration;
     }
 }

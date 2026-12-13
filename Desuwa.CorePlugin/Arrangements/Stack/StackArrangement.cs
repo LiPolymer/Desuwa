@@ -19,9 +19,13 @@ public enum StackCrossAlignment {
 }
 
 public sealed partial class StackArrangement : Arrangement {
-    [ObservableProperty] public partial Orientation Orientation { get; set; } = Orientation.Vertical;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ScrollAxes))]
+    public partial Orientation Orientation { get; set; } = Orientation.Vertical;
     [ObservableProperty] public partial double Spacing { get; set; } = 8;
     [ObservableProperty] public partial StackCrossAlignment CrossAlignment { get; set; } = StackCrossAlignment.Stretch;
+
+    public override ScrollAxes ScrollAxes =>
+        Orientation == Orientation.Vertical ? ScrollAxes.Vertical : ScrollAxes.Horizontal;
 }
 
 // The host already maintains sibling order. A second set of indices would drift on source refresh.
@@ -35,7 +39,12 @@ internal sealed class StackArrangementPresenter : StackPanel, IArrangementPresen
         Apply();
     }
 
-    void OnChanged(object? sender, PropertyChangedEventArgs args) => Apply();
+    void OnChanged(object? sender, PropertyChangedEventArgs args) {
+        if (args.PropertyName == nameof(StackArrangement.Spacing))
+            Spacing = _layout.Spacing;
+        else if (args.PropertyName != nameof(Arrangement.ScrollAxes))
+            Apply();
+    }
 
     void Apply() {
         Orientation = _layout.Orientation;
