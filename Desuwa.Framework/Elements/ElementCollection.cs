@@ -5,7 +5,10 @@ namespace Desuwa.Framework.Elements;
 
 public sealed class ElementCollection : OwnedCollection<Element> {
     readonly IContainer _owner;
-    readonly Dictionary<Guid, Dictionary<Guid, Placement>> _placements = [];
+    // Keep inactive layouts while they still own placements. Their IDs alone
+    // are insufficient to restore the right plugin and placement state.
+    internal Dictionary<Arrangement, Dictionary<Guid, Placement>> Placements { get; } = new(ReferenceEqualityComparer.Instance);
+    internal event Action<Placement>? PlacementCreated;
 
     public ElementCollection(IContainer owner) {
         if (owner is not Element)
@@ -30,7 +33,7 @@ public sealed class ElementCollection : OwnedCollection<Element> {
             throw new InvalidOperationException("Only the container's own collection can attach children.");
         if (child.IsDocumentRoot)
             throw new InvalidOperationException("A scene root cannot become a child.");
-        for (var ancestor = _owner; ancestor is not null; ancestor = ((Element)ancestor).Parent) {
+        for (IContainer? ancestor = _owner; ancestor is not null; ancestor = ((Element)ancestor).Parent) {
             if (ReferenceEquals(ancestor, child))
                 throw new InvalidOperationException("An element cannot contain itself or an ancestor.");
         }
@@ -44,15 +47,24 @@ public sealed class ElementCollection : OwnedCollection<Element> {
     }
 
     private protected override void Detach(Element item) {
-        _placements.Remove(item.Id);
+        foreach (var placements in Placements.Values)
+            placements.Remove(item.Id);
         item.Parent = null;
     }
 
-    internal T GetPlacement<T>(Guid childId, Guid arrangementId) where T : Placement, new() {
-        if (!_placements.TryGetValue(childId, out var layouts))
-            _placements.Add(childId, layouts = []);
-        if (!layouts.TryGetValue(arrangementId, out var placement))
-            layouts.Add(arrangementId, placement = new T());
-        return (T)placement;
+    internal Dictionary<Guid, Placement> Remember(Arrangement layout) {
+        if (!Placements.TryGetValue(layout, out var placements))
+            Placements.Add(layout, placements = []);
+        return placements;
+    }
+
+    internal Placement GetPlacement(Guid childId, Arrangement layout) {
+        var placements = Remember(layout);
+        if (!placements.TryGetValue(childId, out var placement)) {
+            placement = layout.CreatePlacement() ?? throw new System.Text.Json.JsonException("Layout does not support placements.");
+            placements.Add(childId, placement);
+            PlacementCreated?.Invoke(placement);
+        }
+        return placement;
     }
 }

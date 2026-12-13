@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:elements="using:Desuwa.Framework.Elements"
+             x:Class="Desuwa.Editor.InspectorHeader" x:DataType="elements:Element">
+    <StackPanel Spacing="6">
+        <TextBlock x:Name="PathLabel" TextTrimming="CharacterEllipsis" FontSize="12"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="组件名称" AutomationProperties.Name="组件名称" />
+            <CheckBox Grid.Column="1" Content="启用" IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
+        </Grid>
+    </StackPanel>
+</UserControl>

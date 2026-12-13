@@ -6,7 +6,7 @@ namespace Desuwa.Framework.Elements;
 public abstract partial class Element : ObservableObject {
     protected Element() => Modifiers = new ModifierCollection(this);
 
-    public Guid Id { get; } = Guid.NewGuid();
+    public Guid Id { get; internal set; } = Guid.NewGuid();
     public IContainer? Parent { get; internal set; }
     public ModifierCollection Modifiers { get; }
     internal bool IsDocumentRoot { get; set; }

@@ -1,9 +1,13 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
 using Desuwa.Framework.Elements;
 
 namespace Desuwa.Framework.Scene;
 
 public sealed class SceneDocument {
-    public Guid Id { get; } = Guid.NewGuid();
+    public Guid Id { get; internal init; } = Guid.NewGuid();
+    public IReadOnlyCollection<string> MissingTypes { get; internal init; } = [];
+    internal ConditionalWeakTable<object, JsonObject> Extensions { get; init; } = new();
     public Element Root { get; }
 
     public SceneDocument(Element root) {

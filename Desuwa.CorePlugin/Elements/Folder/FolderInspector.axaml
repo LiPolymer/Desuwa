@@ -1,0 +1,63 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:folder="using:Desuwa.CorePlugin.Elements.Folder"
+             x:Class="Desuwa.CorePlugin.Elements.Folder.FolderInspector"
+             x:DataType="folder:FolderViewElement">
+    <StackPanel Spacing="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Text="{Binding Path}" ToolTip.Tip="{Binding Path}" AutomationProperties.Name="文件夹路径"
+                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            <Button x:Name="Browse" Grid.Column="1" Content="更改文件夹…" />
+        </Grid>
+        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+            <TextBlock Text="宽度 · DIP" />
+            <TextBlock Grid.Column="1" Text="高度 · DIP" />
+            <NumericUpDown Grid.Row="1" Value="{Binding Width, Mode=TwoWay}" Minimum="96" Maximum="16384"
+                           Increment="8" ClipValueToMinMax="True" ParsingNumberStyle="Integer" AutomationProperties.Name="文件夹视图宽度" />
+            <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Height, Mode=TwoWay}" Minimum="96" Maximum="16384"
+                           Increment="8" ClipValueToMinMax="True" ParsingNumberStyle="Integer" AutomationProperties.Name="文件夹视图高度" />
+        </Grid>
+        <StackPanel Spacing="4">
+            <TextBlock Text="查看方式" />
+            <ListBox x:Name="Modes" AutomationProperties.Name="查看方式" SelectionMode="AlwaysSelected"
+                     SelectedItem="{Binding Mode, Mode=TwoWay}" Padding="0" Background="Transparent"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="3" Rows="3" />
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                        <Setter Property="Padding" Value="2,6" />
+                        <Setter Property="HorizontalContentAlignment" Value="Center" />
+                    </Style>
+                </ListBox.Styles>
+            </ListBox>
+        </StackPanel>
+        <Grid ColumnDefinitions="3*,2*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+            <TextBlock Text="排序方式" />
+            <TextBlock Grid.Column="1" Text="方向" />
+            <ComboBox x:Name="SortBy" Grid.Row="1" HorizontalAlignment="Stretch" AutomationProperties.Name="排序方式"
+                      SelectedItem="{Binding Sort, Mode=TwoWay}" />
+            <ComboBox x:Name="Direction" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="排序方向"
+                      SelectedItem="{Binding Descending, Mode=TwoWay}" />
+        </Grid>
+        <StackPanel x:Name="DesktopSettings" Spacing="6">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                <TextBlock Text="桌面图标大小" />
+                <TextBlock Grid.Column="1" Text="{Binding IconSize, StringFormat='{}{0} DIP'}"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Slider Grid.Row="1" Grid.ColumnSpan="2" Minimum="16" Maximum="256" TickFrequency="1" IsSnapToTickEnabled="True"
+                        SmallChange="1" LargeChange="8" Value="{Binding IconSize, Mode=TwoWay}" AutomationProperties.Name="桌面图标大小" />
+            </Grid>
+            <StackPanel x:Name="ManualSettings" Spacing="4">
+                <CheckBox Content="自动排列图标" IsChecked="{Binding AutoArrange, Mode=TwoWay}" />
+                <CheckBox Content="将图标与网格对齐" IsChecked="{Binding SnapToGrid, Mode=TwoWay}" IsEnabled="{Binding !AutoArrange}" />
+                <Button x:Name="Reset" Content="重置图标位置" ToolTip.Tip="清除手动顺序和图标位置" />
+            </StackPanel>
+            <TextBlock x:Name="SortHint" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Text="当前按排序结果自动排列图标。选择“手动排列”可调整图标位置。" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,108 @@
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Controls;
+using Desuwa.Framework.Runtime;
+
+namespace Desuwa.CorePlugin.Arrangements.Grid;
+
+// A sparse grid: one entry per host, not a RowDefinition for every intervening
+// row. A surrounding Canvas or ScrollViewer may offer infinity on both axes.
+internal sealed class GridPanel : Panel, IArrangementPresenter {
+    readonly GridArrangement _layout;
+    readonly Dictionary<ElementHost, Slot> _slots = [];
+    readonly Dictionary<GridCell, ElementHost> _reserved = [];
+
+    public Panel Panel => this;
+    internal Size Pitch { get; private set; }
+    internal Slot this[ElementHost host] => _slots[host];
+
+    internal sealed class Slot(GridPlacement placement) {
+        internal GridPlacement Placement { get; } = placement;
+        internal GridCell? Preview { get; set; }
+        internal GridCell? Requested => Preview ?? Placement.Cell;
+        internal event Action? PositionChanged;
+        internal GridCell Position {
+            get;
+            set {
+                if (field == value)
+                    return;
+                field = value;
+                PositionChanged?.Invoke();
+            }
+        }
+    }
+
+    public GridPanel(GridArrangement layout) {
+        _layout = layout;
+        layout.PropertyChanged += OnChanged;
+    }
+
+    public void Attach(ElementHost child) {
+        var placement = _layout.GetPlacement(child.Context.Element);
+        _slots.Add(child, new Slot(placement));
+        placement.PropertyChanged += OnChanged;
+        InvalidateMeasure();
+    }
+
+    public void Detach(ElementHost child) {
+        if (_slots.Remove(child, out var slot)) {
+            slot.Placement.PropertyChanged -= OnChanged;
+            InvalidateMeasure();
+        }
+    }
+
+    public void Dispose() {
+        _layout.PropertyChanged -= OnChanged;
+        foreach (var slot in _slots.Values)
+            slot.Placement.PropertyChanged -= OnChanged;
+        _slots.Clear();
+        _reserved.Clear();
+    }
+
+    void OnChanged(object? sender, PropertyChangedEventArgs args) => InvalidateMeasure();
+
+    internal bool CanPlace(GridCell cell, IReadOnlyList<ElementHost> selection) =>
+        cell.IsValid && (!_reserved.TryGetValue(cell, out var owner) || selection.Contains(owner));
+
+    protected override Size MeasureOverride(Size availableSize) {
+        _reserved.Clear();
+        if (Children.Count == 0)
+            return default;
+
+        double width = 1, height = 1;
+        foreach (ElementHost host in Children) {
+            host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            width = Math.Max(width, host.DesiredSize.Width);
+            height = Math.Max(height, host.DesiredSize.Height);
+            if (_slots[host].Requested is { } cell)
+                _reserved.TryAdd(cell, host);
+        }
+
+        // Reserve every pin before filling holes, regardless of sibling order.
+        int next = 0, lastRow = 0, lastColumn = 0;
+        int columns = _layout.Columns;
+        foreach (ElementHost host in Children) {
+            var slot = _slots[host];
+            if (slot.Requested is not { } cell || _reserved[cell] != host) {
+                do {
+                    cell = new GridCell(next / columns, next % columns);
+                    next++;
+                } while (_reserved.ContainsKey(cell));
+            }
+            slot.Position = cell;
+            lastRow = Math.Max(lastRow, cell.Row);
+            lastColumn = Math.Max(lastColumn, cell.Column);
+        }
+        Pitch = new Size(width + _layout.Spacing, height + _layout.Spacing);
+        return new Size(lastColumn * Pitch.Width + width, lastRow * Pitch.Height + height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize) {
+        foreach (ElementHost host in Children) {
+            var cell = _slots[host].Position;
+            var origin = new Point(cell.Column * Pitch.Width, cell.Row * Pitch.Height);
+            host.Arrange(new Rect(origin, host.DesiredSize));
+        }
+        return finalSize;
+    }
+}

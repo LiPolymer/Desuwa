@@ -17,11 +17,13 @@ public sealed partial class HomeViewModel : ViewModelBase {
     [ObservableProperty] public partial DesktopModeOption SelectedMode { get; set; }
     public DesktopService Desktop { get; }
     public IRelayCommand IdentifyDisplaysCommand { get; }
+    public IRelayCommand EditDesktopCommand { get; }
 
     internal HomeViewModel(DesktopService desktop) {
         Desktop = desktop;
         SelectedMode = Modes[0];
         IdentifyDisplaysCommand = new RelayCommand(desktop.IdentifyDisplays);
+        EditDesktopCommand = new RelayCommand(desktop.EditDesktop);
     }
 
     partial void OnSelectedModeChanged(DesktopModeOption value) {

@@ -13,7 +13,7 @@ public sealed class PluginLoader {
 
         var builder = new PluginBuilder(id);
         plugin.Register(builder);
-        Registry.Register(builder.Registrations);
+        Registry.Register(builder);
         _loaded.Add(id);
     }
 }

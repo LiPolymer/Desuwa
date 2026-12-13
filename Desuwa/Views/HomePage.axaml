@@ -22,6 +22,8 @@
                                     <TextBlock IsVisible="{Binding Desktop.IsEnabled}" Text="停用桌面" />
                                 </Panel>
                             </Button>
+                            <Button Command="{Binding EditDesktopCommand}" Content="编辑桌面"
+                                    IsEnabled="{Binding Desktop.CanEdit}" />
                             <Button Command="{Binding IdentifyDisplaysCommand}" Content="识别显示器" />
                         </StackPanel>
                     </ThemeVariantScope>
@@ -48,6 +50,15 @@
                        IsVisible="{Binding Desktop.Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                        Foreground="{DynamicResource SystemFillColorCautionBrush}" />
 
+            <TextBlock Margin="2,4,0,0" TextWrapping="Wrap" Text="{Binding Desktop.Storage.Notice}"
+                       IsVisible="{Binding Desktop.Storage.Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="2,4,0,0"
+                  IsVisible="{Binding Desktop.Storage.Failure, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding Desktop.Storage.Failure}" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                <Button Grid.Column="1" Command="{Binding Desktop.Storage.SaveCommand}" Content="重试保存" />
+            </Grid>
             <TextBlock Classes="section" Text="显示器" />
             <ItemsControl ItemsSource="{Binding Desktop.Displays}">
                 <ItemsControl.ItemTemplate>
@@ -56,7 +67,7 @@
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                 CornerRadius="6" Padding="18,16" Margin="0,0,0,4">
                             <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="16">
-                                <PathIcon Width="20" Height="20" Data="M2,3 H22 V17 H2 Z M3.5,4.5 V15.5 H20.5 V4.5 Z M11.25,17 H12.75 V20 H17 V21.5 H7 V20 H11.25 Z" />
+                                <ui:FAFontIcon Classes="windows" Glyph="&#xE7F4;" FontSize="20" VerticalAlignment="Center" />
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
                                     <TextBlock VerticalAlignment="Center" Text="{Binding Number, StringFormat='显示器 {0}'}" />
                                     <TextBlock VerticalAlignment="Center" IsVisible="{Binding IsPrimary}" FontSize="12"

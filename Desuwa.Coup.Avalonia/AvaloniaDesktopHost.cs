@@ -253,7 +253,7 @@ public sealed class AvaloniaDesktopHost : IDisposable
             if (!_acceptPointerSamples)
                 return;
 
-            _pendingPointer = new(sample.ScreenPosition, (_pendingPointer?.WheelDelta ?? 0) + sample.WheelDelta);
+            _pendingPointer = sample with { WheelDelta = (_pendingPointer?.WheelDelta ?? 0) + sample.WheelDelta };
             if (_pointerDispatchQueued)
                 return;
             _pointerDispatchQueued = true;

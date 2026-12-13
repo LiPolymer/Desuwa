@@ -76,10 +76,20 @@ internal sealed unsafe class RawInputPointerObserver
         bool moved = (mouse.Flags & MouseMoveAbsolute) != 0
             ? TrackAbsoluteMotion(registration, input.Header.Device, in mouse)
             : mouse.LastX != 0 || mouse.LastY != 0;
-        if ((!moved && wheel == 0) || GetCursorPos(out NativePoint point) == 0 ||
-            !IsDesktopAtPoint(point, registration.Tree))
+        if ((!moved && wheel == 0) || GetCursorPos(out NativePoint point) == 0)
             return false;
 
+        if (!IsDesktopAtPoint(point, registration.Tree))
+        {
+            if (!registration.OverDesktop)
+                return false;
+
+            registration.OverDesktop = false;
+            sample = new UnderlayPointerSample { HasExited = true };
+            return true;
+        }
+
+        registration.OverDesktop = true;
         sample = new UnderlayPointerSample(new PixelPoint(point.X, point.Y), wheel);
         return true;
     }
@@ -110,6 +120,7 @@ internal sealed unsafe class RawInputPointerObserver
     sealed record Registration(DesktopTreeSnapshot Tree)
     {
         // Only the message thread touches the history; tree replacements keep the same history.
+        public bool OverDesktop { get; set; }
         public Dictionary<nint, AbsolutePosition> AbsolutePositions { get; } = new();
     }
 

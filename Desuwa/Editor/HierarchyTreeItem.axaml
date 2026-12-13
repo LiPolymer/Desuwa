@@ -1,0 +1,16 @@
+<TreeViewItem xmlns="https://github.com/avaloniaui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              x:Class="Desuwa.Editor.HierarchyTreeItem" IsExpanded="True">
+    <TreeViewItem.Header>
+        <Grid x:Name="Row" MinHeight="32" Background="Transparent">
+            <Grid x:Name="Display" Margin="4,0,10,0" ColumnDefinitions="16,*,Auto" ColumnSpacing="8">
+                <Decorator x:Name="Icon" Width="16" Height="16" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" x:Name="Caption" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="2" x:Name="DisabledLabel" Text="已停用" VerticalAlignment="Center"
+                           FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Grid>
+            <Border x:Name="DropMark" IsHitTestVisible="False" CornerRadius="3"
+                    BorderBrush="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+        </Grid>
+    </TreeViewItem.Header>
+</TreeViewItem>

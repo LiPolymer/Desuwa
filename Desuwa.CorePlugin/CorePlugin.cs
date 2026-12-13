@@ -1,14 +1,109 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Desuwa.CorePlugin.Arrangements;
+using Desuwa.CorePlugin.Sources.Directory;
+using Desuwa.CorePlugin.Sources.Files;
 using Desuwa.CorePlugin.Arrangements.Free;
+using Desuwa.CorePlugin.Elements.Clock;
 using Desuwa.CorePlugin.Elements.Container;
+using Desuwa.CorePlugin.Elements.Folder;
+using Desuwa.CorePlugin.Modifiers.Appearance;
+using Desuwa.CorePlugin.Modifiers.Hover;
 using Desuwa.Framework.Plugins;
+using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin;
 
-public sealed class CorePlugin : IPlugin {
+public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
     public string Id => "desuwa.core";
 
     public void Register(PluginBuilder builder) {
-        builder.Element<ContainerElement>("container");
-        builder.Arrangement<FreeArrangement>("free");
+        AppearanceModifiers.Register(builder);
+        HoverModifiers.Register(builder);
+        builder.Element<ContainerElement>("container")
+            .Catalog("容器", "布局", static () => new FASymbolIcon { Symbol = FASymbol.DockLeft, FontSize = 16 })
+            .View(ContainerView.Create)
+            .State(write: static (container, data) => {
+                data["width"] = Dimension(container.Width);
+                data["height"] = Dimension(container.Height);
+            }, read: static (container, data) => {
+                if (data.ContainsKey("width"))
+                    container.Width = Dimension(Required<int>(data, "width"));
+                if (data.ContainsKey("height"))
+                    container.Height = Dimension(Required<int>(data, "height"));
+            })
+            .Inspector<ContainerInspector>("容器尺寸");
+        builder.Arrangement<FreeArrangement>("free")
+            .Catalog("自由布局")
+            .Presenter(static layout => new FreeArrangementPresenter(layout))
+            .PlacementGizmo<FreePlacementGizmo>()
+            .PositionChild(static (layout, child, position) => {
+                var placement = layout.GetPlacement(child);
+                placement.X = position.X;
+                placement.Y = position.Y;
+            })
+            .Placement(static (layout, child) => layout.GetPlacement(child))
+            .State(write: static (placement, data) => {
+                ValidatePosition(placement.X, placement.Y);
+                data["x"] = placement.X;
+                data["y"] = placement.Y;
+            }, read: static (placement, data) => {
+                var x = Required<double>(data, "x");
+                var y = Required<double>(data, "y");
+                ValidatePosition(x, y);
+                placement.X = x;
+                placement.Y = y;
+            })
+            .Inspector<FreePlacementInspector>("位置 · 自由布局")
+            .MultiInspector<FreePlacementMultiInspector>("整体偏移");
+        Layouts.Register(builder);
+        builder.Service(static () => new FileIcons());
+        builder.Service(static () => new DirectoryWatcher());
+        builder.Element<FolderViewElement>("folder-view")
+            .Catalog("文件夹视图", "文件", static () => new FASymbolIcon { Symbol = FASymbol.Folder, FontSize = 16 },
+                creator: static async context => {
+                    var path = await FolderInspector.PickFolder(context.Owner);
+                    return path is null || context.CancellationToken.IsCancellationRequested
+                        ? null : new FolderViewElement { Path = path };
+                })
+            .View<FolderView>()
+            .State(FolderViewState.Write, FolderViewState.Read)
+            .Inspector<FolderInspector>("文件夹视图设置");
+        builder.Service(() => new ClockService(timeProvider ?? TimeProvider.System));
+        builder.Element<ClockElement>("clock")
+            .Catalog("时钟", "时间", static () => new FASymbolIcon { Symbol = FASymbol.Clock, FontSize = 16 })
+            .View<ClockView>()
+            .State(write: static (clock, data) => {
+                ValidateClock(clock.Format, clock.TimeZoneId);
+                data["format"] = clock.Format;
+                data["timeZoneId"] = clock.TimeZoneId;
+            }, read: static (clock, data) => {
+                var format = Required<string>(data, "format");
+                var timeZoneId = Required<string>(data, "timeZoneId");
+                ValidateClock(format, timeZoneId);
+                clock.Format = format;
+                clock.TimeZoneId = timeZoneId;
+            })
+            .Inspector<ClockInspector>("时钟设置");
+    }
+
+    internal static T Required<T>(JsonObject data, string key) =>
+        data[key] is JsonValue value && value.TryGetValue<T>(out var result)
+            ? result
+            : throw new JsonException($"Missing or invalid '{key}'.");
+
+    internal static int Dimension(int value) => value is >= 96 and <= 16384
+        ? value : throw new JsonException("Dimensions must be between 96 and 16384 DIP.");
+
+    static void ValidatePosition(double x, double y) {
+        if (!double.IsFinite(x) || !double.IsFinite(y))
+            throw new JsonException("Free placement coordinates must be finite.");
+    }
+
+    static void ValidateClock(string format, string timeZoneId) {
+        if (ClockElement.FormatTime(DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc, format) is null)
+            throw new JsonException("Invalid clock format.");
+        if (string.IsNullOrWhiteSpace(timeZoneId))
+            throw new JsonException("A clock requires a time zone ID.");
     }
 }

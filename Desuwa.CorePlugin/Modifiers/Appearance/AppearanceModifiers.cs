@@ -1,0 +1,58 @@
+using System.Text.Json;
+using Avalonia.Media;
+using Desuwa.Framework.Plugins;
+using FluentAvalonia.UI.Controls;
+
+namespace Desuwa.CorePlugin.Modifiers.Appearance;
+
+internal static class AppearanceModifiers {
+    internal const double MaxDip = 65_535;
+
+    internal static void Register(PluginBuilder builder) {
+        builder.Modifier<PaddingModifier>("padding")
+            .Catalog("内边距", "外观", static () => Icon(FASymbol.FullScreenMinimize))
+            .Runtime<PaddingRuntime>()
+            .Inspector<PaddingInspector>("内边距")
+            .State(write: static (model, data) => {
+                data["left"] = Validate(model.Left, "left");
+                data["top"] = Validate(model.Top, "top");
+                data["right"] = Validate(model.Right, "right");
+                data["bottom"] = Validate(model.Bottom, "bottom");
+            }, read: static (model, data) => {
+                var left = Validate(CorePlugin.Required<double>(data, "left"), "left");
+                var top = Validate(CorePlugin.Required<double>(data, "top"), "top");
+                var right = Validate(CorePlugin.Required<double>(data, "right"), "right");
+                var bottom = Validate(CorePlugin.Required<double>(data, "bottom"), "bottom");
+                model.Left = left;
+                model.Top = top;
+                model.Right = right;
+                model.Bottom = bottom;
+            });
+        builder.Modifier<BackgroundModifier>("background")
+            .Catalog("背景", "外观", static () => Icon(FASymbol.ColorBackground))
+            .Runtime<BackgroundRuntime>()
+            .Inspector<BackgroundInspector>("背景")
+            .State(write: static (model, data) => {
+                data["color"] = $"#{model.Color.ToUInt32():X8}";
+                data["cornerRadius"] = Validate(model.CornerRadius, "cornerRadius");
+            }, read: static (model, data) => {
+                var hex = CorePlugin.Required<string>(data, "color");
+                if (hex.Length != 9 || hex[0] != '#' || !Color.TryParse(hex, out var color))
+                    throw new JsonException("Expected a background color in #AARRGGBB format.");
+                var radius = Validate(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius");
+                model.Color = color;
+                model.CornerRadius = radius;
+            });
+        builder.Modifier<OpacityModifier>("opacity")
+            .Catalog("不透明度", "外观", static () => Icon(FASymbol.View))
+            .Runtime<OpacityRuntime>()
+            .Inspector<OpacityInspector>("不透明度")
+            .State(write: static (model, data) => data["opacity"] = Validate(model.Opacity, "opacity", 1),
+                read: static (model, data) => model.Opacity = Validate(CorePlugin.Required<double>(data, "opacity"), "opacity", 1));
+    }
+
+    static FASymbolIcon Icon(FASymbol symbol) => new() { Symbol = symbol, FontSize = 16 };
+
+    static double Validate(double value, string field, double maximum = MaxDip) =>
+        value >= 0 && value <= maximum ? value : throw new JsonException($"Expected '{field}' between 0 and {maximum}.");
+}

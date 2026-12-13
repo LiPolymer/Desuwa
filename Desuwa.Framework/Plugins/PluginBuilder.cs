@@ -7,21 +7,41 @@ namespace Desuwa.Framework.Plugins;
 public sealed class PluginBuilder {
     readonly string _pluginId;
     readonly List<PluginRegistration> _registrations = [];
+    readonly Dictionary<Type, Func<object>> _services = [];
 
     internal PluginBuilder(string pluginId) {
         ValidateId(pluginId);
         _pluginId = pluginId;
     }
 
+    internal bool Published { get; set; }
+
     internal IReadOnlyList<PluginRegistration> Registrations => _registrations;
 
-    public void Element<T>(string id) where T : Element, new() => Add<T>(id);
-    public void Arrangement<T>(string id) where T : Arrangement, new() => Add<T>(id);
-    public void Modifier<T>(string id) where T : Modifier, new() => Add<T>(id);
+    internal IReadOnlyDictionary<Type, Func<object>> Services => _services;
 
-    void Add<T>(string id) where T : class, new() {
+    public ElementBuilder<T> Element<T>(string id) where T : Element, new() => new(Add<T>(id));
+    public ArrangementBuilder<T> Arrangement<T>(string id) where T : Arrangement, new() => new(Add<T>(id));
+    public ModifierBuilder<T> Modifier<T>(string id) where T : Modifier, new() => new(Add<T>(id));
+
+    public void Service<T>(Func<T> factory) where T : class {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(factory);
+        if (!_services.TryAdd(typeof(T), factory))
+            throw new InvalidOperationException($"Service '{typeof(T)}' is already registered.");
+    }
+
+    PluginRegistration Add<T>(string id) where T : class, new() {
+        EnsureMutable();
         ValidateId(id);
-        _registrations.Add(new PluginRegistration($"{_pluginId}:{id}", typeof(T), static () => new T()));
+        var entry = new PluginRegistration($"{_pluginId}:{id}", typeof(T), static () => new T());
+        _registrations.Add(entry);
+        return entry;
+    }
+
+    void EnsureMutable() {
+        if (Published)
+            throw new InvalidOperationException($"Plugin '{_pluginId}' is already registered.");
     }
 
     static void ValidateId(string id) {

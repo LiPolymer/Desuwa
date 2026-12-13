@@ -1,0 +1,35 @@
+using Avalonia.Controls;
+using Desuwa.Framework.Editing;
+using Desuwa.Framework.Elements;
+using Desuwa.Framework.Runtime;
+
+namespace Desuwa.Framework.Plugins;
+
+public sealed class ElementBuilder<T> : InspectorBuilder<T, ElementBuilder<T>> where T : Element {
+    internal ElementBuilder(PluginRegistration entry) : base(entry) { }
+
+    public ElementBuilder<T> Catalog(string name, string category, Func<Control>? icon = null,
+        Func<ElementCreationContext, ValueTask<T?>>? creator = null) {
+        if (Entry.Published || Entry.Catalog is not null)
+            throw new InvalidOperationException($"Cannot redefine the catalog entry for '{Entry.Id}'.");
+        Entry.Catalog = new ElementCatalogEntry<T>(Entry, name, category, icon, creator);
+        return this;
+    }
+
+    public ElementBuilder<T> View<TView>() where TView : Control, new() =>
+        View(static (element, _) => new TView { DataContext = element });
+
+    public ElementBuilder<T> View(Func<T, ElementContext, Control> factory) {
+        ArgumentNullException.ThrowIfNull(factory);
+        if (Entry.Published || Entry.ViewFactory is not null)
+            throw new InvalidOperationException($"Cannot redefine the view for '{Entry.Id}'.");
+        Entry.ViewFactory = host => host.Mount(factory);
+        return this;
+    }
+
+    public ElementBuilder<T> Gizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected)
+        where TGizmo : IGizmo<T>, new() {
+        Entry.AddGizmo<T, TGizmo>(activation);
+        return this;
+    }
+}

@@ -7,6 +7,9 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Coup;
 using Desuwa.Coup.Avalonia;
+using Desuwa.Editor;
+using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 using Desuwa.Models;
 using Desuwa.Views;
 
@@ -15,25 +18,36 @@ namespace Desuwa.Services;
 public sealed record DisplayInfo(int Number, int Width, int Height, double Scale, bool IsPrimary);
 
 public sealed partial class DesktopService : ObservableObject, IDisposable {
+    readonly Window _main;
+    readonly Dictionary<nint, DesktopWindow> _windows = [];
+    EditorSession? _editor;
     readonly Screens _screens;
+    readonly SceneSession _session;
     readonly List<DisplayIdentifierWindow> _identifiers = [];
     AvaloniaDesktopHost? _host;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
 
     [ObservableProperty] public partial IReadOnlyList<DisplayInfo> Displays { get; private set; } = [];
     [ObservableProperty] public partial bool IsEnabled { get; private set; }
+    [ObservableProperty] public partial bool CanEdit { get; private set; }
     [ObservableProperty] public partial bool IsPanicHotKeyRegistered { get; private set; }
     [ObservableProperty] public partial string Status { get; private set; } = "未启用";
     [ObservableProperty] public partial string? Notice { get; private set; }
 
-    public DesktopService(Screens screens) {
-        _screens = screens;
+    public ScenePersistence Storage { get; }
+
+    internal DesktopService(Window main, SceneSession session, ScenePersistence storage) {
+        Storage = storage;
+        _main = main;
+        _screens = main.Screens;
+        _session = session;
         _screens.Changed += OnScreensChanged;
         _timer.Tick += (_, _) => CloseIdentifiers();
         RefreshDisplays();
     }
 
     public void Enable(DesktopMode mode) {
+        FinishEditing();
         var target = mode switch {
             DesktopMode.Wallpaper => CoupMode.WallpaperUnderlay,
             DesktopMode.Coup => CoupMode.ProgmanTakeover,
@@ -42,12 +56,13 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
 
         try {
             if (_host is null) {
-                _host = new AvaloniaDesktopHost((monitor, _) => new DesktopWindow {
-                    Title = $"Desuwa · {monitor.DeviceName}"
-                }) { ShowDetachedWindows = false };
+                _host = new AvaloniaDesktopHost(CreateDesktopWindow) { ShowDetachedWindows = false };
+                _host.MonitorsUpdated += OnMonitorsUpdated;
                 _host.StateChanged += OnHostStateChanged;
+                _host.UnderlayPointerObserved += OnUnderlayPointer;
                 _host.Start(target);
             } else {
+                ClearPointerPreview();
                 _host.SwitchMode(target);
             }
         } catch (Win32Exception ex) {
@@ -56,10 +71,104 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         }
     }
 
+    void ClearPointerPreview() {
+        foreach (var window in _windows.Values)
+            ((SceneSurface)window.Content!).PreviewPointer(null);
+    }
+
+    void UpdatePointerObserver() {
+        if (_host is { } host)
+            host.EnableUnderlayPointerObserver = _editor == null && _windows.Values.Any(
+                static window => window.Content is SceneSurface { NeedsPointerPreview: true });
+    }
+
+    void OnUnderlayPointer(object? sender, UnderlayPointerSample sample) {
+        if (_host is not { } host || _editor != null)
+            return;
+        if (sample.HasExited) {
+            ClearPointerPreview();
+            return;
+        }
+        var point = sample.ScreenPosition;
+        foreach (var monitor in host.Monitors) {
+            if (!_windows.TryGetValue(monitor.MonitorId, out var window) ||
+                window.Content is not SceneSurface { NeedsPointerPreview: true } surface)
+                continue;
+            var bounds = monitor.MonitorBounds;
+            surface.PreviewPointer(new Avalonia.Point((point.X - bounds.Left) / window.RenderScaling,
+                (point.Y - bounds.Top) / window.RenderScaling));
+        }
+    }
+
+    DesktopWindow CreateDesktopWindow(MonitorInfo monitor, CoupMode mode) {
+        var window = new DesktopWindow {
+            Title = $"Desuwa · {monitor.DeviceName}",
+            Content = _session.CreateSurface(monitor.DeviceName)
+        };
+        _windows.Add(monitor.MonitorId, window);
+        window.Closing += (_, e) => {
+            if (e.CloseReason == WindowCloseReason.WindowClosing)
+                FinishEditing();
+        };
+        window.Closed += (_, _) => {
+            _windows.Remove(monitor.MonitorId);
+            CanEdit = false;
+            _editor?.RequestFinish();
+        };
+        return window;
+    }
+
+    internal void EditDesktop() {
+        if (!CanEdit || _editor is not null || _host is not { IsRecovering: false } host)
+            return;
+
+        CloseIdentifiers();
+        try {
+            _editor = new EditorSession(_session, Storage, FinishEditing);
+            UpdatePointerObserver();
+            ClearPointerPreview();
+            var error = _editor.Open(_main, host, _windows);
+            if (error is not null) {
+                CloseEditor();
+                Notice = $"无法编辑桌面：{error}";
+            }
+        } catch (Win32Exception ex) {
+            FinishEditing();
+            Notice = $"无法编辑桌面：{ex.Message}";
+        }
+    }
+
+    internal void CloseEditor() {
+        if (_editor is not { } editor)
+            return;
+        _editor = null;
+        editor.Dispose();
+        UpdatePointerObserver();
+        Storage.Save();
+    }
+
+    void FinishEditing() {
+        if (_editor is not null)
+            ShowMainWindow();
+    }
+
+    internal void ShowMainWindow() {
+        CloseEditor();
+        if (!_main.IsVisible)
+            _main.Show();
+        if (_main.WindowState == WindowState.Minimized)
+            _main.WindowState = WindowState.Normal;
+        _main.Activate();
+    }
+
     public void Disable() {
+        FinishEditing();
+        CanEdit = false;
         if (_host is { } host) {
             _host = null;
+            host.MonitorsUpdated -= OnMonitorsUpdated;
             host.StateChanged -= OnHostStateChanged;
+            host.UnderlayPointerObserved -= OnUnderlayPointer;
             host.Dispose();
         }
         IsEnabled = false;
@@ -67,6 +176,8 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         Status = "已停用";
         Notice = null;
     }
+
+    void OnMonitorsUpdated(object? sender, EventArgs e) => FinishEditing();
 
     void OnHostStateChanged(object? sender, EventArgs e) {
         if (_host is not { } host)
@@ -82,6 +193,10 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             return;
         }
 
+        CanEdit = !Storage.IsReadOnly && !host.IsRecovering && host.Monitors.Count != 0 && _windows.Count == host.Monitors.Count;
+        if (!CanEdit || _editor?.ReassertZOrder(host.LastTree) == false)
+            FinishEditing();
+        UpdatePointerObserver();
         IsEnabled = true;
         IsPanicHotKeyRegistered = host.IsPanicHotKeyRegistered;
         var mode = host.CurrentMode == CoupMode.WallpaperUnderlay ? DesktopMode.Wallpaper : DesktopMode.Coup;
@@ -91,6 +206,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     }
 
     void OnScreensChanged(object? sender, EventArgs e) {
+        FinishEditing();
         CloseIdentifiers();
         RefreshDisplays();
     }
@@ -128,6 +244,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     }
 
     public void Dispose() {
+        CloseEditor();
         _screens.Changed -= OnScreensChanged;
         CloseIdentifiers();
         Disable();

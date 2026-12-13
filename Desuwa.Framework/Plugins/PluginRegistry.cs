@@ -1,7 +1,23 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Avalonia;
+using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Editing;
+using Desuwa.Framework.Elements;
+using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Scene;
+using Desuwa.Framework.Runtime;
+
 namespace Desuwa.Framework.Plugins;
 
 public sealed class PluginRegistration {
+    delegate void StateCodec(object model, JsonObject data, bool writing);
+
     readonly Func<object> _factory;
+    StateCodec? _state;
+    StateCodec? _placementState;
+    List<GizmoRegistration>? _gizmos;
+    Dictionary<(bool Placement, bool Multi), InspectorRegistration>? _inspectors;
 
     internal PluginRegistration(string id, Type modelType, Func<object> factory) {
         Id = id;
@@ -11,10 +27,73 @@ public sealed class PluginRegistration {
 
     public string Id { get; }
     public Type ModelType { get; }
+    public ElementCatalogEntry? Catalog { get; internal set; }
+    public ModifierCatalogEntry? ModifierCatalog { get; internal set; }
+    public string? ArrangementName { get; internal set; }
+    public IReadOnlyList<GizmoRegistration> Gizmos { get; private set; } = [];
+
+    internal bool Published { get; set; }
+    internal Action<ElementHost>? ViewFactory { get; set; }
+    internal Func<Arrangement, IArrangementPresenter>? PresenterFactory { get; set; }
+    internal Func<Arrangement, Element, Placement>? PlacementResolver { get; set; }
+    internal Action<Arrangement, Element, Point>? ChildPositioner { get; set; }
+    internal Func<Modifier, ModifierContext, ModifierMount>? MountModifier { get; set; }
+    internal List<Func<Element, string?>>? ModifierRequirements { get; set; }
+    internal bool SingleModifier { get; set; }
+
+    internal void AddState<T>(Action<T, JsonObject> write, Action<T, JsonObject> read, bool placement) where T : class {
+        ref var codec = ref (placement ? ref _placementState : ref _state);
+        if (Published || codec is not null)
+            throw new InvalidOperationException($"Cannot redefine state for '{Id}'.");
+        codec = (model, data, writing) => {
+            try {
+                (writing ? write : read)((T)model, data);
+            } catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException
+                                         or ArgumentException or KeyNotFoundException) {
+                throw new JsonException($"Invalid state for '{Id}'.", e);
+            }
+        };
+    }
+
+    internal void WriteState(object model, JsonObject data, bool placement = false) =>
+        (placement ? _placementState : _state)?.Invoke(model, data, writing: true);
+
+    internal void ReadState(object model, JsonObject data, bool placement = false) =>
+        (placement ? _placementState : _state)?.Invoke(model, data, writing: false);
+
+    internal void AddInspector(InspectorRegistration inspector, bool placement, bool multi) {
+        if (Published || !(_inspectors ??= []).TryAdd((placement, multi), inspector))
+            throw new InvalidOperationException($"Cannot redefine the inspector for '{Id}'.");
+    }
+
+    public InspectorRegistration? GetInspector(bool multi, bool placement = false) =>
+        _inspectors?.GetValueOrDefault((placement, multi));
+
+    public void PositionChild(Arrangement layout, Element child, Point position) =>
+        ChildPositioner?.Invoke(layout, child, position);
+
+    public Placement ResolvePlacement(Arrangement arrangement, Element child) =>
+        PlacementResolver?.Invoke(arrangement, child)
+        ?? throw new InvalidOperationException($"No placement resolver registered for '{Id}'.");
+
+    internal void AddGizmo<T, TGizmo>(GizmoActivation activation, bool isPlacement = false)
+        where T : class where TGizmo : IGizmo<T>, new() {
+        if (Published)
+            throw new InvalidOperationException($"Cannot add a gizmo to published registration '{Id}'.");
+        if (_gizmos is null) {
+            _gizmos = [];
+            Gizmos = _gizmos.AsReadOnly();
+        }
+        _gizmos.Add(new GizmoRegistration<T, TGizmo>(activation, isPlacement));
+    }
+
+    internal IArrangementPresenter CreatePresenter(Arrangement arrangement) =>
+        PresenterFactory?.Invoke(arrangement)
+        ?? throw new InvalidOperationException($"No arrangement presenter registered for '{Id}'.");
 
     public T Create<T>() where T : class {
         if (!typeof(T).IsAssignableFrom(ModelType))
-            throw new InvalidOperationException($"'{Id}' is not a {typeof(T).Name}.");
+            throw new InvalidOperationException($"'{Id}' cannot be created as {typeof(T).Name}.");
         return (T)_factory();
     }
 }
@@ -22,6 +101,7 @@ public sealed class PluginRegistration {
 public sealed class PluginRegistry {
     readonly Dictionary<string, PluginRegistration> _byId = new(StringComparer.Ordinal);
     readonly Dictionary<Type, PluginRegistration> _byType = [];
+    readonly Dictionary<Type, Func<object>> _services = [];
 
     internal PluginRegistry() { }
 
@@ -29,20 +109,92 @@ public sealed class PluginRegistry {
     public PluginRegistration this[string id] => _byId[id];
     public PluginRegistration this[Type modelType] => _byType[modelType];
 
-    internal void Register(IReadOnlyList<PluginRegistration> entries) {
-        // Validate the entire plugin before publishing either lookup direction.
+    public void SelectArrangement(IContainer container, PluginRegistration entry) {
+        if (entry.ArrangementName == null || this[entry.ModelType] != entry)
+            throw new ArgumentException("Unknown arrangement.", nameof(entry));
+        var previous = container.Arrangement;
+        if (previous.GetType() == entry.ModelType)
+            return;
+        var children = container.Children;
+        children.Remember(previous);
+        var next = children.Placements.Keys.FirstOrDefault(layout => layout.GetType() == entry.ModelType)
+            ?? entry.Create<Arrangement>();
+        children.Remember(next);
+        container.Arrangement = next;
+    }
+
+    public string ModifierName(Modifier model) {
+        if (model is MissingModifier missing)
+            return missing.OriginalType;
+        var entry = this[model.GetType()];
+        return entry.ModifierCatalog?.Name ?? entry.GetInspector(false)?.Title ?? entry.Id;
+    }
+
+    // Add/duplicate must respect the instance limit even when the first copy is off.
+    // For an already attached stack, only the first enabled instance can run.
+    public string? ModifierIssue(Element element, PluginRegistration entry, Modifier? existing = null) {
+        if (entry.ModelType == typeof(MissingModifier))
+            return "缺少提供此修饰器的插件。";
+        if (entry.ModifierRequirements != null) {
+            foreach (var requirement in entry.ModifierRequirements) {
+                if (requirement(element) is { } issue)
+                    return issue;
+            }
+        }
+        if (entry.SingleModifier) {
+            foreach (var other in element.Modifiers) {
+                if (other == existing && existing.IsEnabled)
+                    break;
+                if (other != existing && other.GetType() == entry.ModelType && (existing == null || other.IsEnabled))
+                    return "此修饰器仅允许一个实例。";
+            }
+        }
+        return null;
+    }
+
+    public Modifier Duplicate(Modifier source) {
+        if (source is MissingModifier)
+            throw new InvalidOperationException("Cannot duplicate an unavailable modifier.");
+        var entry = this[source.GetType()];
+        var copy = entry.Create<Modifier>();
+        var data = new JsonObject();
+        entry.WriteState(source, data);
+        entry.ReadState(copy, data);
+        copy.IsEnabled = source.IsEnabled;
+        return copy;
+    }
+
+    internal PluginRegistration? Find(string id) => _byId.GetValueOrDefault(id);
+
+    internal object? CreateService(Type type) => _services.GetValueOrDefault(type)?.Invoke();
+
+    internal void Register(PluginBuilder builder) {
+        // Validate the entire plugin before publishing any factories.
+        foreach (var type in builder.Services.Keys) {
+            if (_services.ContainsKey(type))
+                throw new InvalidOperationException($"Service '{type}' is already registered.");
+        }
+        var entries = builder.Registrations;
         HashSet<string> ids = new(StringComparer.Ordinal);
         HashSet<Type> types = [];
         foreach (var entry in entries) {
+            if (entry.ArrangementName != null && entry.PresenterFactory == null)
+                throw new InvalidOperationException($"Layout '{entry.Id}' needs a presenter.");
+            if (entry.Catalog != null && entry.ViewFactory == null)
+                throw new InvalidOperationException($"Catalog element '{entry.Id}' needs a view.");
             if (_byId.ContainsKey(entry.Id) || !ids.Add(entry.Id))
                 throw new InvalidOperationException($"Duplicate registration ID '{entry.Id}'.");
             if (_byType.ContainsKey(entry.ModelType) || !types.Add(entry.ModelType))
                 throw new InvalidOperationException($"Model type '{entry.ModelType}' is already registered.");
         }
 
+        builder.Published = true;
         foreach (var entry in entries) {
+            entry.Published = true;
             _byId.Add(entry.Id, entry);
             _byType.Add(entry.ModelType, entry);
         }
+        foreach (var (type, factory) in builder.Services)
+            _services.Add(type, factory);
     }
 }

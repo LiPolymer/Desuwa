@@ -1,0 +1,216 @@
+using System;
+using System.Collections.Generic;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Desuwa.Framework.Editing;
+using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Runtime;
+
+namespace Desuwa.Editor;
+
+// All displays share document selection, but only one overlay can own a gesture.
+internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
+    readonly List<EditorLayer> _layers = [];
+    readonly List<Element> _selection = [];
+    EditorLayer? _active;
+    IPointer? _pointer;
+    IGizmoGesture? _gesture;
+    InspectorSection? _focus;
+
+    public event Action? SelectionChanged;
+    public int SelectionCount => _selection.Count;
+    internal IReadOnlyList<Element> Selection => _selection;
+    internal InspectorSection? FocusedSection => _focus;
+    internal EditorLayer ActiveLayer => _active ?? throw new InvalidOperationException("No active display.");
+    internal event Action? PreviewChanged;
+    internal event Action? StructureChanged;
+    internal bool IsDragging => _gesture != null;
+    internal bool EditingStructure { get; private set; }
+
+    internal void RefreshInspectors(EditorLayer layer) {
+        if (!EditingStructure && layer == _active && _selection.Count > 0)
+            StructureChanged?.Invoke();
+    }
+
+    public void Add(SceneSurface surface, Canvas overlay) {
+        var layer = new EditorLayer(this, registry, surface, overlay);
+        _layers.Add(layer);
+        _active ??= layer;
+        layer.Rebuild();
+    }
+
+    // A section stays logically focused while the pointer is operating its overlay handles.
+    internal void Focus(InspectorSection? section) {
+        if (_focus == section)
+            return;
+        CancelGesture();
+        _focus = section;
+        foreach (var layer in _layers)
+            layer.RefreshGizmos();
+    }
+
+    internal Element? Resolve(Element? leaf, bool deep, bool enter) {
+        if (leaf == null || deep)
+            return leaf;
+        var current = _selection.Count == 0 ? null : _selection[^1];
+        var scope = current?.Parent;
+        var candidate = leaf;
+        while (candidate.Parent is Element parent && parent.Parent != null) {
+            if (candidate.Parent == scope || (enter && parent == current))
+                break;
+            candidate = parent;
+        }
+        return candidate;
+    }
+
+    internal void Select(Element? element, bool extend) {
+        CancelGesture();
+        if (element == null && _selection.Count == 0)
+            return;
+        if (!extend && _selection.Count == 1 && _selection[0] == element)
+            return;
+        // Group edits share a single layout coordinate space.
+        if (!extend || element == null || (_selection.Count > 0 && _selection[0].Parent != element.Parent))
+            _selection.Clear();
+        if (element != null && !_selection.Remove(element))
+            _selection.Add(element);
+        PublishSelection();
+    }
+
+    // Runtime surfaces apply collection changes immediately. Rebuild editing targets
+    // only after a group move has completed on every display, never mid-reparent.
+    internal void EditStructure(Action edit, IReadOnlyList<Element>? selectAfter = null) {
+        CancelGesture();
+        EditingStructure = true;
+        try {
+            edit();
+            if (selectAfter != null) {
+                _focus = null;
+                _selection.Clear();
+                _selection.AddRange(selectAfter);
+            }
+        } finally {
+            foreach (var layer in _layers)
+                layer.Rebuild();
+            EditingStructure = false;
+        }
+        if (selectAfter != null)
+            SelectionChanged?.Invoke();
+        else
+            StructureChanged?.Invoke();
+    }
+
+    internal void PruneSelection(EditorLayer layer) {
+        if (_selection.RemoveAll(element => !layer.Contains(element)) != 0)
+            PublishSelection();
+    }
+
+    void PublishSelection() {
+        _focus = null;
+        foreach (var layer in _layers)
+            layer.UpdateSelection();
+        SelectionChanged?.Invoke();
+    }
+
+    internal void Press(EditorLayer layer, PointerPressedEventArgs e) {
+        if (_gesture != null || !e.GetCurrentPoint(layer.Overlay).Properties.IsLeftButtonPressed)
+            return;
+        if (_active != layer) {
+            _active = layer;
+            PreviewChanged?.Invoke();
+        }
+        var point = e.GetPosition(layer.Overlay);
+        var handle = layer.FindHandle(e.Source as Visual);
+        var target = handle?.Host.Context.Element ?? Resolve(layer.Hit(point),
+            e.KeyModifiers.HasFlag(KeyModifiers.Control), e.ClickCount == 2);
+        bool extend = handle == null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (handle == null) {
+            layer.Hover(target);
+            if (extend || target == null || !_selection.Contains(target))
+                Select(target, extend);
+        }
+        e.Handled = true;
+        if (target == null || extend || _gesture != null)
+            return;
+        var pointer = new GizmoPointer(point, e.KeyModifiers);
+        var gesture = handle == null ? layer.BeginGesture(target, pointer) : handle.BeginGesture?.Invoke(pointer);
+        if (gesture == null)
+            return;
+        _gesture = gesture;
+        _pointer = e.Pointer;
+        layer.ShowBoundary(true);
+        e.Pointer.Capture(layer.Overlay);
+        if (e.Pointer.Captured != layer.Overlay)
+            CancelGesture();
+    }
+
+    internal void Move(EditorLayer layer, PointerEventArgs e) {
+        var point = e.GetPosition(layer.Overlay);
+        if (_gesture == null)
+            layer.Hover(Resolve(layer.Hit(point), e.KeyModifiers.HasFlag(KeyModifiers.Control), false));
+        else if (_active == layer && e.Pointer == _pointer) {
+            _gesture.Update(new GizmoPointer(point, e.KeyModifiers));
+            PreviewChanged?.Invoke();
+        }
+    }
+
+    internal void Release(EditorLayer layer, PointerReleasedEventArgs e) {
+        if (_gesture == null || _active != layer || _pointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left)
+            return;
+        var pointer = new GizmoPointer(e.GetPosition(layer.Overlay), e.KeyModifiers);
+        var gesture = _gesture;
+        ClearCapture();
+        gesture.Complete(pointer);
+        PreviewChanged?.Invoke();
+        e.Handled = true;
+    }
+
+    internal void LostCapture(IPointer pointer) {
+        if (_pointer == pointer && pointer.Captured != _active?.Overlay)
+            CancelGesture();
+    }
+
+    void ClearCapture() {
+        var pointer = _pointer;
+        _gesture = null;
+        _pointer = null;
+        _active?.ShowBoundary(false);
+        if (pointer?.Captured == _active?.Overlay)
+            pointer?.Capture(null);
+    }
+
+    internal void CancelGesture() {
+        if (_gesture is not { } gesture)
+            return;
+        ClearCapture();
+        gesture.Cancel();
+        PreviewChanged?.Invoke();
+    }
+
+    public bool CancelOrDeselect() {
+        if (_gesture != null)
+            CancelGesture();
+        else if (_focus != null)
+            Focus(null);
+        else if (_selection.Count != 0)
+            Select(_selection.Count == 1 && _selection[0].Parent is Element { Parent: not null } parent ? parent : null, false);
+        else
+            return false;
+        return true;
+    }
+
+    public bool HandleKey(KeyEventArgs e) => _gesture != null ||
+        (_selection.Count > 0 && _active?.HandleKey(_selection[^1], e.Key, e.KeyModifiers) == true);
+
+    public void Dispose() {
+        CancelGesture();
+        foreach (var layer in _layers)
+            layer.Dispose();
+        _layers.Clear();
+        _selection.Clear();
+        _active = null;
+        _focus = null;
+    }
+}

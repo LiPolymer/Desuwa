@@ -1,0 +1,59 @@
+using System.ComponentModel;
+using Avalonia.Controls;
+using Desuwa.Framework.Runtime;
+
+namespace Desuwa.CorePlugin.Elements.Clock;
+
+public partial class ClockView : UserControl, IElementView<ClockElement> {
+    ClockService? _service;
+    ClockElement? _element;
+    TimeZoneInfo? _zone;
+    bool _invalidFormat;
+
+    public ClockView() => InitializeComponent();
+
+    public void Mount(ClockElement element, ElementContext context) {
+        _service = context.Services.GetService(typeof(ClockService)) as ClockService
+            ?? throw new InvalidOperationException("A clock requires the session clock service.");
+        _element = element;
+        _invalidFormat = false;
+        TimeZoneInfo.TryFindSystemTimeZoneById(element.TimeZoneId, out _zone);
+        element.PropertyChanged += OnSettingsChanged;
+        _service.Tick += RenderTime;
+        RenderTime(_service.UtcNow);
+    }
+
+    void OnSettingsChanged(object? sender, PropertyChangedEventArgs e) {
+        if (_element is null || _service is null)
+            return;
+        if (e.PropertyName == nameof(ClockElement.TimeZoneId))
+            TimeZoneInfo.TryFindSystemTimeZoneById(_element.TimeZoneId, out _zone);
+        else if (e.PropertyName == nameof(ClockElement.Format))
+            _invalidFormat = false;
+        else
+            return;
+        RenderTime(_service.UtcNow);
+    }
+
+    void RenderTime(DateTimeOffset now) {
+        if (_element is null || _invalidFormat)
+            return;
+        if (_zone is null) {
+            TimeText.Text = "—";
+            return;
+        }
+        var time = ClockElement.FormatTime(now, _zone, _element.Format);
+        _invalidFormat = time is null;
+        TimeText.Text = time ?? "—";
+    }
+
+    public void Unmount() {
+        if (_service is not null)
+            _service.Tick -= RenderTime;
+        if (_element is not null)
+            _element.PropertyChanged -= OnSettingsChanged;
+        _element = null;
+        _service = null;
+        _zone = null;
+    }
+}

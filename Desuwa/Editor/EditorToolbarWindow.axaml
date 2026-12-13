@@ -1,0 +1,44 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FluentAvalonia.UI.Controls"
+        xmlns:services="using:Desuwa.Services"
+        x:Class="Desuwa.Editor.EditorToolbarWindow" x:DataType="services:ScenePersistence"
+        Title="Desuwa · 编辑桌面" Width="560" Height="80"
+        WindowDecorations="None" WindowStartupLocation="Manual"
+        CanResize="False" CanMinimize="False" CanMaximize="False"
+        Topmost="True" ShowInTaskbar="False"
+        Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
+        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <Window.Background>
+        <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.72" />
+    </Window.Background>
+    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+            CornerRadius="{DynamicResource OverlayCornerRadius}" Padding="14,0,16,0">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <Grid x:Name="Grip" ColumnDefinitions="Auto,*" ColumnSpacing="12" Focusable="True"
+                  Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
+                <ui:FAFontIcon Classes="windows dragGrip" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock Text="编辑桌面" FontWeight="SemiBold" />
+                        <TextBlock x:Name="Selection" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <TextBlock Text="拖动桌面组件 · Esc 取消或退出" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Grid>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                <ToggleButton x:Name="ToolsToggle" Content="工具窗" AutomationProperties.Name="工具窗"
+                              ToolTip.Tip="显示或隐藏场景树与属性" Click="OnToolsClick" />
+                <Button Click="OnSaveClick" AutomationProperties.Name="保存场景" ToolTip.Tip="保存场景 (Ctrl+S)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ui:FASymbolIcon Symbol="Save" FontSize="16" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding SaveStatus}" />
+                    </StackPanel>
+                </Button>
+                <Button Classes="accent" Content="完成" Click="OnFinish" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

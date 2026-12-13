@@ -1,0 +1,18 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:container="using:Desuwa.CorePlugin.Elements.Container"
+             x:Class="Desuwa.CorePlugin.Elements.Container.ContainerInspector"
+             x:DataType="container:ContainerElement">
+    <Grid>
+        <TextBlock x:Name="DesktopHint" Text="桌面大小跟随当前显示器。" FontSize="12"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Grid x:Name="Dimensions" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+            <TextBlock Text="宽度 · DIP" />
+            <TextBlock Grid.Column="1" Text="高度 · DIP" />
+            <NumericUpDown Grid.Row="1" Value="{Binding Width, Mode=TwoWay}" Minimum="96" Maximum="16384"
+                           Increment="8" ClipValueToMinMax="True" ParsingNumberStyle="Integer" AutomationProperties.Name="容器宽度" />
+            <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Height, Mode=TwoWay}" Minimum="96" Maximum="16384"
+                           Increment="8" ClipValueToMinMax="True" ParsingNumberStyle="Integer" AutomationProperties.Name="容器高度" />
+        </Grid>
+    </Grid>
+</UserControl>

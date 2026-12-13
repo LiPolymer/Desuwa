@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:hover="using:Desuwa.CorePlugin.Modifiers.Hover"
+             x:Class="Desuwa.CorePlugin.Modifiers.Hover.HoverOpacityInspector"
+             x:DataType="hover:HoverOpacityModifier">
+    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
+        <TextBlock Text="静止" VerticalAlignment="Center" />
+        <Slider Grid.Column="1" AutomationProperties.Name="静止不透明度" Maximum="1" TickFrequency="0.01"
+                IsSnapToTickEnabled="True" SmallChange="0.01" LargeChange="0.1" Value="{Binding RestOpacity, Mode=TwoWay}" />
+        <TextBlock Grid.Column="2" Text="{Binding RestOpacity, StringFormat='{}{0:P0}'}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+        <TextBlock Grid.Row="1" Text="悬浮" VerticalAlignment="Center" />
+        <Slider Grid.Row="1" Grid.Column="1" AutomationProperties.Name="悬浮不透明度" Maximum="1" TickFrequency="0.01"
+                IsSnapToTickEnabled="True" SmallChange="0.01" LargeChange="0.1" Value="{Binding HoverOpacity, Mode=TwoWay}" />
+        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding HoverOpacity, StringFormat='{}{0:P0}'}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+        <TextBlock Grid.Row="2" Text="时长" VerticalAlignment="Center" />
+        <NumericUpDown Grid.Row="2" Grid.Column="1" AutomationProperties.Name="动画时长（毫秒）" Minimum="0" Maximum="60000"
+                       ClipValueToMinMax="True" Increment="10" ParsingNumberStyle="Integer" Value="{Binding DurationMs, Mode=TwoWay}" />
+        <TextBlock Grid.Row="2" Grid.Column="2" Text="ms" VerticalAlignment="Center" />
+        <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Text="当前显示器 · 本层不透明度" FontSize="12"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+        <TextBlock Grid.Row="3" Grid.Column="2" x:Name="CurrentText" Text="—" HorizontalAlignment="Right" />
+    </Grid>
+</UserControl>
