@@ -10,7 +10,7 @@
                 <StackPanel Spacing="4">
                     <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="壁纸库" />
                     <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="管理多套动态壁纸方案，支持模板新建、即时切换与场景导入导出。" />
+                               Text="新建或导入的壁纸会加入库中，点击「应用」切换桌面。" />
                 </StackPanel>
                 <Button Grid.Column="1" Classes="accent" VerticalAlignment="Center" Content="新建壁纸">
                     <Button.Flyout>

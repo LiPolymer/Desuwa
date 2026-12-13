@@ -32,11 +32,7 @@ public partial class App : Application {
             bool silent = desktop.Args?.Contains("--silent", StringComparer.OrdinalIgnoreCase) == true;
 
             var settings = AppSettings.Load();
-            var library = new SceneLibrary(AppSettings.DefaultDirectory, Plugins.Registry, settings.ActiveSceneId);
-            if (settings.ActiveSceneId != library.ActiveSceneId) {
-                settings.ActiveSceneId = library.ActiveSceneId;
-                settings.Save();
-            }
+            var library = new SceneLibrary(AppSettings.DefaultDirectory, Plugins.Registry);
 
             var main = new MainWindow();
             _mainWindow = main;

@@ -15,7 +15,8 @@ internal sealed class SceneFile(string path, SceneSerializer serializer) {
     internal string? Notice { get; private set; }
     internal bool IsReadOnly { get; private set; }
 
-    internal SceneDocument? Load() {
+    internal SceneDocument? Load(out byte[]? snapshot) {
+        snapshot = null;
         Notice = null;
         IsReadOnly = false;
         _originalHash = null;
@@ -23,11 +24,13 @@ internal sealed class SceneFile(string path, SceneSerializer serializer) {
         try {
             if (ReadIfPresent(_path) is { } original) {
                 _originalHash = SHA256.HashData(original);
+                snapshot = original;
                 return serializer.Deserialize(original);
             }
         } catch (UnsupportedSceneVersionException e) {
             return Unsupported(_path, e);
         } catch (JsonException) {
+            snapshot = null;
             _corrupt = true;
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
             // Without a fingerprint we can't safely replace even a broken file.
@@ -36,6 +39,7 @@ internal sealed class SceneFile(string path, SceneSerializer serializer) {
 
         try {
             if (ReadIfPresent(BackupPath) is { } backup) {
+                snapshot = backup;
                 var document = serializer.Deserialize(backup);
                 Notice = IsReadOnly
                     ? $"已载入备份，但无法读取原文件，当前为只读。请检查文件权限后重启：{_path}"
@@ -48,6 +52,7 @@ internal sealed class SceneFile(string path, SceneSerializer serializer) {
         } catch (UnsupportedSceneVersionException e) {
             return Unsupported(BackupPath, e);
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) {
+            snapshot = null;
             // Neither copy can be loaded. Leave both untouched.
         }
 

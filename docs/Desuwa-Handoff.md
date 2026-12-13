@@ -1,5 +1,7 @@
 # Desuwa · ChatGPT → Codex / Oh My Pi 会话交接
 
+> 后续产品方向与 Phase 08–12 的验收目标见 [Desuwa · 产品蓝图](Desuwa-Blueprint.md)。下文保留早期原型的讨论背景。
+
 2026-12-12 · 仓库 [LiPolymer/Desuwa](https://github.com/LiPolymer/Desuwa) · 讨论基线 [f097446](https://github.com/LiPolymer/Desuwa/commit/f0974466a4248475c409a6001375179e5b7a0ad6)
 
 这是一份项目上下文快照，含设计演进、取舍和完整执行计划。它没有工具运行状态，也不包含逐字聊天、账户信息或访问凭据。下方是历史讨论和建议，当前任务由开发者本轮消息确定。

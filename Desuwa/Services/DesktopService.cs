@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -43,7 +44,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     [ObservableProperty] public partial string Status { get; private set; } = "未启用";
     [ObservableProperty] public partial string? Notice { get; private set; }
 
-    public string ActiveSceneId => _library.ActiveSceneId;
+    public string? ActiveSceneId { get; private set; }
     public event Action? ActiveSceneChanged;
 
     public WallpaperPausePolicy PausePolicy {
@@ -79,9 +80,15 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         _targetFps = settings.TargetFps;
         _screens = main.Screens;
 
-        Storage = new ScenePersistence(_library.GetScenePath(_library.ActiveSceneId), _registry,
-            () => _library.CreateTemplateDocument(SceneTemplate.Blank));
-        _session = new SceneSession(Storage.Document, _registry);
+        var selected = library.Presets.FirstOrDefault(p => p.Id == settings.ActiveSceneId)
+            ?? library.Presets.FirstOrDefault();
+        ActiveSceneId = selected?.Id;
+        Storage = new ScenePersistence(selected == null ? null : library.GetScenePath(selected.Id), registry);
+        _session = new SceneSession(Storage.Document, registry);
+        if (selected != null && settings.ActiveSceneId != selected.Id && library.RecoveryNotice == null) {
+            settings.ActiveSceneId = selected.Id;
+            settings.Save();
+        }
 
         _screens.Changed += OnScreensChanged;
         _timer.Tick += (_, _) => CloseIdentifiers();
@@ -90,7 +97,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     }
 
     internal bool SwitchScene(string sceneId) {
-        if (_library.ActiveSceneId == sceneId)
+        if (ActiveSceneId == sceneId && !Storage.IsUnavailable)
             return true;
 
         FinishEditing();
@@ -101,8 +108,12 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
 
         var previousStorage = Storage;
         var previousSession = _session;
-        var nextStorage = new ScenePersistence(_library.GetScenePath(sceneId), _registry,
-            () => _library.CreateTemplateDocument(SceneTemplate.Blank));
+        var nextStorage = new ScenePersistence(_library.GetScenePath(sceneId), _registry);
+        if (nextStorage.IsUnavailable) {
+            Notice = nextStorage.Notice;
+            nextStorage.Dispose();
+            return false;
+        }
         var nextSession = new SceneSession(nextStorage.Document, _registry);
 
         foreach (var window in _windows.Values) {
@@ -120,8 +131,8 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         }
 
         _session = nextSession;
+        ActiveSceneId = sceneId;
         Storage = nextStorage;
-        _library.SetActive(sceneId);
         _settings.ActiveSceneId = sceneId;
         _settings.Save();
 
@@ -139,6 +150,10 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     }
 
     public void Enable(DesktopMode mode) {
+        if (Storage.IsUnavailable) {
+            Notice = Storage.Notice;
+            return;
+        }
         FinishEditing();
         var target = mode switch {
             DesktopMode.Wallpaper => CoupMode.WallpaperUnderlay,
@@ -245,7 +260,11 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         UpdatePointerObserver();
         UpdatePauseEvaluation();
         Storage.Save();
-        _library.Touch(_library.ActiveSceneId);
+        try {
+            _library.Touch(ActiveSceneId!);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            Notice = $"无法更新壁纸库时间：{ex.Message}";
+        }
     }
 
     void FinishEditing() {

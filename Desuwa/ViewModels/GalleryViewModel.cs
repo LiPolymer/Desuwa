@@ -46,6 +46,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         _library = library;
         _settings = settings;
         _owner = owner;
+        Notice = library.RecoveryNotice;
         _desktop.ActiveSceneChanged += Refresh;
         _desktop.PropertyChanged += OnDesktopPropertyChanged;
         Refresh();
@@ -84,10 +85,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     void CreateTemplate(SceneTemplate template) {
         Notice = null;
         try {
-            var created = _library.CreateFromTemplate(template);
-            _desktop.SwitchScene(created.Id);
-            if (!_desktop.IsEnabled)
-                _desktop.Enable(_settings.DesktopMode);
+            _library.CreateFromTemplate(template);
             Refresh();
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
             Notice = $"创建壁纸失败：{ex.Message}";
@@ -97,7 +95,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     [RelayCommand]
     void ApplyOrEdit(ScenePresetItemViewModel item) {
         Notice = null;
-        if (item.IsActive && _desktop.IsEnabled) {
+        if (item.Id == _desktop.ActiveSceneId && _desktop.IsEnabled) {
             if (_desktop.CanEdit)
                 _desktop.EditDesktop();
             return;
@@ -111,9 +109,18 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         Refresh();
     }
 
+    bool EnsureSaved(string id) {
+        if (_desktop.ActiveSceneId != id || _desktop.Storage.Flush())
+            return true;
+        Notice = _desktop.Storage.Failure;
+        return false;
+    }
+
     [RelayCommand]
     void DuplicatePreset(ScenePresetItemViewModel item) {
         Notice = null;
+        if (!EnsureSaved(item.Id))
+            return;
         try {
             _library.Duplicate(item.Id);
             Refresh();
@@ -158,27 +165,32 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         if (result != FAContentDialogResult.Primary)
             return;
 
-        bool wasActive = item.IsActive;
-        var fallbackId = _library.Presets.FirstOrDefault(p => p.Id != item.Id)?.Id;
-        if (wasActive && fallbackId != null && !_desktop.SwitchScene(fallbackId)) {
-            Notice = _desktop.Notice;
-            return;
+        if (_desktop.ActiveSceneId == item.Id) {
+            var fallback = _library.Presets.FirstOrDefault(p => p.Id != item.Id);
+            if (fallback == null || !_desktop.SwitchScene(fallback.Id)) {
+                Notice = _desktop.Notice;
+                return;
+            }
         }
-        _library.Delete(item.Id);
-        Refresh();
+        try {
+            _library.Delete(item.Id);
+            Refresh();
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            Notice = $"删除壁纸失败：{ex.Message}";
+        }
     }
 
     [RelayCommand]
     async Task ExportPresetAsync(ScenePresetItemViewModel item) {
         Notice = null;
         try {
-            var file = await _owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions {
+            using var file = await _owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions {
                 Title = "导出壁纸场景",
                 SuggestedFileName = $"{item.Name}.json",
                 DefaultExtension = "json",
                 FileTypeChoices = [new FilePickerFileType("Desuwa 场景") { Patterns = ["*.json"] }]
             });
-            if (file?.TryGetLocalPath() is { } path)
+            if (file?.TryGetLocalPath() is { } path && EnsureSaved(item.Id))
                 _library.Export(item.Id, path);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) {
             Notice = $"导出失败：{ex.Message}";
@@ -197,10 +209,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             using var file = files.FirstOrDefault();
             if (file?.TryGetLocalPath() is not { } path)
                 return;
-            var imported = _library.Import(path);
-            _desktop.SwitchScene(imported.Id);
-            if (!_desktop.IsEnabled)
-                _desktop.Enable(_settings.DesktopMode);
+            _library.Import(path);
             Refresh();
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) {
             Notice = $"导入失败：{ex.Message}";

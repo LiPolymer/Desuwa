@@ -12,7 +12,7 @@ namespace Desuwa.Services;
 
 public sealed partial class ScenePersistence : ObservableObject, IDisposable {
     readonly SceneSerializer _serializer;
-    readonly SceneFile _file;
+    readonly SceneFile? _file;
     readonly SceneObserver? _observer;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(800) };
     Task? _writing;
@@ -22,17 +22,21 @@ public sealed partial class ScenePersistence : ObservableObject, IDisposable {
     bool _queued;
 
     internal SceneDocument Document { get; }
-    internal bool IsReadOnly => _file.IsReadOnly;
+    internal bool IsReadOnly => IsUnavailable || _file is { IsReadOnly: true };
+    internal bool IsUnavailable { get; }
     public string? Notice { get; }
     [ObservableProperty] public partial string SaveStatus { get; private set; } = "已保存";
     [ObservableProperty] public partial string? Failure { get; private set; }
 
-    internal ScenePersistence(string path, PluginRegistry registry, Func<SceneDocument> createDefault) {
+    internal ScenePersistence(string? path, PluginRegistry registry) {
         _serializer = new SceneSerializer(registry);
-        _file = new SceneFile(path, _serializer);
-        var loaded = _file.Load();
-        Document = loaded ?? createDefault();
-        Notice = _file.Notice;
+        _file = path == null ? null : new SceneFile(path, _serializer);
+        var loaded = _file?.Load(out _);
+        IsUnavailable = loaded == null;
+        Document = loaded ?? SceneTemplates.Blank();
+        Notice = _file?.Notice;
+        if (IsUnavailable && Notice == null)
+            Notice = path == null ? "未找到可用场景。请在壁纸库中恢复或新建壁纸。" : $"场景和备份均不存在：{path}";
         if (Document.MissingTypes.Count > 0)
             Notice = $"{Notice} 缺少插件类型：{string.Join("、", Document.MissingTypes)}。已保留原始数据。".TrimStart();
         if (IsReadOnly) {
@@ -42,8 +46,6 @@ public sealed partial class ScenePersistence : ObservableObject, IDisposable {
         _observer = new SceneObserver(Document, OnChanged);
         _observer.Arm();
         _timer.Tick += OnTimer;
-        if (loaded == null)
-            OnChanged();
     }
 
     void OnChanged() {
@@ -74,7 +76,7 @@ public sealed partial class ScenePersistence : ObservableObject, IDisposable {
         }
         SaveStatus = "保存中";
         _writingRevision = _revision;
-        _writing = Task.Run(() => _file.Save(snapshot));
+        _writing = Task.Run(() => _file!.Save(snapshot));
         ObserveCompletion(_writing);
     }
 
