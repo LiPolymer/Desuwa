@@ -316,6 +316,10 @@ public sealed class SceneSerializer(PluginRegistry registry) {
         var data = WriteRecord(document, element, element.Id);
         data["name"] = element.Name;
         data["isEnabled"] = element.IsEnabled;
+        if (element.IsLocked)
+            data["isLocked"] = true;
+        else
+            data.Remove("isLocked");
         var modifiers = new JsonArray();
         foreach (var modifier in element.Modifiers) {
             var record = WriteRecord(document, modifier, modifier.Id);
@@ -425,6 +429,7 @@ public sealed class SceneSerializer(PluginRegistry registry) {
             model.Id = Identity(data);
             model.Name = Take<string>(data, "name");
             model.IsEnabled = Take<bool>(data, "isEnabled");
+            model.IsLocked = data.ContainsKey("isLocked") && Take<bool>(data, "isLocked");
             foreach (var node in ArrayField(data, "modifiers")) {
                 var record = Object(node);
                 var modifier = Model<Modifier>(record, static () => new MissingModifier());

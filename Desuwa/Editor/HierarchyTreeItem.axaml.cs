@@ -29,6 +29,7 @@ public partial class HierarchyTreeItem : TreeViewItem {
         Icon.Child = entry.Catalog?.IconFactory?.Invoke() ?? new FASymbolIcon { Symbol = FASymbol.AllApps, FontSize = 16 };
         RefreshCaption();
         RefreshEnabled();
+        RefreshLocked();
         model.PropertyChanged += OnModelChanged;
         if (model is IContainer container)
             container.Children.CollectionChanged += OnChildrenChanged;
@@ -48,6 +49,8 @@ public partial class HierarchyTreeItem : TreeViewItem {
             _owner.RefreshFilter();
         } else if (e.PropertyName == nameof(Element.IsEnabled)) {
             RefreshEnabled();
+        } else if (e.PropertyName == nameof(Element.IsLocked)) {
+            RefreshLocked();
         }
     }
 
@@ -63,6 +66,8 @@ public partial class HierarchyTreeItem : TreeViewItem {
         Caption.Opacity = Icon.Opacity = Model.IsEnabled ? 1 : 0.55;
         DisabledLabel.IsVisible = !Model.IsEnabled;
     }
+
+    void RefreshLocked() => LockIcon.IsVisible = Model.IsLocked;
 
     internal bool ApplyFilter(string query) {
         bool childMatch = false;

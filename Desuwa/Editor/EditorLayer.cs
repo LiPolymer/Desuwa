@@ -203,7 +203,7 @@ internal sealed class EditorLayer : IDisposable {
                 return null;
         }
         if (visual is ElementHost { Context.Element: not IContainer } leaf)
-            return inside ? leaf : null;
+            return inside && !leaf.Context.Element.IsLocked ? leaf : null;
         ElementHost? hit = null;
         int z = int.MinValue;
         foreach (var child in visual.GetVisualChildren()) {
@@ -212,14 +212,16 @@ internal sealed class EditorLayer : IDisposable {
                 hit = candidate;
             }
         }
-        return hit ?? (inside && visual is ElementHost { Context.Parent: not null } host ? host : null);
+        return hit ?? (inside && visual is ElementHost { Context.Parent: not null } host && !host.Context.Element.IsLocked ? host : null);
     }
 
     internal GizmoContext? FindHandle(Visual? source) {
         if (source == null || source == Overlay)
             return null;
         foreach (var slot in _slots) {
-            if (slot.Context is { Visual: { } visual } context && (source == visual || visual.IsVisualAncestorOf(source)))
+            if (!slot.Host.Context.Element.IsLocked &&
+                slot.Context is { Visual: { } visual } context &&
+                (source == visual || visual.IsVisualAncestorOf(source)))
                 return context;
         }
         return null;
@@ -227,6 +229,8 @@ internal sealed class EditorLayer : IDisposable {
 
     // Try the topmost contribution first. A declined gesture falls through to placement.
     internal IGizmoGesture? BeginGesture(Element target, GizmoPointer pointer) {
+        if (target.IsLocked)
+            return null;
         for (int i = _slots.Count - 1; i >= 0; i--) {
             var context = _slots[i].Context;
             if (context?.Element.Element == target && context.BeginGesture?.Invoke(pointer) is { } gesture)

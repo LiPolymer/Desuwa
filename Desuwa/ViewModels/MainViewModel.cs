@@ -12,7 +12,7 @@ public partial class MainViewModel : ViewModelBase {
 
     internal MainViewModel(DesktopService displays, Action exit) {
         Home = new HomeViewModel(displays);
-        Settings = new SettingsViewModel(exit);
+        Settings = new SettingsViewModel(displays, exit);
         CurrentPage = Home;
     }
 }

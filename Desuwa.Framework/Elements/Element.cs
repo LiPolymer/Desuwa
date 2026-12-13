@@ -13,4 +13,5 @@ public abstract partial class Element : ObservableObject {
 
     [ObservableProperty] public partial string Name { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsEnabled { get; set; } = true;
+    [ObservableProperty] public partial bool IsLocked { get; set; }
 }

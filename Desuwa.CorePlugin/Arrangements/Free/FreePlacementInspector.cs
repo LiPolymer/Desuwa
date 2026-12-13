@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.VisualTree;
 using Desuwa.Framework.Editing;
 
 namespace Desuwa.CorePlugin.Arrangements.Free;
@@ -51,10 +52,23 @@ internal sealed class PlacementFields : Avalonia.Controls.Grid {
             _width = AddField("宽", 1, 0);
             _height = AddField("高", 1, 2);
             _width.PlaceholderText = _height.PlaceholderText = "自动";
-            var hint = new TextBlock { Text = "宽、高可分别留空，恢复自动尺寸。", FontSize = 12, Opacity = 0.75 };
-            SetRow(hint, 2);
-            SetColumnSpan(hint, 5);
-            Children.Add(hint);
+            var footer = new Avalonia.Controls.Grid {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8
+            };
+            var hint = new TextBlock {
+                Text = "宽、高可分别留空，恢复自动尺寸。", FontSize = 12, Opacity = 0.75,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var fill = new Button {
+                Content = "铺满画布", FontSize = 12, Padding = new Thickness(10, 4)
+            };
+            fill.Click += (_, _) => FillCanvas();
+            SetColumn(fill, 1);
+            footer.Children.Add(hint);
+            footer.Children.Add(fill);
+            SetRow(footer, 2);
+            SetColumnSpan(footer, 5);
+            Children.Add(footer);
         }
     }
 
@@ -195,5 +209,26 @@ internal sealed class PlacementFields : Avalonia.Controls.Grid {
             foreach (var placement in _group)
                 placement.Position += delta;
         }
+    }
+
+    void FillCanvas() {
+        if (_context == null || _context.IsPreviewing || _context.Lifetime.IsCancellationRequested || _first is not { } first)
+            return;
+        Size? targetSize = null;
+        if (_context.SelectedHosts.Count > 0 && _context.SelectedHosts[0].GetVisualParent() is { } parent &&
+            parent.Bounds.Width > 0 && parent.Bounds.Height > 0) {
+            targetSize = parent.Bounds.Size;
+        } else if (_context.OverlaySize.Width > 0 && _context.OverlaySize.Height > 0 &&
+                   _context.ParentToOverlay.TryInvert(out var inverse)) {
+            var origin = default(Point).Transform(inverse);
+            var corner = new Point(_context.OverlaySize.Width, _context.OverlaySize.Height).Transform(inverse);
+            targetSize = new Size(Math.Abs(corner.X - origin.X), Math.Abs(corner.Y - origin.Y));
+        }
+        if (targetSize is not { Width: > 0, Height: > 0 } size)
+            return;
+        first.Position = new Point(0, 0);
+        first.Width = Math.Clamp(Math.Round(size.Width), FreePlacement.MinDimension, FreePlacement.MaxDimension);
+        first.Height = Math.Clamp(Math.Round(size.Height), FreePlacement.MinDimension, FreePlacement.MaxDimension);
+        Refresh();
     }
 }

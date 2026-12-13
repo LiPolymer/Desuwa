@@ -29,6 +29,34 @@
             <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"
                        Margin="2,4,0,0" Text="外观设置仅在本次运行期间生效。" />
 
+            <TextBlock Classes="section" Text="壁纸性能" />
+            <ui:FASettingsExpander Header="遮挡自动暂停" IconSource="Pause"
+                                   Description="检测到全屏或最大化窗口遮挡桌面时，按显示器自动暂停动态壁纸与动画。">
+                <ui:FASettingsExpander.Footer>
+                    <ComboBox MinWidth="168" AutomationProperties.Name="遮挡自动暂停"
+                              ItemsSource="{Binding PausePolicies}" SelectedItem="{Binding PausePolicy, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PausePolicyOption">
+                                <TextBlock Text="{Binding Name}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </ui:FASettingsExpander.Footer>
+            </ui:FASettingsExpander>
+            <ui:FASettingsExpander Header="动画帧率上限" IconSource="Play"
+                                   Description="控制壁纸动效、幻灯片渐变与着色器的最高渲染帧率。">
+                <ui:FASettingsExpander.Footer>
+                    <ComboBox MinWidth="168" AutomationProperties.Name="动画帧率上限"
+                              ItemsSource="{Binding FpsOptions}" SelectedItem="{Binding TargetFps, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:FpsOption">
+                                <TextBlock Text="{Binding Name}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </ui:FASettingsExpander.Footer>
+            </ui:FASettingsExpander>
+
             <TextBlock Classes="section" Text="关于" />
             <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="16">

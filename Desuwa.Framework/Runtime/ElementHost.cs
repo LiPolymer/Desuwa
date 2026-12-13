@@ -65,6 +65,7 @@ public sealed class ElementHost : Decorator, IDisposable {
         Context.Element.PropertyChanged -= OnElementChanged;
         try {
             _chain?.Dispose();
+            Context.End();
             _lifetime.Cancel();
             _unmount?.Invoke();
         } finally {

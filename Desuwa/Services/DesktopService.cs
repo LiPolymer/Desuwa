@@ -20,12 +20,16 @@ public sealed record DisplayInfo(int Number, int Width, int Height, double Scale
 public sealed partial class DesktopService : ObservableObject, IDisposable {
     readonly Window _main;
     readonly Dictionary<nint, DesktopWindow> _windows = [];
+    readonly HashSet<nint> _pausedMonitors = [];
     EditorSession? _editor;
     readonly Screens _screens;
     readonly SceneSession _session;
     readonly List<DisplayIdentifierWindow> _identifiers = [];
     AvaloniaDesktopHost? _host;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
+    readonly DispatcherTimer _pauseTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    WallpaperPausePolicy _pausePolicy = WallpaperPausePolicy.Fullscreen;
+    int _targetFps = 60;
 
     [ObservableProperty] public partial IReadOnlyList<DisplayInfo> Displays { get; private set; } = [];
     [ObservableProperty] public partial bool IsEnabled { get; private set; }
@@ -36,6 +40,30 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
 
     public ScenePersistence Storage { get; }
 
+    public WallpaperPausePolicy PausePolicy {
+        get => _pausePolicy;
+        set {
+            if (_pausePolicy == value)
+                return;
+            _pausePolicy = value;
+            UpdatePauseEvaluation();
+        }
+    }
+
+    public int TargetFps {
+        get => _targetFps;
+        set {
+            var clamped = Math.Clamp(value, 5, 120);
+            if (_targetFps == clamped)
+                return;
+            _targetFps = clamped;
+            foreach (var window in _windows.Values) {
+                if (window.Content is SceneSurface surface)
+                    surface.TargetFps = clamped;
+            }
+        }
+    }
+
     internal DesktopService(Window main, SceneSession session, ScenePersistence storage) {
         Storage = storage;
         _main = main;
@@ -43,6 +71,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         _session = session;
         _screens.Changed += OnScreensChanged;
         _timer.Tick += (_, _) => CloseIdentifiers();
+        _pauseTimer.Tick += (_, _) => EvaluatePauseState();
         RefreshDisplays();
     }
 
@@ -101,9 +130,12 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     }
 
     DesktopWindow CreateDesktopWindow(MonitorInfo monitor, CoupMode mode) {
+        var surface = _session.CreateSurface(monitor.DeviceName);
+        surface.TargetFps = _targetFps;
+        surface.PointerPreviewRequirementChanged += UpdatePointerObserver;
         var window = new DesktopWindow {
             Title = $"Desuwa · {monitor.DeviceName}",
-            Content = _session.CreateSurface(monitor.DeviceName)
+            Content = surface
         };
         _windows.Add(monitor.MonitorId, window);
         window.Closing += (_, e) => {
@@ -111,7 +143,9 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 FinishEditing();
         };
         window.Closed += (_, _) => {
+            surface.PointerPreviewRequirementChanged -= UpdatePointerObserver;
             _windows.Remove(monitor.MonitorId);
+            _pausedMonitors.Remove(monitor.MonitorId);
             CanEdit = false;
             _editor?.RequestFinish();
         };
@@ -125,6 +159,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         CloseIdentifiers();
         try {
             _editor = new EditorSession(_session, Storage, FinishEditing);
+            UpdatePauseEvaluation();
             UpdatePointerObserver();
             ClearPointerPreview();
             var error = _editor.Open(_main, host, _windows);
@@ -144,6 +179,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         _editor = null;
         editor.Dispose();
         UpdatePointerObserver();
+        UpdatePauseEvaluation();
         Storage.Save();
     }
 
@@ -164,6 +200,8 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     public void Disable() {
         FinishEditing();
         CanEdit = false;
+        _pauseTimer.Stop();
+        _pausedMonitors.Clear();
         if (_host is { } host) {
             _host = null;
             host.MonitorsUpdated -= OnMonitorsUpdated;
@@ -199,10 +237,61 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         UpdatePointerObserver();
         IsEnabled = true;
         IsPanicHotKeyRegistered = host.IsPanicHotKeyRegistered;
-        var mode = host.CurrentMode == CoupMode.WallpaperUnderlay ? DesktopMode.Wallpaper : DesktopMode.Coup;
-        Status = host.IsRecovering ? $"{mode} 正在恢复" :
-            host.Monitors.Count == 0 ? "等待连接显示器" : $"{mode} 运行中 · {host.Monitors.Count} 台显示器";
+        UpdatePauseEvaluation();
+        UpdateStatusText();
         Notice = IsPanicHotKeyRegistered ? null : "紧急快捷键不可用，请通过主页停用桌面或从托盘退出。";
+    }
+
+    void UpdatePauseEvaluation() {
+        bool monitor = _host is { CurrentMode: CoupMode.WallpaperUnderlay, IsRecovering: false }
+            && _editor == null && _pausePolicy != WallpaperPausePolicy.Never && _windows.Count > 0;
+        if (monitor) {
+            if (!_pauseTimer.IsEnabled)
+                _pauseTimer.Start();
+            EvaluatePauseState();
+        } else {
+            _pauseTimer.Stop();
+            if (_pausedMonitors.Count > 0) {
+                _pausedMonitors.Clear();
+                foreach (var window in _windows.Values) {
+                    if (window.Content is SceneSurface surface)
+                        surface.SetPaused(false);
+                }
+            }
+            if (_host != null)
+                UpdateStatusText();
+        }
+    }
+
+    void EvaluatePauseState() {
+        if (_host is not { CurrentMode: CoupMode.WallpaperUnderlay, IsRecovering: false } host || _editor != null)
+            return;
+        if (OperatingSystem.IsWindows())
+            WallpaperPauseMonitor.EvaluatePausedMonitors(host.Monitors, _pausePolicy, _pausedMonitors);
+        else
+            _pausedMonitors.Clear();
+
+        foreach (var (monitorId, window) in _windows) {
+            if (window.Content is SceneSurface surface)
+                surface.SetPaused(_pausedMonitors.Contains(monitorId));
+        }
+        UpdateStatusText();
+    }
+
+    void UpdateStatusText() {
+        if (_host is not { } host || host.CurrentMode == CoupMode.Detached)
+            return;
+        var mode = host.CurrentMode == CoupMode.WallpaperUnderlay ? DesktopMode.Wallpaper : DesktopMode.Coup;
+        if (host.IsRecovering) {
+            Status = $"{mode} 正在恢复";
+            return;
+        }
+        if (host.Monitors.Count == 0) {
+            Status = "等待连接显示器";
+            return;
+        }
+        var suffix = _pausedMonitors.Count > 0 && _pausedMonitors.Count >= host.Monitors.Count ? " · 已自动暂停" : string.Empty;
+        Status = $"{mode} 运行中 · {host.Monitors.Count} 台显示器{suffix}";
     }
 
     void OnScreensChanged(object? sender, EventArgs e) {
@@ -244,6 +333,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     }
 
     public void Dispose() {
+        _pauseTimer.Stop();
         CloseEditor();
         _screens.Changed -= OnScreensChanged;
         CloseIdentifiers();
