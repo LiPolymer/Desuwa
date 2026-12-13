@@ -78,14 +78,27 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
         if (Children.Count == 0)
             return default;
 
-        double width = 1, height = 1;
+        int columns = _layout.Columns;
+        double colSpacing = _layout.ColumnSpacing;
+        double rowSpacing = _layout.RowSpacing;
+        bool stretchColumns = _layout.ColumnSizing == GridColumnSizing.EqualStretch && !double.IsInfinity(availableSize.Width);
+        double stretchWidth = stretchColumns
+            ? Math.Max(1, (availableSize.Width - Math.Max(0, columns - 1) * colSpacing) / columns)
+            : double.PositiveInfinity;
+        var childConstraint = stretchColumns
+            ? new Size(stretchWidth, double.PositiveInfinity)
+            : new Size(double.PositiveInfinity, double.PositiveInfinity);
+
+        double width = stretchColumns ? stretchWidth : 1;
+        double height = 1;
         int visibleCount = 0;
         foreach (ElementHost host in Children) {
             if (!host.IsVisible)
                 continue;
             visibleCount++;
-            host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            width = Math.Max(width, host.DesiredSize.Width);
+            host.Measure(childConstraint);
+            if (!stretchColumns)
+                width = Math.Max(width, host.DesiredSize.Width);
             height = Math.Max(height, host.DesiredSize.Height);
             if (_slots[host].Requested is { } cell)
                 _reserved.TryAdd(cell, host);
@@ -95,7 +108,6 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
 
         // Reserve every pin before filling holes, regardless of sibling order.
         int next = 0, lastRow = 0, lastColumn = 0;
-        int columns = _layout.Columns;
         foreach (ElementHost host in Children) {
             if (!host.IsVisible)
                 continue;
@@ -111,8 +123,9 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
             lastColumn = Math.Max(lastColumn, cell.Column);
         }
         _cellSize = new Size(width, height);
-        Pitch = new Size(width + _layout.Spacing, height + _layout.Spacing);
-        return new Size(lastColumn * Pitch.Width + width, lastRow * Pitch.Height + height);
+        Pitch = new Size(width + colSpacing, height + rowSpacing);
+        double totalWidth = stretchColumns ? availableSize.Width : lastColumn * Pitch.Width + width;
+        return new Size(totalWidth, lastRow * Pitch.Height + height);
     }
 
     protected override Size ArrangeOverride(Size finalSize) {

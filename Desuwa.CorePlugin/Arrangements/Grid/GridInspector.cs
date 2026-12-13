@@ -1,25 +1,48 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Arrangements.Grid;
 
 internal sealed class GridInspector : LayoutInspector<GridArrangement> {
-    readonly FANumberBox _columns, _spacing;
+    static readonly GridColumnSizing[] SizingModes = [
+        GridColumnSizing.UniformAuto, GridColumnSizing.EqualStretch
+    ];
+
+    readonly FANumberBox _columns, _columnSpacing, _rowSpacing;
+    readonly ComboBox _sizing = new() {
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        ItemsSource = new[] { "自适应子项", "等分容器宽度" }
+    };
 
     public GridInspector() {
         _columns = Integer("自动列数", GridArrangement.MaxColumns, static (layout, value) => layout.Columns = value);
-        _spacing = SpacingField(static (layout, value) => layout.Spacing = value);
+        _columnSpacing = Number("列距（DIP）", 0, Layouts.MaxSpacing, static (layout, value) => layout.ColumnSpacing = value);
+        _rowSpacing = Number("行距（DIP）", 0, Layouts.MaxSpacing, static (layout, value) => layout.RowSpacing = value);
+        AutomationProperties.SetName(_sizing, "列宽模式");
+        _sizing.SelectionChanged += (_, _) => {
+            if (Editing is { } target && _sizing.SelectedIndex >= 0)
+                target.ColumnSizing = SizingModes[_sizing.SelectedIndex];
+        };
         Content = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10,
-            Children = { _columns, _spacing }
+            Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
+            Children = {
+                _columns,
+                new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "列宽模式" }, _sizing } },
+                _columnSpacing,
+                _rowSpacing
+            }
         };
     }
 
     protected override void ShowValues(GridArrangement target) {
         _columns.Value = target.Columns;
-        _spacing.Value = target.Spacing;
+        _sizing.SelectedIndex = Array.IndexOf(SizingModes, target.ColumnSizing);
+        _columnSpacing.Value = target.ColumnSpacing;
+        _rowSpacing.Value = target.RowSpacing;
     }
 }
 

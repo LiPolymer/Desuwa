@@ -21,11 +21,32 @@ internal static class Layouts {
             .Catalog("网格布局")
             .Presenter(static layout => new GridPanel(layout))
             .State(write: static (layout, data) => {
+                data.Remove("spacing");
                 data["columns"] = Columns(layout.Columns);
-                data["spacing"] = Spacing(layout.Spacing);
+                data["columnSizing"] = layout.ColumnSizing switch {
+                    GridColumnSizing.UniformAuto => "auto",
+                    GridColumnSizing.EqualStretch => "stretch",
+                    _ => throw new JsonException("Invalid grid column sizing.")
+                };
+                data["columnSpacing"] = Spacing(layout.ColumnSpacing);
+                data["rowSpacing"] = Spacing(layout.RowSpacing);
             }, read: static (layout, data) => {
                 layout.Columns = Columns(Required<int>(data, "columns"));
-                layout.Spacing = Spacing(Required<double>(data, "spacing"));
+                layout.ColumnSizing = data["columnSizing"] == null
+                    ? GridColumnSizing.UniformAuto
+                    : Required<string>(data, "columnSizing") switch {
+                        "auto" => GridColumnSizing.UniformAuto,
+                        "stretch" => GridColumnSizing.EqualStretch,
+                        _ => throw new JsonException("Invalid grid column sizing.")
+                    };
+                if (data.ContainsKey("columnSpacing") || data.ContainsKey("rowSpacing")) {
+                    layout.ColumnSpacing = data["columnSpacing"] == null ? 8 : Spacing(Required<double>(data, "columnSpacing"));
+                    layout.RowSpacing = data["rowSpacing"] == null ? 8 : Spacing(Required<double>(data, "rowSpacing"));
+                } else {
+                    var spacing = Spacing(Required<double>(data, "spacing"));
+                    layout.ColumnSpacing = spacing;
+                    layout.RowSpacing = spacing;
+                }
             })
             .Inspector<GridInspector>("网格设置")
             .PlacementGizmo<GridPlacementGizmo>()
@@ -64,6 +85,13 @@ internal static class Layouts {
                     _ => throw new JsonException("Invalid stack orientation.")
                 };
                 data["spacing"] = Spacing(layout.Spacing);
+                data["crossAlignment"] = layout.CrossAlignment switch {
+                    StackCrossAlignment.Stretch => "stretch",
+                    StackCrossAlignment.Start => "start",
+                    StackCrossAlignment.Center => "center",
+                    StackCrossAlignment.End => "end",
+                    _ => throw new JsonException("Invalid stack cross alignment.")
+                };
             }, read: static (layout, data) => {
                 layout.Orientation = Required<string>(data, "orientation") switch {
                     "horizontal" => Orientation.Horizontal,
@@ -71,6 +99,15 @@ internal static class Layouts {
                     _ => throw new JsonException("Invalid stack orientation.")
                 };
                 layout.Spacing = Spacing(Required<double>(data, "spacing"));
+                layout.CrossAlignment = data["crossAlignment"] == null
+                    ? StackCrossAlignment.Stretch
+                    : Required<string>(data, "crossAlignment") switch {
+                        "stretch" => StackCrossAlignment.Stretch,
+                        "start" => StackCrossAlignment.Start,
+                        "center" => StackCrossAlignment.Center,
+                        "end" => StackCrossAlignment.End,
+                        _ => throw new JsonException("Invalid stack cross alignment.")
+                    };
             })
             .Inspector<StackInspector>("堆叠设置");
     }

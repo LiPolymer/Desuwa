@@ -8,15 +8,21 @@ public sealed class FreeArrangementPresenter(FreeArrangement arrangement)
     public override Panel Panel { get; } = new FreeCanvas(arrangement);
 
     protected override void ApplyPlacement(ElementHost child, FreePlacement placement) {
+        child.Width = placement.HorizontalPin == HorizontalPin.Stretch
+            ? double.NaN
+            : (placement.Width ?? double.NaN);
+        child.Height = placement.VerticalPin == VerticalPin.Stretch
+            ? double.NaN
+            : (placement.Height ?? double.NaN);
         Panel.InvalidateMeasure();
-        placement.Slot.Apply(child);
+        Panel.InvalidateArrange();
     }
 
     protected override void ClearPlacement(ElementHost child) {
-        Panel.InvalidateMeasure();
-        child.ClearValue(Canvas.LeftProperty);
-        child.ClearValue(Canvas.TopProperty);
+        if (Panel is FreeCanvas canvas)
+            canvas.ClearPreview(child);
         child.ClearValue(Control.WidthProperty);
         child.ClearValue(Control.HeightProperty);
+        Panel.InvalidateMeasure();
     }
 }

@@ -3,12 +3,19 @@ using Desuwa.Framework.Arrangements;
 
 namespace Desuwa.CorePlugin.Arrangements.Grid;
 
+public enum GridColumnSizing {
+    UniformAuto,
+    EqualStretch
+}
+
 public sealed partial class GridArrangement : Arrangement<GridPlacement> {
     internal const int MaxColumns = 64;
     internal const int MaxRows = 1_000_000;
 
     [ObservableProperty] public partial int Columns { get; set; } = 4;
-    [ObservableProperty] public partial double Spacing { get; set; } = 8;
+    [ObservableProperty] public partial GridColumnSizing ColumnSizing { get; set; } = GridColumnSizing.UniformAuto;
+    [ObservableProperty] public partial double ColumnSpacing { get; set; } = 8;
+    [ObservableProperty] public partial double RowSpacing { get; set; } = 8;
 }
 
 public readonly record struct GridCell(int Row, int Column) {

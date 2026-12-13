@@ -5,6 +5,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Arrangements.Grid;
 using Desuwa.CorePlugin.Arrangements.Stack;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Runtime;
@@ -18,6 +19,8 @@ internal sealed class ContainerView : ScrollViewer {
     readonly ElementContext _context;
     ScrollContentPresenter? _presenter;
     Arrangement? _arrangement;
+
+    internal Size MeasuringConstraint { get; private set; } = new(double.PositiveInfinity, double.PositiveInfinity);
 
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
 
@@ -59,7 +62,7 @@ internal sealed class ContainerView : ScrollViewer {
             return;
         UnhookArrangement();
         _arrangement = arrangement;
-        if (_arrangement is StackArrangement)
+        if (_arrangement is StackArrangement or GridArrangement)
             _arrangement.PropertyChanged += OnArrangementChanged;
     }
 
@@ -82,7 +85,7 @@ internal sealed class ContainerView : ScrollViewer {
     }
 
     void OnArrangementChanged(object? sender, PropertyChangedEventArgs e) {
-        if (e.PropertyName == nameof(StackArrangement.Orientation)) {
+        if (e.PropertyName is nameof(StackArrangement.Orientation) or nameof(GridArrangement.ColumnSizing)) {
             ApplyOverflowPolicy();
             InvalidateMeasure();
         }
@@ -107,6 +110,9 @@ internal sealed class ContainerView : ScrollViewer {
                 ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
             VerticalScrollBarVisibility = stack.Orientation == Orientation.Horizontal
                 ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        } else if (_model.Arrangement is GridArrangement { ColumnSizing: GridColumnSizing.EqualStretch }) {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         } else {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -114,6 +120,7 @@ internal sealed class ContainerView : ScrollViewer {
     }
 
     protected override Size MeasureOverride(Size availableSize) {
+        MeasuringConstraint = availableSize;
         var measured = base.MeasureOverride(availableSize);
         bool hasVisible = HasVisibleChildren();
         double width = !double.IsInfinity(availableSize.Width)

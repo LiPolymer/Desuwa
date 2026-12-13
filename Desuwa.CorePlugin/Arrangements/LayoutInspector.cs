@@ -56,7 +56,7 @@ internal abstract class LayoutInspector<T> : UserControl, IInspector<T> where T 
                 commit(target, (int)value);
         });
 
-    FANumberBox Number(string label, double min, double max, Action<T, double> commit) {
+    protected FANumberBox Number(string label, double min, double max, Action<T, double> commit) {
         var field = new FANumberBox {
             Header = label, Minimum = min, Maximum = max,
             SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact

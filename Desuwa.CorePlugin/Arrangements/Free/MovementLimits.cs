@@ -12,25 +12,29 @@ internal struct MovementLimits {
     readonly Matrix _toParent;
     readonly bool _clampLocalMinZero;
     readonly Size? _localMaxSize;
+    readonly Size _parentSize;
     Rect? _bounds;
     Rect? _localBounds;
 
-    public MovementLimits(Size viewport, Matrix parentToOverlay, bool clampLocalMinZero = false, Size? localMaxSize = null) {
+    public MovementLimits(Size viewport, Matrix parentToOverlay, bool clampLocalMinZero = false, Size? localMaxSize = null, Size parentSize = default) {
         _viewport = viewport;
         _toOverlay = parentToOverlay;
         _toParent = parentToOverlay.Invert();
         _clampLocalMinZero = clampLocalMinZero;
         _localMaxSize = localMaxSize;
+        _parentSize = parentSize;
     }
 
     public static MovementLimits For(ElementHost sampleHost, Size viewport, Matrix parentToOverlay) {
         bool nested = sampleHost.Context.Parent?.Parent != null;
+        var resolvedViewport = ResolveContainerViewport(sampleHost);
         Size? localMaxSize = null;
         if (nested && sampleHost.Context.Parent?.Element is ContainerElement container &&
             container.ResolveOverflow(isRoot: false) != ContainerOverflow.Scroll) {
-            localMaxSize = ResolveContainerViewport(sampleHost);
+            localMaxSize = resolvedViewport;
         }
-        return new MovementLimits(viewport, parentToOverlay, nested, localMaxSize);
+        var parentSize = resolvedViewport ?? (sampleHost.GetVisualParent() is { } p ? p.Bounds.Size : default);
+        return new MovementLimits(viewport, parentToOverlay, nested, localMaxSize, parentSize);
     }
 
     static Size? ResolveContainerViewport(ElementHost sampleHost) {
@@ -48,7 +52,7 @@ internal struct MovementLimits {
 
     // A local Canvas preview must never become the origin of the next move.
     public void Include(ElementHost host, FreePlacement placement) {
-        var local = new Rect(placement.Position, host.Bounds.Size);
+        var local = placement.ResolveRect(_parentSize, host.Bounds.Size);
         _localBounds = _localBounds?.Union(local) ?? local;
         var bounds = local.TransformToAABB(_toOverlay);
         _bounds = _bounds?.Union(bounds) ?? bounds;

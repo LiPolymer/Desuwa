@@ -159,8 +159,8 @@ public sealed class SceneLibrary {
     public SceneDocument CreateTemplateDocument(SceneTemplate template) => template switch {
         SceneTemplate.GradientClock => BuildGradientClock(),
         SceneTemplate.FluidDashboard => BuildFluidDashboard(),
-        SceneTemplate.Blank => new SceneDocument(new ContainerElement { Name = "Desktop" }),
-        _ => new SceneDocument(new ContainerElement { Name = "Desktop" })
+        SceneTemplate.Blank => new SceneDocument(new ContainerElement { Name = "Desktop", Overflow = ContainerOverflow.Clip }),
+        _ => new SceneDocument(new ContainerElement { Name = "Desktop", Overflow = ContainerOverflow.Clip })
     };
 
     static string DefaultTemplateName(SceneTemplate template) => template switch {
@@ -171,11 +171,12 @@ public sealed class SceneLibrary {
     };
 
     static SceneDocument BuildGradientClock() {
-        var root = new ContainerElement { Name = "Desktop" };
+        var root = new ContainerElement { Name = "Desktop", Overflow = ContainerOverflow.Clip };
         var layout = (FreeArrangement)root.Arrangement;
 
         var backdrop = new ContainerElement {
             Name = "流光渐变背景",
+            Overflow = ContainerOverflow.Clip,
             IsLocked = true
         };
         backdrop.Modifiers.Add(new BackgroundModifier {
@@ -196,11 +197,7 @@ public sealed class SceneLibrary {
             Opacity = 0.75
         });
         root.Children.Add(backdrop);
-        var backdropPlacement = layout.GetPlacement(backdrop);
-        backdropPlacement.X = 0;
-        backdropPlacement.Y = 0;
-        backdropPlacement.Width = 1920;
-        backdropPlacement.Height = 1080;
+        layout.GetPlacement(backdrop).SetFill();
 
         var clock = new ClockElement { Name = "主时钟", Format = "HH:mm" };
         clock.Modifiers.Add(new TypographyModifier {
@@ -220,18 +217,21 @@ public sealed class SceneLibrary {
         });
         root.Children.Add(clock);
         var clockPlacement = layout.GetPlacement(clock);
-        clockPlacement.X = 780;
-        clockPlacement.Y = 420;
+        clockPlacement.HorizontalPin = HorizontalPin.Center;
+        clockPlacement.VerticalPin = VerticalPin.Center;
+        clockPlacement.OffsetX = 0;
+        clockPlacement.OffsetY = -20;
 
         return new SceneDocument(root);
     }
 
     static SceneDocument BuildFluidDashboard() {
-        var root = new ContainerElement { Name = "Desktop" };
+        var root = new ContainerElement { Name = "Desktop", Overflow = ContainerOverflow.Clip };
         var layout = (FreeArrangement)root.Arrangement;
 
         var backdrop = new ContainerElement {
             Name = "渐变背景",
+            Overflow = ContainerOverflow.Clip,
             IsLocked = true
         };
         backdrop.Modifiers.Add(new BackgroundModifier {
@@ -251,11 +251,7 @@ public sealed class SceneLibrary {
             Opacity = 0.7
         });
         root.Children.Add(backdrop);
-        var backdropPlacement = layout.GetPlacement(backdrop);
-        backdropPlacement.X = 0;
-        backdropPlacement.Y = 0;
-        backdropPlacement.Width = 1920;
-        backdropPlacement.Height = 1080;
+        layout.GetPlacement(backdrop).SetFill();
 
         var clock = new ClockElement { Name = "时间", Format = "HH:mm:ss" };
         clock.Modifiers.Add(new BackgroundModifier {
@@ -272,8 +268,8 @@ public sealed class SceneLibrary {
         clock.Modifiers.Add(new ParallaxModifier { StrengthX = 16, StrengthY = 12 });
         root.Children.Add(clock);
         var clockPos = layout.GetPlacement(clock);
-        clockPos.X = 110;
-        clockPos.Y = 96;
+        clockPos.Left = 96;
+        clockPos.Top = 88;
 
         var stats = new SystemStatsElement { Name = "系统状态" };
         stats.Modifiers.Add(new BackgroundModifier {
@@ -286,8 +282,8 @@ public sealed class SceneLibrary {
         stats.Modifiers.Add(new ParallaxModifier { StrengthX = 16, StrengthY = 12 });
         root.Children.Add(stats);
         var statsPos = layout.GetPlacement(stats);
-        statsPos.X = 110;
-        statsPos.Y = 236;
+        statsPos.Left = 96;
+        statsPos.Top = 228;
         statsPos.Width = 272;
 
         var note = new NoteElement {
@@ -304,8 +300,8 @@ public sealed class SceneLibrary {
         note.Modifiers.Add(new TypographyModifier { Foreground = new SolidSpec(Colors.White) });
         root.Children.Add(note);
         var notePos = layout.GetPlacement(note);
-        notePos.X = 110;
-        notePos.Y = 440;
+        notePos.Left = 96;
+        notePos.Top = 432;
         notePos.Width = 272;
 
         return new SceneDocument(root);
