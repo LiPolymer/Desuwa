@@ -194,13 +194,19 @@ internal sealed class PlacementFields : Avalonia.Controls.Grid {
             return;
 
         var offset = horizontal ? new Vector(distance, 0) : new Vector(0, distance);
-        var limits = new MovementLimits(_context.OverlaySize, _context.ParentToOverlay);
-        limits.Include(hosts[0], first);
-        if (_group is not null) {
-            for (int i = 1; i < _group.Count; i++)
-                limits.Include(hosts[i], _group[i]);
+        Vector delta;
+        if (_context.OverlaySize.Width > 0 && _context.OverlaySize.Height > 0 &&
+            _context.ParentToOverlay.TryInvert(out _)) {
+            var limits = new MovementLimits(_context.OverlaySize, _context.ParentToOverlay);
+            limits.Include(hosts[0], first);
+            if (_group is not null) {
+                for (int i = 1; i < _group.Count; i++)
+                    limits.Include(hosts[i], _group[i]);
+            }
+            delta = limits.ConstrainParent(offset);
+        } else {
+            delta = offset;
         }
-        var delta = limits.ConstrainParent(offset);
         if (_group is null) {
             // Preserve the typed coordinate exactly when the viewport didn't constrain it.
             first.Position = new Point(

@@ -14,6 +14,7 @@ public sealed class ElementContext {
     bool _ended;
 
     internal SceneSurface Surface { get; }
+    public ElementHost Host { get; }
     public Element Element { get; }
     public ElementContext? Parent { get; }
     public CancellationToken Lifetime { get; }
@@ -65,8 +66,9 @@ public sealed class ElementContext {
         }
     }
 
-    internal ElementContext(SceneSurface surface, Element element, ElementContext? parent, CancellationToken lifetime) {
+    internal ElementContext(SceneSurface surface, ElementHost host, Element element, ElementContext? parent, CancellationToken lifetime) {
         Surface = surface;
+        Host = host;
         Element = element;
         Parent = parent;
         Lifetime = lifetime;

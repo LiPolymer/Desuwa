@@ -55,15 +55,25 @@ internal sealed class EditorLayer : IDisposable {
     internal Matrix Transform(Visual visual) => visual.TransformToVisual(_surface) ?? default;
     internal bool Contains(Element element) => _hosts.ContainsKey(element);
 
+    internal static bool IsEffectivelyLocked(Element element) {
+        for (Element? current = element; current != null; current = current.Parent as Element) {
+            if (current.IsLocked)
+                return true;
+        }
+        return false;
+    }
+
     internal Matrix ChildSpace(IContainer parent) {
         _surface.UpdateLayout();
-        var host = _hosts[(Element)parent];
+        if (!_hosts.TryGetValue((Element)parent, out var host))
+            return default;
         var panel = host.GetVisualDescendants().OfType<ArrangementHost>()
             .FirstOrDefault(view => ElementHost.GetContext(view) == host.Context)?.Child;
         return Transform(panel ?? host);
     }
 
-    internal Point Origin(Element element) => default(Point).Transform(Transform(_hosts[element]));
+    internal Point Origin(Element element) =>
+        _hosts.TryGetValue(element, out var host) ? default(Point).Transform(Transform(host)) : default;
 
     internal void ShowBoundary(bool visible) => _outline.ShowBoundary(visible);
 
@@ -71,7 +81,7 @@ internal sealed class EditorLayer : IDisposable {
         _workspace.CancelGesture();
         ClearTargets();
         _surface.UpdateLayout();
-        foreach (var host in _surface.GetVisualDescendants().OfType<ElementHost>()) {
+        foreach (var host in _surface.Hosts) {
             var element = host.Context.Element;
             _hosts.Add(element, host);
             element.PropertyChanged += OnModelChanged;
@@ -121,8 +131,14 @@ internal sealed class EditorLayer : IDisposable {
     }
 
     void OnModelChanged(object? sender, PropertyChangedEventArgs e) {
+        if (_workspace.EditingStructure)
+            return;
         if (e.PropertyName is nameof(IContainer.Arrangement) or nameof(Element.IsEnabled))
             Rebuild();
+        else if (e.PropertyName == nameof(Element.IsLocked)) {
+            _workspace.CancelGesture();
+            RefreshGizmos();
+        }
     }
 
     void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => OnChildrenChanged();
@@ -193,6 +209,8 @@ internal sealed class EditorLayer : IDisposable {
     ElementHost? Hit(Visual visual, Point point) {
         if (!visual.IsVisible)
             return null;
+        if (visual is ElementHost lockedHost && lockedHost.Context.Element.IsLocked)
+            return null;
         bool inside = false;
         if (visual.ClipToBounds || visual.Clip != null || visual is ElementHost) {
             if (!Transform(visual).TryInvert(out var inverse))
@@ -203,7 +221,7 @@ internal sealed class EditorLayer : IDisposable {
                 return null;
         }
         if (visual is ElementHost { Context.Element: not IContainer } leaf)
-            return inside && !leaf.Context.Element.IsLocked ? leaf : null;
+            return inside && !IsEffectivelyLocked(leaf.Context.Element) ? leaf : null;
         ElementHost? hit = null;
         int z = int.MinValue;
         foreach (var child in visual.GetVisualChildren()) {
@@ -212,14 +230,14 @@ internal sealed class EditorLayer : IDisposable {
                 hit = candidate;
             }
         }
-        return hit ?? (inside && visual is ElementHost { Context.Parent: not null } host && !host.Context.Element.IsLocked ? host : null);
+        return hit ?? (inside && visual is ElementHost { Context.Parent: not null } host && !IsEffectivelyLocked(host.Context.Element) ? host : null);
     }
 
     internal GizmoContext? FindHandle(Visual? source) {
         if (source == null || source == Overlay)
             return null;
         foreach (var slot in _slots) {
-            if (!slot.Host.Context.Element.IsLocked &&
+            if (!IsEffectivelyLocked(slot.Host.Context.Element) &&
                 slot.Context is { Visual: { } visual } context &&
                 (source == visual || visual.IsVisualAncestorOf(source)))
                 return context;
@@ -229,7 +247,7 @@ internal sealed class EditorLayer : IDisposable {
 
     // Try the topmost contribution first. A declined gesture falls through to placement.
     internal IGizmoGesture? BeginGesture(Element target, GizmoPointer pointer) {
-        if (target.IsLocked)
+        if (IsEffectivelyLocked(target))
             return null;
         for (int i = _slots.Count - 1; i >= 0; i--) {
             var context = _slots[i].Context;

@@ -49,7 +49,8 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
         StopTicking();
-        DisposePlayer();
+        if (OperatingSystem.IsWindows())
+            _player?.SetPaused(true);
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -111,14 +112,18 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
                 return;
             }
         }
+        if (OperatingSystem.IsWindows() && _player != null)
+            _player.SetPaused(_context?.IsPaused == true);
         Reload();
+        UpdateTicking();
+        InvalidateVisual();
     }
 
     void Reload() {
         if (_element is not { } element || _player is not { } player || !OperatingSystem.IsWindows())
             return;
         var path = element.Path ?? string.Empty;
-        if (_loadedPath == path && (player.IsReady || player.HasError || string.IsNullOrWhiteSpace(path)))
+        if (_loadedPath == path)
             return;
         _loadedPath = path;
         player.SetPaused(_context?.IsPaused == true);

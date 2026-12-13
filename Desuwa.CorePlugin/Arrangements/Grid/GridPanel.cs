@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Arrangements.Grid;
@@ -18,6 +19,7 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
     internal Slot this[ElementHost host] => _slots[host];
 
     internal sealed class Slot(GridPlacement placement) {
+        bool _notifyPending;
         internal GridPlacement Placement { get; } = placement;
         internal GridCell? Preview { get; set; }
         internal GridCell? Requested => Preview ?? Placement.Cell;
@@ -28,7 +30,13 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
                 if (field == value)
                     return;
                 field = value;
-                PositionChanged?.Invoke();
+                if (!_notifyPending) {
+                    _notifyPending = true;
+                    Dispatcher.UIThread.Post(() => {
+                        _notifyPending = false;
+                        PositionChanged?.Invoke();
+                    }, DispatcherPriority.Background);
+                }
             }
         }
     }
@@ -71,18 +79,26 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
             return default;
 
         double width = 1, height = 1;
+        int visibleCount = 0;
         foreach (ElementHost host in Children) {
+            if (!host.IsVisible)
+                continue;
+            visibleCount++;
             host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             width = Math.Max(width, host.DesiredSize.Width);
             height = Math.Max(height, host.DesiredSize.Height);
             if (_slots[host].Requested is { } cell)
                 _reserved.TryAdd(cell, host);
         }
+        if (visibleCount == 0)
+            return default;
 
         // Reserve every pin before filling holes, regardless of sibling order.
         int next = 0, lastRow = 0, lastColumn = 0;
         int columns = _layout.Columns;
         foreach (ElementHost host in Children) {
+            if (!host.IsVisible)
+                continue;
             var slot = _slots[host];
             if (slot.Requested is not { } cell || _reserved[cell] != host) {
                 do {
@@ -101,6 +117,8 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
 
     protected override Size ArrangeOverride(Size finalSize) {
         foreach (ElementHost host in Children) {
+            if (!host.IsVisible)
+                continue;
             var cell = _slots[host].Position;
             var origin = new Point(cell.Column * Pitch.Width, cell.Row * Pitch.Height);
             host.Arrange(new Rect(origin, _cellSize));

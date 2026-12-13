@@ -48,7 +48,6 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
         StopTicking();
-        ReleaseBitmap();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -73,8 +72,10 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
 
     void Reload() {
         var path = _element?.Path ?? string.Empty;
-        if (_loadedPath == path && (_player != null || _loadFailed || string.IsNullOrWhiteSpace(path)))
+        if (_loadedPath == path && (_player != null || _loadFailed || string.IsNullOrWhiteSpace(path))) {
+            UpdateTicking();
             return;
+        }
         ReleaseBitmap();
         _loadedPath = path;
         if (string.IsNullOrWhiteSpace(path)) {

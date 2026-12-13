@@ -154,9 +154,9 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
         }
 
         var layer = workspace.ActiveLayer;
-        if (!layer.ChildSpace(destination).TryInvert(out var toDestination))
-            return;
-        var positions = items.Select(item => layer.Origin(item).Transform(toDestination)).ToArray();
+        var hasSpace = layer.ChildSpace(destination).TryInvert(out var toDestination);
+        var positions = items.Select((item, i) =>
+            hasSpace ? layer.Origin(item).Transform(toDestination) : new Point(i * 24, i * 24)).ToArray();
         workspace.EditStructure(() => {
             for (int i = 0; i < items.Length; i++) {
                 var item = items[i];

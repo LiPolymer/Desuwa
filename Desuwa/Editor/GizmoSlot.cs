@@ -29,7 +29,7 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
             GizmoActivation.Focused => selected && section != null && Matches(section),
             _ => false
         };
-        if (!active || !host.IsEffectivelyVisible) {
+        if (!active || !host.IsEffectivelyVisible || EditorLayer.IsEffectivelyLocked(host.Context.Element)) {
             Dispose();
             return;
         }

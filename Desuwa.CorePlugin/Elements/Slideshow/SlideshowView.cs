@@ -20,6 +20,7 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
 
     SlideshowElement? _element;
     ElementContext? _context;
+    string? _loadedFolder;
     string[] _files = [];
     int _index = -1;
     AnimatedBitmapPlayer? _current;
@@ -46,17 +47,23 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
         }
         _element = null;
         _context = null;
+        _loadedFolder = null;
         ReleaseBitmaps();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
         base.OnAttachedToVisualTree(e);
-        ReloadFolder();
+        var folder = _element?.FolderPath ?? string.Empty;
+        if (_loadedFolder == folder && (_current != null || _files.Length == 0)) {
+            UpdateTicking();
+            InvalidateVisual();
+        } else {
+            ReloadFolder();
+        }
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
         StopTicking();
-        ReleaseBitmaps();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -86,6 +93,7 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
 
     void ReloadFolder() {
         ReleaseBitmaps();
+        _loadedFolder = _element?.FolderPath ?? string.Empty;
         _files = ScanImages(_element?.FolderPath);
         _index = -1;
         _holdElapsed = 0;

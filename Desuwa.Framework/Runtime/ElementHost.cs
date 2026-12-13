@@ -26,7 +26,7 @@ public sealed class ElementHost : Decorator, IDisposable {
     internal ElementHost(SceneSurface surface, Element element, ElementContext? parent) {
         var entry = surface.Session.Registry[element.GetType()];
         var mount = entry.ViewFactory ?? throw new InvalidOperationException($"No view registered for '{entry.Id}'.");
-        Context = new ElementContext(surface, element, parent, _lifetime.Token);
+        Context = new ElementContext(surface, this, element, parent, _lifetime.Token);
         SetValue(ContextProperty, Context);
         surface.Register(Context);
         IsEnabled = element.IsEnabled;

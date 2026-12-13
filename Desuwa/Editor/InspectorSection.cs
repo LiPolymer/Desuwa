@@ -39,7 +39,9 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
 
     public override IReadOnlyList<ElementHost> SelectedHosts => _workspace.ActiveLayer.SelectedHosts;
     public override Size OverlaySize => _workspace.ActiveLayer.Overlay.Bounds.Size;
-    public override Matrix ParentToOverlay => _workspace.ActiveLayer.Transform(SelectedHosts[0].GetVisualParent()!);
+    public override Matrix ParentToOverlay =>
+        SelectedHosts.Count > 0 && SelectedHosts[0].GetVisualParent() is { } parent
+            ? _workspace.ActiveLayer.Transform(parent) : default;
     public override bool IsPreviewing => _workspace.IsDragging;
     public override bool CancelGesture() {
         if (!IsPreviewing || Lifetime.IsCancellationRequested)

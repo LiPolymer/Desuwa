@@ -26,6 +26,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
     internal SceneSession Session { get; }
     public string? DisplayName { get; }
     public ElementContext Root => _root.Context;
+    public IEnumerable<ElementHost> Hosts => _contexts.Values.Select(static context => context.Host);
     public bool IsPaused => _isPaused;
     public Point? PointerPosition { get; private set; }
     public Point? NormalizedPointer { get; private set; }
@@ -85,6 +86,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
     }
 
     public ElementContext? Find(Guid id) => _contexts.GetValueOrDefault(id);
+    public ElementHost? FindHost(Guid id) => _contexts.TryGetValue(id, out var context) ? context.Host : null;
 
     public void SetPaused(bool paused) {
         if (_disposed || _isPaused == paused)
