@@ -6,6 +6,18 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Arrangements.Free;
 
 public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
+    internal static bool AutoAdjustAlignmentOnDrag {
+        get;
+        set {
+            if (field == value)
+                return;
+            field = value;
+            AutoAdjustAlignmentChanged?.Invoke();
+        }
+    } = true;
+
+    internal static event Action? AutoAdjustAlignmentChanged;
+
     GizmoContext? _context;
 
     public void Mount(FreeArrangement target, GizmoContext context) {
@@ -116,8 +128,27 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             }
             var delta = _limits.Constrain(pointer.Position - _origin);
             RestorePreview();
-            foreach (var item in _items)
+            var canvasSize = _canvas.Bounds.Size;
+            foreach (var item in _items) {
                 item.Placement.ApplyDelta(delta);
+                if (!AutoAdjustAlignmentOnDrag)
+                    continue;
+                var finalRect = new Rect(item.StartRect.Position + delta, item.StartRect.Size);
+                if (canvasSize.Width > 0 && item.Placement.HorizontalPin != HorizontalPin.Stretch) {
+                    double cx = (finalRect.Left + finalRect.Width / 2) / canvasSize.Width;
+                    var nextH = Math.Abs(cx - 0.5) <= 0.12
+                        ? HorizontalPin.Center
+                        : (cx < 0.5 ? HorizontalPin.Left : HorizontalPin.Right);
+                    item.Placement.ConvertHorizontalPin(nextH, canvasSize.Width, finalRect.X, finalRect.Width);
+                }
+                if (canvasSize.Height > 0 && item.Placement.VerticalPin != VerticalPin.Stretch) {
+                    double cy = (finalRect.Top + finalRect.Height / 2) / canvasSize.Height;
+                    var nextV = Math.Abs(cy - 0.5) <= 0.12
+                        ? VerticalPin.Center
+                        : (cy < 0.5 ? VerticalPin.Top : VerticalPin.Bottom);
+                    item.Placement.ConvertVerticalPin(nextV, canvasSize.Height, finalRect.Y, finalRect.Height);
+                }
+            }
         }
 
         public void Cancel() => RestorePreview();

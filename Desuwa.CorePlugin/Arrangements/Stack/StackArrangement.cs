@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
@@ -75,33 +76,51 @@ internal sealed class StackArrangementPresenter : StackPanel, IArrangementPresen
 
 internal sealed class StackInspector : LayoutInspector<StackArrangement> {
     static readonly StackCrossAlignment[] CrossAlignments = [
-        StackCrossAlignment.Stretch, StackCrossAlignment.Start, StackCrossAlignment.Center, StackCrossAlignment.End
+        StackCrossAlignment.Start, StackCrossAlignment.Center, StackCrossAlignment.End, StackCrossAlignment.Stretch
+    ];
+    static readonly SegmentedOption[] HorizontalCrossOptions = [
+        new("靠左", AlignmentIcons.HorizontalLeft),
+        new("水平居中", AlignmentIcons.HorizontalCenter),
+        new("靠右", AlignmentIcons.HorizontalRight),
+        new("水平拉伸", AlignmentIcons.HorizontalStretch)
+    ];
+    static readonly SegmentedOption[] VerticalCrossOptions = [
+        new("靠上", AlignmentIcons.VerticalTop),
+        new("竖直居中", AlignmentIcons.VerticalCenter),
+        new("靠下", AlignmentIcons.VerticalBottom),
+        new("竖直拉伸", AlignmentIcons.VerticalStretch)
     ];
 
     readonly ComboBox _direction = new() {
         HorizontalAlignment = HorizontalAlignment.Stretch,
         ItemsSource = new[] { "垂直", "水平" }
     };
-    readonly ComboBox _cross = new() {
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        ItemsSource = new[] { "拉伸", "起始", "居中", "末尾" }
-    };
+    readonly SegmentedChoice _cross = new(HorizontalCrossOptions);
     readonly FANumberBox _spacing;
+    Orientation _lastOrientation = Orientation.Vertical;
 
     public StackInspector() {
         AutomationProperties.SetName(_direction, "排列方向");
-        AutomationProperties.SetName(_cross, "交叉轴对齐");
         _direction.SelectionChanged += (_, _) => {
             if (Editing is { } target && _direction.SelectedIndex >= 0)
                 target.Orientation = _direction.SelectedIndex == 0 ? Orientation.Vertical : Orientation.Horizontal;
         };
-        _cross.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _cross.SelectedIndex >= 0)
-                target.CrossAlignment = CrossAlignments[_cross.SelectedIndex];
+        _cross.SelectionChanged += index => {
+            if (Editing is { } target && index >= 0 && index < CrossAlignments.Length)
+                target.CrossAlignment = CrossAlignments[index];
         };
         _spacing = SpacingField(static (layout, value) => layout.Spacing = value);
+
+        var crossRow = new Avalonia.Controls.Grid {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnSpacing = 10
+        };
+        crossRow.Children.Add(new TextBlock { Text = "交叉轴对齐", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+        Avalonia.Controls.Grid.SetColumn(_cross, 1);
+        crossRow.Children.Add(_cross);
+
         Content = new StackPanel {
-            Spacing = 8,
+            Spacing = 10,
             Children = {
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,
@@ -110,13 +129,17 @@ internal sealed class StackInspector : LayoutInspector<StackArrangement> {
                         _spacing
                     }
                 },
-                new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "交叉轴对齐" }, _cross } }
+                crossRow
             }
         };
     }
 
     protected override void ShowValues(StackArrangement target) {
         _direction.SelectedIndex = target.Orientation == Orientation.Vertical ? 0 : 1;
+        if (_lastOrientation != target.Orientation) {
+            _lastOrientation = target.Orientation;
+            _cross.SetOptions(target.Orientation == Orientation.Vertical ? HorizontalCrossOptions : VerticalCrossOptions);
+        }
         _cross.SelectedIndex = Array.IndexOf(CrossAlignments, target.CrossAlignment);
         _spacing.Value = target.Spacing;
     }

@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
@@ -96,35 +97,59 @@ internal sealed class AlignmentRuntime : Decorator, IModifierRuntime<AlignmentMo
 }
 
 internal sealed class AlignmentInspector : AppearanceInspector<AlignmentModifier> {
-    // Both selectors use Avalonia's alignment enum order.
+    static readonly HorizontalAlignment[] HorizontalValues = [
+        HorizontalAlignment.Left, HorizontalAlignment.Center, HorizontalAlignment.Right, HorizontalAlignment.Stretch
+    ];
+    static readonly VerticalAlignment[] VerticalValues = [
+        VerticalAlignment.Top, VerticalAlignment.Center, VerticalAlignment.Bottom, VerticalAlignment.Stretch
+    ];
+    static readonly SegmentedOption[] HorizontalOptions = [
+        new("靠左", AlignmentIcons.HorizontalLeft),
+        new("居中", AlignmentIcons.HorizontalCenter),
+        new("靠右", AlignmentIcons.HorizontalRight),
+        new("拉伸", AlignmentIcons.HorizontalStretch)
+    ];
+    static readonly SegmentedOption[] VerticalOptions = [
+        new("靠上", AlignmentIcons.VerticalTop),
+        new("居中", AlignmentIcons.VerticalCenter),
+        new("靠下", AlignmentIcons.VerticalBottom),
+        new("拉伸", AlignmentIcons.VerticalStretch)
+    ];
+
     internal static readonly IReadOnlyList<string> HorizontalLabels = ["拉伸", "靠左", "居中", "靠右"];
     internal static readonly IReadOnlyList<string> VerticalLabels = ["拉伸", "靠上", "居中", "靠下"];
 
-    readonly ComboBox _horizontal = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = HorizontalLabels };
-    readonly ComboBox _vertical = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = VerticalLabels };
+    readonly SegmentedChoice _horizontal = new(HorizontalOptions);
+    readonly SegmentedChoice _vertical = new(VerticalOptions);
 
     public AlignmentInspector() {
-        _horizontal.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _horizontal.SelectedIndex >= 0)
-                target.Horizontal = (HorizontalAlignment)_horizontal.SelectedIndex;
+        _horizontal.SelectionChanged += index => {
+            if (Editing is { } target && index >= 0 && index < HorizontalValues.Length)
+                target.Horizontal = HorizontalValues[index];
         };
-        _vertical.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _vertical.SelectedIndex >= 0)
-                target.Vertical = (VerticalAlignment)_vertical.SelectedIndex;
+        _vertical.SelectionChanged += index => {
+            if (Editing is { } target && index >= 0 && index < VerticalValues.Length)
+                target.Vertical = VerticalValues[index];
         };
-        Content = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10,
-            Children = { Field("水平对齐", _horizontal), Field("垂直对齐", _vertical) }
+        Content = new StackPanel {
+            Spacing = 8,
+            Children = { Row("水平对齐", _horizontal), Row("竖直对齐", _vertical) }
         };
     }
 
-    static StackPanel Field(string label, ComboBox field) {
-        AutomationProperties.SetName(field, label);
-        return new StackPanel { Spacing = 4, Children = { new TextBlock { Text = label }, field } };
+    static Avalonia.Controls.Grid Row(string label, Control field) {
+        var grid = new Avalonia.Controls.Grid {
+            ColumnDefinitions = new ColumnDefinitions("56,*"),
+            ColumnSpacing = 10
+        };
+        grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        Avalonia.Controls.Grid.SetColumn(field, 1);
+        grid.Children.Add(field);
+        return grid;
     }
 
     protected override void ShowValues(AlignmentModifier target) {
-        _horizontal.SelectedIndex = (int)target.Horizontal;
-        _vertical.SelectedIndex = (int)target.Vertical;
+        _horizontal.SelectedIndex = Array.IndexOf(HorizontalValues, target.Horizontal);
+        _vertical.SelectedIndex = Array.IndexOf(VerticalValues, target.Vertical);
     }
 }
