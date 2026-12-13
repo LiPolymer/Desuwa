@@ -12,6 +12,7 @@ using Desuwa.CorePlugin.Elements.Note;
 using Desuwa.CorePlugin.Elements.Shortcut;
 using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.CorePlugin.Elements.SystemStats;
+using Desuwa.CorePlugin.Elements.Video;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Hover;
 using Desuwa.CorePlugin.Modifiers.Motion;
@@ -95,7 +96,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .State(NoteState.Write, NoteState.Read)
             .Inspector<NoteInspector>("便签设置");
         builder.Element<ImageElement>("image")
-            .Catalog("图片", "媒体", static () => new FASymbolIcon { Symbol = FASymbol.Image, FontSize = 16 },
+            .Catalog("图片 / 动图", "媒体", static () => new FASymbolIcon { Symbol = FASymbol.Image, FontSize = 16 },
                 creator: static async context => {
                     var path = await ImageInspector.PickImage(context.Owner);
                     return path is null || context.CancellationToken.IsCancellationRequested
@@ -119,6 +120,16 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<SlideshowView>()
             .State(SlideshowState.Write, SlideshowState.Read)
             .Inspector<SlideshowInspector>("幻灯片壁纸设置");
+        builder.Element<VideoElement>("video")
+            .Catalog("视频壁纸", "壁纸", static () => new FASymbolIcon { Symbol = FASymbol.Video, FontSize = 16 },
+                creator: static async context => {
+                    var path = await VideoInspector.PickVideo(context.Owner);
+                    return path is null || context.CancellationToken.IsCancellationRequested
+                        ? null : new VideoElement { Path = path };
+                })
+            .View<VideoView>()
+            .State(VideoState.Write, VideoState.Read)
+            .Inspector<VideoInspector>("视频壁纸设置");
         builder.Service(static () => new SystemStatsService());
         builder.Element<SystemStatsElement>("system-stats")
             .Catalog("系统状态", "信息", static () => new FASymbolIcon { Symbol = FASymbol.Sync, FontSize = 16 },

@@ -7,10 +7,25 @@ using Desuwa.Framework.Elements;
 namespace Desuwa.CorePlugin.Elements.Image;
 
 public sealed partial class ImageElement : Element {
+    internal const double MinSpeed = 0.1;
+    internal const double MaxSpeed = 5.0;
+
     [ObservableProperty] public partial string Path { get; set; } = string.Empty;
     [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.Uniform;
     [ObservableProperty] public partial AlignmentX AlignmentX { get; set; } = AlignmentX.Center;
     [ObservableProperty] public partial AlignmentY AlignmentY { get; set; } = AlignmentY.Center;
+    [ObservableProperty] public partial double PlaybackSpeed { get; set; } = 1.0;
+    [ObservableProperty] public partial bool IsPlaying { get; set; } = true;
+
+    internal int FrameCount { get; private set; }
+    internal event Action? FrameCountChanged;
+
+    internal void SetFrameCount(int count) {
+        if (FrameCount == count)
+            return;
+        FrameCount = count;
+        FrameCountChanged?.Invoke();
+    }
 }
 
 internal static class ImageState {
@@ -19,6 +34,14 @@ internal static class ImageState {
         data["stretch"] = image.Stretch.ToString();
         data["alignmentX"] = image.AlignmentX.ToString();
         data["alignmentY"] = image.AlignmentY.ToString();
+        if (Math.Abs(image.PlaybackSpeed - 1.0) > 0.001)
+            data["playbackSpeed"] = ValidateSpeed(image.PlaybackSpeed);
+        else
+            data.Remove("playbackSpeed");
+        if (!image.IsPlaying)
+            data["isPlaying"] = false;
+        else
+            data.Remove("isPlaying");
     }
 
     internal static void Read(ImageElement image, JsonObject data) {
@@ -26,12 +49,23 @@ internal static class ImageState {
         var stretch = Choice<Stretch>(data, "stretch");
         var alignX = Choice<AlignmentX>(data, "alignmentX");
         var alignY = Choice<AlignmentY>(data, "alignmentY");
+        var speed = data["playbackSpeed"] == null
+            ? 1.0
+            : ValidateSpeed(CorePlugin.Required<double>(data, "playbackSpeed"));
+        var playing = data["isPlaying"] == null || CorePlugin.Required<bool>(data, "isPlaying");
 
         image.Path = path;
         image.Stretch = stretch;
         image.AlignmentX = alignX;
         image.AlignmentY = alignY;
+        image.PlaybackSpeed = speed;
+        image.IsPlaying = playing;
     }
+
+    static double ValidateSpeed(double value) =>
+        value is >= ImageElement.MinSpeed and <= ImageElement.MaxSpeed
+            ? value
+            : throw new JsonException($"Expected 'playbackSpeed' between {ImageElement.MinSpeed} and {ImageElement.MaxSpeed}.");
 
     static T Choice<T>(JsonObject data, string key) where T : struct, Enum {
         var name = CorePlugin.Required<string>(data, key);

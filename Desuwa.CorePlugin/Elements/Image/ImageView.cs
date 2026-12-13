@@ -3,7 +3,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Image;
@@ -16,21 +16,26 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
     static readonly IBrush PlaceholderText = new SolidColorBrush(Color.FromArgb(220, 255, 255, 255));
 
     ImageElement? _element;
-    Bitmap? _bitmap;
+    ElementContext? _context;
+    AnimatedBitmapPlayer? _player;
     string? _loadedPath;
     bool _loadFailed;
+    bool _ticking;
 
     public void Mount(ImageElement element, ElementContext context) {
         _element = element;
+        _context = context;
         element.PropertyChanged += OnChanged;
         if (VisualRoot != null)
             Reload();
     }
 
     public void Unmount() {
+        StopTicking();
         if (_element is not null)
             _element.PropertyChanged -= OnChanged;
         _element = null;
+        _context = null;
         ReleaseBitmap();
     }
 
@@ -40,6 +45,7 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
+        StopTicking();
         ReleaseBitmap();
         base.OnDetachedFromVisualTree(e);
     }
@@ -48,6 +54,8 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
         if (e.PropertyName == nameof(ImageElement.Path)) {
             Reload();
             InvalidateMeasure();
+        } else if (e.PropertyName is nameof(ImageElement.IsPlaying) or nameof(ImageElement.PlaybackSpeed)) {
+            UpdateTicking();
         } else {
             InvalidateVisual();
         }
@@ -55,28 +63,55 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
 
     void Reload() {
         var path = _element?.Path ?? string.Empty;
-        if (_loadedPath == path && (_bitmap != null || _loadFailed || string.IsNullOrWhiteSpace(path)))
+        if (_loadedPath == path && (_player != null || _loadFailed || string.IsNullOrWhiteSpace(path)))
             return;
         ReleaseBitmap();
         _loadedPath = path;
         if (string.IsNullOrWhiteSpace(path)) {
+            _element?.SetFrameCount(0);
+            UpdateTicking();
             InvalidateVisual();
             return;
         }
-        try {
-            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            _bitmap = new Bitmap(stream);
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
+        if (AnimatedBitmapPlayer.TryLoad(path, out var loaded)) {
+            _player = loaded;
+            _element?.SetFrameCount(loaded!.FrameCount);
+        } else {
             _loadFailed = true;
+            _element?.SetFrameCount(0);
         }
+        UpdateTicking();
         InvalidateVisual();
     }
 
     void ReleaseBitmap() {
-        _bitmap?.Dispose();
-        _bitmap = null;
+        _player?.Dispose();
+        _player = null;
         _loadedPath = null;
         _loadFailed = false;
+    }
+
+    void UpdateTicking() {
+        bool shouldTick = VisualRoot != null && _context != null && _element != null &&
+            _player is { IsAnimated: true } && _element.IsPlaying && _element.PlaybackSpeed > 0;
+        if (shouldTick && !_ticking) {
+            _ticking = true;
+            _context!.FrameTick += OnFrameTick;
+        } else if (!shouldTick && _ticking) {
+            StopTicking();
+        }
+    }
+
+    void StopTicking() {
+        if (_ticking && _context != null)
+            _context.FrameTick -= OnFrameTick;
+        _ticking = false;
+    }
+
+    void OnFrameTick(TimeSpan delta) {
+        if (_player != null && _element is { IsPlaying: true } element &&
+            _player.Advance(delta, element.PlaybackSpeed))
+            InvalidateVisual();
     }
 
     protected override Size MeasureOverride(Size availableSize) {
@@ -84,19 +119,19 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
         var infH = double.IsInfinity(availableSize.Height);
         if (!infW && !infH)
             return availableSize;
-        if (_bitmap is not { Size: { Width: > 0, Height: > 0 } natural }) {
-            return new Size(
-                infW ? PlaceholderSize.Width : availableSize.Width,
-                infH ? PlaceholderSize.Height : availableSize.Height);
+        if (_player is { NaturalSize: { Width: > 0, Height: > 0 } natural }) {
+            if (infW && infH) {
+                var scale = Math.Min(1, Math.Min(DefaultMaxSize / natural.Width, DefaultMaxSize / natural.Height));
+                return new Size(Math.Round(natural.Width * scale), Math.Round(natural.Height * scale));
+            }
+            var aspect = natural.Width / natural.Height;
+            return infW
+                ? new Size(Math.Round(availableSize.Height * aspect), availableSize.Height)
+                : new Size(availableSize.Width, Math.Round(availableSize.Width / aspect));
         }
-        if (infW && infH) {
-            var scale = Math.Min(1, Math.Min(DefaultMaxSize / natural.Width, DefaultMaxSize / natural.Height));
-            return new Size(Math.Round(natural.Width * scale), Math.Round(natural.Height * scale));
-        }
-        var aspect = natural.Width / natural.Height;
-        return infW
-            ? new Size(Math.Round(availableSize.Height * aspect), availableSize.Height)
-            : new Size(availableSize.Width, Math.Round(availableSize.Width / aspect));
+        return new Size(
+            infW ? PlaceholderSize.Width : availableSize.Width,
+            infH ? PlaceholderSize.Height : availableSize.Height);
     }
 
     public override void Render(DrawingContext context) {
@@ -104,7 +139,7 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return;
         using var clip = context.PushClip(bounds);
-        if (_bitmap is { Size: { Width: > 0, Height: > 0 } natural } bitmap && _element is { } element) {
+        if (_player?.Bitmap is { Size: { Width: > 0, Height: > 0 } natural } bitmap && _element is { } element) {
             var fitted = element.Stretch.CalculateSize(bounds.Size, natural);
             var x = element.AlignmentX switch {
                 AlignmentX.Left => 0,

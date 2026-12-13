@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Slideshow;
@@ -14,15 +15,15 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
     static readonly Pen PlaceholderBorder = new(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 1);
     static readonly IBrush PlaceholderText = new SolidColorBrush(Color.FromArgb(220, 255, 255, 255));
     static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase) {
-        ".png", ".jpg", ".jpeg", ".bmp", ".webp"
+        ".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"
     };
 
     SlideshowElement? _element;
     ElementContext? _context;
     string[] _files = [];
     int _index = -1;
-    Bitmap? _current;
-    Bitmap? _previous;
+    AnimatedBitmapPlayer? _current;
+    AnimatedBitmapPlayer? _previous;
     double _holdElapsed;
     double _fadeProgress = 1;
     bool _transitioning;
@@ -130,7 +131,7 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
     void LoadNextBitmap(int startIndex, bool immediate) {
         for (int attempt = 0; attempt < _files.Length; attempt++) {
             int candidate = (startIndex + attempt) % _files.Length;
-            if (TryLoadBitmap(_files[candidate]) is { } bitmap) {
+            if (AnimatedBitmapPlayer.TryLoad(_files[candidate], out var player)) {
                 _previous?.Dispose();
                 if (!immediate && _current != null && (_element?.TransitionMs ?? 0) > 0) {
                     _previous = _current;
@@ -142,7 +143,7 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
                     _fadeProgress = 1;
                     _transitioning = false;
                 }
-                _current = bitmap;
+                _current = player;
                 _index = candidate;
                 return;
             }
@@ -150,17 +151,9 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
         ReleaseBitmaps();
     }
 
-    static Bitmap? TryLoadBitmap(string path) {
-        try {
-            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return new Bitmap(stream);
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
-            return null;
-        }
-    }
-
     void UpdateTicking() {
-        bool shouldTick = VisualRoot != null && _context != null && (_transitioning || _files.Length > 1);
+        bool hasAnimation = _current is { IsAnimated: true } || _previous is { IsAnimated: true };
+        bool shouldTick = VisualRoot != null && _context != null && (_transitioning || _files.Length > 1 || hasAnimation);
         if (shouldTick && !_ticking) {
             _ticking = true;
             _context!.FrameTick += OnFrameTick;
@@ -179,6 +172,12 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
         if (_element is not { } element)
             return;
 
+        bool redraw = false;
+        if (_current is { IsAnimated: true } && _current.Advance(delta, 1.0))
+            redraw = true;
+        if (_previous is { IsAnimated: true } && _previous.Advance(delta, 1.0))
+            redraw = true;
+
         if (_transitioning) {
             var duration = Math.Max(1, element.TransitionMs) / 1000.0;
             _fadeProgress = Math.Min(1, _fadeProgress + delta.TotalSeconds / duration);
@@ -188,15 +187,17 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
                 _previous = null;
                 UpdateTicking();
             }
-            InvalidateVisual();
-            return;
+            redraw = true;
+        } else if (_files.Length > 1) {
+            _holdElapsed += delta.TotalSeconds;
+            if (_holdElapsed >= element.IntervalSeconds) {
+                Advance();
+                return;
+            }
         }
 
-        if (_files.Length > 1) {
-            _holdElapsed += delta.TotalSeconds;
-            if (_holdElapsed >= element.IntervalSeconds)
-                Advance();
-        }
+        if (redraw)
+            InvalidateVisual();
     }
 
     void ReleaseBitmaps() {
@@ -212,7 +213,7 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
         var infH = double.IsInfinity(availableSize.Height);
         if (!infW && !infH)
             return availableSize;
-        if (_current is { Size: { Width: > 0, Height: > 0 } natural }) {
+        if (_current is { NaturalSize: { Width: > 0, Height: > 0 } natural }) {
             var aspect = natural.Width / natural.Height;
             if (!infW)
                 return new Size(availableSize.Width, Math.Round(availableSize.Width / aspect));
@@ -230,13 +231,13 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
             return;
         using var clip = context.PushClip(bounds);
 
-        if (_current != null && _element is { } element) {
-            if (_previous != null && _transitioning) {
-                DrawFitted(context, _previous, bounds.Size, element);
+        if (_current?.Bitmap is { } currentBitmap && _element is { } element) {
+            if (_previous?.Bitmap is { } previousBitmap && _transitioning) {
+                DrawFitted(context, previousBitmap, bounds.Size, element);
                 using var opacity = context.PushOpacity(EaseInOut(_fadeProgress));
-                DrawFitted(context, _current, bounds.Size, element);
+                DrawFitted(context, currentBitmap, bounds.Size, element);
             } else {
-                DrawFitted(context, _current, bounds.Size, element);
+                DrawFitted(context, currentBitmap, bounds.Size, element);
             }
             return;
         }

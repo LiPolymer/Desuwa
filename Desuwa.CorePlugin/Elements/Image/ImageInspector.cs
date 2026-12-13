@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Desuwa.Framework.Editing;
+using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Image;
 
@@ -23,6 +24,15 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
     readonly ComboBox _alignX = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = HorizontalLabels };
     readonly ComboBox _alignY = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = VerticalLabels };
     readonly TextBlock _notice = new() { IsVisible = false, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+
+    readonly StackPanel _animationSection = new() { Spacing = 8, IsVisible = false };
+    readonly TextBlock _frameInfo = new() { FontSize = 12, Opacity = 0.8 };
+    readonly CheckBox _playing = new() { Content = "播放动图" };
+    readonly FANumberBox _speed = new() {
+        Header = "播放速度", Minimum = ImageElement.MinSpeed, Maximum = ImageElement.MaxSpeed, SmallChange = 0.1,
+        SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact, SimpleNumberFormat = "0.##"
+    };
+
     ImageElement? _target;
     CancellationToken _lifetime;
     bool _refreshing;
@@ -34,6 +44,7 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
         AutomationProperties.SetName(_stretch, "缩放方式");
         AutomationProperties.SetName(_alignX, "水平对齐");
         AutomationProperties.SetName(_alignY, "垂直对齐");
+        AutomationProperties.SetName(_speed, "播放速度");
 
         _browse.Click += async (_, _) => {
             if (_target is not { } target || TopLevel.GetTopLevel(this) is not { } owner)
@@ -67,12 +78,30 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
             if (Editing is { } target && _alignY.SelectedIndex >= 0)
                 target.AlignmentY = Vertical[_alignY.SelectedIndex];
         };
+        _playing.IsCheckedChanged += (_, _) => {
+            if (Editing is { } target)
+                target.IsPlaying = _playing.IsChecked == true;
+        };
+        _speed.ValueChanged += (_, e) => {
+            if (Editing is not { } target)
+                return;
+            if (e.NewValue is >= ImageElement.MinSpeed and <= ImageElement.MaxSpeed)
+                target.PlaybackSpeed = e.NewValue;
+            else
+                Refresh(target);
+        };
 
         var pathRow = new Avalonia.Controls.Grid {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8,
             Children = { _path, _browse }
         };
         Avalonia.Controls.Grid.SetColumn(_browse, 1);
+
+        _animationSection.Children.Add(_frameInfo);
+        _animationSection.Children.Add(new UniformGrid {
+            Columns = 2, ColumnSpacing = 10,
+            Children = { _playing, _speed }
+        });
 
         Content = new StackPanel {
             Spacing = 10,
@@ -83,7 +112,8 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,
                     Children = { Field("水平对齐", _alignX), Field("垂直对齐", _alignY) }
-                }
+                },
+                _animationSection
             }
         };
     }
@@ -94,9 +124,9 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
 
     internal static async Task<string?> PickImage(TopLevel owner) {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
-            Title = "选择图片", AllowMultiple = false,
+            Title = "选择图片或动图", AllowMultiple = false,
             FileTypeFilter = [
-                new FilePickerFileType("图片") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.webp"] },
+                new FilePickerFileType("图片 / 动图") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.webp"] },
                 FilePickerFileTypes.All
             ]
         });
@@ -108,16 +138,23 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
         _target = target;
         _lifetime = context.Lifetime;
         target.PropertyChanged += OnChanged;
+        target.FrameCountChanged += OnFrameCountChanged;
         Refresh(target);
     }
 
     public void Unmount() {
-        if (_target is not null)
+        if (_target is not null) {
             _target.PropertyChanged -= OnChanged;
+            _target.FrameCountChanged -= OnFrameCountChanged;
+        }
         _target = null;
     }
 
     void OnChanged(object? sender, PropertyChangedEventArgs e) => Refresh((ImageElement)sender!);
+    void OnFrameCountChanged() {
+        if (_target is not null)
+            Refresh(_target);
+    }
 
     void Refresh(ImageElement target) {
         _refreshing = true;
@@ -127,6 +164,10 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
             _stretch.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
             _alignX.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
             _alignY.SelectedIndex = Array.IndexOf(Vertical, target.AlignmentY);
+            _animationSection.IsVisible = target.FrameCount > 1;
+            _frameInfo.Text = $"动图播放 · 共 {target.FrameCount} 帧";
+            _playing.IsChecked = target.IsPlaying;
+            _speed.Value = target.PlaybackSpeed;
         } finally {
             _refreshing = false;
         }
