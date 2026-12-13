@@ -44,7 +44,7 @@ public sealed class ModifierContext {
             if (_ended || value == null)
                 return;
             if (_pausedChanged == null)
-                Element.Surface.PausedChanged += OnSurfacePausedChanged;
+                Element.PausedChanged += OnElementPausedChanged;
             _pausedChanged += value;
         }
         remove {
@@ -52,7 +52,7 @@ public sealed class ModifierContext {
                 return;
             _pausedChanged -= value;
             if (_pausedChanged == null)
-                Element.Surface.PausedChanged -= OnSurfacePausedChanged;
+                Element.PausedChanged -= OnElementPausedChanged;
         }
     }
 
@@ -61,7 +61,7 @@ public sealed class ModifierContext {
             if (_ended || value == null)
                 return;
             if (_pointerChanged == null)
-                Element.Surface.PointerChanged += OnSurfacePointerChanged;
+                Element.PointerChanged += OnElementPointerChanged;
             _pointerChanged += value;
         }
         remove {
@@ -69,7 +69,7 @@ public sealed class ModifierContext {
                 return;
             _pointerChanged -= value;
             if (_pointerChanged == null)
-                Element.Surface.PointerChanged -= OnSurfacePointerChanged;
+                Element.PointerChanged -= OnElementPointerChanged;
         }
     }
 
@@ -78,7 +78,7 @@ public sealed class ModifierContext {
             if (_ended || value == null)
                 return;
             if (_frameTick == null)
-                Element.Surface.FrameTick += OnSurfaceFrameTick;
+                Element.FrameTick += OnElementFrameTick;
             _frameTick += value;
         }
         remove {
@@ -86,7 +86,7 @@ public sealed class ModifierContext {
                 return;
             _frameTick -= value;
             if (_frameTick == null)
-                Element.Surface.FrameTick -= OnSurfaceFrameTick;
+                Element.FrameTick -= OnElementFrameTick;
         }
     }
 
@@ -110,9 +110,9 @@ public sealed class ModifierContext {
         _previewPointerChanged?.Invoke();
     }
 
-    void OnSurfacePausedChanged(bool paused) => _pausedChanged?.Invoke(paused);
-    void OnSurfacePointerChanged() => _pointerChanged?.Invoke();
-    void OnSurfaceFrameTick(TimeSpan delta) => _frameTick?.Invoke(delta);
+    void OnElementPausedChanged(bool paused) => _pausedChanged?.Invoke(paused);
+    void OnElementPointerChanged() => _pointerChanged?.Invoke();
+    void OnElementFrameTick(TimeSpan delta) => _frameTick?.Invoke(delta);
 
     internal void End() {
         if (_ended)
@@ -121,15 +121,15 @@ public sealed class ModifierContext {
         Element.Surface.Forget(this);
         _previewPointerChanged = null;
         if (_pausedChanged != null) {
-            Element.Surface.PausedChanged -= OnSurfacePausedChanged;
+            Element.PausedChanged -= OnElementPausedChanged;
             _pausedChanged = null;
         }
         if (_pointerChanged != null) {
-            Element.Surface.PointerChanged -= OnSurfacePointerChanged;
+            Element.PointerChanged -= OnElementPointerChanged;
             _pointerChanged = null;
         }
         if (_frameTick != null) {
-            Element.Surface.FrameTick -= OnSurfaceFrameTick;
+            Element.FrameTick -= OnElementFrameTick;
             _frameTick = null;
         }
         _lifetime.Cancel();

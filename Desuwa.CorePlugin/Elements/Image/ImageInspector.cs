@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
@@ -17,10 +18,16 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
     static readonly string[] HorizontalLabels = ["左对齐", "居中", "右对齐"];
     static readonly AlignmentY[] Vertical = [AlignmentY.Top, AlignmentY.Center, AlignmentY.Bottom];
     static readonly string[] VerticalLabels = ["顶部对齐", "居中", "底部对齐"];
+    static readonly BitmapInterpolationMode[] Interpolations = [
+        BitmapInterpolationMode.None, BitmapInterpolationMode.LowQuality,
+        BitmapInterpolationMode.MediumQuality, BitmapInterpolationMode.HighQuality
+    ];
+    static readonly string[] InterpolationLabels = ["邻近（像素锐利）", "低质量（双线性）", "中等", "高质量（平滑）"];
 
     readonly TextBlock _path = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly Button _browse = new() { Content = "选择图片…" };
     readonly ComboBox _stretch = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = StretchLabels };
+    readonly ComboBox _interpolation = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = InterpolationLabels };
     readonly ComboBox _alignX = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = HorizontalLabels };
     readonly ComboBox _alignY = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = VerticalLabels };
     readonly TextBlock _notice = new() { IsVisible = false, FontSize = 12, TextWrapping = TextWrapping.Wrap };
@@ -42,6 +49,7 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
     public ImageInspector() {
         AutomationProperties.SetName(_path, "图片路径");
         AutomationProperties.SetName(_stretch, "缩放方式");
+        AutomationProperties.SetName(_interpolation, "插值算法");
         AutomationProperties.SetName(_alignX, "水平对齐");
         AutomationProperties.SetName(_alignY, "垂直对齐");
         AutomationProperties.SetName(_speed, "播放速度");
@@ -69,6 +77,10 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
         _stretch.SelectionChanged += (_, _) => {
             if (Editing is { } target && _stretch.SelectedIndex >= 0)
                 target.Stretch = Stretches[_stretch.SelectedIndex];
+        };
+        _interpolation.SelectionChanged += (_, _) => {
+            if (Editing is { } target && _interpolation.SelectedIndex >= 0)
+                target.InterpolationMode = Interpolations[_interpolation.SelectedIndex];
         };
         _alignX.SelectionChanged += (_, _) => {
             if (Editing is { } target && _alignX.SelectedIndex >= 0)
@@ -108,7 +120,10 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
             Children = {
                 pathRow,
                 _notice,
-                Field("缩放方式", _stretch),
+                new UniformGrid {
+                    Columns = 2, ColumnSpacing = 10,
+                    Children = { Field("缩放方式", _stretch), Field("插值算法", _interpolation) }
+                },
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,
                     Children = { Field("水平对齐", _alignX), Field("垂直对齐", _alignY) }
@@ -162,6 +177,7 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
             _path.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择图片" : target.Path;
             ToolTip.SetTip(_path, string.IsNullOrWhiteSpace(target.Path) ? null : target.Path);
             _stretch.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
+            _interpolation.SelectedIndex = Array.IndexOf(Interpolations, target.InterpolationMode);
             _alignX.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
             _alignY.SelectedIndex = Array.IndexOf(Vertical, target.AlignmentY);
             _animationSection.IsVisible = target.FrameCount > 1;

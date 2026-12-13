@@ -30,6 +30,7 @@ public sealed class ElementHost : Decorator, IDisposable {
         SetValue(ContextProperty, Context);
         surface.Register(Context);
         IsEnabled = element.IsEnabled;
+        IsVisible = element.IsEnabled;
         element.PropertyChanged += OnElementChanged;
         try {
             mount(this);
@@ -54,8 +55,12 @@ public sealed class ElementHost : Decorator, IDisposable {
     }
 
     void OnElementChanged(object? sender, PropertyChangedEventArgs e) {
-        if (e.PropertyName == nameof(Element.IsEnabled))
-            IsEnabled = Context.Element.IsEnabled;
+        if (e.PropertyName == nameof(Element.IsEnabled)) {
+            var enabled = Context.Element.IsEnabled;
+            IsEnabled = enabled;
+            IsVisible = enabled;
+            Context.SetEnabled(enabled);
+        }
     }
 
     public void Dispose() {

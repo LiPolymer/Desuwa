@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Arrangements.Free;
 
@@ -215,9 +216,8 @@ internal sealed class PlacementFields : Avalonia.Controls.Grid {
         if (_context == null || _context.IsPreviewing || _context.Lifetime.IsCancellationRequested || _first is not { } first)
             return;
         Size? targetSize = null;
-        if (_context.SelectedHosts.Count > 0 && _context.SelectedHosts[0].GetVisualParent() is { } parent &&
-            parent.Bounds.Width > 0 && parent.Bounds.Height > 0) {
-            targetSize = parent.Bounds.Size;
+        if (_context.SelectedHosts.Count > 0 && _context.SelectedHosts[0].GetVisualParent() is { } parent) {
+            targetSize = ResolveViewportSize(parent);
         } else if (_context.OverlaySize.Width > 0 && _context.OverlaySize.Height > 0 &&
                    _context.ParentToOverlay.TryInvert(out var inverse)) {
             var origin = default(Point).Transform(inverse);
@@ -227,8 +227,21 @@ internal sealed class PlacementFields : Avalonia.Controls.Grid {
         if (targetSize is not { Width: > 0, Height: > 0 } size)
             return;
         first.Position = new Point(0, 0);
-        first.Width = Math.Clamp(Math.Round(size.Width), FreePlacement.MinDimension, FreePlacement.MaxDimension);
-        first.Height = Math.Clamp(Math.Round(size.Height), FreePlacement.MinDimension, FreePlacement.MaxDimension);
+        first.Width = Math.Clamp(size.Width, FreePlacement.MinDimension, FreePlacement.MaxDimension);
+        first.Height = Math.Clamp(size.Height, FreePlacement.MinDimension, FreePlacement.MaxDimension);
         Refresh();
+    }
+
+    static Size? ResolveViewportSize(Visual parent) {
+        for (Visual? ancestor = parent; ancestor != null; ancestor = ancestor.GetVisualParent()) {
+            if (ancestor is ElementHost)
+                break;
+            if (ancestor is ScrollViewer scroll && scroll.Bounds.Width > 0 && scroll.Bounds.Height > 0) {
+                var inner = scroll.Bounds.Size.Deflate(scroll.BorderThickness).Deflate(scroll.Padding);
+                if (inner.Width > 0 && inner.Height > 0)
+                    return inner;
+            }
+        }
+        return parent.Bounds.Width > 0 && parent.Bounds.Height > 0 ? parent.Bounds.Size : null;
     }
 }

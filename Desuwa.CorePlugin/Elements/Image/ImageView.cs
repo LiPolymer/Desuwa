@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Runtime;
 
@@ -25,6 +26,7 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
     public void Mount(ImageElement element, ElementContext context) {
         _element = element;
         _context = context;
+        ApplyRenderOptions();
         element.PropertyChanged += OnChanged;
         if (VisualRoot != null)
             Reload();
@@ -56,9 +58,17 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
             InvalidateMeasure();
         } else if (e.PropertyName is nameof(ImageElement.IsPlaying) or nameof(ImageElement.PlaybackSpeed)) {
             UpdateTicking();
+        } else if (e.PropertyName == nameof(ImageElement.InterpolationMode)) {
+            ApplyRenderOptions();
+            InvalidateVisual();
         } else {
             InvalidateVisual();
         }
+    }
+
+    void ApplyRenderOptions() {
+        if (_element is { } element)
+            RenderOptions.SetBitmapInterpolationMode(this, element.InterpolationMode);
     }
 
     void Reload() {

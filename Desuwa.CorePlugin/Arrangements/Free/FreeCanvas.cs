@@ -15,6 +15,8 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Canvas {
             return extent;
         double right = 0, bottom = 0;
         foreach (ElementHost host in Children) {
+            if (!host.IsVisible)
+                continue;
             var placement = layout.GetPlacement(host.Context.Element);
             right = Math.Max(right, placement.X + host.DesiredSize.Width);
             bottom = Math.Max(bottom, placement.Y + host.DesiredSize.Height);

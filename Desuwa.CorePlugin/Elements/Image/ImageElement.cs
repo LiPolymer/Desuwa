@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
 
@@ -14,6 +15,7 @@ public sealed partial class ImageElement : Element {
     [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.Uniform;
     [ObservableProperty] public partial AlignmentX AlignmentX { get; set; } = AlignmentX.Center;
     [ObservableProperty] public partial AlignmentY AlignmentY { get; set; } = AlignmentY.Center;
+    [ObservableProperty] public partial BitmapInterpolationMode InterpolationMode { get; set; } = BitmapInterpolationMode.None;
     [ObservableProperty] public partial double PlaybackSpeed { get; set; } = 1.0;
     [ObservableProperty] public partial bool IsPlaying { get; set; } = true;
 
@@ -34,6 +36,7 @@ internal static class ImageState {
         data["stretch"] = image.Stretch.ToString();
         data["alignmentX"] = image.AlignmentX.ToString();
         data["alignmentY"] = image.AlignmentY.ToString();
+        data["interpolation"] = ValidateInterpolation(image.InterpolationMode).ToString();
         if (Math.Abs(image.PlaybackSpeed - 1.0) > 0.001)
             data["playbackSpeed"] = ValidateSpeed(image.PlaybackSpeed);
         else
@@ -49,6 +52,9 @@ internal static class ImageState {
         var stretch = Choice<Stretch>(data, "stretch");
         var alignX = Choice<AlignmentX>(data, "alignmentX");
         var alignY = Choice<AlignmentY>(data, "alignmentY");
+        var interpolation = data["interpolation"] == null
+            ? BitmapInterpolationMode.None
+            : ValidateInterpolation(Choice<BitmapInterpolationMode>(data, "interpolation"));
         var speed = data["playbackSpeed"] == null
             ? 1.0
             : ValidateSpeed(CorePlugin.Required<double>(data, "playbackSpeed"));
@@ -58,9 +64,16 @@ internal static class ImageState {
         image.Stretch = stretch;
         image.AlignmentX = alignX;
         image.AlignmentY = alignY;
+        image.InterpolationMode = interpolation;
         image.PlaybackSpeed = speed;
         image.IsPlaying = playing;
     }
+
+    static BitmapInterpolationMode ValidateInterpolation(BitmapInterpolationMode mode) =>
+        mode is BitmapInterpolationMode.None or BitmapInterpolationMode.LowQuality
+            or BitmapInterpolationMode.MediumQuality or BitmapInterpolationMode.HighQuality
+            ? mode
+            : throw new JsonException($"Invalid image interpolation mode '{mode}'.");
 
     static double ValidateSpeed(double value) =>
         value is >= ImageElement.MinSpeed and <= ImageElement.MaxSpeed
