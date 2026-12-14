@@ -33,7 +33,10 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
             Dispose();
             return;
         }
-        var visual = drawingTarget ?? (target is Modifier modifier ? host.GetLayer(modifier) : null) ?? host;
+        // Element geometry belongs to the view inside padding and transforms.
+        // Placement still uses the unmodified host in its parent's coordinates.
+        var visual = drawingTarget ?? (target is Modifier modifier ? host.GetLayer(modifier)
+            : ReferenceEquals(target, host.Context.Element) ? host.View : null) ?? host;
         if (_context?.Target == visual)
             return;
         Dispose();

@@ -157,6 +157,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 creator: static _ => ValueTask.FromResult<ShapeElement?>(ShapeElement.CreateDefault()))
             .View<ShapeView>()
             .Preview()
+            .Gizmo<ShapeGizmo>()
             .State(ShapeState.Write, ShapeState.Read)
             .Inspector<ShapeInspector>("图形设置");
         builder.Element<TypographyElement>("art-text")

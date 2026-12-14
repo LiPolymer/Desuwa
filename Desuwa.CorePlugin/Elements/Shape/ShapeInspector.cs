@@ -45,6 +45,7 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
     };
     readonly ComboBox _pathStretch = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = StretchLabels };
     readonly Control _pathSection;
+    readonly TextBlock _hint = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = .75 };
 
     ShapeElement? _target;
     bool _refreshing;
@@ -128,6 +129,7 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
             Spacing = 10,
             Children = {
                 Field("图形类型", _kind),
+                _hint,
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,
                     Children = {
@@ -198,6 +200,14 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
         _refreshing = true;
         try {
             _kind.SelectedIndex = Array.IndexOf(Kinds, target.Kind);
+            _hint.Text = target.Kind switch {
+                ShapeKind.Rectangle => "水平拖动画布内的圆点可调圆角。",
+                ShapeKind.Star => "拖动星形内侧圆点可调内径。",
+                ShapeKind.Line => "拖动圆点旋转直线，按 Shift 每 15° 吸附。",
+                ShapeKind.Arc => "圆点旋转圆弧，方点调整扫掠角。按 Shift 每 15° 吸附。",
+                _ => null
+            };
+            _hint.IsVisible = _hint.Text != null;
             if (_fill.Value != target.Fill)
                 _fill.Value = target.Fill;
             if (_stroke.Value != target.Stroke)
