@@ -38,6 +38,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
         SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact, SimpleNumberFormat = "0.##"
     };
     readonly ComboBox _stretch = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = StretchLabels };
+    readonly ComboBox _interpolation = MediaInterpolation.CreatePicker();
     readonly ComboBox _alignX = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = HorizontalLabels };
     readonly ComboBox _alignY = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = VerticalLabels };
 
@@ -108,6 +109,10 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
             if (Editing is { } target && _stretch.SelectedIndex >= 0)
                 target.Stretch = Stretches[_stretch.SelectedIndex];
         };
+        _interpolation.SelectionChanged += (_, _) => {
+            if (Editing is { } target && _interpolation.SelectedIndex >= 0)
+                target.InterpolationMode = MediaInterpolation.Modes[_interpolation.SelectedIndex];
+        };
         _alignX.SelectionChanged += (_, _) => {
             if (Editing is { } target && _alignX.SelectedIndex >= 0)
                 target.AlignmentX = Horizontal[_alignX.SelectedIndex];
@@ -132,7 +137,10 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _muted, _loop } },
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _volumeBox, _volumeSlider } },
                 _speed,
-                Field("缩放方式", _stretch),
+                new UniformGrid {
+                    Columns = 2, ColumnSpacing = 10,
+                    Children = { Field("缩放方式", _stretch), Field("插值算法", _interpolation) }
+                },
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,
                     Children = { Field("水平对齐", _alignX), Field("垂直对齐", _alignY) }
@@ -203,6 +211,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
             _volumeSlider.IsEnabled = _volumeBox.IsEnabled = !target.IsMuted;
             _speed.Value = target.PlaybackSpeed;
             _stretch.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
+            _interpolation.SelectedIndex = Array.IndexOf(MediaInterpolation.Modes, target.InterpolationMode);
             _alignX.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
             _alignY.SelectedIndex = Array.IndexOf(Vertical, target.AlignmentY);
         } finally {

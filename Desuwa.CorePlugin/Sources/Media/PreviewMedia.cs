@@ -25,7 +25,7 @@ public sealed class PreviewMedia : IDisposable {
     internal static Control Image(ImageElement image, ElementContext context) {
         if (context.Purpose == ScenePurpose.Preview && (image.Activity & PresentationActivity.Animated) != 0)
             return new ImageView();
-        return For(context.Services).Add(PreviewFrame.ImageAsync, image.Path, image.Stretch, image.AlignmentX, image.AlignmentY);
+        return For(context.Services).Add(PreviewFrame.ImageAsync, image.Path, image.Stretch, image.AlignmentX, image.AlignmentY, image.InterpolationMode);
     }
 
     internal static Control Slideshow(SlideshowElement slideshow, ElementContext context) =>
@@ -38,11 +38,13 @@ public sealed class PreviewMedia : IDisposable {
             media._playingVideo = true;
             return new VideoView();
         }
-        return media.Add(PreviewFrame.VideoAsync, video.Path, video.Stretch, video.AlignmentX, video.AlignmentY);
+        return media.Add(PreviewFrame.VideoAsync, video.Path, video.Stretch, video.AlignmentX, video.AlignmentY, video.InterpolationMode);
     }
 
-    Control Add(Func<string, CancellationToken, Task<Bitmap>> load, string path, Stretch stretch, AlignmentX x, AlignmentY y) {
+    Control Add(Func<string, CancellationToken, Task<Bitmap>> load, string path, Stretch stretch, AlignmentX x, AlignmentY y,
+        BitmapInterpolationMode interpolation = BitmapInterpolationMode.Unspecified) {
         var still = new Still(load, path, stretch, x, y);
+        RenderOptions.SetBitmapInterpolationMode(still, interpolation);
         _stills.Add(still);
         return still;
     }

@@ -272,7 +272,8 @@
                     Background="{DynamicResource LayerFillColorDefaultBrush}">
                 <ScrollViewer Padding="20,20,20,24" HorizontalScrollBarVisibility="Disabled"
                               IsEnabled="{Binding !IsBusy}">
-                    <StackPanel Spacing="14" DataContext="{Binding SelectedPreset}" x:DataType="vm:ScenePresetItemViewModel">
+                    <StackPanel Spacing="14" x:DataType="vm:ScenePresetItemViewModel"
+                                DataContext="{Binding #Root.((vm:GalleryViewModel)DataContext).SelectedPreset}">
                         <!-- 名称、收藏与收起 -->
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
                             <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold"

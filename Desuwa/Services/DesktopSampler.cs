@@ -9,16 +9,16 @@ namespace Desuwa.Services;
 internal readonly record struct DisplayMetrics(string? Scene, int SharedBy, PauseReason Pause, bool Running,
     double? Updates, int Videos, int Ready, int Errors, double? VideoFrames);
 
-internal readonly record struct VideoProducerMetrics(int ActivePlayers, int Players, double? QueriesPerSecond,
-    double? EmptyQueriesPerSecond, double? TransfersPerSecond, double? CopiedBytesPerSecond);
+internal readonly record struct VideoProducerMetrics(int ActivePlayers, int Players, int GpuOutputs,
+    double? UpdatesPerSecond, double? SkippedPerSecond, double? PublishedPerSecond, double? SoftwareBytesPerSecond);
 
 // Read on the UI thread. Screens receive frames independently, but several
-// views (even on different screens) can consume one player's transfers.
+// views (even on different screens) can consume one player's published images.
 internal sealed class DesktopSampler(IReadOnlyDictionary<nint, MountedMonitor> mounted,
     DesktopPlaybackPolicy playback, SceneLibrary library) {
     readonly record struct SurfaceCounters(long Frames, int Videos);
     readonly record struct ViewCounters(SceneSurface Surface, VideoPlaybackMetrics? Player, long Presented);
-    readonly record struct PlayerCounters(long Queries, long EmptyQueries, long Transfers, long CopiedBytes);
+    readonly record struct PlayerCounters(long Updates, long Skipped, long Published, long SoftwareBytes);
 
     sealed class Counters {
         internal readonly Dictionary<SceneSurface, SurfaceCounters> Surfaces = [];
@@ -65,8 +65,8 @@ internal sealed class DesktopSampler(IReadOnlyDictionary<nint, MountedMonitor> m
                     presented = null;
 
                 if (player != null && !_current.Players.ContainsKey(player))
-                    _current.Players.Add(player, new(player.Queries, player.EmptyQueries,
-                        player.TransferredFrames, player.CopiedBytes));
+                    _current.Players.Add(player, new(player.Updates, player.Skipped,
+                        player.Published, player.SoftwareBytes));
             }
 
             _current.Surfaces.Add(surface, new(frames, videos));
@@ -83,26 +83,28 @@ internal sealed class DesktopSampler(IReadOnlyDictionary<nint, MountedMonitor> m
     }
 
     VideoProducerMetrics ReadProducers(double seconds) {
-        int active = 0, total = _current.Players.Count;
+        int active = 0, gpu = 0, total = _current.Players.Count;
         // A partial delta would understate work when a player disappeared or
         // was replaced. Changing only the mirrors leaves this interval valid.
         bool comparable = _last.Timestamp != 0 && seconds > 0 && total == _last.Players.Count;
-        long queries = 0, empty = 0, transfers = 0, bytes = 0;
+        long updates = 0, skipped = 0, published = 0, bytes = 0;
         foreach (var (player, now) in _current.Players) {
             if (player.IsActive)
                 active++;
+            if (player.GpuOutput)
+                gpu++;
             if (!comparable || !_last.Players.TryGetValue(player, out var before)) {
                 comparable = false;
                 continue;
             }
-            queries += now.Queries - before.Queries;
-            empty += now.EmptyQueries - before.EmptyQueries;
-            transfers += now.Transfers - before.Transfers;
-            bytes += now.CopiedBytes - before.CopiedBytes;
+            updates += now.Updates - before.Updates;
+            skipped += now.Skipped - before.Skipped;
+            published += now.Published - before.Published;
+            bytes += now.SoftwareBytes - before.SoftwareBytes;
         }
         return comparable
-            ? new(active, total, queries / seconds, empty / seconds, transfers / seconds, bytes / seconds)
-            : new(active, total, null, null, null, null);
+            ? new(active, total, gpu, updates / seconds, skipped / seconds, published / seconds, bytes / seconds)
+            : new(active, total, gpu, null, null, null, null);
     }
 
     string SceneName(string sceneId) {

@@ -1,18 +1,24 @@
 using System.ComponentModel;
-using System.Runtime.InteropServices;
-using Desuwa.CorePlugin.Sources.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Rendering.Composition;
+using Avalonia.Threading;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
+using Desuwa.Graphics;
+using Desuwa.Media;
 
 namespace Desuwa.CorePlugin.Elements.Video;
 
 // Identity is the decoder lifetime, not the file name, display or scene ID.
 public sealed class VideoPlaybackMetrics {
+    internal MpvPlayer? Player { get; set; }
     public bool IsActive { get; internal set; }
-    public long Queries { get; internal set; }
-    public long EmptyQueries { get; internal set; }
-    public long TransferredFrames { get; internal set; }
-    public long CopiedBytes { get; internal set; }
+    public string? Decoder { get; internal set; }
+    public bool GpuOutput { get; internal set; }
+    public long Updates => Player?.Updates ?? 0;
+    public long Skipped => Player?.Skipped ?? 0;
+    public long Published { get; internal set; }
+    public long SoftwareBytes { get; internal set; }
 }
 
 internal sealed class VideoPlaybackService : IDisposable {
@@ -20,7 +26,7 @@ internal sealed class VideoPlaybackService : IDisposable {
 
     internal VideoPlayback Acquire(VideoElement element, ElementContext context, VideoView view) {
         if (!_players.TryGetValue(element, out var playback)) {
-            playback = new VideoPlayback(element, context.Clock, context.Purpose == ScenePurpose.Preview);
+            playback = new VideoPlayback(element, context.Purpose == ScenePurpose.Preview);
             _players.Add(element, playback);
         }
         playback.Attach(view);
@@ -42,29 +48,38 @@ internal sealed class VideoPlaybackService : IDisposable {
     }
 }
 
+// Only UI owners participate here. Avalonia keeps its own references to the
+// immutable bitmap implementation for draw lists, including filter recordings.
+internal sealed class VideoImage(Bitmap bitmap) {
+    int _owners = 1;
+    internal Bitmap Bitmap { get; } = bitmap;
+    internal void Acquire() => _owners++;
+    internal void Release() {
+        if (--_owners == 0)
+            Bitmap.Dispose();
+    }
+}
+
 internal sealed class VideoPlayback : IDisposable {
     readonly VideoElement _model;
     readonly bool _preview;
-    readonly SceneClock _clock;
-    readonly SceneWakeup _poll;
     readonly List<VideoView> _views = [];
-    readonly VideoCadence _cadence = new();
-    WindowsVideoPlayer? _player;
+    Stream? _stream;
     double _rate;
-    bool _failed;
+    int _divisor = 1;
+    bool _ended;
 
-    internal VideoPlayback(VideoElement model, SceneClock clock, bool preview) {
+    internal VideoPlayback(VideoElement model, bool preview) {
         _model = model;
         _preview = preview;
-        _clock = clock;
-        _poll = clock.CreateWakeup(Poll);
         model.PropertyChanged += OnChanged;
     }
 
-    internal VideoPlaybackMetrics? Metrics => OperatingSystem.IsWindows() ? _player?.Metrics : null;
-    internal VideoFrame? Frame => OperatingSystem.IsWindows() ? _player?.Frame : null;
-    internal bool Ready => OperatingSystem.IsWindows() && _player is { IsReady: true, HasError: false };
-    internal bool Failed => _failed || OperatingSystem.IsWindows() && _player is { HasError: true };
+    internal VideoPlaybackMetrics? Metrics => _stream?.Metrics;
+    internal VideoImage? Frame { get; private set; }
+    internal bool Ready => Frame != null;
+    internal bool Failed { get; private set; }
+    VideoSettings Settings => new(_preview || _model.IsMuted, _model.Volume, _model.PlaybackSpeed, _model.IsLooping, _rate, _divisor);
 
     internal void Attach(VideoView view) => _views.Add(view);
 
@@ -78,131 +93,181 @@ internal sealed class VideoPlayback : IDisposable {
 
     internal void UpdateDemand() {
         double rate = 0;
-        foreach (var view in _views)
-            rate = Math.Max(rate, view.Demand);
-        if (rate == _rate)
-            return;
+        int divisor = int.MaxValue;
+        Compositor? compositor = null;
+        foreach (var view in _views) {
+            if (view.Demand > 0) {
+                rate = Math.Max(rate, view.Demand);
+                divisor = Math.Min(divisor, view.OutputDivisor);
+                compositor ??= ElementComposition.GetElementVisual(view)?.Compositor;
+            }
+        }
+        if (rate == 0)
+            divisor = _divisor;
+        bool changed = _rate != rate || _divisor != divisor;
         _rate = rate;
-        if (!OperatingSystem.IsWindows()) {
-            _failed = true;
-            _model.SetMetadata(0, 0, 0, "视频壁纸仅支持 Windows 平台。");
-            return;
-        }
-        if (rate > 0 && _player == null && !_failed)
-            Load();
-        else {
-            _player?.SetPaused(rate == 0);
-            SetPolling();
-        }
+        _divisor = divisor;
+        if (_stream == null && rate > 0 && !string.IsNullOrWhiteSpace(_model.Path)) {
+            _stream = new Stream(this);
+            _stream.Start(_model.Path, compositor ?? Compositor.TryGetDefaultCompositor());
+        } else if (changed)
+            ApplySettings();
     }
 
-    void Load() {
-        if (!OperatingSystem.IsWindows())
-            return;
-        // A fresh engine on source changes also isolates delayed native callbacks
-        // from the previous file. No other model change needs to restart playback.
-        _poll.Cancel();
-        _player?.Dispose();
-        _player = null;
-        _failed = false;
-        _model.SetMetadata(0, 0, 0, null);
-        foreach (var view in _views)
-            view.SourceChanged();
-        if (_rate == 0 || string.IsNullOrWhiteSpace(_model.Path))
-            return;
-        try {
-            var player = _player = new WindowsVideoPlayer();
-            player.FrameReady += Publish;
-            player.MetadataChanged += OnMetadata;
-            player.SetMuted(_preview || _model.IsMuted);
-            player.SetVolume(_model.Volume);
-            player.SetLoop(_model.IsLooping);
-            player.SetPlaybackSpeed(_model.PlaybackSpeed);
-            player.Load(_model.Path);
-        } catch (Exception ex) when (ex is COMException or EntryPointNotFoundException or DllNotFoundException or PlatformNotSupportedException) {
-            _player?.Dispose();
-            _player = null;
-            _failed = true;
-            _model.SetMetadata(0, 0, 0, $"无法初始化视频解码器：{ex.Message}");
-            foreach (var view in _views)
-                view.SourceChanged();
-        }
+    void ApplySettings() {
+        _stream?.Metrics.Player?.Update(Settings);
+        UpdateActivity();
+    }
+
+    void UpdateActivity() {
+        if (Metrics is { } metrics)
+            metrics.IsActive = Ready && _rate > 0 && !_ended;
     }
 
     void OnChanged(object? sender, PropertyChangedEventArgs e) {
-        if (!OperatingSystem.IsWindows())
-            return;
         switch (e.PropertyName) {
             case nameof(VideoElement.Path):
-                Load();
+                Stop();
+                Failed = _ended = false;
+                _model.SetMetadata(0, 0, 0, null);
+                foreach (var view in _views)
+                    view.SourceChanged();
+                UpdateDemand();
                 break;
             case nameof(VideoElement.IsMuted):
-                _player?.SetMuted(_preview || _model.IsMuted);
-                break;
             case nameof(VideoElement.Volume):
-                _player?.SetVolume(_model.Volume);
-                break;
             case nameof(VideoElement.PlaybackSpeed):
-                _player?.SetPlaybackSpeed(_model.PlaybackSpeed);
-                SetPolling();
-                break;
             case nameof(VideoElement.IsLooping):
-                _player?.SetLoop(_model.IsLooping);
-                SetPolling();
+                ApplySettings();
                 break;
             case nameof(VideoElement.Stretch):
+            case nameof(VideoElement.InterpolationMode):
             case nameof(VideoElement.AlignmentX):
             case nameof(VideoElement.AlignmentY):
                 foreach (var view in _views)
-                    view.InvalidateVisual();
+                    view.InvalidateImage();
                 break;
         }
     }
 
-    void OnMetadata() {
-        if (!OperatingSystem.IsWindows() || _player is not { } player)
-            return;
-        var error = player.HasError ? "无法播放该视频，请确认文件存在且系统支持该格式。" : null;
-        _model.SetMetadata(player.VideoWidth, player.VideoHeight, player.DurationSeconds, error);
+    void OnMetadata(VideoInfo info) {
+        _ended = info.Ended;
+        Failed = info.Error != null;
+        if (Failed) {
+            Frame?.Release();
+            Frame = null;
+        }
+        UpdateActivity();
+        _model.SetMetadata(info.Width, info.Height, info.Duration, info.Error);
         foreach (var view in _views) {
-            if (player.HasError)
+            if (Failed)
                 view.SourceChanged();
             else
                 view.InvalidateMeasure();
         }
-        SetPolling();
     }
 
-    void SetPolling() {
-        _poll.Cancel();
-        if (!OperatingSystem.IsWindows() || _player is not { } player)
-            return;
-        player.Metrics.IsActive = _rate > 0 && Ready && !player.Ended;
-        if (player.Metrics.IsActive)
-            _poll.Schedule(_cadence.Reset(_clock.Elapsed, _rate));
-    }
-
-    void Poll() {
-        if (!OperatingSystem.IsWindows() || _player is not { Metrics.IsActive: true } player)
-            return;
-        var updated = player.TryTransferFrame(out long pts);
-        var speed = _model.PlaybackSpeed;
-        double? position = updated && _cadence.Observe(pts, speed) ? player.Position : null;
-        _poll.Schedule(_cadence.Next(_clock.Elapsed, updated, speed, position));
-        if (updated)
-            Publish();
-    }
-
-    void Publish() {
+    void Publish(Bitmap bitmap) {
+        Frame?.Release();
+        Frame = new VideoImage(bitmap);
+        UpdateActivity();
         foreach (var view in _views)
             view.FrameAvailable();
     }
 
+    void Stop() {
+        _stream?.Dispose();
+        _stream = null;
+        Frame?.Release();
+        Frame = null;
+    }
+
     public void Dispose() {
         _model.PropertyChanged -= OnChanged;
-        _poll.Dispose();
-        if (OperatingSystem.IsWindows())
-            _player?.Dispose();
-        _player = null;
+        Stop();
+    }
+
+    // One mailbox per file. Never wait on the UI from a decoder callback or let
+    // slow composition build a queue. Old streams cannot publish into new ones.
+    sealed class Stream(VideoPlayback owner) : IDisposable {
+        readonly Lock _gate = new();
+        VideoFrame? _pending;
+        bool _scheduled;
+        bool _disposed;
+        internal VideoPlaybackMetrics Metrics { get; } = new();
+
+        internal async void Start(string path, Compositor? compositor) {
+            if (!OperatingSystem.IsWindows()) {
+                owner.OnMetadata(new(0, 0, 0, false, "视频壁纸仅支持 Windows 平台。", null));
+                return;
+            }
+            var bridge = compositor == null ? null : await GpuBridge.TryCreateAsync(compositor);
+            if (!_disposed)
+                Metrics.Player = new MpvPlayer(path, owner.Settings, bridge, Receive, Metadata);
+        }
+
+        void Metadata(VideoInfo info) => Dispatcher.UIThread.Post(() => {
+            if (!_disposed) {
+                Metrics.Decoder = info.Decoder;
+                owner.OnMetadata(info);
+            }
+        });
+
+        void Receive(VideoFrame frame) {
+            lock (_gate) {
+                if (_disposed) {
+                    frame.Dispose();
+                    return;
+                }
+                _pending?.Dispose();
+                _pending = frame;
+                if (_scheduled)
+                    return;
+                _scheduled = true;
+            }
+            Dispatcher.UIThread.Post(Present, DispatcherPriority.Render);
+        }
+
+        async void Present() {
+            while (true) {
+                VideoFrame frame;
+                lock (_gate) {
+                    if (_pending == null) {
+                        _scheduled = false;
+                        return;
+                    }
+                    frame = _pending;
+                    _pending = null;
+                }
+                using (frame) {
+                    Bitmap bitmap;
+                    try {
+                        bitmap = await frame.TakeBitmapAsync();
+                    } catch (GpuException) {
+                        Metrics.Player?.UseSoftware();
+                        continue;
+                    }
+                    if (_disposed || owner.Failed) {
+                        bitmap.Dispose();
+                        continue;
+                    }
+                    Metrics.GpuOutput = frame.IsGpu;
+                    Metrics.Published++;
+                    if (!frame.IsGpu)
+                        Metrics.SoftwareBytes += (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
+                    owner.Publish(bitmap);
+                }
+            }
+        }
+
+        public void Dispose() {
+            lock (_gate) {
+                _disposed = true;
+                _pending?.Dispose();
+                _pending = null;
+            }
+            Metrics.IsActive = false;
+            Metrics.Player?.Dispose();
+        }
     }
 }

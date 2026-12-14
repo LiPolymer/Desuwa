@@ -28,10 +28,10 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
     [ObservableProperty] public partial string Allocation { get; private set; } = "—";
     [ObservableProperty] public partial string Collections { get; private set; } = "—";
     [ObservableProperty] public partial string Players { get; private set; } = "—";
-    [ObservableProperty] public partial string Queries { get; private set; } = "—";
-    [ObservableProperty] public partial string EmptyQueries { get; private set; } = "—";
-    [ObservableProperty] public partial string Transfers { get; private set; } = "—";
-    [ObservableProperty] public partial string CopyRate { get; private set; } = "—";
+    [ObservableProperty] public partial string Updates { get; private set; } = "—";
+    [ObservableProperty] public partial string Skipped { get; private set; } = "—";
+    [ObservableProperty] public partial string Published { get; private set; } = "—";
+    [ObservableProperty] public partial string SoftwareRate { get; private set; } = "—";
     [ObservableProperty] public partial DisplayDiagnostics[] Screens { get; private set; } = [];
 
     internal DiagnosticsViewModel(DesktopService desktop) => _desktop = desktop;
@@ -64,7 +64,7 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
         Status = baseline ? "正在采集 10 秒基线，请保持此页可见" : "正在读取进程数据…";
         ActionLabel = baseline ? "取消采集" : "采集 10 秒基线";
         Cpu = Gpu = Decode = Memory = Managed = Allocation = Collections = "—";
-        Players = Queries = EmptyQueries = Transfers = CopyRate = "—";
+        Players = Updates = Skipped = Published = SoftwareRate = "—";
         _ = SampleAsync(_run, baseline);
     }
 
@@ -126,11 +126,11 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
     void ReadScreens(DesktopSampler sampler) {
         var displays = _desktop.Displays;
         var producers = sampler.Sample(displays, EnsureCapacity());
-        Players = $"活跃 {producers.ActivePlayers} / 共 {producers.Players} 个实例";
-        Queries = Rate(producers.QueriesPerSecond);
-        EmptyQueries = Rate(producers.EmptyQueriesPerSecond);
-        Transfers = Rate(producers.TransfersPerSecond);
-        CopyRate = Rate(producers.CopiedBytesPerSecond / 1048576);
+        Players = $"活跃 {producers.ActivePlayers} / 共 {producers.Players} 个实例 · GPU 输出 {producers.GpuOutputs}";
+        Updates = Rate(producers.UpdatesPerSecond);
+        Skipped = Rate(producers.SkippedPerSecond);
+        Published = Rate(producers.PublishedPerSecond);
+        SoftwareRate = Rate(producers.SoftwareBytesPerSecond / 1048576);
         for (int i = 0; i < displays.Count; i++)
             Screens[i].Update(displays[i], _metrics[i]);
     }
@@ -145,7 +145,7 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
             .AppendLine($"进程 CPU {Cpu} · GPU 最忙引擎 {Gpu} · GPU 视频解码 {Decode}")
             .AppendLine($"工作集 {Memory} · 托管堆 {Managed} · 托管分配 {Allocation} · GC 0/1/2 代 {Collections}")
             .AppendLine($"全桌面视频播放器（共享实例仅计一次）· {Players}")
-            .AppendLine($"查询 {Queries} 次/秒 · 空查询 {EmptyQueries} 次/秒 · 成功传输 {Transfers} 帧/秒 · 复制 {CopyRate} MiB/s");
+            .AppendLine($"画面更新 {Updates} 次/秒 · 跳过绘制 {Skipped} 帧/秒 · 发布 {Published} 帧/秒 · 软件输出 {SoftwareRate} MiB/s");
         foreach (var row in Screens) {
             text.AppendLine($"{row.Title} · {row.State}").AppendLine(row.Configuration);
             if (row.Mounted)

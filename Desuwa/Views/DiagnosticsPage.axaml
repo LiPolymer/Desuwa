@@ -60,17 +60,17 @@
             </Grid>
             <Border Classes="card">
                 <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="2">
-                    <TextBlock Classes="detail" Text="查询（次/秒）" />
-                    <TextBlock Grid.Column="1" Classes="detail" Text="空查询（次/秒）" />
-                    <TextBlock Grid.Column="2" Classes="detail" Text="成功传输（帧/秒）" />
-                    <TextBlock Grid.Column="3" Classes="detail" Text="复制（MiB/s）" />
-                    <TextBlock Grid.Row="1" Classes="metric" Text="{Binding Queries}" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Classes="metric" Text="{Binding EmptyQueries}" />
-                    <TextBlock Grid.Row="1" Grid.Column="2" Classes="metric" Text="{Binding Transfers}" />
-                    <TextBlock Grid.Row="1" Grid.Column="3" Classes="metric" Text="{Binding CopyRate}" />
+                    <TextBlock Classes="detail" Text="画面更新（次/秒）" />
+                    <TextBlock Grid.Column="1" Classes="detail" Text="跳过绘制（帧/秒）" />
+                    <TextBlock Grid.Column="2" Classes="detail" Text="发布（帧/秒）" />
+                    <TextBlock Grid.Column="3" Classes="detail" Text="软件输出（MiB/s）" />
+                    <TextBlock Grid.Row="1" Classes="metric" Text="{Binding Updates}" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Classes="metric" Text="{Binding Skipped}" />
+                    <TextBlock Grid.Row="1" Grid.Column="2" Classes="metric" Text="{Binding Published}" />
+                    <TextBlock Grid.Row="1" Grid.Column="3" Classes="metric" Text="{Binding SoftwareRate}" />
                 </Grid>
             </Border>
-            <TextBlock Classes="detail" Text="共享播放器只统计一次。下方各屏分别统计收到的视频帧。采样期间切换播放器时，相关速率显示为「—」。" />
+            <TextBlock Classes="detail" Text="共享播放器只统计一次。GPU 输出表示使用共享纹理，不等于硬件解码。下方各屏分别统计收到的视频帧。切换播放器时速率显示为「—」。" />
             <TextBlock Classes="section" Text="壁纸运行状态" />
             <ItemsControl ItemsSource="{Binding Screens}">
                 <ItemsControl.ItemTemplate>

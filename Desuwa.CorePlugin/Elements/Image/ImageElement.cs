@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
 
@@ -48,7 +49,7 @@ internal static class ImageState {
         data["stretch"] = image.Stretch.ToString();
         data["alignmentX"] = image.AlignmentX.ToString();
         data["alignmentY"] = image.AlignmentY.ToString();
-        data["interpolation"] = ValidateInterpolation(image.InterpolationMode).ToString();
+        data["interpolation"] = MediaInterpolation.Write(image.InterpolationMode);
         if (Math.Abs(image.PlaybackSpeed - 1.0) > 0.001)
             data["playbackSpeed"] = ValidateSpeed(image.PlaybackSpeed);
         else
@@ -64,9 +65,7 @@ internal static class ImageState {
         var stretch = Choice<Stretch>(data, "stretch");
         var alignX = Choice<AlignmentX>(data, "alignmentX");
         var alignY = Choice<AlignmentY>(data, "alignmentY");
-        var interpolation = data["interpolation"] == null
-            ? BitmapInterpolationMode.None
-            : ValidateInterpolation(Choice<BitmapInterpolationMode>(data, "interpolation"));
+        var interpolation = MediaInterpolation.Read(data, BitmapInterpolationMode.None);
         var speed = data["playbackSpeed"] == null
             ? 1.0
             : ValidateSpeed(CorePlugin.Required<double>(data, "playbackSpeed"));
@@ -80,12 +79,6 @@ internal static class ImageState {
         image.PlaybackSpeed = speed;
         image.IsPlaying = playing;
     }
-
-    static BitmapInterpolationMode ValidateInterpolation(BitmapInterpolationMode mode) =>
-        mode is BitmapInterpolationMode.None or BitmapInterpolationMode.LowQuality
-            or BitmapInterpolationMode.MediumQuality or BitmapInterpolationMode.HighQuality
-            ? mode
-            : throw new JsonException($"Invalid image interpolation mode '{mode}'.");
 
     static double ValidateSpeed(double value) =>
         value is >= ImageElement.MinSpeed and <= ImageElement.MaxSpeed

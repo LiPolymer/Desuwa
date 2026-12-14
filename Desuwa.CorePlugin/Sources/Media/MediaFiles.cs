@@ -1,14 +1,17 @@
 using System.Buffers.Binary;
-using System.Runtime.InteropServices;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Desuwa.Media;
 using SkiaSharp;
 
 namespace Desuwa.CorePlugin.Sources.Media;
 
 public static class MediaFiles {
     static readonly string[] ImagePatterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.webp"];
-    static readonly string[] VideoPatterns = ["*.mp4", "*.webm", "*.mkv", "*.mov", "*.wmv", "*.m4v", "*.avi"];
+    static readonly string[] VideoPatterns = [
+        "*.mp4", "*.webm", "*.mkv", "*.mov", "*.wmv", "*.m4v", "*.avi", "*.mpg", "*.mpeg",
+        "*.ts", "*.m2ts", "*.mts", "*.flv", "*.ogv", "*.3gp", "*.mxf", "*.ivf"
+    ];
 
     public static FilePickerFileType Images { get; } = new("图片 / 动图") { Patterns = ImagePatterns };
     public static FilePickerFileType Videos { get; } = new("视频文件") { Patterns = VideoPatterns };
@@ -101,39 +104,16 @@ public static class MediaFiles {
         return header[0] == 0x89 && header[1..].StartsWith("PNG"u8) && tail.SequenceEqual(pngEnd);
     }
 
-    public static Task ValidateVideoAsync(string path, CancellationToken cancellationToken) =>
-        ProbeVideoAsync(path, cancellationToken, preview: false);
+    public static async Task ValidateVideoAsync(string path, CancellationToken cancellationToken) {
+        using var frame = await ProbeVideoAsync(path, cancellationToken);
+    }
 
-    internal static async Task<Bitmap?> ProbeVideoAsync(string path, CancellationToken cancellationToken, bool preview) {
+    internal static Task<Bitmap> ProbeVideoAsync(string path, CancellationToken cancellationToken) {
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsVideo(path))
             throw new InvalidDataException("不支持此视频格式。");
         if (!OperatingSystem.IsWindows())
             throw new IOException("视频壁纸仅支持 Windows 平台。");
-
-        try {
-            if (!File.Exists(path))
-                throw new FileNotFoundException("找不到视频文件。", path);
-            using var player = new WindowsVideoPlayer(preview);
-            player.SetMuted(true);
-            player.SetLoop(false);
-            var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            // FrameReady requires a successful frame transfer; metadata alone can describe audio only.
-            player.FrameReady += () => ready.TrySetResult(true);
-            player.ErrorChanged += () => ready.TrySetResult(false);
-            player.Load(path);
-            if (!await ready.Task.WaitAsync(TimeSpan.FromSeconds(8), cancellationToken) || player.HasError)
-                throw new InvalidDataException("无法播放视频，请确认文件完整且系统支持该视频编码。");
-            cancellationToken.ThrowIfCancellationRequested();
-            return preview ? player.TakePreview() : null;
-        } catch (TimeoutException ex) {
-            throw new InvalidDataException("未能及时读取视频画面，请确认文件包含可播放的视频轨道。", ex);
-        } catch (Exception ex) when (ex is COMException or DllNotFoundException or EntryPointNotFoundException
-                                     or NotSupportedException or InvalidCastException or InvalidOperationException) {
-            throw new IOException("无法启动视频解码器，请检查系统媒体组件和视频编码支持。", ex);
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) {
-            throw new IOException("无法读取视频，请确认文件存在且可访问。", ex);
-        }
+        return VideoProbe.FirstFrameAsync(path, cancellationToken);
     }
-
 }

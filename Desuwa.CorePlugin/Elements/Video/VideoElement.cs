@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Desuwa.CorePlugin.Sources.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
@@ -15,6 +17,7 @@ public sealed partial class VideoElement : Element {
 
     [ObservableProperty] public partial string Path { get; set; } = string.Empty;
     [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.UniformToFill;
+    [ObservableProperty] public partial BitmapInterpolationMode InterpolationMode { get; set; } = BitmapInterpolationMode.LowQuality;
     [ObservableProperty] public partial AlignmentX AlignmentX { get; set; } = AlignmentX.Center;
     [ObservableProperty] public partial AlignmentY AlignmentY { get; set; } = AlignmentY.Center;
     [ObservableProperty] public partial bool IsMuted { get; set; } = true;
@@ -44,6 +47,7 @@ internal static class VideoState {
     internal static void Write(VideoElement video, JsonObject data) {
         data["path"] = video.Path ?? string.Empty;
         data["stretch"] = video.Stretch.ToString();
+        data["interpolation"] = MediaInterpolation.Write(video.InterpolationMode);
         data["alignmentX"] = video.AlignmentX.ToString();
         data["alignmentY"] = video.AlignmentY.ToString();
         data["isMuted"] = video.IsMuted;
@@ -55,6 +59,7 @@ internal static class VideoState {
     internal static void Read(VideoElement video, JsonObject data) {
         var path = CorePlugin.Required<string>(data, "path");
         var stretch = Choice<Stretch>(data, "stretch");
+        var interpolation = MediaInterpolation.Read(data, BitmapInterpolationMode.LowQuality);
         var alignX = Choice<AlignmentX>(data, "alignmentX");
         var alignY = Choice<AlignmentY>(data, "alignmentY");
         var muted = CorePlugin.Required<bool>(data, "isMuted");
@@ -65,6 +70,7 @@ internal static class VideoState {
 
         video.Path = path;
         video.Stretch = stretch;
+        video.InterpolationMode = interpolation;
         video.AlignmentX = alignX;
         video.AlignmentY = alignY;
         video.IsMuted = muted;

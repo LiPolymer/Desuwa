@@ -11,8 +11,8 @@ internal static class PreviewFrame {
     internal static Task<Bitmap> ImageAsync(string path, CancellationToken token) =>
         Task.Run(() => MediaFiles.DecodeImage(path, token, preview: true)!, token);
 
-    internal static async Task<Bitmap> VideoAsync(string path, CancellationToken token) =>
-        (await MediaFiles.ProbeVideoAsync(path, token, preview: true))!;
+    internal static Task<Bitmap> VideoAsync(string path, CancellationToken token) =>
+        MediaFiles.ProbeVideoAsync(path, token);
 
     internal static Task<Bitmap> SlideshowAsync(string folder, CancellationToken token) => Task.Run(() => {
         foreach (var path in MediaFiles.ScanImages(folder)) {
@@ -26,7 +26,7 @@ internal static class PreviewFrame {
         throw new InvalidDataException("该文件夹中没有可读取的图片。");
     }, token);
 
-    internal static (int Width, int Height) Fit(double width, double height) {
+    static (int Width, int Height) Fit(double width, double height) {
         var scale = Math.Min(1, MaxDimension / Math.Max(width, height));
         return (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));
     }

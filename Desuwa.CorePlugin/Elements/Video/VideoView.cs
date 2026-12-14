@@ -2,7 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using Desuwa.CorePlugin.Sources.Media;
+using Avalonia.Media.Imaging;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Video;
@@ -18,11 +18,11 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
     readonly Action _present;
     VideoPlaybackService? _service;
     VideoPlayback? _playback;
-    VideoFrame? _frame;
-    long _sequence;
+    VideoImage? _frame;
 
     public VideoView() => _present = Present;
     public long PresentedFrames { get; private set; }
+    internal int OutputDivisor { get; private set; } = 1;
     public VideoPlaybackMetrics? Playback => _playback?.Metrics;
     public bool IsReady => _playback?.Ready == true;
     public bool HasError => _playback?.Failed == true;
@@ -31,6 +31,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
 
     public void Mount(VideoElement element, ElementContext context) {
         _element = element;
+        RenderOptions.SetBitmapInterpolationMode(this, element.InterpolationMode);
         _context = context;
         _service = context.Services.GetService(typeof(VideoPlaybackService)) as VideoPlaybackService
             ?? throw new InvalidOperationException("Video requires the session VideoPlaybackService.");
@@ -51,7 +52,6 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         _playback = null;
         _context = null;
         _element = null;
-        _sequence = 0;
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
@@ -73,30 +73,63 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
     }
 
     internal void SourceChanged() {
+        OutputDivisor = 1;
         _context?.CancelFrame(_present);
         _frame?.Release();
         _frame = null;
-        _sequence = 0;
         InvalidateMeasure();
         InvalidateVisual();
         _context?.InvalidatePresentation();
     }
 
+    internal void InvalidateImage() {
+        RenderOptions.SetBitmapInterpolationMode(this, _element!.InterpolationMode);
+        InvalidateVisual();
+        _context!.InvalidatePresentation();
+    }
+
     internal void FrameAvailable() {
-        if (Demand > 0 && Playback is { } metrics && metrics.TransferredFrames != _sequence)
+        if (Demand > 0 && _playback?.Frame is { } next && next != _frame)
             _context!.RequestFrame(_present);
     }
 
     void Present() {
-        if (_playback?.Frame is not { } next || Playback is not { } metrics || metrics.TransferredFrames == _sequence)
+        if (_playback?.Frame is not { } next || next == _frame)
             return;
+        var divisor = GetOutputDivisor();
+        if (OutputDivisor != divisor) {
+            OutputDivisor = divisor;
+            _playback.UpdateDemand();
+        }
         next.Acquire();
         _frame?.Release();
         _frame = next;
-        _sequence = metrics.TransferredFrames;
         PresentedFrames++;
         InvalidateVisual();
         _context!.InvalidatePresentation();
+    }
+
+    // Reduce before importing into Skia only for substantial minification. Power-of-two
+    // steps keep textures stable during resizing, and all mirrors share the largest need.
+    int GetOutputDivisor() {
+        if (_element is not { VideoWidth: > 0, VideoHeight: > 0 } model ||
+            model.InterpolationMode == BitmapInterpolationMode.None || model.Stretch == Stretch.None ||
+            Bounds.Width <= 0 || Bounds.Height <= 0 || TopLevel.GetTopLevel(this) is not { } root)
+            return 1;
+        var source = new Size(model.VideoWidth, model.VideoHeight);
+        var fitted = model.Stretch.CalculateSize(Bounds.Size, source);
+        double x = fitted.Width / source.Width * root.RenderScaling;
+        double y = fitted.Height / source.Height * root.RenderScaling;
+        if (Math.Max(x, y) > 0.5)
+            return 1;
+        if (this.TransformToVisual(root) is { } transform) {
+            x *= Math.Sqrt(transform.M11 * transform.M11 + transform.M12 * transform.M12);
+            y *= Math.Sqrt(transform.M21 * transform.M21 + transform.M22 * transform.M22);
+        }
+        int divisor = 1;
+        while (divisor < 16 && Math.Max(x, y) * divisor <= 0.5)
+            divisor *= 2;
+        return divisor;
     }
 
     protected override Size MeasureOverride(Size availableSize) {
@@ -123,8 +156,8 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
             return;
         using var clip = context.PushClip(bounds);
 
-        if (_frame?.Bitmap is { Size: { Width: > 0, Height: > 0 } natural } bitmap &&
-            _element is { } element) {
+        if (_frame?.Bitmap is { } bitmap && _element is { } element) {
+            var natural = new Size(element.VideoWidth, element.VideoHeight);
             var fitted = element.Stretch.CalculateSize(bounds.Size, natural);
             var x = element.AlignmentX switch {
                 AlignmentX.Left => 0,
