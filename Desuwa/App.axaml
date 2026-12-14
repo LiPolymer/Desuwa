@@ -3,6 +3,10 @@
              xmlns:sty="using:FluentAvalonia.Styling"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              x:Class="Desuwa.App">
+    <Application.Resources>
+        <StreamGeometry x:Key="DesuwaLogoGeometry">M1 1H15V4H7L5 6V11L6 12H14V15H5L2 12V5L3 4H1Z M7 6H9L10 10H8Z M11 8L13 6H15L13 8L15 10H13Z</StreamGeometry>
+    </Application.Resources>
+
     <Application.Styles>
         <sty:FluentAvaloniaTheme PreferSystemTheme="True" PreferUserAccentColor="True" />
         <Style Selector="ui|FAFontIcon.windows">

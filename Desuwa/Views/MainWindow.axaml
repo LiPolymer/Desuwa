@@ -40,8 +40,11 @@
 
     <Grid RowDefinitions="44,*">
         <Grid ColumnDefinitions="Auto,*" Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar">
-            <Image Source="/Assets/Desuwa.ico" Width="20" Height="20" Margin="16,0,10,0"
-                   RenderOptions.BitmapInterpolationMode="HighQuality" IsHitTestVisible="False" />
+            <Viewbox Width="20" Height="20" Margin="16,0,10,0" IsHitTestVisible="False">
+                <Canvas Width="16" Height="16">
+                    <Path Fill="{DynamicResource TextFillColorPrimaryBrush}" Data="{StaticResource DesuwaLogoGeometry}" />
+                </Canvas>
+            </Viewbox>
             <TextBlock Grid.Column="1" Text="Desuwa" FontSize="13" VerticalAlignment="Center" IsHitTestVisible="False" />
         </Grid>
         <ui:FANavigationView x:Name="Navigation" Grid.Row="1" OpenPaneLength="216"

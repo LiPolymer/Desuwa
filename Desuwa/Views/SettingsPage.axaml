@@ -75,7 +75,11 @@
             <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="16">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-                    <Image Source="/Assets/Desuwa.ico" Width="40" Height="40" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                    <Viewbox Width="40" Height="40" VerticalAlignment="Center">
+                        <Canvas Width="16" Height="16">
+                            <Path Fill="{DynamicResource TextFillColorPrimaryBrush}" Data="{StaticResource DesuwaLogoGeometry}" />
+                        </Canvas>
+                    </Viewbox>
                     <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                         <TextBlock FontWeight="SemiBold" Text="Desuwa" />
                         <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
