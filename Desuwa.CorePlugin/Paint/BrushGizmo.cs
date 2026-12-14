@@ -111,8 +111,8 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
         if (_context.TargetSize is { Width: > 0, Height: > 0 } && _context.LocalToOverlay.TryInvert(out _)) {
             switch (Current) {
                 case LinearSpec linear:
-                    Add(Part.Start, Overlay(linear.Start), "起点");
-                    Add(Part.End, Separate(Overlay(linear.End), _handles[0].Position), "终点");
+                    Add(Part.Start, Overlay(linear.Start), "起点 · 按 Shift 以 15° 吸附");
+                    Add(Part.End, Separate(Overlay(linear.End), _handles[0].Position), "终点 · 按 Shift 以 15° 吸附");
                     AddStops(linear, linear.Start, linear.End);
                     break;
                 case RadialSpec radial:
@@ -243,22 +243,23 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
         static Point Shift(Point point, Vector delta) => new(Coordinate(point.X + delta.X), Coordinate(point.Y + delta.Y));
         static Point SnapPoint5(Point point) => new(Coordinate(Snap5(point.X)), Coordinate(Snap5(point.Y)));
 
-        static Point SnapAngle15(Point anchor, Point target) {
-            var v = target - anchor;
-            var len = Math.Sqrt(v.X * v.X + v.Y * v.Y);
+        // Relative X and Y represent different distances on a non-square slot.
+        static Point SnapAngle15(Point anchor, Point target, Size size) {
+            var v = new Vector((target.X - anchor.X) * size.Width, (target.Y - anchor.Y) * size.Height);
+            var len = v.Length;
             if (len < 1e-6)
                 return target;
             const double step = 15 * Math.PI / 180;
             var angle = Math.Round(Math.Atan2(v.Y, v.X) / step) * step;
-            return new Point(Coordinate(anchor.X + len * Math.Cos(angle)), Coordinate(anchor.Y + len * Math.Sin(angle)));
+            return new Point(Coordinate(anchor.X + len * Math.Cos(angle) / size.Width),
+                Coordinate(anchor.Y + len * Math.Sin(angle) / size.Height));
         }
 
-        static string LinearReadout(Point startPoint, Point endPoint) {
-            var v = endPoint - startPoint;
+        static string LinearReadout(Point startPoint, Point endPoint, Size size) {
+            var v = new Vector((endPoint.X - startPoint.X) * size.Width, (endPoint.Y - startPoint.Y) * size.Height);
             var deg = Math.Round(((Math.Atan2(v.Y, v.X) * 180 / Math.PI) % 360 + 360) % 360);
             if (deg >= 360) deg = 0;
-            var lenPct = Math.Sqrt(v.X * v.X + v.Y * v.Y) * 100;
-            return $"角度 {deg:0}° · {lenPct:0}%";
+            return $"角度 {deg:0}° · {v.Length:0.#} DIP";
         }
 
         readonly Point _start = start;
@@ -298,15 +299,15 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
                 switch (original, handle.Part) {
                     case (LinearSpec l, Part.Start): {
                         var pt = Shift(l.Start, delta);
-                        if (snap) pt = SnapAngle15(l.End, pt);
-                        readout = LinearReadout(pt, l.End);
+                        if (snap) pt = SnapAngle15(l.End, pt, size);
+                        readout = LinearReadout(pt, l.End, size);
                         next = l with { Start = pt };
                         break;
                     }
                     case (LinearSpec l, Part.End): {
                         var pt = Shift(l.End, delta);
-                        if (snap) pt = SnapAngle15(l.Start, pt);
-                        readout = LinearReadout(l.Start, pt);
+                        if (snap) pt = SnapAngle15(l.Start, pt, size);
+                        readout = LinearReadout(l.Start, pt, size);
                         next = l with { End = pt };
                         break;
                     }
