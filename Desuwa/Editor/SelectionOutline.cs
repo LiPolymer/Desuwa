@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -13,6 +14,7 @@ internal sealed class SelectionOutline : Control {
     readonly Pen _selection;
     readonly Pen _contrast = new(Brushes.White, 3);
     bool _showBoundary;
+    internal HashSet<ElementHost> Replaced { get; } = [];
 
     public SelectionOutline(EditorLayer layer) {
         _layer = layer;
@@ -43,11 +45,13 @@ internal sealed class SelectionOutline : Control {
         var selected = _layer.SelectedHosts;
         if (_layer.HoveredHost is { } hovered && !Contains(selected, hovered))
             Draw(context, hovered, _hoverContrast, _hover);
-        for (int i = 0; i < selected.Count; i++)
-            Draw(context, selected[i], _contrast, _selection);
+        for (int i = 0; i < selected.Count; i++) {
+            if (!Replaced.Contains(selected[i]))
+                Draw(context, selected[i], _contrast, _selection);
+        }
     }
 
-    static bool Contains(System.Collections.Generic.IReadOnlyList<ElementHost> hosts, ElementHost target) {
+    static bool Contains(IReadOnlyList<ElementHost> hosts, ElementHost target) {
         for (int i = 0; i < hosts.Count; i++) {
             if (hosts[i] == target)
                 return true;

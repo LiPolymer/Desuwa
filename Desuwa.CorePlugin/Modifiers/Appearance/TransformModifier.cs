@@ -31,6 +31,7 @@ public sealed partial class TransformModifier : Modifier {
     [ObservableProperty] public partial double OriginY { get; set; } = 0.5;
 
     internal static void Register(PluginBuilder builder) {
+        builder.Service(static () => new TransformGizmo.Previews());
         builder.Modifier<TransformModifier>("transform")
             .Catalog("变换", "外观", static () => new FASymbolIcon { Symbol = FASymbol.Rotate, FontSize = 16 })
             .Runtime<TransformRuntime>()

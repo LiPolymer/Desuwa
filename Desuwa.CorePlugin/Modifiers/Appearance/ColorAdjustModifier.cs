@@ -79,8 +79,13 @@ internal sealed class ColorAdjustRuntime : FilterLayer, IModifierRuntime<ColorAd
         _element = null;
     }
 
-    protected override ICustomDrawOperation CreateFilter(ISceneBrushContent content) =>
-        new ColorAdjustDrawOperation(content, _filter!);
+    protected override void DrawFiltered(DrawingContext context, IBrush input, Rect bounds) {
+        // Keep both layer commands and the brush in the same display list. No Skia
+        // lease or UI resource crosses the draw call; nested filters get their own layer.
+        context.Custom(new PushColorLayer(bounds, _filter!));
+        context.DrawRectangle(input, null, bounds);
+        context.Custom(PopColorLayer.Instance);
+    }
 
     static void BuildColorMatrix(float brightness, float contrast, float saturation, float hueDegrees, Span<float> output) {
         // Rec.709 luminance weights
@@ -144,36 +149,36 @@ internal sealed class ColorAdjustRuntime : FilterLayer, IModifierRuntime<ColorAd
         }
     }
 
-    sealed class ColorAdjustDrawOperation(ISceneBrushContent content, SKColorFilter filter) : ICustomDrawOperation {
-        // SKPaint keeps a native reference to the filter even if the UI updates the matrix before replay.
+    sealed class PushColorLayer(Rect bounds, SKColorFilter filter) : ICustomDrawOperation {
         readonly SKPaint _paint = new() { ColorFilter = filter };
-        public Rect Bounds => content.Rect;
+        public Rect Bounds => bounds;
         public bool HitTest(Point p) => false;
         public bool Equals(ICustomDrawOperation? other) => false;
 
         public void Render(ImmediateDrawingContext context) {
-            if (context.TryGetFeature(typeof(ISkiaSharpApiLeaseFeature)) is not ISkiaSharpApiLeaseFeature skia) {
-                content.Render(context.PlatformImpl, null);
+            if (context.TryGetFeature(typeof(ISkiaSharpApiLeaseFeature)) is not ISkiaSharpApiLeaseFeature skia)
                 return;
-            }
-
-            // Release the lease while Avalonia replays the drawing list. Save/restore must
-            // bracket just this subtree, including when another color filter is nested inside it.
-            int saved;
-            using (var lease = skia.Lease())
-                saved = lease.SkCanvas.SaveLayer(_paint);
-            try {
-                content.Render(context.PlatformImpl, null);
-            } finally {
-                using var lease = skia.Lease();
-                lease.SkCanvas.RestoreToCount(saved);
-            }
+            using var lease = skia.Lease();
+            lease.SkCanvas.SaveLayer(bounds.ToSKRect(), _paint);
         }
 
-        public void Dispose() {
-            content.Dispose();
-            _paint.Dispose();
+        public void Dispose() => _paint.Dispose();
+    }
+
+    sealed class PopColorLayer : ICustomDrawOperation {
+        internal static readonly PopColorLayer Instance = new();
+        public Rect Bounds => default;
+        public bool HitTest(Point p) => false;
+        public bool Equals(ICustomDrawOperation? other) => other == this;
+
+        public void Render(ImmediateDrawingContext context) {
+            if (context.TryGetFeature(typeof(ISkiaSharpApiLeaseFeature)) is not ISkiaSharpApiLeaseFeature skia)
+                return;
+            using var lease = skia.Lease();
+            lease.SkCanvas.Restore();
         }
+
+        public void Dispose() { }
     }
 }
 
@@ -236,9 +241,9 @@ internal sealed class ColorAdjustInspector : AppearanceInspector<ColorAdjustModi
     }
 
     protected override void ShowValues(ColorAdjustModifier target) {
-        _brightnessSlider.Value = _brightnessNumber.Value = target.Brightness * 100;
-        _contrastSlider.Value = _contrastNumber.Value = target.Contrast * 100;
-        _saturationSlider.Value = _saturationNumber.Value = target.Saturation * 100;
-        _hueSlider.Value = _hueNumber.Value = target.Hue;
+        _brightnessSlider.Value = _brightnessNumber.Value = Math.Round(target.Brightness * 100, 4);
+        _contrastSlider.Value = _contrastNumber.Value = Math.Round(target.Contrast * 100, 4);
+        _saturationSlider.Value = _saturationNumber.Value = Math.Round(target.Saturation * 100, 4);
+        _hueSlider.Value = _hueNumber.Value = Math.Round(target.Hue, 4);
     }
 }

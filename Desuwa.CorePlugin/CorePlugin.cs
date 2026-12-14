@@ -1,22 +1,31 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Desuwa.CorePlugin.Arrangements;
-using Desuwa.CorePlugin.Sources.Directory;
-using Desuwa.CorePlugin.Sources.Files;
-using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.CorePlugin.Elements.AudioVisualizer;
+using Desuwa.CorePlugin.Elements.Calendar;
 using Desuwa.CorePlugin.Elements.Clock;
 using Desuwa.CorePlugin.Elements.Container;
+using Desuwa.CorePlugin.Elements.Countdown;
 using Desuwa.CorePlugin.Elements.Folder;
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Elements.Note;
+using Desuwa.CorePlugin.Elements.NowPlaying;
+using Desuwa.CorePlugin.Elements.Shape;
 using Desuwa.CorePlugin.Elements.Shortcut;
+using Desuwa.CorePlugin.Elements.SkiaShader;
 using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.CorePlugin.Elements.SystemStats;
+using Desuwa.CorePlugin.Elements.Typography;
 using Desuwa.CorePlugin.Elements.Video;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Hover;
 using Desuwa.CorePlugin.Modifiers.Motion;
 using Desuwa.CorePlugin.Modifiers.Typography;
+using Desuwa.CorePlugin.Sources.Audio;
+using Desuwa.CorePlugin.Sources.Directory;
+using Desuwa.CorePlugin.Sources.Files;
+using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.CorePlugin.Sources.MediaSession;
 using Desuwa.Framework.Plugins;
 using FluentAvalonia.UI.Controls;
 
@@ -143,6 +152,55 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<SystemStatsView>()
             .State(SystemStatsState.Write, SystemStatsState.Read)
             .Inspector<SystemStatsInspector>("系统状态设置");
+        builder.Element<ShapeElement>("shape")
+            .Catalog("图形", "图形", static () => new FASymbolIcon { Symbol = FASymbol.OutlineStar, FontSize = 16 },
+                creator: static _ => ValueTask.FromResult<ShapeElement?>(ShapeElement.CreateDefault()))
+            .View<ShapeView>()
+            .Preview()
+            .State(ShapeState.Write, ShapeState.Read)
+            .Inspector<ShapeInspector>("图形设置");
+        builder.Element<TypographyElement>("art-text")
+            .Catalog("艺术字", "文本", static () => new FASymbolIcon { Symbol = FASymbol.Font, FontSize = 16 },
+                creator: static _ => ValueTask.FromResult<TypographyElement?>(TypographyElement.CreateDefault()))
+            .View<TypographyView>()
+            .Preview()
+            .State(TypographyState.Write, TypographyState.Read)
+            .Inspector<Elements.Typography.TypographyInspector>("艺术字设置");
+        builder.Element<CalendarElement>("calendar")
+            .Catalog("日历", "时间", static () => new FASymbolIcon { Symbol = FASymbol.Calendar, FontSize = 16 },
+                creator: static _ => ValueTask.FromResult<CalendarElement?>(CalendarElement.CreateDefault()))
+            .View<CalendarView>()
+            .Preview()
+            .State(CalendarState.Write, CalendarState.Read)
+            .Inspector<CalendarInspector>("日历设置");
+        builder.Element<CountdownElement>("countdown")
+            .Catalog("倒计时", "时间", static () => new FASymbolIcon { Symbol = FASymbol.RotateCounterClockwise, FontSize = 16 },
+                creator: static _ => ValueTask.FromResult<CountdownElement?>(CountdownElement.CreateDefault()))
+            .View<CountdownView>()
+            .Preview()
+            .State(CountdownState.Write, CountdownState.Read)
+            .Inspector<CountdownInspector>("倒计时设置");
+        builder.Service(static () => new AudioCaptureService());
+        builder.Element<AudioVisualizerElement>("audio-visualizer")
+            .Catalog("音频频谱", "视觉", static () => new FASymbolIcon { Symbol = FASymbol.Audio, FontSize = 16 })
+            .View<AudioVisualizerView>()
+            .Preview()
+            .State(AudioVisualizerState.Write, AudioVisualizerState.Read)
+            .Inspector<AudioVisualizerInspector>("音频频谱设置");
+        builder.Element<SkiaShaderElement>("skia-shader")
+            .Catalog("着色器底纹", "视觉", static () => new FASymbolIcon { Symbol = FASymbol.ColorBackground, FontSize = 16 })
+            .View<SkiaShaderView>()
+            .Preview()
+            .State(SkiaShaderState.Write, SkiaShaderState.Read)
+            .Inspector<SkiaShaderInspector>("着色器底纹设置");
+        builder.Service(static () => new MediaSessionService());
+        builder.Element<NowPlayingElement>("now-playing")
+            .Catalog("正在播放", "信息", static () => new FASymbolIcon { Symbol = FASymbol.Play, FontSize = 16 },
+                creator: static _ => ValueTask.FromResult<NowPlayingElement?>(NowPlayingElement.CreateDefault()))
+            .View<NowPlayingView>()
+            .Preview()
+            .State(NowPlayingState.Write, NowPlayingState.Read)
+            .Inspector<NowPlayingInspector>("正在播放设置");
     }
 
     internal static T Required<T>(JsonObject data, string key) =>

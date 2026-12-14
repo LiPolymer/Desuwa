@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.VisualTree;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Runtime;
 
@@ -15,7 +14,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
     const double CornerGripSize = 9;
     const double SideGripLong = 14;
     const double SideGripShort = 6;
-    const double MinGripSpread = 13;
+    internal const double MinGripSpread = 13;
 
     static readonly (int X, int Y, StandardCursorType Cursor)[] Grips = [
         (-1, -1, StandardCursorType.TopLeftCorner), (0, -1, StandardCursorType.SizeNorthSouth),
@@ -27,6 +26,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
     static readonly BoxShadows GripShadow = new(new BoxShadow {
         OffsetX = 0, OffsetY = 1, Blur = 3, Color = Color.FromArgb(96, 0, 0, 0)
     });
+    static readonly ScaleTransform HoverScale = new(1.15, 1.15);
 
     readonly GizmoContext _context;
     readonly FreePlacement _placement;
@@ -34,20 +34,9 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
     readonly Border[] _handles = new Border[Grips.Length];
     readonly Border[] _grips = new Border[Grips.Length];
     readonly Cursor[] _cursors = new Cursor[Grips.Length];
-    readonly TextBlock _readoutText = new() {
-        FontSize = 12,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center
-    };
-    readonly Border _readout = new() {
-        IsVisible = false,
-        IsHitTestVisible = false,
-        Height = 28,
-        MinWidth = 96,
-        Padding = new Thickness(8, 0),
-        CornerRadius = new CornerRadius(5),
-        BorderThickness = new Thickness(1)
-    };
+    readonly PlacementReadout _readout;
+    bool _isMoving;
+    int _activeGrip = -1;
 
     internal DragFeedbackLayer Feedback { get; }
 
@@ -56,7 +45,8 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         _placement = layout.GetPlacement(context.Host.Context.Element);
         _accent = Brush("AccentFillColorDefaultBrush", Brushes.DodgerBlue);
 
-        Feedback = new DragFeedbackLayer(context, _accent);
+        _readout = new PlacementReadout(context, _accent);
+        Feedback = new DragFeedbackLayer(context, _placement, _accent, _readout) { ZIndex = 0 };
         Children.Add(Feedback);
 
         for (int i = 0; i < Grips.Length; i++) {
@@ -72,12 +62,14 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
                 Background = Brushes.White,
                 BorderBrush = _accent,
                 BorderThickness = new Thickness(1.5),
-                BoxShadow = GripShadow
+                BoxShadow = GripShadow,
+                RenderTransformOrigin = RelativePoint.Center
             };
             var cursor = new Cursor(grip.Cursor);
             var handle = new Border {
                 Width = HitSize,
                 Height = HitSize,
+                ZIndex = 10,
                 Background = Brushes.Transparent,
                 Cursor = cursor,
                 Child = inner
@@ -90,10 +82,6 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
             Children.Add(handle);
         }
 
-        _readout.Background = Brush("SolidBackgroundFillColorBaseBrush", Brushes.White);
-        _readout.BorderBrush = _accent;
-        _readoutText.Foreground = Brush("TextFillColorPrimaryBrush", Brushes.Black);
-        _readout.Child = _readoutText;
         Children.Add(_readout);
 
         _placement.PropertyChanged += OnPlacementChanged;
@@ -108,16 +96,56 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         if (sender is Border { Child: Border inner }) {
             inner.Background = _accent;
             inner.BorderBrush = Brushes.White;
-            inner.RenderTransform = new ScaleTransform(1.15, 1.15);
+            inner.RenderTransform = HoverScale;
         }
     }
 
     void OnHandlePointerExited(object? sender, PointerEventArgs e) {
-        if (sender is Border { Child: Border inner }) {
+        if (sender is Border handle) {
+            int index = Array.IndexOf(_handles, handle);
+            if (index >= 0 && index != _activeGrip)
+                ResetGripStyle(index);
+        }
+    }
+
+    void ResetGripStyle(int index) {
+        var inner = _grips[index];
+        if (_handles[index].IsPointerOver) {
+            inner.Background = _accent;
+            inner.BorderBrush = Brushes.White;
+            inner.RenderTransform = HoverScale;
+        } else {
             inner.Background = Brushes.White;
             inner.BorderBrush = _accent;
             inner.RenderTransform = null;
         }
+    }
+
+    internal void SetMoveDragActive(bool active) {
+        if (_isMoving == active)
+            return;
+        _isMoving = active;
+        if (active) {
+            foreach (var handle in _handles)
+                handle.IsVisible = false;
+        } else {
+            PositionHandles();
+        }
+    }
+
+    internal void SetActiveGrip(int index) {
+        int previous = _activeGrip;
+        _activeGrip = index;
+        for (int i = 0; i < _handles.Length; i++)
+            _handles[i].Opacity = index < 0 || i == index ? 1.0 : 0.25;
+        if (index >= 0) {
+            _grips[index].Background = _accent;
+            _grips[index].BorderBrush = Brushes.White;
+            _grips[index].RenderTransform = HoverScale;
+        } else if (previous >= 0) {
+            ResetGripStyle(previous);
+        }
+        PositionHandles();
     }
 
     void OnPlacementChanged(object? sender, PropertyChangedEventArgs e) {
@@ -131,16 +159,12 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         Height = overlaySize.Height;
 
         var host = _context.Host;
-        if (_placement.IsFill) {
+        if (_placement.IsFill || _isMoving) {
             foreach (var handle in _handles)
                 handle.IsVisible = false;
             return;
         }
-        var visible = new Rect(overlaySize);
-        for (var parent = host.GetVisualParent(); parent != null; parent = parent.GetVisualParent()) {
-            if (parent.ClipToBounds && parent.TransformToVisual(host) is { } transform)
-                visible = visible.Intersect(new Rect(parent.Bounds.Size).TransformToAABB(transform * _context.LocalToOverlay));
-        }
+        var visible = Feedback.VisibleArea();
         var size = _context.TargetSize;
         var matrix = _context.LocalToOverlay;
         var center = _context.ToOverlay(new Point(size.Width / 2, size.Height / 2));
@@ -150,7 +174,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
             var grip = Grips[i];
             var handle = _handles[i];
             var edge = _context.ToOverlay(new Point((grip.X + 1) * size.Width / 2, (grip.Y + 1) * size.Height / 2));
-            handle.IsVisible = host.IsEffectivelyVisible && visible.Contains(edge);
+            handle.IsVisible = host.IsEffectivelyVisible && (i == _activeGrip || visible.Contains(edge));
             var position = center + x * grip.X + y * grip.Y;
             SetLeft(handle, position.X - HitSize / 2);
             SetTop(handle, position.Y - HitSize / 2);
@@ -170,30 +194,24 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
             var handle = _handles[i];
             if (handle.IsVisible && handle.Bounds.Contains(pointer)) {
                 var grip = Grips[i];
-                return new Resize(this, layout, _context, canvas, pointer, grip.X, grip.Y);
+                return new Resize(this, layout, _context, canvas, pointer, grip.X, grip.Y, i);
             }
         }
         return null;
     }
 
-    void ShowReadout(Rect rect, bool keepAspect, Point pointer) {
-        _readoutText.Text = keepAspect
+    void ShowReadout(Rect rect, bool keepAspect, Point pointer, bool preferBelow) {
+        string text = keepAspect
             ? $"{rect.Width:0} × {rect.Height:0} · 等比"
             : $"{rect.Width:0} × {rect.Height:0}";
-        _readout.Measure(Size.Infinity);
-        var pillSize = _readout.DesiredSize;
-        var overlaySize = _context.OverlaySize;
-        var left = Math.Clamp(pointer.X - pillSize.Width / 2, 4, Math.Max(4, overlaySize.Width - pillSize.Width - 4));
-        var preferredTop = pointer.Y > pillSize.Height + 16 ? pointer.Y - pillSize.Height - 16 : pointer.Y + 16;
-        var top = Math.Clamp(preferredTop, 4, Math.Max(4, overlaySize.Height - pillSize.Height - 4));
-        SetLeft(_readout, left);
-        SetTop(_readout, top);
-        _readout.IsVisible = true;
+        var overlayBounds = rect.TransformToAABB(_context.ParentToOverlay);
+        _readout.Show(text, overlayBounds, pointer, _context.OverlaySize, preferBelow);
     }
 
-    void HideReadout() => _readout.IsVisible = false;
+    void HideReadout() => _readout.Hide();
 
     public void Dispose() {
+        Feedback.Dispose();
         _placement.PropertyChanged -= OnPlacementChanged;
         _context.GeometryChanged -= PositionHandles;
         for (int i = 0; i < _handles.Length; i++) {
@@ -216,7 +234,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         readonly Point _origin;
         readonly int _horizontal, _vertical;
 
-        public Resize(ResizeHandles owner, FreeArrangement layout, GizmoContext context, FreeCanvas canvas, Point origin, int horizontal, int vertical) {
+        public Resize(ResizeHandles owner, FreeArrangement layout, GizmoContext context, FreeCanvas canvas, Point origin, int horizontal, int vertical, int gripIndex) {
             _owner = owner;
             _context = context;
             _host = context.Host;
@@ -229,6 +247,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
             _horizontal = horizontal;
             _vertical = vertical;
             _canvas.FrozenExtent = canvas.DesiredSize;
+            _owner.SetActiveGrip(gripIndex);
         }
 
         bool IsAspectLocked(GizmoPointer pointer) =>
@@ -269,8 +288,9 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
 
         public void Update(GizmoPointer pointer) {
             var rect = Preview(pointer, out bool keepAspect);
-            _canvas.SetPreview(_host, rect);
-            _owner.ShowReadout(rect, keepAspect, pointer.Position);
+            _canvas.SetPreview(_host, rect, _horizontal != 0, _vertical != 0);
+            var overlayBounds = rect.TransformToAABB(_context.ParentToOverlay);
+            _owner.ShowReadout(rect, keepAspect, pointer.Position, _vertical > 0 && overlayBounds.Height > 120);
         }
 
         public void Complete(GizmoPointer pointer) {
@@ -288,6 +308,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
 
         public void Cancel() {
             _owner.HideReadout();
+            _owner.SetActiveGrip(-1);
             _canvas.FrozenExtent = null;
             _canvas.ClearPreview(_host);
         }

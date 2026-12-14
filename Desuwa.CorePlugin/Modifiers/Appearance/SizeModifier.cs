@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -29,6 +30,7 @@ public sealed partial class SizeModifier : Modifier {
         builder.Modifier<SizeModifier>("size")
             .Catalog("尺寸约束", "布局", static () => new FASymbolIcon { Symbol = FASymbol.FullScreenMaximize, FontSize = 16 })
             .Runtime<SizeRuntime>()
+            .Gizmo<SizeGizmo>(GizmoActivation.Focused)
             .Inspector<SizeInspector>("尺寸约束")
             .State(write: static (model, data) => {
                 WriteOptional(data, "width", model.Width, MinDimension);
@@ -83,6 +85,11 @@ internal sealed class SizeRuntime : Decorator, IModifierRuntime<SizeModifier> {
         MinHeight = minH;
         MaxHeight = maxH;
         Height = model.Height ?? double.NaN;
+    }
+
+    internal void Preview(double? width, double? height) {
+        Width = width ?? double.NaN;
+        Height = height ?? double.NaN;
     }
 }
 

@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Elements;
 
 namespace Desuwa.CorePlugin.Elements.Note;
@@ -17,12 +16,7 @@ public sealed partial class NoteElement : Element, ITextElement {
     [ObservableProperty] public partial bool WrapText { get; set; } = true;
     [ObservableProperty] public partial double LineHeight { get; set; }
 
-    internal static NoteElement CreateDefault() {
-        var note = new NoteElement();
-        note.Modifiers.Add(new BackgroundModifier());
-        note.Modifiers.Add(new PaddingModifier { Left = 16, Top = 12, Right = 16, Bottom = 12 });
-        return note;
-    }
+    internal static NoteElement CreateDefault() => CardDefaults.Apply(new NoteElement(), 16, 12);
 }
 
 internal static class NoteState {

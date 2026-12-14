@@ -8,14 +8,18 @@ public sealed class FreeArrangementPresenter(FreeArrangement arrangement)
     public override Panel Panel { get; } = new FreeCanvas(arrangement);
 
     protected override void ApplyPlacement(ElementHost child, FreePlacement placement) {
+        ApplyDimensions(child, placement);
+        Panel.InvalidateMeasure();
+        Panel.InvalidateArrange();
+    }
+
+    internal static void ApplyDimensions(ElementHost child, FreePlacement placement) {
         child.Width = placement.HorizontalPin == HorizontalPin.Stretch
             ? double.NaN
             : (placement.Width ?? double.NaN);
         child.Height = placement.VerticalPin == VerticalPin.Stretch
             ? double.NaN
             : (placement.Height ?? double.NaN);
-        Panel.InvalidateMeasure();
-        Panel.InvalidateArrange();
     }
 
     protected override void ClearPlacement(ElementHost child) {

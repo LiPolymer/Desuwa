@@ -53,15 +53,18 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
         readonly IDisposable _mount;
         readonly Control? _visual;
         Matrix _local, _parent;
-        Size _size;
+        Size _size, _overlaySize;
+        RelativePoint _origin;
 
         public override ElementHost Host { get; }
         public override Control Target { get; }
         public override IReadOnlyList<ElementHost> Selection => _layer.SelectedHosts;
         public override CancellationToken Lifetime { get; }
         public override Size OverlaySize => _layer.Overlay.Bounds.Size;
-        public override Matrix LocalToOverlay => _local;
-        public override Matrix ParentToOverlay => _parent;
+        // Input can read coordinates before the pending geometry notification is delivered.
+        public override Matrix LocalToOverlay => _layer.GeometryPending ? _layer.Transform(Target) : _local;
+        public override Matrix ParentToOverlay => _layer.GeometryPending && Host.GetVisualParent() is { } panel
+            ? _layer.Transform(panel) : _parent;
 
         public MountedContext(EditorLayer layer, ElementHost host, Control visual, GizmoRegistration registration, object target) {
             _layer = layer;
@@ -87,11 +90,14 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
             if (Host.GetVisualParent() is not { } panel)
                 return;
             var parent = _layer.Transform(panel);
-            if (_local == local && _parent == parent && _size == TargetSize)
+            if (_local == local && _parent == parent && _size == TargetSize &&
+                _overlaySize == OverlaySize && _origin == Target.RenderTransformOrigin)
                 return;
             _local = local;
             _parent = parent;
             _size = TargetSize;
+            _overlaySize = OverlaySize;
+            _origin = Target.RenderTransformOrigin;
             RaiseGeometryChanged();
         }
 

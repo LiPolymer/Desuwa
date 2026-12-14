@@ -101,7 +101,7 @@ internal sealed class PlacementFields : StackPanel {
             Content = "自动调整对齐",
             IsChecked = FreePlacementGizmo.AutoAdjustAlignmentOnDrag
         };
-        ToolTip.SetTip(_autoAlignCheck, "拖动元素后自动吸附到更贴近的边缘锚点");
+        ToolTip.SetTip(_autoAlignCheck, "拖动后按就近边缘对齐；选区中心吸附到父容器中线时，该方向改为居中");
         _autoAlignCheck.IsCheckedChanged += (_, _) => {
             if (!_refreshing)
                 FreePlacementGizmo.AutoAdjustAlignmentOnDrag = _autoAlignCheck.IsChecked == true;

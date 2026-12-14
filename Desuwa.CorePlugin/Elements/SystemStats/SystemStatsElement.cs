@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Elements;
 
 namespace Desuwa.CorePlugin.Elements.SystemStats;
@@ -12,12 +11,7 @@ public sealed partial class SystemStatsElement : Element, ITextElement {
     [ObservableProperty] public partial bool ShowBars { get; set; } = true;
     [ObservableProperty] public partial bool Horizontal { get; set; }
 
-    internal static SystemStatsElement CreateDefault() {
-        var stats = new SystemStatsElement();
-        stats.Modifiers.Add(new BackgroundModifier());
-        stats.Modifiers.Add(new PaddingModifier { Left = 18, Top = 14, Right = 18, Bottom = 14 });
-        return stats;
-    }
+    internal static SystemStatsElement CreateDefault() => CardDefaults.Apply(new SystemStatsElement(), 18, 14);
 }
 
 internal static class SystemStatsState {

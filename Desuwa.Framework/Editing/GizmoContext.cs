@@ -25,6 +25,8 @@ public abstract class GizmoContext {
 
     // Optional overlay content. A behavior-only gizmo just registers input callbacks.
     public Control? Visual { get; set; }
+    // Set at mount when the gizmo draws its own frame instead of the layout outline.
+    public bool ReplacesSelectionOutline { get; set; }
     public Func<GizmoPointer, IGizmoGesture?>? BeginGesture { get; set; }
     public Func<Key, KeyModifiers, bool>? KeyPressed { get; set; }
 }

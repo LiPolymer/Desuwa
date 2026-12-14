@@ -5,24 +5,40 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Arrangements.Free;
 
 internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
-    readonly Dictionary<ElementHost, Rect> _previews = [];
+    readonly record struct PreviewState(Rect Rect, bool ResizeWidth, bool ResizeHeight);
+
+    readonly Dictionary<ElementHost, PreviewState> _previews = [];
 
     internal Size? FrozenExtent { get; set; }
 
-    internal void SetPreview(ElementHost host, Rect rect) {
-        _previews[host] = rect;
+    internal void SetPreview(ElementHost host, Rect rect, bool resizeWidth = false, bool resizeHeight = false) {
+        _previews[host] = new PreviewState(rect, resizeWidth, resizeHeight);
+        // ApplyPlacement pins ElementHost.Width/Height; override them during resize preview so
+        // Avalonia Measure/Arrange updates both the element and GizmoContext.TargetSize live.
+        if (resizeWidth)
+            host.Width = Math.Max(FreePlacement.MinDimension, rect.Width);
+        if (resizeHeight)
+            host.Height = Math.Max(FreePlacement.MinDimension, rect.Height);
         InvalidateMeasure();
         InvalidateArrange();
     }
 
     internal void ClearPreview(ElementHost host) {
         if (_previews.Remove(host)) {
+            FreeArrangementPresenter.ApplyDimensions(host, layout.GetPlacement(host.Context.Element));
             InvalidateMeasure();
             InvalidateArrange();
         }
     }
 
-    internal bool TryGetPreview(ElementHost host, out Rect rect) => _previews.TryGetValue(host, out rect);
+    internal bool TryGetPreview(ElementHost host, out Rect rect) {
+        if (_previews.TryGetValue(host, out var preview)) {
+            rect = preview.Rect;
+            return true;
+        }
+        rect = default;
+        return false;
+    }
 
     internal IArrangementViewport? Viewport => (Parent as ArrangementHost)?.Viewport;
 
@@ -40,18 +56,17 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
             if (!host.IsVisible)
                 continue;
             var placement = layout.GetPlacement(host.Context.Element);
-            double availW, availH;
-            if (_previews.TryGetValue(host, out var preview)) {
-                availW = Math.Max(FreePlacement.MinDimension, preview.Width);
-                availH = Math.Max(FreePlacement.MinDimension, preview.Height);
-            } else {
-                availW = placement.HorizontalPin == HorizontalPin.Stretch && !double.IsInfinity(refSize.Width)
+            var hasPreview = _previews.TryGetValue(host, out var preview);
+            double availW = hasPreview && preview.ResizeWidth
+                ? Math.Max(FreePlacement.MinDimension, preview.Rect.Width)
+                : placement.HorizontalPin == HorizontalPin.Stretch && !double.IsInfinity(refSize.Width)
                     ? Math.Max(FreePlacement.MinDimension, refSize.Width - placement.Left - placement.Right)
                     : (placement.Width ?? double.PositiveInfinity);
-                availH = placement.VerticalPin == VerticalPin.Stretch && !double.IsInfinity(refSize.Height)
+            double availH = hasPreview && preview.ResizeHeight
+                ? Math.Max(FreePlacement.MinDimension, preview.Rect.Height)
+                : placement.VerticalPin == VerticalPin.Stretch && !double.IsInfinity(refSize.Height)
                     ? Math.Max(FreePlacement.MinDimension, refSize.Height - placement.Top - placement.Bottom)
                     : (placement.Height ?? double.PositiveInfinity);
-            }
             host.Measure(new Size(availW, availH));
 
             if (FrozenExtent is null) {
@@ -85,7 +100,7 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
             if (!host.IsVisible)
                 continue;
             var rect = _previews.TryGetValue(host, out var preview)
-                ? preview
+                ? preview.Rect
                 : layout.GetPlacement(host.Context.Element).ResolveRect(finalSize, host.DesiredSize);
             host.Arrange(rect);
         }

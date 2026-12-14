@@ -21,6 +21,8 @@ internal sealed class EditorLayer : IDisposable {
     readonly PluginRegistry _registry;
     readonly SceneSurface _surface;
     readonly SelectionOutline _outline;
+    readonly OverlayGeometry _geometry;
+    readonly List<GizmoSlot> _mounted = [];
     readonly Dictionary<Element, ElementHost> _hosts = [];
     readonly List<Modifier> _modifiers = [];
     readonly List<GizmoSlot> _slots = [];
@@ -31,6 +33,7 @@ internal sealed class EditorLayer : IDisposable {
     internal Canvas Overlay { get; }
     internal IReadOnlyList<ElementHost> SelectedHosts => _selected;
     internal ElementHost? HoveredHost => _hover;
+    internal bool GeometryPending => _geometry.Pending;
 
     internal EditorLayer(EditorWorkspace workspace, PluginRegistry registry, SceneSurface surface, Canvas overlay) {
         _workspace = workspace;
@@ -38,6 +41,7 @@ internal sealed class EditorLayer : IDisposable {
         _surface = surface;
         Overlay = overlay;
         _outline = new SelectionOutline(this);
+        _geometry = new OverlayGeometry(surface, SyncGeometry);
         Overlay.Children.Add(_outline);
         Overlay.SizeChanged += OnSizeChanged;
         Overlay.PointerPressed += OnPressed;
@@ -46,7 +50,6 @@ internal sealed class EditorLayer : IDisposable {
         Overlay.PointerCaptureLost += OnCaptureLost;
         Overlay.PointerExited += OnExited;
         Overlay.PointerWheelChanged += OnWheel;
-        _surface.LayoutUpdated += OnLayoutUpdated;
         _surface.ChildrenChanged += OnChildrenChanged;
     }
 
@@ -127,6 +130,9 @@ internal sealed class EditorLayer : IDisposable {
     }
 
     void ClearTargets() {
+        _geometry.Clear();
+        _mounted.Clear();
+        _outline.Replaced.Clear();
         foreach (var slot in _slots)
             slot.Dispose();
         _slots.Clear();
@@ -203,13 +209,21 @@ internal sealed class EditorLayer : IDisposable {
                 }
             }
         }
+        _mounted.Clear();
+        _outline.Replaced.Clear();
         for (int i = 0; i < _slots.Count; i++) {
             var slot = _slots[i];
             if (propertyActive && i < _registeredCount)
                 slot.Dispose();
             else
                 slot.Refresh(hasFocusedGizmo ? section : null, _selected.Contains(slot.Host), _hover == slot.Host);
+            if (slot.Context is { } context) {
+                _mounted.Add(slot);
+                if (context.ReplacesSelectionOutline && _selected.Contains(slot.Host))
+                    _outline.Replaced.Add(slot.Host);
+            }
         }
+        ObserveGeometry();
         _outline.InvalidateVisual();
     }
 
@@ -313,18 +327,32 @@ internal sealed class EditorLayer : IDisposable {
             Hover(null);
     }
 
-    void OnLayoutUpdated(object? sender, EventArgs e) {
-        foreach (var slot in _slots)
+    void ObserveGeometry() {
+        _geometry.Clear();
+        foreach (var slot in _mounted)
+            _geometry.Watch(slot.Context!.Target);
+        foreach (var host in _selected)
+            _geometry.Watch(host);
+        if (_hover != null)
+            _geometry.Watch(_hover);
+    }
+
+    void SyncGeometry(bool reparented) {
+        if (reparented)
+            ObserveGeometry();
+        foreach (var slot in _mounted)
             slot.UpdateGeometry();
-        if (_selected.Count != 0 || _hover != null)
+        if (_selected.Count > _outline.Replaced.Count || _hover != null && !_selected.Contains(_hover))
             _outline.InvalidateVisual();
     }
 
-    void OnSizeChanged(object? sender, SizeChangedEventArgs e) => _outline.Resize();
+    void OnSizeChanged(object? sender, SizeChangedEventArgs e) {
+        _outline.Resize();
+        _geometry.Invalidate();
+    }
 
     public void Dispose() {
         _surface.PreviewPointer(null);
-        _surface.LayoutUpdated -= OnLayoutUpdated;
         _surface.ChildrenChanged -= OnChildrenChanged;
         Overlay.PointerPressed -= OnPressed;
         Overlay.PointerMoved -= OnMoved;
