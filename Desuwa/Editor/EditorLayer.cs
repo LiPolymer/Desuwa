@@ -61,14 +61,6 @@ internal sealed class EditorLayer : IDisposable {
     internal Matrix Transform(Visual visual) => visual.TransformToVisual(_surface) ?? default;
     internal bool Contains(Element element) => _hosts.ContainsKey(element);
 
-    internal static bool IsEffectivelyLocked(Element element) {
-        for (Element? current = element; current != null; current = current.Parent as Element) {
-            if (current.IsLocked)
-                return true;
-        }
-        return false;
-    }
-
     internal Matrix ChildSpace(IContainer parent) {
         _surface.UpdateLayout();
         if (!_hosts.TryGetValue((Element)parent, out var host))
@@ -191,7 +183,7 @@ internal sealed class EditorLayer : IDisposable {
             if (!_hosts.TryGetValue(element, out var host))
                 continue;
             _selected.Add(host);
-            if (host.IsEffectivelyVisible && !IsEffectivelyLocked(element))
+            if (host.IsEffectivelyVisible && !element.IsEffectivelyLocked())
                 _manipulable.Add(host);
             if (_workspace.Property?.Create(this, host) is { } slot)
                 _slots.Add(slot);
@@ -258,7 +250,7 @@ internal sealed class EditorLayer : IDisposable {
                 return null;
         }
         if (visual is ElementHost { Context.Element: not IContainer } leaf)
-            return inside && !IsEffectivelyLocked(leaf.Context.Element) ? leaf : null;
+            return inside && !leaf.Context.Element.IsEffectivelyLocked() ? leaf : null;
         ElementHost? hit = null;
         int z = int.MinValue;
         foreach (var child in visual.GetVisualChildren()) {
@@ -267,14 +259,14 @@ internal sealed class EditorLayer : IDisposable {
                 hit = candidate;
             }
         }
-        return hit ?? (inside && visual is ElementHost { Context.Parent: not null } host && !IsEffectivelyLocked(host.Context.Element) ? host : null);
+        return hit ?? (inside && visual is ElementHost { Context.Parent: not null } host && !host.Context.Element.IsEffectivelyLocked() ? host : null);
     }
 
     internal GizmoContext? FindHandle(Visual? source) {
         if (source == null || source == Overlay)
             return null;
         foreach (var slot in _slots) {
-            if (!IsEffectivelyLocked(slot.Host.Context.Element) &&
+            if (!slot.Host.Context.Element.IsEffectivelyLocked() &&
                 slot.Context is { Visual: { } visual } context &&
                 (source == visual || visual.IsVisualAncestorOf(source)))
                 return context;
@@ -284,7 +276,7 @@ internal sealed class EditorLayer : IDisposable {
 
     // Try the topmost contribution first. A declined gesture falls through to placement.
     internal IGizmoGesture? BeginGesture(Element target, GizmoPointer pointer) {
-        if (IsEffectivelyLocked(target))
+        if (target.IsEffectivelyLocked())
             return null;
         for (int i = _slots.Count - 1; i >= 0; i--) {
             var context = _slots[i].Context;
@@ -297,7 +289,7 @@ internal sealed class EditorLayer : IDisposable {
     internal bool HandleKey(Element target, Key key, KeyModifiers modifiers) {
         if (_manipulable.Count == 0)
             return false;
-        if (IsEffectivelyLocked(target))
+        if (target.IsEffectivelyLocked())
             target = _manipulable[^1].Context.Element;
         for (int i = _slots.Count - 1; i >= 0; i--) {
             var context = _slots[i].Context;
