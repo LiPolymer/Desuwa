@@ -21,7 +21,7 @@ internal static class FreeLayout {
             .Placement(static (layout, child) => layout.GetPlacement(child))
             .State(write: WriteFreePlacement, read: ReadFreePlacement)
             .Inspector<FreePlacementInspector>("位置与尺寸 · 自由布局")
-            .MultiInspector<FreePlacementMultiInspector>("整体偏移");
+            .MultiInspector<FreePlacementMultiInspector>("对齐、分布与整体偏移");
     }
 
     static void WriteDimension(JsonObject data, string key, double? dimension) {

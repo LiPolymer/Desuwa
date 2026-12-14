@@ -3,8 +3,11 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
@@ -16,6 +19,9 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
     readonly record struct Item(ElementHost Host, FreePlacement Placement, Rect Rect);
 
     readonly TextBox _x = new(), _y = new();
+    readonly StackPanel _actions = new() { Spacing = 6 };
+    readonly UniformGrid _spacing = new() { Columns = 2 };
+    readonly TextBlock _hint = new() { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
     InspectorContext? _context;
     IReadOnlyList<FreePlacement>? _placements;
 
@@ -27,7 +33,30 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
         LayoutGrid.SetColumn(unit, 4);
         offsets.Children.Add(unit);
 
-        Content = offsets;
+        var align = new UniformGrid { Columns = 3 };
+        align.Children.Add(Command("左对齐", AlignmentIcons.HorizontalLeft(), () => Arrange(true, 0)));
+        align.Children.Add(Command("水平居中", AlignmentIcons.HorizontalCenter(), () => Arrange(true, 0.5)));
+        align.Children.Add(Command("右对齐", AlignmentIcons.HorizontalRight(), () => Arrange(true, 1)));
+        align.Children.Add(Command("顶部对齐", AlignmentIcons.VerticalTop(), () => Arrange(false, 0)));
+        align.Children.Add(Command("竖直居中", AlignmentIcons.VerticalCenter(), () => Arrange(false, 0.5)));
+        align.Children.Add(Command("底部对齐", AlignmentIcons.VerticalBottom(), () => Arrange(false, 1)));
+        _spacing.Children.Add(Command("水平等间距", "水平等间距", () => Arrange(true, null)));
+        _spacing.Children.Add(Command("竖直等间距", "竖直等间距", () => Arrange(false, null)));
+        _actions.Children.Add(align);
+        _actions.Children.Add(_spacing);
+        Content = new StackPanel { Spacing = 10, Children = { offsets, _actions, _hint } };
+    }
+
+    static Button Command(string name, object content, Action execute) {
+        var button = new Button {
+            Content = content, Margin = new Thickness(2), MinHeight = 32,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center
+        };
+        ToolTip.SetTip(button, name);
+        AutomationProperties.SetName(button, name);
+        button.Click += (_, _) => execute();
+        return button;
     }
 
     void AddField(LayoutGrid row, int column, string label, TextBox box) {
@@ -98,6 +127,10 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
             return;
         var items = Snapshot();
         _x.IsReadOnly = _y.IsReadOnly = context.IsPreviewing || items.Count == 0;
+        _actions.IsEnabled = !context.IsPreviewing && items.Count >= 2;
+        _spacing.IsEnabled = items.Count >= 3;
+        _hint.Text = "以选区边界对齐，保留各自锚点。等间距需要至少三项。" +
+            (items.Count < context.Selection.Count ? " 已略过锁定、隐藏或铺满的元素。" : "");
         Vector delta = default;
         if (context.IsPreviewing && items.Count > 0 && items[0].Host.Parent is FreeCanvas canvas &&
             canvas.TryGetPreview(items[0].Host, out var preview))
@@ -118,6 +151,31 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
             var delta = limits.ConstrainParent(box == _x ? new Vector(value, 0) : new Vector(0, value));
             foreach (var item in items)
                 item.Placement.ApplyDelta(delta);
+        }
+        Refresh();
+    }
+
+    void Arrange(bool horizontal, double? anchor) {
+        if (_context is not { IsPreviewing: false })
+            return;
+        var items = Snapshot();
+        if (items.Count < (anchor.HasValue ? 2 : 3))
+            return;
+        double Start(Item item) => horizontal ? item.Rect.Left : item.Rect.Top;
+        double Length(Item item) => horizontal ? item.Rect.Width : item.Rect.Height;
+        double start = items.Min(Start);
+        double span = items.Max(item => Start(item) + Length(item)) - start;
+        double gap = (span - items.Sum(Length)) / (items.Count - 1);
+        if (!anchor.HasValue && gap < -1e-6) {
+            _hint.Text = "选区空间不足，请先拉开最外侧的元素。";
+            return;
+        }
+        double cursor = start;
+        foreach (var item in items.OrderBy(i => Start(i) + Length(i) / 2)) {
+            double destination = anchor is { } fraction ? start + (span - Length(item)) * fraction : cursor;
+            double offset = destination - Start(item);
+            item.Placement.ApplyDelta(horizontal ? new Vector(offset, 0) : new Vector(0, offset));
+            cursor += Length(item) + gap;
         }
         Refresh();
     }
