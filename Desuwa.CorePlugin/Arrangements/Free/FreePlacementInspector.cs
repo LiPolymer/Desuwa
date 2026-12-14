@@ -12,22 +12,24 @@ namespace Desuwa.CorePlugin.Arrangements.Free;
 
 public sealed class FreePlacementInspector : UserControl, IInspector<FreePlacement> {
     static readonly HorizontalPin[] HorizontalPins = [
-        HorizontalPin.Left, HorizontalPin.Center, HorizontalPin.Right, HorizontalPin.Stretch
+        HorizontalPin.Left, HorizontalPin.Center, HorizontalPin.Right, HorizontalPin.Stretch, HorizontalPin.Relative
     ];
     static readonly VerticalPin[] VerticalPins = [
-        VerticalPin.Top, VerticalPin.Center, VerticalPin.Bottom, VerticalPin.Stretch
+        VerticalPin.Top, VerticalPin.Center, VerticalPin.Bottom, VerticalPin.Stretch, VerticalPin.Relative
     ];
     static readonly SegmentedOption[] HorizontalOptions = [
         new("靠左", AlignmentIcons.HorizontalLeft),
         new("水平居中", AlignmentIcons.HorizontalCenter),
         new("靠右", AlignmentIcons.HorizontalRight),
-        new("水平拉伸", AlignmentIcons.HorizontalStretch)
+        new("水平拉伸", AlignmentIcons.HorizontalStretch),
+        new("水平相对位置 · 按剩余空间的百分比定位", static () => new TextBlock { Text = "%", FontSize = 14 })
     ];
     static readonly SegmentedOption[] VerticalOptions = [
         new("靠上", AlignmentIcons.VerticalTop),
         new("竖直居中", AlignmentIcons.VerticalCenter),
         new("靠下", AlignmentIcons.VerticalBottom),
-        new("竖直拉伸", AlignmentIcons.VerticalStretch)
+        new("竖直拉伸", AlignmentIcons.VerticalStretch),
+        new("竖直相对位置 · 按剩余空间的百分比定位", static () => new TextBlock { Text = "%", FontSize = 14 })
     ];
 
     readonly AutoDimensionField _widthField, _heightField;
@@ -59,7 +61,7 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
             Content = "自动调整对齐",
             IsChecked = FreePlacementGizmo.AutoAdjustAlignmentOnDrag
         };
-        ToolTip.SetTip(_autoAlignCheck, "拖动后按就近边缘对齐；选区中心吸附到父容器中线时，该方向改为居中");
+        ToolTip.SetTip(_autoAlignCheck, "拖动后按就近边缘对齐；选区中心吸附到父容器中线时，该方向改为居中。百分比定位始终保留");
         _autoAlignCheck.IsCheckedChanged += (_, _) => {
             if (!_refreshing)
                 FreePlacementGizmo.AutoAdjustAlignmentOnDrag = _autoAlignCheck.IsChecked == true;
@@ -126,8 +128,12 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         box.ValueChanged += (_, e) => {
-            if (_refreshing || !CanEdit || !double.IsFinite(e.NewValue) || _first is not { } first)
+            if (_refreshing || !CanEdit || _first is not { } first)
                 return;
+            if (!double.IsFinite(e.NewValue)) {
+                Refresh();
+                return;
+            }
             if (farInset) {
                 if (horizontal && first.HorizontalPin == HorizontalPin.Stretch)
                     first.Right = LimitInset(e.NewValue, first.Left, ResolveContainerSize().Width);
@@ -137,7 +143,11 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
                 double shown = horizontal ? _shownH : _shownV;
                 if (Math.Abs(e.NewValue - shown) < 1e-6)
                     return;
-                if (horizontal && first.HorizontalPin == HorizontalPin.Stretch)
+                if (horizontal && first.HorizontalPin == HorizontalPin.Relative)
+                    first.RelativeX = Math.Clamp(e.NewValue / 100, 0, 1);
+                else if (!horizontal && first.VerticalPin == VerticalPin.Relative)
+                    first.RelativeY = Math.Clamp(e.NewValue / 100, 0, 1);
+                else if (horizontal && first.HorizontalPin == HorizontalPin.Stretch)
                     first.Left = LimitInset(e.NewValue, first.Right, ResolveContainerSize().Width);
                 else if (!horizontal && first.VerticalPin == VerticalPin.Stretch)
                     first.Top = LimitInset(e.NewValue, first.Bottom, ResolveContainerSize().Height);
@@ -270,15 +280,17 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
         _hLabel.Text = first.HorizontalPin switch {
             HorizontalPin.Right => "右边距",
             HorizontalPin.Center => "中心偏移",
+            HorizontalPin.Relative => "位置 %",
             _ => "左边距"
         };
         _vLabel.Text = first.VerticalPin switch {
             VerticalPin.Bottom => "下边距",
             VerticalPin.Center => "中心偏移",
+            VerticalPin.Relative => "位置 %",
             _ => "上边距"
         };
-        AutomationProperties.SetName(_hDistance, $"水平{_hLabel.Text}（DIP）");
-        AutomationProperties.SetName(_vDistance, $"竖直{_vLabel.Text}（DIP）");
+        SetUnit(_hDistance, first.HorizontalPin == HorizontalPin.Relative, "水平", _hLabel.Text);
+        SetUnit(_vDistance, first.VerticalPin == VerticalPin.Relative, "竖直", _vLabel.Text);
         double right = first.Right, bottom = first.Bottom;
         double hVal, vVal;
         if (readOnly && host?.Parent is FreeCanvas canvas && canvas.TryGetPreview(host, out var rect)) {
@@ -287,22 +299,26 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
             bottom = size.Height - rect.Bottom;
             hVal = first.HorizontalPin switch {
                 HorizontalPin.Right => size.Width - rect.Right,
+                HorizontalPin.Relative => 100 * FreePlacement.Fraction(rect.Left, size.Width - rect.Width, first.RelativeX),
                 HorizontalPin.Center => (rect.Left + rect.Width / 2) - size.Width / 2,
                 _ => rect.Left
             };
             vVal = first.VerticalPin switch {
                 VerticalPin.Bottom => size.Height - rect.Bottom,
+                VerticalPin.Relative => 100 * FreePlacement.Fraction(rect.Top, size.Height - rect.Height, first.RelativeY),
                 VerticalPin.Center => (rect.Top + rect.Height / 2) - size.Height / 2,
                 _ => rect.Top
             };
         } else {
             hVal = first.HorizontalPin switch {
                 HorizontalPin.Right => first.Right,
+                HorizontalPin.Relative => 100 * first.RelativeX,
                 HorizontalPin.Center => first.OffsetX,
                 _ => first.Left
             };
             vVal = first.VerticalPin switch {
                 VerticalPin.Bottom => first.Bottom,
+                VerticalPin.Relative => 100 * first.RelativeY,
                 VerticalPin.Center => first.OffsetY,
                 _ => first.Top
             };
@@ -316,6 +332,13 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
         _vDistance.Value = roundedV;
         _right.Value = Math.Round(right, 2);
         _bottom.Value = Math.Round(bottom, 2);
+    }
+
+    static void SetUnit(FANumberBox box, bool relative, string axis, string? label) {
+        box.Minimum = relative ? 0 : -FreePlacement.MaxDimension;
+        box.Maximum = relative ? 100 : FreePlacement.MaxDimension;
+        AutomationProperties.SetName(box, relative ? $"{axis}相对位置（%）" : $"{axis}{label}（DIP）");
+        ToolTip.SetTip(box, relative ? "0% 靠起点，50% 居中，100% 靠终点。拖动会更新比例。" : null);
     }
 
     void MoveSingle(bool horizontal, double value) {
@@ -344,7 +367,7 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
             delta = limits.ConstrainParent(offset);
         }
 
-        first.ApplyDelta(delta);
+        first.ApplyDelta(delta, ResolveContainerSize(), hosts.Count > 0 ? hosts[0].Bounds.Size : default);
     }
 
     Size ResolveContainerSize() {
