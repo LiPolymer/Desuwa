@@ -7,6 +7,7 @@ namespace Desuwa.Framework.Runtime;
 public sealed class ElementContext {
     Action<bool>? _pausedChanged;
     Action? _pointerChanged;
+    Action? _presentationChanged;
     Action<TimeSpan>? _frameTick;
     bool _selfEnabled;
     bool _isPaused;
@@ -23,6 +24,31 @@ public sealed class ElementContext {
     public ScenePurpose Purpose => Surface.Session.Purpose;
     public IServiceProvider Services => Surface.Session.Services;
     public bool IsPaused => _isPaused;
+    public SceneClock Clock => Surface.Session.Clock;
+    public bool IsExplicitlyPaused => Surface.IsExplicitlyPaused;
+    public bool IsPresenting => !_ended && !_isPaused && Surface.IsPresenting;
+    public double PresentationRate => Surface.Pacer.PresentationRate;
+
+    public event Action? PresentationChanged {
+        add {
+            if (_ended || value == null)
+                return;
+            if (_presentationChanged == null)
+                Surface.PresentationChanged += OnPresentationChanged;
+            _presentationChanged += value;
+        }
+        remove {
+            _presentationChanged -= value;
+            if (_presentationChanged == null)
+                Surface.PresentationChanged -= OnPresentationChanged;
+        }
+    }
+
+    void OnPresentationChanged() => _presentationChanged?.Invoke();
+
+    /// <summary>Request one paced update. Identical requests coalesce; pause or unmount cancels them.</summary>
+    public void RequestFrame(Action callback) => Surface.Pacer.RequestFrame(this, callback);
+    public void CancelFrame(Action callback) => Surface.Pacer.CancelFrame(this, callback);
     public Point? PointerPosition => Surface.PointerPosition;
     public Point? NormalizedPointer => Surface.NormalizedPointer;
 
@@ -109,6 +135,9 @@ public sealed class ElementContext {
         _isPaused = next;
         UpdateSurfaceSubscriptions();
         _pausedChanged?.Invoke(next);
+        if (next)
+            Surface.Pacer.CancelFrame(this);
+        OnPresentationChanged();
     }
 
     void UpdateSurfaceSubscriptions() {
@@ -143,6 +172,10 @@ public sealed class ElementContext {
         else
             Surface.PausedChanged -= OnParentPausedChanged;
         _pausedChanged = null;
+        Surface.Pacer.CancelFrame(this);
+        if (_presentationChanged != null)
+            Surface.PresentationChanged -= OnPresentationChanged;
+        _presentationChanged = null;
         PresentationInvalidated = null;
         _pointerChanged = null;
         _frameTick = null;

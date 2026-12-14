@@ -2,8 +2,8 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using Avalonia.Threading;
+using Desuwa.CorePlugin.Elements.Video;
 
 namespace Desuwa.CorePlugin.Sources.Media;
 
@@ -33,7 +33,7 @@ internal sealed class WindowsVideoPlayer : IDisposable {
     IMFMediaEngine? _engine;
     IWICImagingFactory? _wicFactory;
     IWICBitmap? _wicBitmap;
-    WriteableBitmap? _bitmap;
+    readonly List<VideoFrame> _buffers = [];
     int _videoWidth;
     int _videoHeight;
     double _durationSeconds;
@@ -45,7 +45,10 @@ internal sealed class WindowsVideoPlayer : IDisposable {
     bool _ready;
     volatile bool _disposed;
 
-    public WriteableBitmap? Bitmap => _bitmap;
+    internal VideoFrame? Frame { get; private set; }
+    internal VideoPlaybackMetrics Metrics { get; } = new();
+    internal double Position => _engine?.GetCurrentTime() ?? 0;
+    internal bool Ended { get; private set; }
     public int VideoWidth => _videoWidth;
     public int VideoHeight => _videoHeight;
     public double DurationSeconds => _durationSeconds;
@@ -69,11 +72,12 @@ internal sealed class WindowsVideoPlayer : IDisposable {
     }
 
     internal Bitmap TakePreview() {
-        if (!_previewCaptured || _bitmap == null)
+        if (!_previewCaptured || Frame == null)
             throw new InvalidDataException("未能读取视频画面。");
-        var frame = _bitmap;
-        _bitmap = null;
-        return frame;
+        var frame = Frame;
+        _buffers.Remove(frame);
+        Frame = null;
+        return frame.Bitmap;
     }
 
     static void EnsureMediaFoundationStarted() {
@@ -118,6 +122,7 @@ internal sealed class WindowsVideoPlayer : IDisposable {
 
         _previewCaptured = false;
         _ready = false;
+        Ended = false;
         HasError = false;
         _durationSeconds = 0;
         ReleaseFrameBuffers();
@@ -158,7 +163,7 @@ internal sealed class WindowsVideoPlayer : IDisposable {
         if (_disposed || _engine == null)
             return;
         _engine.SetAutoPlay(paused ? 0 : 1);
-        if (_ready) {
+        if (_ready && !Ended) {
             if (paused)
                 _engine.Pause();
             else
@@ -188,15 +193,26 @@ internal sealed class WindowsVideoPlayer : IDisposable {
 
     public void SetLoop(bool loop) {
         _loop = loop;
-        if (!_disposed && _engine != null)
-            _engine.SetLoop(loop ? 1 : 0);
+        if (_disposed || _engine == null)
+            return;
+        _engine.SetLoop(loop ? 1 : 0);
+        if (loop && Ended) {
+            Ended = false;
+            _engine.SetCurrentTime(0);
+            if (!_paused)
+                _engine.Play();
+        }
     }
 
-    public bool TryTransferFrame() {
-        if (_disposed || _engine == null || !_ready || _wicBitmap == null || _bitmap == null)
+    public bool TryTransferFrame(out long pts) {
+        pts = 0;
+        if (_disposed || _engine == null || !_ready || _wicBitmap == null || Ended)
             return false;
-        if (_engine.OnVideoStreamTick(out _) != 0)
+        Metrics.Queries++;
+        if (_engine.OnVideoStreamTick(out pts) != 0) {
+            Metrics.EmptyQueries++;
             return false;
+        }
         return TransferCurrentFrame();
     }
 
@@ -239,7 +255,7 @@ internal sealed class WindowsVideoPlayer : IDisposable {
             case evtCanPlay:
             case evtFirstFrameReady:
                 RefreshVideoGeometry();
-                _ready = _wicBitmap != null && _bitmap != null;
+                _ready = _wicBitmap != null;
                 if (_ready) {
                     ApplyPlaybackSettings();
                     if (_paused)
@@ -248,8 +264,7 @@ internal sealed class WindowsVideoPlayer : IDisposable {
                         _engine.Play();
                     // CANPLAY can precede the first decoded frame. Don't freeze an empty
                     // transfer into the gallery cache while the decoder is still starting.
-                    if ((eventId == evtFirstFrameReady || _engine.OnVideoStreamTick(out _) == 0) &&
-                        TransferCurrentFrame()) {
+                    if (Frame == null && (eventId == evtFirstFrameReady ? TransferCurrentFrame() : TryTransferFrame(out _))) {
                         _previewCaptured = _preview;
                         FrameReady?.Invoke();
                     }
@@ -258,9 +273,13 @@ internal sealed class WindowsVideoPlayer : IDisposable {
                 break;
 
             case evtEnded:
-                if (_loop && !_paused) {
+                if (_loop) {
                     _engine.SetCurrentTime(0);
-                    _engine.Play();
+                    if (!_paused)
+                        _engine.Play();
+                } else {
+                    Ended = true;
+                    MetadataChanged?.Invoke();
                 }
                 break;
         }
@@ -279,23 +298,27 @@ internal sealed class WindowsVideoPlayer : IDisposable {
         var duration = _engine.GetDuration();
         _durationSeconds = double.IsFinite(duration) && duration > 0 ? duration : 0;
 
-        if (width != _videoWidth || height != _videoHeight || _wicBitmap == null || _bitmap == null) {
+        if (width != _videoWidth || height != _videoHeight || _wicBitmap == null) {
             ReleaseFrameBuffers();
             _videoWidth = width;
             _videoHeight = height;
-            if (_wicFactory.CreateBitmap((uint)width, (uint)height, in WicPixelFormat32bppBgra, WicBitmapCacheOnLoad, out var wicBitmap) >= 0) {
+            if (_wicFactory.CreateBitmap((uint)width, (uint)height, in WicPixelFormat32bppBgra, WicBitmapCacheOnLoad, out var wicBitmap) >= 0)
                 _wicBitmap = wicBitmap;
-                _bitmap = new WriteableBitmap(
-                    new PixelSize(width, height),
-                    new Vector(96, 96),
-                    PixelFormat.Bgra8888,
-                    AlphaFormat.Opaque);
-            }
         }
     }
 
+    VideoFrame WritableFrame() {
+        foreach (var buffer in _buffers) {
+            if (buffer.Readers == 0)
+                return buffer;
+        }
+        var frame = new VideoFrame(new PixelSize(_videoWidth, _videoHeight));
+        _buffers.Add(frame);
+        return frame;
+    }
+
     unsafe bool TransferCurrentFrame() {
-        if (_engine == null || _wicBitmap == null || _bitmap == null || _videoWidth <= 0 || _videoHeight <= 0)
+        if (_engine == null || _wicBitmap == null || _videoWidth <= 0 || _videoHeight <= 0)
             return false;
 
         var destRect = new NativeRect { Left = 0, Top = 0, Right = _videoWidth, Bottom = _videoHeight };
@@ -312,19 +335,24 @@ internal sealed class WindowsVideoPlayer : IDisposable {
                 srcPtr == 0)
                 return false;
 
-            using var dstLock = _bitmap.Lock();
-            var dstStride = (uint)dstLock.RowBytes;
-            var copyBytes = Math.Min(srcStride, dstStride);
-            var maxSrcBytes = (long)bufferSize;
+            int rowBytes = _videoWidth * 4;
+            if (srcStride < rowBytes || (long)srcStride * (_videoHeight - 1) + rowBytes > bufferSize)
+                return false;
+            var frame = WritableFrame();
+            using var dstLock = frame.Bitmap.Lock();
+            var dstStride = dstLock.RowBytes;
             var srcBase = (byte*)srcPtr;
             var dstBase = (byte*)dstLock.Address;
-
-            for (int y = 0; y < _videoHeight; y++) {
-                long offset = (long)y * srcStride;
-                if (offset + copyBytes > maxSrcBytes)
-                    break;
-                Buffer.MemoryCopy(srcBase + offset, dstBase + (long)y * dstStride, dstStride, copyBytes);
+            int bytes = rowBytes * _videoHeight;
+            if (srcStride == rowBytes && dstStride == rowBytes) {
+                Buffer.MemoryCopy(srcBase, dstBase, bytes, bytes);
+            } else {
+                for (int y = 0; y < _videoHeight; y++)
+                    Buffer.MemoryCopy(srcBase + (long)y * srcStride, dstBase + y * dstStride, dstStride, rowBytes);
             }
+            Frame = frame;
+            Metrics.CopiedBytes += bytes;
+            Metrics.TransferredFrames++;
             return true;
         } finally {
             ReleaseCom(wicLock);
@@ -332,8 +360,10 @@ internal sealed class WindowsVideoPlayer : IDisposable {
     }
 
     void ReleaseFrameBuffers() {
-        _bitmap?.Dispose();
-        _bitmap = null;
+        Frame = null;
+        foreach (var frame in _buffers)
+            frame.Retire();
+        _buffers.Clear();
         ReleaseCom(_wicBitmap);
         _wicBitmap = null;
         _videoWidth = 0;
@@ -354,6 +384,7 @@ internal sealed class WindowsVideoPlayer : IDisposable {
         if (_disposed)
             return;
         _disposed = true;
+        Metrics.IsActive = false;
         FrameReady = null;
         MetadataChanged = null;
         ErrorChanged = null;

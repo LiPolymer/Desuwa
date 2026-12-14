@@ -54,18 +54,20 @@ internal sealed class FloatRuntime : Decorator, IModifierRuntime<FloatModifier> 
     readonly TranslateTransform _transform = new();
     FloatModifier? _model;
     ModifierContext? _context;
-    double _elapsed;
+    MotionPhases.Phase _phase = null!;
     bool _ticking;
 
     public Decorator Mount(FloatModifier model, ModifierContext context) {
         _model = model;
         _context = context;
+        _phase = MotionPhases.For(model, context);
         RenderTransform = _transform;
         return this;
     }
 
     public void Update(FloatModifier model) {
         bool shouldTick = (model.Activity & PresentationActivity.Animated) != 0;
+        _phase.SetRate(1 / Math.Max(FloatModifier.MinPeriod, model.PeriodSeconds));
         if (shouldTick && !_ticking && _context != null) {
             _ticking = true;
             _context.FrameTick += OnFrameTick;
@@ -76,16 +78,12 @@ internal sealed class FloatRuntime : Decorator, IModifierRuntime<FloatModifier> 
         Apply();
     }
 
-    void OnFrameTick(TimeSpan delta) {
-        _elapsed += delta.TotalSeconds;
-        Apply();
-    }
+    void OnFrameTick(TimeSpan delta) => Apply();
 
     void Apply() {
         if (_model is not { } model)
             return;
-        var period = Math.Max(FloatModifier.MinPeriod, model.PeriodSeconds);
-        var angle = (_elapsed / period) * Math.Tau + (model.PhaseOffset * Math.PI / 180.0);
+        var angle = _phase.Cycles * Math.Tau + model.PhaseOffset * Math.PI / 180.0;
         _transform.X = Math.Sin(angle) * model.AmplitudeX;
         _transform.Y = Math.Cos(angle) * model.AmplitudeY;
     }

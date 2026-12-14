@@ -11,7 +11,6 @@ using Desuwa.Framework.Scene;
 namespace Desuwa.Services;
 
 internal sealed class SceneRuntimeInstance : IDisposable {
-    readonly HashSet<SceneSurface> _surfaces = [];
     readonly Action<string> _onSaved;
     readonly Action _onStateChanged;
     bool _subscribed;
@@ -20,7 +19,6 @@ internal sealed class SceneRuntimeInstance : IDisposable {
     internal string SceneId { get; }
     internal ScenePersistence Storage { get; }
     internal SceneSession Session { get; }
-    internal int SurfaceCount => _surfaces.Count;
     internal bool IsReadOnly => Storage.IsReadOnly;
 
     internal SceneRuntimeInstance(
@@ -52,26 +50,11 @@ internal sealed class SceneRuntimeInstance : IDisposable {
         _subscribed = false;
     }
 
-    internal SceneSurface CreateSurface(string? displayName) {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var surface = Session.CreateSurface(displayName);
-        _surfaces.Add(surface);
-        return surface;
-    }
-
-    internal bool RemoveSurface(SceneSurface surface) {
-        _surfaces.Remove(surface);
-        return _surfaces.Count == 0;
-    }
-
     internal void DisposeSessionOnly() {
         if (_disposed)
             return;
         _disposed = true;
         DetachEvents();
-        foreach (var surface in _surfaces.ToArray())
-            surface.Dispose();
-        _surfaces.Clear();
         Session.Dispose();
     }
 
@@ -170,12 +153,12 @@ internal sealed class SceneRuntimePool : IDisposable {
     internal void ReleaseSurface(SceneRuntimeInstance instance, SceneSurface surface) {
         surface.Dispose();
         // A reload temporarily has two sessions with the same ID.
-        if (instance.RemoveSurface(surface) && _active.GetValueOrDefault(instance.SceneId) == instance)
+        if (instance.Session.SurfaceCount == 0 && _active.GetValueOrDefault(instance.SceneId) == instance)
             Retire(instance);
     }
 
     internal void ReleaseIfUnused(string sceneId) {
-        if (_active.TryGetValue(sceneId, out var instance) && instance.SurfaceCount == 0)
+        if (_active.TryGetValue(sceneId, out var instance) && instance.Session.SurfaceCount == 0)
             Retire(instance);
     }
 

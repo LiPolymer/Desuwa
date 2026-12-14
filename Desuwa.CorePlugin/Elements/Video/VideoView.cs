@@ -1,12 +1,9 @@
-using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Runtime;
-using Desuwa.Framework.Scene;
 
 namespace Desuwa.CorePlugin.Elements.Video;
 
@@ -18,185 +15,88 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
 
     VideoElement? _element;
     ElementContext? _context;
-    WindowsVideoPlayer? _player;
-    string? _loadedPath;
-    bool _unsupported;
-    bool _ticking;
+    readonly Action _present;
+    VideoPlaybackService? _service;
+    VideoPlayback? _playback;
+    VideoFrame? _frame;
+    long _sequence;
 
-    public long TransferredFrames { get; private set; }
-    public bool IsReady => OperatingSystem.IsWindows() && _player is { IsReady: true, HasError: false };
-    public bool HasError => _unsupported || OperatingSystem.IsWindows() && _player is { HasError: true };
+    public VideoView() => _present = Present;
+    public long PresentedFrames { get; private set; }
+    public VideoPlaybackMetrics? Playback => _playback?.Metrics;
+    public bool IsReady => _playback?.Ready == true;
+    public bool HasError => _playback?.Failed == true;
+    internal double Demand => VisualRoot != null && _context is { IsPresenting: true } context
+        ? context.PresentationRate : 0;
 
     public void Mount(VideoElement element, ElementContext context) {
         _element = element;
         _context = context;
-        element.PropertyChanged += OnElementChanged;
-        context.PausedChanged += OnPausedChanged;
-        if (VisualRoot != null)
-            EnsurePlayerAndLoad();
+        _service = context.Services.GetService(typeof(VideoPlaybackService)) as VideoPlaybackService
+            ?? throw new InvalidOperationException("Video requires the session VideoPlaybackService.");
+        _playback = _service.Acquire(element, context, this);
+        context.PresentationChanged += RefreshDemand;
+        RefreshDemand();
     }
 
     public void Unmount() {
-        StopTicking();
-        if (_context != null)
-            _context.PausedChanged -= OnPausedChanged;
-        if (_element != null)
-            _element.PropertyChanged -= OnElementChanged;
-        DisposePlayer();
-        _element = null;
+        if (_context == null)
+            return;
+        _context.PresentationChanged -= RefreshDemand;
+        _context.CancelFrame(_present);
+        _frame?.Release();
+        _frame = null;
+        _service!.Release(_element!, this);
+        _service = null;
+        _playback = null;
         _context = null;
+        _element = null;
+        _sequence = 0;
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
         base.OnAttachedToVisualTree(e);
-        EnsurePlayerAndLoad();
+        RefreshDemand();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
-        StopTicking();
-        if (OperatingSystem.IsWindows())
-            _player?.SetPaused(true);
         base.OnDetachedFromVisualTree(e);
+        RefreshDemand();
     }
 
-    void OnPausedChanged(bool paused) {
-        if (OperatingSystem.IsWindows())
-            _player?.SetPaused(paused);
-        UpdateTicking();
+    void RefreshDemand() {
+        _playback?.UpdateDemand();
+        if (Demand > 0)
+            FrameAvailable();
+        else
+            _context?.CancelFrame(_present);
     }
 
-    void OnElementChanged(object? sender, PropertyChangedEventArgs e) {
-        if (_element is not { } element)
-            return;
-
-        if (e.PropertyName == nameof(VideoElement.Path)) {
-            Reload();
-            InvalidateMeasure();
-            return;
-        }
-
-        if (OperatingSystem.IsWindows() && _player != null) {
-            switch (e.PropertyName) {
-                case nameof(VideoElement.IsMuted):
-                    _player.SetMuted(_context?.Purpose == ScenePurpose.Preview || element.IsMuted);
-                    break;
-                case nameof(VideoElement.Volume):
-                    _player.SetVolume(element.Volume);
-                    break;
-                case nameof(VideoElement.PlaybackSpeed):
-                    _player.SetPlaybackSpeed(element.PlaybackSpeed);
-                    break;
-                case nameof(VideoElement.IsLooping):
-                    _player.SetLoop(element.IsLooping);
-                    break;
-            }
-        }
-        InvalidateVisual();
-    }
-
-    void EnsurePlayerAndLoad() {
-        if (_element is null || VisualRoot == null)
-            return;
-        if (!OperatingSystem.IsWindows()) {
-            _unsupported = true;
-            _element.SetMetadata(0, 0, 0, "视频壁纸仅支持 Windows 平台。");
-            InvalidateVisual();
-            return;
-        }
-        if (_player == null) {
-            try {
-                var player = new WindowsVideoPlayer();
-                player.FrameReady += OnPlayerFrameReady;
-                player.MetadataChanged += OnPlayerMetadataChanged;
-                player.ErrorChanged += OnPlayerErrorChanged;
-                _player = player;
-            } catch (Exception ex) when (ex is COMException or EntryPointNotFoundException or DllNotFoundException or PlatformNotSupportedException) {
-                _unsupported = true;
-                _element.SetMetadata(0, 0, 0, $"无法初始化视频解码器：{ex.Message}");
-                InvalidateVisual();
-                return;
-            }
-        }
-        if (OperatingSystem.IsWindows() && _player != null)
-            _player.SetPaused(_context?.IsPaused == true);
-        Reload();
-        UpdateTicking();
-        InvalidateVisual();
-    }
-
-    void Reload() {
-        if (_element is not { } element || _player is not { } player || !OperatingSystem.IsWindows())
-            return;
-        var path = element.Path ?? string.Empty;
-        if (_loadedPath == path)
-            return;
-        _loadedPath = path;
-        player.SetPaused(_context?.IsPaused == true);
-        player.SetMuted(_context?.Purpose == ScenePurpose.Preview || element.IsMuted);
-        player.SetVolume(element.Volume);
-        player.SetPlaybackSpeed(element.PlaybackSpeed);
-        player.SetLoop(element.IsLooping);
-        player.Load(path);
-        UpdateTicking();
-        InvalidateVisual();
-    }
-
-    void OnPlayerFrameReady() {
-        TransferredFrames++;
+    internal void SourceChanged() {
+        _context?.CancelFrame(_present);
+        _frame?.Release();
+        _frame = null;
+        _sequence = 0;
         InvalidateMeasure();
         InvalidateVisual();
         _context?.InvalidatePresentation();
-        UpdateTicking();
     }
 
-    void OnPlayerMetadataChanged() {
-        if (_element is null || _player is null || !OperatingSystem.IsWindows())
+    internal void FrameAvailable() {
+        if (Demand > 0 && Playback is { } metrics && metrics.TransferredFrames != _sequence)
+            _context!.RequestFrame(_present);
+    }
+
+    void Present() {
+        if (_playback?.Frame is not { } next || Playback is not { } metrics || metrics.TransferredFrames == _sequence)
             return;
-        var error = _player.HasError ? "无法播放该视频，请确认文件存在且系统支持该格式。" : null;
-        _element.SetMetadata(_player.VideoWidth, _player.VideoHeight, _player.DurationSeconds, error);
-        InvalidateMeasure();
-        UpdateTicking();
-    }
-
-    void OnPlayerErrorChanged() {
-        OnPlayerMetadataChanged();
+        next.Acquire();
+        _frame?.Release();
+        _frame = next;
+        _sequence = metrics.TransferredFrames;
+        PresentedFrames++;
         InvalidateVisual();
-    }
-
-    void UpdateTicking() {
-        bool shouldTick = VisualRoot != null && _context != null && !_context.IsPaused &&
-            OperatingSystem.IsWindows() && _player is { IsReady: true, HasError: false };
-        if (shouldTick && !_ticking) {
-            _ticking = true;
-            _context!.FrameTick += OnFrameTick;
-        } else if (!shouldTick && _ticking) {
-            StopTicking();
-        }
-    }
-
-    void StopTicking() {
-        if (_ticking && _context != null)
-            _context.FrameTick -= OnFrameTick;
-        _ticking = false;
-    }
-
-    void OnFrameTick(TimeSpan delta) {
-        if (OperatingSystem.IsWindows() && _player != null && _player.TryTransferFrame()) {
-            TransferredFrames++;
-            InvalidateVisual();
-            _context?.InvalidatePresentation();
-        }
-    }
-
-    void DisposePlayer() {
-        if (OperatingSystem.IsWindows() && _player != null) {
-            _player.FrameReady -= OnPlayerFrameReady;
-            _player.MetadataChanged -= OnPlayerMetadataChanged;
-            _player.ErrorChanged -= OnPlayerErrorChanged;
-            _player.Dispose();
-        }
-        _player = null;
-        _loadedPath = null;
+        _context!.InvalidatePresentation();
     }
 
     protected override Size MeasureOverride(Size availableSize) {
@@ -204,8 +104,8 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         var infH = double.IsInfinity(availableSize.Height);
         if (!infW && !infH)
             return availableSize;
-        if (OperatingSystem.IsWindows() && _player is { VideoWidth: > 0, VideoHeight: > 0 }) {
-            var aspect = (double)_player.VideoWidth / _player.VideoHeight;
+        if (_element is { VideoWidth: > 0, VideoHeight: > 0 }) {
+            var aspect = (double)_element.VideoWidth / _element.VideoHeight;
             if (infW && infH)
                 return new Size(DefaultSize.Width, Math.Round(DefaultSize.Width / aspect));
             return infW
@@ -223,7 +123,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
             return;
         using var clip = context.PushClip(bounds);
 
-        if (OperatingSystem.IsWindows() && _player?.Bitmap is { Size: { Width: > 0, Height: > 0 } natural } bitmap &&
+        if (_frame?.Bitmap is { Size: { Width: > 0, Height: > 0 } natural } bitmap &&
             _element is { } element) {
             var fitted = element.Stretch.CalculateSize(bounds.Size, natural);
             var x = element.AlignmentX switch {
@@ -241,11 +141,11 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         }
 
         context.DrawRectangle(PlaceholderFill, PlaceholderBorder, new RoundedRect(bounds.Deflate(0.5), 8));
-        var label = _unsupported
+        var label = !OperatingSystem.IsWindows()
             ? "当前环境不支持视频播放"
             : string.IsNullOrWhiteSpace(_element?.Path)
                 ? "尚未选择视频"
-                : OperatingSystem.IsWindows() && _player?.HasError == true
+                : HasError
                     ? "无法播放该视频"
                     : "正在加载视频…";
         var formatted = new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,

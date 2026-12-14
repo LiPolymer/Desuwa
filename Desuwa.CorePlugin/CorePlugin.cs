@@ -96,6 +96,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .State(NoteState.Write, NoteState.Read)
             .Inspector<NoteInspector>("便签设置");
         builder.Service(static () => new PreviewMedia());
+        builder.Service(static () => new VideoPlaybackService());
+        builder.Service(static () => new ImagePlaybackService());
         builder.Element<ImageElement>("image")
             .Catalog("图片 / 动图", "媒体", static () => new FASymbolIcon { Symbol = FASymbol.Image, FontSize = 16 },
                 creator: static async context => {

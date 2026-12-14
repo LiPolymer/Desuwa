@@ -31,7 +31,7 @@ internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerC
             return null;
         SceneSurface? surface = null;
         try {
-            surface = instance.CreateSurface(monitor.DeviceName);
+            surface = instance.Session.CreateSurface(monitor.DeviceName);
             playback.Configure(surface, DisplayAssignmentStore.PersistentId(monitor), monitor.RefreshRateHz);
             var window = new DesktopWindow {
                 Title = $"Desuwa · {(string.IsNullOrWhiteSpace(monitor.FriendlyName) ? monitor.DeviceName : monitor.FriendlyName)}",
@@ -77,13 +77,14 @@ internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerC
 
         internal void Replace(MountedMonitor entry, SceneRuntimeInstance next) {
             var old = entry.Surface;
-            var surface = next.CreateSurface(old.DisplayName);
+            var surface = next.Session.CreateSurface(old.DisplayName);
             _replacements.Add((entry, entry.Instance, old));
             old.PointerPreviewRequirementChanged -= pointerChanged;
             entry.Instance = next;
             entry.Surface = surface;
             playback.Configure(surface, entry.PersistentId, old.DisplayRefreshRateHz);
-            surface.SetPaused(old.IsPaused);
+            surface.SetPaused(old.IsExplicitlyPaused);
+            surface.SetAutomaticPause(old.IsAutomaticallyPaused);
             surface.PointerPreviewRequirementChanged += pointerChanged;
             entry.Window.Content = surface;
         }

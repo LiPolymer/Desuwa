@@ -13,7 +13,11 @@ public enum FrameRateMode {
 }
 
 public sealed class SceneSurface : Decorator, IDisposable {
-    readonly FramePacer _pacer;
+    internal FramePacer Pacer { get; }
+    internal event Action? PresentationChanged;
+    public bool IsExplicitlyPaused { get; private set; }
+    public bool IsAutomaticallyPaused { get; private set; }
+    public bool IsPresenting => Pacer.IsPresenting;
 
     readonly Dictionary<Guid, ElementContext> _contexts = [];
     readonly ElementHost _root;
@@ -25,27 +29,27 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public string? DisplayName { get; }
     public ElementContext Root => _root.Context;
     public IEnumerable<ElementHost> Hosts => _contexts.Values.Select(static context => context.Host);
-    public bool IsPaused => _pacer.IsPaused;
+    public bool IsPaused => Pacer.IsPaused;
     // Observing these counters must never subscribe to FrameTick and wake an idle scene.
-    public long DeliveredFrames => _pacer.DeliveredFrames;
-    public bool IsFrameLoopRunning => _pacer.IsRunning;
+    public long DeliveredFrames => Pacer.DeliveredFrames;
+    public bool IsFrameLoopRunning => Pacer.IsRunning;
     public Point? PointerPosition { get; private set; }
     public Point? NormalizedPointer { get; private set; }
     public bool NeedsPointerPreview => _observers.Count != 0 || _pointerChanged != null;
 
     public int TargetFps {
-        get => _pacer.TargetFps;
-        set => _pacer.TargetFps = value;
+        get => Pacer.TargetFps;
+        set => Pacer.TargetFps = value;
     }
 
     public FrameRateMode FrameRateMode {
-        get => _pacer.FrameRateMode;
-        set => _pacer.FrameRateMode = value;
+        get => Pacer.FrameRateMode;
+        set => Pacer.FrameRateMode = value;
     }
 
     public double DisplayRefreshRateHz {
-        get => _pacer.DisplayRefreshRateHz;
-        set => _pacer.DisplayRefreshRateHz = value;
+        get => Pacer.DisplayRefreshRateHz;
+        set => Pacer.DisplayRefreshRateHz = value;
     }
 
     public event Action? ChildrenChanged;
@@ -70,9 +74,9 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public event Action<TimeSpan>? FrameTick {
         add {
             if (!_disposed)
-                _pacer.Tick += value;
+                Pacer.Tick += value;
         }
-        remove => _pacer.Tick -= value;
+        remove => Pacer.Tick -= value;
     }
 
     internal void NotifyChildrenChanged() => ChildrenChanged?.Invoke();
@@ -80,7 +84,8 @@ public sealed class SceneSurface : Decorator, IDisposable {
     internal SceneSurface(SceneSession session, string? displayName) {
         Session = session;
         DisplayName = displayName;
-        _pacer = new FramePacer(session.Purpose == ScenePurpose.Thumbnail);
+        IsExplicitlyPaused = session.Purpose == ScenePurpose.Thumbnail;
+        Pacer = new FramePacer(session.Scheduler, IsExplicitlyPaused, OnPresentationChanged);
         if (session.IsPreview)
             IsHitTestVisible = false;
         ClipToBounds = true;
@@ -92,11 +97,30 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public ElementHost? FindHost(Guid id) => _contexts.TryGetValue(id, out var context) ? context.Host : null;
 
     public void SetPaused(bool paused) {
-        if (_disposed || IsPaused == paused)
+        if (_disposed || IsExplicitlyPaused == paused)
             return;
-        _pacer.IsPaused = paused;
-        PausedChanged?.Invoke(paused);
+        IsExplicitlyPaused = paused;
+        UpdatePause();
     }
+
+    public void SetAutomaticPause(bool paused) {
+        if (_disposed || IsAutomaticallyPaused == paused)
+            return;
+        IsAutomaticallyPaused = paused;
+        UpdatePause();
+    }
+
+    void UpdatePause() {
+        bool pause = IsExplicitlyPaused || IsAutomaticallyPaused;
+        if (pause != IsPaused) {
+            Pacer.IsPaused = pause;
+            PausedChanged?.Invoke(pause);
+        } else {
+            PresentationChanged?.Invoke();
+        }
+    }
+
+    void OnPresentationChanged() => PresentationChanged?.Invoke();
 
     internal void Observe(ModifierContext context) {
         bool had = NeedsPointerPreview;
@@ -148,11 +172,11 @@ public sealed class SceneSurface : Decorator, IDisposable {
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
         base.OnAttachedToVisualTree(e);
         if (!_disposed)
-            _pacer.Attach(this);
+            Pacer.Attach(this);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
-        _pacer.Detach();
+        Pacer.Detach();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -163,7 +187,9 @@ public sealed class SceneSurface : Decorator, IDisposable {
         if (_disposed)
             return;
         _disposed = true;
-        _pacer.Dispose();
+        Pacer.Dispose();
+        ChildrenChanged = null;
+        PresentationChanged = null;
         _pointerChanged = null;
         PausedChanged = null;
         PointerPreviewRequirementChanged = null;

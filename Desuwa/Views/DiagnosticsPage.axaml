@@ -54,6 +54,23 @@
                 <TextBlock Classes="detail" Text="采样期间的垃圾回收次数（第 0 / 1 / 2 代）" />
                 <TextBlock Grid.Column="1" Classes="detail" Text="{Binding Collections}" />
             </Grid>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Classes="section" Text="全桌面视频播放器" />
+                <TextBlock Grid.Column="1" Classes="detail" Text="{Binding Players}" VerticalAlignment="Bottom" Margin="0,0,0,4" />
+            </Grid>
+            <Border Classes="card">
+                <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="2">
+                    <TextBlock Classes="detail" Text="查询（次/秒）" />
+                    <TextBlock Grid.Column="1" Classes="detail" Text="空查询（次/秒）" />
+                    <TextBlock Grid.Column="2" Classes="detail" Text="成功传输（帧/秒）" />
+                    <TextBlock Grid.Column="3" Classes="detail" Text="复制（MiB/s）" />
+                    <TextBlock Grid.Row="1" Classes="metric" Text="{Binding Queries}" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Classes="metric" Text="{Binding EmptyQueries}" />
+                    <TextBlock Grid.Row="1" Grid.Column="2" Classes="metric" Text="{Binding Transfers}" />
+                    <TextBlock Grid.Row="1" Grid.Column="3" Classes="metric" Text="{Binding CopyRate}" />
+                </Grid>
+            </Border>
+            <TextBlock Classes="detail" Text="共享播放器只统计一次。下方各屏分别统计收到的视频帧。采样期间切换播放器时，相关速率显示为「—」。" />
             <TextBlock Classes="section" Text="壁纸运行状态" />
             <ItemsControl ItemsSource="{Binding Screens}">
                 <ItemsControl.ItemTemplate>
@@ -77,7 +94,7 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock Classes="detail" Text="场景更新统计动画时钟实际分发的帧，不代表显示器刷新次数。按需更新的壁纸可以是 0 FPS。视频只统计成功取到的帧。" />
+            <TextBlock Classes="detail" Text="场景更新统计实际分发的连续帧和按需帧，不代表显示器刷新次数。按需更新的壁纸可以是 0 FPS。" />
             <TextBlock Classes="detail" Text="进程数据包含管理窗口；GPU 只显示本进程最忙的引擎，缺少计数器时显示不可用。采集基线时停止界面刷新，离开此页或最小化将中止采集。" />
         </StackPanel>
     </ScrollViewer>

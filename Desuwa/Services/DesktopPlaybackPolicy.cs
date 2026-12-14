@@ -82,9 +82,9 @@ internal sealed class DesktopPlaybackPolicy {
         bool changed = false;
         foreach (var (id, entry) in _mounted) {
             bool paused = IsPaused(id);
-            if (entry.Surface.IsPaused == paused)
+            if (entry.Surface.IsAutomaticallyPaused == paused)
                 continue;
-            entry.Surface.SetPaused(paused);
+            entry.Surface.SetAutomaticPause(paused);
             changed = true;
         }
         if (changed)

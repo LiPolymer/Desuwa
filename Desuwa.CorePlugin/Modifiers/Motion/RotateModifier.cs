@@ -46,12 +46,13 @@ internal sealed class RotateRuntime : Decorator, IModifierRuntime<RotateModifier
     readonly RotateTransform _transform = new();
     RotateModifier? _model;
     ModifierContext? _context;
-    double _spinOffset;
+    MotionPhases.Phase _phase = null!;
     bool _ticking;
 
     public Decorator Mount(RotateModifier model, ModifierContext context) {
         _model = model;
         _context = context;
+        _phase = MotionPhases.For(model, context);
         RenderTransformOrigin = RelativePoint.Center;
         RenderTransform = _transform;
         return this;
@@ -59,23 +60,23 @@ internal sealed class RotateRuntime : Decorator, IModifierRuntime<RotateModifier
 
     public void Update(RotateModifier model) {
         bool shouldTick = (model.Activity & PresentationActivity.Animated) != 0;
+        _phase.SetRate(model.SpeedDegPerSec / 360);
         if (shouldTick && !_ticking && _context != null) {
             _ticking = true;
             _context.FrameTick += OnFrameTick;
         } else if (!shouldTick && _ticking && _context != null) {
             _ticking = false;
             _context.FrameTick -= OnFrameTick;
-            _spinOffset = 0;
         }
-        _transform.Angle = model.Angle + _spinOffset;
+        Apply(model);
     }
 
     void OnFrameTick(TimeSpan delta) {
-        if (_model is not { } model)
-            return;
-        _spinOffset = (_spinOffset + model.SpeedDegPerSec * delta.TotalSeconds) % 360;
-        _transform.Angle = model.Angle + _spinOffset;
+        if (_model is { } model)
+            Apply(model);
     }
+
+    void Apply(RotateModifier model) => _transform.Angle = model.Angle + _phase.Cycles * 360;
 
     public void Unmount() {
         if (_ticking && _context != null)

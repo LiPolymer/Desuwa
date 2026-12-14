@@ -13,6 +13,9 @@ public sealed class SceneSession : IDisposable {
     public SceneDocument Document { get; }
     public PluginRegistry Registry { get; }
     public IServiceProvider Services => _services;
+    internal SceneScheduler Scheduler { get; }
+    public SceneClock Clock => Scheduler.Clock;
+    public int SurfaceCount => _surfaces.Count;
 
     public ScenePurpose Purpose { get; private set; }
     internal bool IsPreview => Purpose is ScenePurpose.Preview or ScenePurpose.Thumbnail;
@@ -21,6 +24,7 @@ public sealed class SceneSession : IDisposable {
         Purpose = purpose;
         Document = document;
         Registry = registry;
+        Scheduler = new SceneScheduler(_surfaces);
         _services = new SessionServices(registry);
     }
 
@@ -38,15 +42,22 @@ public sealed class SceneSession : IDisposable {
         return surface;
     }
 
-    internal void Release(SceneSurface surface) => _surfaces.Remove(surface);
+    internal void Release(SceneSurface surface) {
+        if (!_disposed)
+            _surfaces.Remove(surface);
+    }
 
     public void Dispose() {
         if (_disposed)
             return;
         _disposed = true;
+        // Disposing one mirror may briefly change the demand of a surviving player.
+        // Keep its clock usable until all view and service owners have detached.
         foreach (var surface in _surfaces)
             surface.Dispose();
+        _surfaces.Clear();
         _services.Dispose();
+        Scheduler.Close();
     }
 
     sealed class SessionServices(PluginRegistry registry) : IServiceProvider, IDisposable {

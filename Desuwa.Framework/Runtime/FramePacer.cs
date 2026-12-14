@@ -1,11 +1,10 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 
 namespace Desuwa.Framework.Runtime;
 
-internal sealed class FramePacer(bool paused) : IDisposable {
+internal sealed class FramePacer(SceneScheduler scheduler, bool paused, Action presentationChanged) : IDisposable {
     const int MinTargetFps = 5;
     const int MaxTargetFps = 240;
     const int DefaultTargetFps = 60;
@@ -14,35 +13,42 @@ internal sealed class FramePacer(bool paused) : IDisposable {
     const double DefaultDisplayRefreshRateHz = 60.0;
     const double VSyncMatchTolerance = 1.02;
     const double MaxDeadlineToleranceRatio = 0.25;
-    const double CompositorIntervalEmaAlpha = 0.15;
-    static readonly double SecondsPerTick = 1.0 / Stopwatch.Frequency;
     static readonly TimeSpan MaxFrameDelta = TimeSpan.FromMilliseconds(100);
 
+    readonly record struct Request(ElementContext Owner, Action Callback);
+    List<Request> _requests = [];
+    List<Request> _delivering = [];
     Visual? _surface;
-    TopLevel? _topLevel;
     List<Visual>? _visibilityPath;
     EventHandler<AvaloniaPropertyChangedEventArgs>? _visibilityChanged;
     Action<TimeSpan>? _tick;
-    Action<TimeSpan>? _callback;
-    long _generation;
-    long _clockOrigin;
-    long _lastTickTimestamp;
-    double? _lastCallbackTimeSeconds;
-    double _compositorFrameSeconds;
-    double? _nextTickTimeSeconds;
+    TimeSpan _lastTick;
+    TimeSpan _deadline;
+    bool _followVSync;
     int _targetFps = DefaultTargetFps;
     FrameRateMode _frameRateMode = FrameRateMode.Fixed;
     double _displayRefreshRateHz = DefaultDisplayRefreshRateHz;
     bool _isPaused = paused;
 
+    internal TopLevel? TopLevel { get; private set; }
     internal long DeliveredFrames { get; private set; }
-    internal bool IsRunning => _callback != null;
+    internal bool IsRunning => IsPresenting && _tick != null;
+    internal bool IsPresenting { get; private set; }
+    internal double PresentationRate => _frameRateMode == FrameRateMode.Fixed
+        ? Math.Min(_targetFps, _displayRefreshRateHz) : _displayRefreshRateHz;
+    internal TimeSpan NextFrame {
+        get {
+            if (!IsPresenting || (_tick == null && _requests.Count == 0))
+                return TimeSpan.MaxValue;
+            return _followVSync && _tick != null ? TimeSpan.Zero : _deadline;
+        }
+    }
 
     internal bool IsPaused {
         get => _isPaused;
         set {
             _isPaused = value;
-            UpdateLoop();
+            UpdateVisibility();
         }
     }
 
@@ -53,7 +59,7 @@ internal sealed class FramePacer(bool paused) : IDisposable {
             if (_targetFps == clamped)
                 return;
             _targetFps = clamped;
-            _nextTickTimeSeconds = null;
+            RateChanged();
         }
     }
 
@@ -63,7 +69,7 @@ internal sealed class FramePacer(bool paused) : IDisposable {
             if (_frameRateMode == value)
                 return;
             _frameRateMode = value;
-            _nextTickTimeSeconds = null;
+            RateChanged();
         }
     }
 
@@ -76,141 +82,143 @@ internal sealed class FramePacer(bool paused) : IDisposable {
             if (_displayRefreshRateHz == clamped)
                 return;
             _displayRefreshRateHz = clamped;
-            ResetPacing();
+            RateChanged();
         }
+    }
+
+    void RateChanged() {
+        _followVSync = false;
+        _deadline = TimeSpan.Zero;
+        presentationChanged();
+        scheduler.Reschedule();
     }
 
     internal event Action<TimeSpan>? Tick {
         add {
             var first = _tick == null;
             _tick += value;
-            if (first)
-                UpdateLoop();
+            if (first && _tick != null) {
+                _lastTick = scheduler.Clock.Elapsed;
+                scheduler.Reschedule();
+            }
         }
         remove {
             _tick -= value;
             if (_tick == null)
-                UpdateLoop();
+                scheduler.Reschedule();
         }
+    }
+
+    internal void RequestFrame(ElementContext owner, Action callback) {
+        var request = new Request(owner, callback);
+        if (!owner.IsPresenting || _requests.Contains(request))
+            return;
+        _requests.Add(request);
+        if (_requests.Count == 1 && _tick == null)
+            scheduler.Reschedule();
+    }
+
+    internal void CancelFrame(ElementContext owner, Action? callback = null) {
+        int before = _requests.Count;
+        for (int i = before - 1; i >= 0; i--) {
+            if (_requests[i].Owner == owner && (callback == null || _requests[i].Callback == callback))
+                _requests.RemoveAt(i);
+        }
+        // A callback can cancel another request or unmount its owner during delivery.
+        for (int i = 0; i < _delivering.Count; i++) {
+            if (_delivering[i].Owner == owner && (callback == null || _delivering[i].Callback == callback))
+                _delivering[i] = default;
+        }
+        if (before != 0 && _requests.Count == 0 && _tick == null)
+            scheduler.Reschedule();
     }
 
     internal void Attach(Visual surface) {
         _surface = surface;
-        _topLevel = TopLevel.GetTopLevel(surface);
-        UpdateLoop();
+        TopLevel = TopLevel.GetTopLevel(surface);
+        _visibilityPath ??= [];
+        _visibilityChanged ??= OnVisibilityChanged;
+        for (Visual? visual = surface; visual != null; visual = visual.GetVisualParent()) {
+            _visibilityPath.Add(visual);
+            visual.PropertyChanged += _visibilityChanged;
+        }
+        UpdateVisibility();
     }
 
     internal void Detach() {
+        if (_visibilityPath != null) {
+            foreach (var visual in _visibilityPath)
+                visual.PropertyChanged -= _visibilityChanged;
+            _visibilityPath.Clear();
+        }
         _surface = null;
-        _topLevel = null;
-        UpdateLoop();
-    }
-
-    void UpdateLoop() {
-        if (_surface == null || _topLevel == null || _isPaused || _tick == null) {
-            _callback = null;
-            if (_visibilityPath is { Count: > 0 }) {
-                foreach (var visual in _visibilityPath)
-                    visual.PropertyChanged -= _visibilityChanged;
-                _visibilityPath.Clear();
-            }
-            return;
-        }
-
-        // Effective visibility has no public change event. Keep the exact path for
-        // cleanup: an ancestor may already have lost its parent during detach.
-        if (_visibilityPath is not { Count: > 0 }) {
-            _visibilityPath ??= [];
-            _visibilityChanged ??= OnVisibilityChanged;
-            for (Visual? visual = _surface; visual != null; visual = visual.GetVisualParent()) {
-                _visibilityPath.Add(visual);
-                visual.PropertyChanged += _visibilityChanged;
-            }
-        }
-
-        if (!_surface.IsEffectivelyVisible || _topLevel is Window { WindowState: WindowState.Minimized }) {
-            _callback = null;
-            return;
-        }
-        if (_callback != null)
-            return;
-
-        ResetPacing();
-        _clockOrigin = _lastTickTimestamp = Stopwatch.GetTimestamp();
-        // Requests cannot be cancelled. A new generation supersedes pending callbacks,
-        // including when a listener stops and restarts the loop during a tick.
-        var generation = ++_generation;
-        _callback = _ => OnAnimationFrame(generation);
-        _topLevel.RequestAnimationFrame(_callback);
+        TopLevel = null;
+        UpdateVisibility();
     }
 
     void OnVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e) {
         if (e.Property == Visual.IsVisibleProperty || e.Property == Window.WindowStateProperty)
-            UpdateLoop();
+            UpdateVisibility();
     }
 
-    void ResetPacing() {
-        _nextTickTimeSeconds = null;
-        _lastCallbackTimeSeconds = null;
-        _compositorFrameSeconds = 0;
+    void UpdateVisibility() {
+        bool active = !_isPaused && _surface is { IsEffectivelyVisible: true } && TopLevel != null &&
+                      TopLevel is not Window { WindowState: WindowState.Minimized };
+        if (IsPresenting == active)
+            return;
+        IsPresenting = active;
+        if (active) {
+            _deadline = TimeSpan.Zero;
+            _lastTick = scheduler.Clock.Elapsed;
+        } else {
+            _requests.Clear();
+            _delivering.Clear();
+        }
+        scheduler.UpdateVisibility();
+        presentationChanged();
     }
 
-    void OnAnimationFrame(long generation) {
-        if (generation != _generation || _callback == null)
+    TimeSpan Period => _frameRateMode switch {
+        FrameRateMode.Unlimited => TimeSpan.Zero,
+        FrameRateMode.VSync => TimeSpan.FromSeconds(1 / _displayRefreshRateHz),
+        _ => TimeSpan.FromSeconds(1.0 / _targetFps)
+    };
+
+    internal void Deliver(TimeSpan now, TimeSpan compositorInterval) {
+        // An earlier surface's callback can hide this surface or cancel all its work.
+        if (!IsPresenting || (_requests.Count == 0 && (_tick == null || now <= _lastTick)))
             return;
 
-        long nowTimestamp = Stopwatch.GetTimestamp();
-        double nowSeconds = (nowTimestamp - _clockOrigin) * SecondsPerTick;
-        if (_lastCallbackTimeSeconds is { } last) {
-            double callbackDt = nowSeconds - last;
-            if (callbackDt is >= 0.0005 and <= 0.1) {
-                _compositorFrameSeconds = _compositorFrameSeconds > 0
-                    ? _compositorFrameSeconds + (callbackDt - _compositorFrameSeconds) * CompositorIntervalEmaAlpha
-                    : callbackDt;
+        // Follow a continuous VSync animation directly with another compositor
+        // request. If that pulse is too early for this screen, wait out the gap.
+        _followVSync = false;
+        var period = Period;
+        if (_frameRateMode == FrameRateMode.VSync && period <= compositorInterval * VSyncMatchTolerance) {
+            _deadline = TimeSpan.Zero;
+        } else {
+            var tolerance = period * MaxDeadlineToleranceRatio;
+            if (compositorInterval > TimeSpan.Zero && compositorInterval / 2 < tolerance)
+                tolerance = compositorInterval / 2;
+            if (_deadline - now > tolerance)
+                return;
+            _deadline = _deadline == TimeSpan.Zero || _deadline + period <= now ? now + period : _deadline + period;
+        }
+        _followVSync = _frameRateMode == FrameRateMode.VSync && _tick != null;
+        DeliveredFrames++;
+        if (_requests.Count != 0) {
+            (_delivering, _requests) = (_requests, _delivering);
+            for (int i = 0; i < _delivering.Count; i++) {
+                var request = _delivering[i];
+                if (request.Owner is { IsPresenting: true })
+                    request.Callback();
             }
+            _delivering.Clear();
         }
-        _lastCallbackTimeSeconds = nowSeconds;
-
-        if (ShouldDeliverAnimationFrame(nowSeconds)) {
-            var elapsed = Stopwatch.GetElapsedTime(_lastTickTimestamp, nowTimestamp);
-            _lastTickTimestamp = nowTimestamp;
-            if (elapsed > TimeSpan.Zero) {
-                DeliveredFrames++;
-                _tick?.Invoke(elapsed > MaxFrameDelta ? MaxFrameDelta : elapsed);
-            }
+        if (IsRunning && now > _lastTick) {
+            var elapsed = now - _lastTick;
+            _lastTick = now;
+            _tick!.Invoke(elapsed > MaxFrameDelta ? MaxFrameDelta : elapsed);
         }
-
-        if (generation == _generation && _callback != null)
-            _topLevel?.RequestAnimationFrame(_callback);
-    }
-
-    bool ShouldDeliverAnimationFrame(double nowSeconds) {
-        if (_frameRateMode == FrameRateMode.Unlimited)
-            return true;
-
-        double effectiveFps = _frameRateMode == FrameRateMode.VSync ? _displayRefreshRateHz : _targetFps;
-        double targetIntervalSeconds = 1.0 / effectiveFps;
-        if (_frameRateMode == FrameRateMode.VSync
-            && _compositorFrameSeconds > 0
-            && targetIntervalSeconds <= _compositorFrameSeconds * VSyncMatchTolerance) {
-            _nextTickTimeSeconds = null;
-            return true;
-        }
-
-        if (_nextTickTimeSeconds is not { } deadline) {
-            _nextTickTimeSeconds = nowSeconds + targetIntervalSeconds;
-            return true;
-        }
-
-        double toleranceSeconds = _compositorFrameSeconds > 0
-            ? Math.Min(_compositorFrameSeconds * 0.5, targetIntervalSeconds * MaxDeadlineToleranceRatio)
-            : targetIntervalSeconds * MaxDeadlineToleranceRatio;
-        if (nowSeconds + toleranceSeconds < deadline)
-            return false;
-
-        deadline += targetIntervalSeconds;
-        _nextTickTimeSeconds = deadline < nowSeconds ? nowSeconds + targetIntervalSeconds : deadline;
-        return true;
     }
 
     public void Dispose() {

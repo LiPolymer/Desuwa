@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -12,16 +11,14 @@ internal sealed class AnimatedBitmapPlayer : IDisposable {
     readonly SKCodecFrameInfo[] _frames;
     readonly SKImageInfo _info;
     readonly WriteableBitmap? _writeable;
-    readonly byte[]? _workBuffer;
-    readonly byte[]? _restoreBuffer;
+    readonly double _cycleMs;
     int _currentFrame;
     double _elapsedMs;
     bool _disposed;
 
-    public Bitmap? Bitmap { get; }
+    public Bitmap Bitmap { get; }
     public bool IsAnimated => _codec != null;
     public int FrameCount { get; }
-    public Size NaturalSize => Bitmap?.Size ?? default;
 
     AnimatedBitmapPlayer(Bitmap staticBitmap) {
         Bitmap = staticBitmap;
@@ -30,14 +27,14 @@ internal sealed class AnimatedBitmapPlayer : IDisposable {
     }
 
     AnimatedBitmapPlayer(SKData data, SKCodec codec, SKCodecFrameInfo[] frames, SKImageInfo info,
-        WriteableBitmap writeable, byte[] workBuffer, byte[]? restoreBuffer) {
+        WriteableBitmap writeable) {
         _data = data;
         _codec = codec;
         _frames = frames;
         _info = info;
         _writeable = writeable;
-        _workBuffer = workBuffer;
-        _restoreBuffer = restoreBuffer;
+        for (int i = 0; i < frames.Length; i++)
+            _cycleMs += FrameDurationMs(i);
         Bitmap = writeable;
         FrameCount = frames.Length;
     }
@@ -50,9 +47,10 @@ internal sealed class AnimatedBitmapPlayer : IDisposable {
         byte[] bytes;
         try {
             using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var memory = new MemoryStream();
-            stream.CopyTo(memory);
-            bytes = memory.ToArray();
+            if (stream.Length > Array.MaxLength)
+                return false;
+            bytes = GC.AllocateUninitializedArray<byte>((int)stream.Length);
+            stream.ReadExactly(bytes);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
             return false;
         }
@@ -71,12 +69,13 @@ internal sealed class AnimatedBitmapPlayer : IDisposable {
                         new Vector(96, 96),
                         PixelFormat.Bgra8888,
                         AlphaFormat.Premul);
-                    var workBuffer = new byte[info.BytesSize];
-                    var needsRestore = rawFrames.Any(static f => f.DisposalMethod == SKCodecAnimationDisposalMethod.RestorePrevious);
-                    var restoreBuffer = needsRestore ? new byte[info.BytesSize] : null;
-
-                    var instance = new AnimatedBitmapPlayer(data, codec, rawFrames, info, writeable, workBuffer, restoreBuffer);
-                    instance.DecodeFrame(0);
+                    var instance = new AnimatedBitmapPlayer(data, codec, rawFrames, info, writeable);
+                    try {
+                        instance.DecodeFrame(0);
+                    } catch {
+                        writeable.Dispose();
+                        throw;
+                    }
                     player = instance;
                     data = null;
                     codec = null;
@@ -100,18 +99,27 @@ internal sealed class AnimatedBitmapPlayer : IDisposable {
         }
     }
 
+    public TimeSpan Remaining(double speed) => TimeSpan.FromTicks(
+        (long)Math.Ceiling((FrameDurationMs(_currentFrame) - _elapsedMs) * TimeSpan.TicksPerMillisecond / speed));
+
     public bool Advance(TimeSpan delta, double speed) {
-        if (_disposed || _codec == null || FrameCount <= 1 || speed <= 0)
+        if (_disposed || !IsAnimated || speed <= 0)
             return false;
 
         _elapsedMs += delta.TotalMilliseconds * speed;
-        var duration = FrameDurationMs(_currentFrame);
-        if (_elapsedMs < duration)
+        if (_elapsedMs < FrameDurationMs(_currentFrame))
             return false;
 
-        // Avoid decoding a long burst of frames after a hitch; step gracefully.
-        _elapsedMs %= duration;
-        var next = (_currentFrame + 1) % FrameCount;
+        // A late wakeup can span variable-length frames. Seek once, not once per missed frame.
+        if (_elapsedMs >= _cycleMs)
+            _elapsedMs %= _cycleMs;
+        int next = _currentFrame;
+        while (_elapsedMs >= FrameDurationMs(next)) {
+            _elapsedMs -= FrameDurationMs(next);
+            next = (next + 1) % FrameCount;
+        }
+        if (next == _currentFrame)
+            return false;
         DecodeFrame(next);
         _currentFrame = next;
         return true;
@@ -122,62 +130,21 @@ internal sealed class AnimatedBitmapPlayer : IDisposable {
         return raw <= 10 ? 100 : raw;
     }
 
-    unsafe void DecodeFrame(int index) {
-        if (_codec == null || _writeable == null || _workBuffer == null)
-            return;
-
-        var frame = _frames[index];
-        var req = frame.RequiredFrame;
-        if (index == 0 || req < 0)
-            Array.Clear(_workBuffer);
-
-        if (frame.DisposalMethod == SKCodecAnimationDisposalMethod.RestorePrevious && _restoreBuffer != null)
-            Buffer.BlockCopy(_workBuffer, 0, _restoreBuffer, 0, _workBuffer.Length);
-
-        var options = req >= 0 && index > 0
-            ? new SKCodecOptions(index, req)
+    void DecodeFrame(int index) {
+        // Skia consumes the *undisposed* previous pixels and handles disposal itself.
+        // For a seek, let the codec reconstruct the required frame from its dependencies.
+        var options = index > 0 && _frames[index].RequiredFrame == _currentFrame
+            ? new SKCodecOptions(index, _currentFrame)
             : new SKCodecOptions(index);
-
-        fixed (byte* ptr = _workBuffer) {
-            _codec.GetPixels(_info, (nint)ptr, _info.RowBytes, options);
-        }
-
-        using (var locked = _writeable.Lock()) {
-            var dstRowBytes = locked.RowBytes;
-            var srcRowBytes = _info.RowBytes;
-            var copyBytes = Math.Min(srcRowBytes, dstRowBytes);
-            fixed (byte* srcBase = _workBuffer) {
-                var dstBase = (byte*)locked.Address;
-                for (int y = 0; y < _info.Height; y++)
-                    Buffer.MemoryCopy(srcBase + y * srcRowBytes, dstBase + y * dstRowBytes, dstRowBytes, copyBytes);
-            }
-        }
-
-        if (frame.DisposalMethod == SKCodecAnimationDisposalMethod.RestorePrevious && _restoreBuffer != null) {
-            Buffer.BlockCopy(_restoreBuffer, 0, _workBuffer, 0, _workBuffer.Length);
-        } else if (frame.DisposalMethod == SKCodecAnimationDisposalMethod.RestoreBackgroundColor) {
-            ClearRect(_workBuffer, _info, frame.FrameRect);
-        }
-    }
-
-    static void ClearRect(byte[] buffer, SKImageInfo info, SKRectI rect) {
-        var left = Math.Clamp(rect.Left, 0, info.Width);
-        var top = Math.Clamp(rect.Top, 0, info.Height);
-        var right = Math.Clamp(rect.Right, 0, info.Width);
-        var bottom = Math.Clamp(rect.Bottom, 0, info.Height);
-        if (right <= left || bottom <= top)
-            return;
-        var spanBytes = (right - left) * 4;
-        var startOffset = left * 4;
-        for (int y = top; y < bottom; y++)
-            Array.Clear(buffer, y * info.RowBytes + startOffset, spanBytes);
+        using var pixels = _writeable!.Lock();
+        _codec!.GetPixels(_info, pixels.Address, pixels.RowBytes, options);
     }
 
     public void Dispose() {
         if (_disposed)
             return;
         _disposed = true;
-        Bitmap?.Dispose();
+        Bitmap.Dispose();
         _codec?.Dispose();
         _data?.Dispose();
     }
