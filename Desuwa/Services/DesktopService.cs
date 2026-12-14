@@ -99,6 +99,8 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         RefreshRuntimeState(notifyActiveChanged: false);
     }
 
+    internal DesktopSampler CreateSampler() => new(Mounted, _playback, _library);
+
     public IReadOnlyList<DisplayInfo> GetDisplaysForScene(string sceneId) {
         if (string.IsNullOrWhiteSpace(sceneId))
             return [];

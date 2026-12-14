@@ -21,6 +21,7 @@ public sealed class ElementHost : Decorator, IDisposable {
     internal void NotifyRuntimesChanged() => RuntimesChanged?.Invoke();
 
     public ElementContext Context { get; }
+    public Control? View => _view;
     public static ElementContext? GetContext(Control target) => target.GetValue(ContextProperty);
 
     internal ElementHost(SceneSurface surface, Element element, ElementContext? parent) {

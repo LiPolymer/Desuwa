@@ -17,6 +17,9 @@
         <DataTemplate DataType="vm:GalleryViewModel">
             <views:GalleryPage />
         </DataTemplate>
+        <DataTemplate DataType="vm:DiagnosticsViewModel">
+            <views:DiagnosticsPage />
+        </DataTemplate>
         <DataTemplate DataType="vm:SettingsViewModel">
             <views:SettingsPage />
         </DataTemplate>
@@ -50,6 +53,11 @@
                 <ui:FANavigationViewItem x:Name="GalleryItem" Content="壁纸库" IconSource="Pictures" />
             </ui:FANavigationView.MenuItems>
             <ui:FANavigationView.FooterMenuItems>
+                <ui:FANavigationViewItem x:Name="DiagnosticsItem" Content="运行诊断">
+                    <ui:FANavigationViewItem.IconSource>
+                        <ui:FAFontIconSource FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Glyph="&#xE9D9;" />
+                    </ui:FANavigationViewItem.IconSource>
+                </ui:FANavigationViewItem>
                 <ui:FANavigationViewItem x:Name="SettingsItem" Content="设置" IconSource="Settings" />
             </ui:FANavigationView.FooterMenuItems>
         </ui:FANavigationView>

@@ -7,6 +7,8 @@ using Desuwa.Models;
 
 namespace Desuwa.Services;
 
+internal enum PauseReason { None, Fullscreen, Maximized, Screensaver, DesktopUnavailable }
+
 [SupportedOSPlatform("windows")]
 internal static class WallpaperPauseMonitor {
     const int GwlExStyle = -20;
@@ -24,14 +26,15 @@ internal static class WallpaperPauseMonitor {
     };
 
     internal static void EvaluatePausedMonitors(IReadOnlyList<MonitorInfo> monitors, WallpaperPausePolicy policy,
-        HashSet<nint> pausedMonitors) {
+        Dictionary<nint, PauseReason> pausedMonitors) {
         pausedMonitors.Clear();
         if (monitors.Count == 0 || policy == WallpaperPausePolicy.Never || !OperatingSystem.IsWindows())
             return;
 
-        if (IsScreensaverOrLocked()) {
+        var reason = GetDesktopPauseReason();
+        if (reason != PauseReason.None) {
             foreach (var monitor in monitors)
-                pausedMonitors.Add(monitor.MonitorId);
+                pausedMonitors.Add(monitor.MonitorId, reason);
             return;
         }
 
@@ -67,27 +70,28 @@ internal static class WallpaperPauseMonitor {
 
             bool zoomed = policy == WallpaperPausePolicy.Maximized && IsZoomed(hwnd);
             foreach (var monitor in monitors) {
-                if (pausedMonitors.Contains(monitor.MonitorId))
+                if (pausedMonitors.ContainsKey(monitor.MonitorId))
                     continue;
-                if (IsFullscreenMatch(rect, monitor.MonitorBounds) ||
-                    (zoomed && IsMaximizedMatch(rect, monitor.WorkAreaBounds)))
-                    pausedMonitors.Add(monitor.MonitorId);
+                if (IsFullscreenMatch(rect, monitor.MonitorBounds))
+                    pausedMonitors.Add(monitor.MonitorId, PauseReason.Fullscreen);
+                else if (zoomed && IsMaximizedMatch(rect, monitor.WorkAreaBounds))
+                    pausedMonitors.Add(monitor.MonitorId, PauseReason.Maximized);
             }
 
             return pausedMonitors.Count < monitors.Count;
         }, 0);
     }
 
-    static bool IsScreensaverOrLocked() {
+    static PauseReason GetDesktopPauseReason() {
         if (SystemParametersInfo(SpiGetScreensaverRunning, 0, out bool screensaver, 0) && screensaver)
-            return true;
+            return PauseReason.Screensaver;
 
         nint desktop = OpenInputDesktop(0, false, DesktopReadObjects);
         if (desktop == 0)
-            return true;
+            return PauseReason.DesktopUnavailable;
 
         CloseDesktop(desktop);
-        return false;
+        return PauseReason.None;
     }
 
     static bool IsFullscreenMatch(NativeRect rect, PixelRect bounds) {

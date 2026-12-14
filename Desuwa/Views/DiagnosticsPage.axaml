@@ -1,0 +1,84 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Desuwa.ViewModels"
+             x:Class="Desuwa.Views.DiagnosticsPage" x:DataType="vm:DiagnosticsViewModel">
+    <UserControl.Styles>
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="16,12" />
+        </Style>
+        <Style Selector="TextBlock.detail">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.metric">
+            <Setter Property="FontSize" Value="19" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+    </UserControl.Styles>
+    <ScrollViewer Classes="page">
+        <StackPanel MaxWidth="1080" Spacing="6">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="运行诊断" />
+                <Button Grid.Column="1" Classes="accent" Content="{Binding ActionLabel}"
+                        Command="{Binding ToggleBaselineCommand}" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Content="复制报告" IsEnabled="{Binding HasSample}"
+                        Click="CopyReport" VerticalAlignment="Center" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="detail" Text="{Binding Status}" />
+                <TextBlock Grid.Column="1" x:Name="CopyStatus" Classes="detail" />
+            </Grid>
+            <TextBlock Classes="section" Text="Desuwa 进程" />
+            <Border Classes="card">
+                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="2">
+                    <TextBlock Classes="detail" Text="CPU" />
+                    <TextBlock Grid.Column="1" Classes="detail" Text="GPU · 最忙引擎" />
+                    <TextBlock Grid.Column="2" Classes="detail" Text="GPU · 视频解码" />
+                    <TextBlock Grid.Row="1" Classes="metric" Text="{Binding Cpu}" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Classes="metric" Text="{Binding Gpu}" />
+                    <TextBlock Grid.Row="1" Grid.Column="2" Classes="metric" Text="{Binding Decode}" />
+                    <TextBlock Grid.Row="2" Margin="0,12,0,0" Classes="detail" Text="内存工作集" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,12,0,0" Classes="detail" Text="托管堆" />
+                    <TextBlock Grid.Row="2" Grid.Column="2" Margin="0,12,0,0" Classes="detail" Text="托管分配速率" />
+                    <TextBlock Grid.Row="3" Classes="metric" Text="{Binding Memory}" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Classes="metric" Text="{Binding Managed}" />
+                    <TextBlock Grid.Row="3" Grid.Column="2" Classes="metric" Text="{Binding Allocation}" />
+                </Grid>
+            </Border>
+            <Grid ColumnDefinitions="*,Auto" Margin="2,0">
+                <TextBlock Classes="detail" Text="采样期间的垃圾回收次数（第 0 / 1 / 2 代）" />
+                <TextBlock Grid.Column="1" Classes="detail" Text="{Binding Collections}" />
+            </Grid>
+            <TextBlock Classes="section" Text="壁纸运行状态" />
+            <ItemsControl ItemsSource="{Binding Screens}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DisplayDiagnostics">
+                        <Border Classes="card" Margin="0,0,0,6">
+                            <StackPanel Spacing="5">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" Text="{Binding State}" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                </Grid>
+                                <TextBlock Classes="detail" Text="{Binding Configuration}" />
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="18" IsVisible="{Binding Mounted}" Margin="0,4,0,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock VerticalAlignment="Center" Text="场景更新" />
+                                        <TextBlock Classes="metric" Text="{Binding Rate}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding Video}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="detail" Text="场景更新统计动画时钟实际分发的帧，不代表显示器刷新次数。按需更新的壁纸可以是 0 FPS。视频只统计成功取到的帧。" />
+            <TextBlock Classes="detail" Text="进程数据包含管理窗口；GPU 只显示本进程最忙的引擎，缺少计数器时显示不可用。采集基线时停止界面刷新，离开此页或最小化将中止采集。" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

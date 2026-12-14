@@ -9,6 +9,7 @@ public partial class MainViewModel : ViewModelBase {
     public HomeViewModel Home { get; }
     public GalleryViewModel Gallery { get; }
     public SettingsViewModel Settings { get; }
+    public DiagnosticsViewModel Diagnostics { get; }
 
     [ObservableProperty] public partial ViewModelBase CurrentPage { get; set; }
 
@@ -17,6 +18,7 @@ public partial class MainViewModel : ViewModelBase {
         Gallery = new GalleryViewModel(displays, library, owner, new AssetStore(AppSettings.DefaultDirectory));
         Gallery.LibraryChanged += Home.RefreshLibrary;
         Settings = new SettingsViewModel(displays, settings, exit);
+        Diagnostics = new DiagnosticsViewModel(displays);
         CurrentPage = Home;
     }
 }

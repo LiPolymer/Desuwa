@@ -26,6 +26,9 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public ElementContext Root => _root.Context;
     public IEnumerable<ElementHost> Hosts => _contexts.Values.Select(static context => context.Host);
     public bool IsPaused => _pacer.IsPaused;
+    // Observing these counters must never subscribe to FrameTick and wake an idle scene.
+    public long DeliveredFrames => _pacer.DeliveredFrames;
+    public bool IsFrameLoopRunning => _pacer.IsRunning;
     public Point? PointerPosition { get; private set; }
     public Point? NormalizedPointer { get; private set; }
     public bool NeedsPointerPreview => _observers.Count != 0 || _pointerChanged != null;

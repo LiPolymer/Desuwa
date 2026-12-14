@@ -11,14 +11,15 @@ internal sealed class DesktopPlaybackPolicy {
     readonly AppSettings _settings;
     readonly IReadOnlyDictionary<nint, MountedMonitor> _mounted;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    readonly HashSet<nint> _paused = [];
+    readonly Dictionary<nint, PauseReason> _paused = [];
     readonly List<MonitorInfo> _candidates = [];
     readonly Action _changed;
 
     internal WallpaperPausePolicy PausePolicy { get; set; }
     internal int TargetFps { get; set; }
     internal int PausedCount => _paused.Count;
-    internal bool IsPaused(nint monitorId) => _paused.Contains(monitorId);
+    internal bool IsPaused(nint monitorId) => _paused.ContainsKey(monitorId);
+    internal PauseReason Reason(nint monitorId) => _paused.GetValueOrDefault(monitorId);
 
     internal DesktopPlaybackPolicy(AppSettings settings, IReadOnlyDictionary<nint, MountedMonitor> mounted, Action changed) {
         _settings = settings;

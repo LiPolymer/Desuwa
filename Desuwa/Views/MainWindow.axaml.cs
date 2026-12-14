@@ -64,6 +64,7 @@ public partial class MainWindow : FAAppWindow {
         if (DataContext is MainViewModel model) {
             model.CurrentPage = e.SelectedItem == SettingsItem ? model.Settings
                 : e.SelectedItem == GalleryItem ? model.Gallery
+                : e.SelectedItem == DiagnosticsItem ? model.Diagnostics
                 : model.Home;
         }
     }

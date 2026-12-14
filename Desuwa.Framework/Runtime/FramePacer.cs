@@ -35,6 +35,9 @@ internal sealed class FramePacer(bool paused) : IDisposable {
     double _displayRefreshRateHz = DefaultDisplayRefreshRateHz;
     bool _isPaused = paused;
 
+    internal long DeliveredFrames { get; private set; }
+    internal bool IsRunning => _callback != null;
+
     internal bool IsPaused {
         get => _isPaused;
         set {
@@ -171,8 +174,10 @@ internal sealed class FramePacer(bool paused) : IDisposable {
         if (ShouldDeliverAnimationFrame(nowSeconds)) {
             var elapsed = Stopwatch.GetElapsedTime(_lastTickTimestamp, nowTimestamp);
             _lastTickTimestamp = nowTimestamp;
-            if (elapsed > TimeSpan.Zero)
+            if (elapsed > TimeSpan.Zero) {
+                DeliveredFrames++;
                 _tick?.Invoke(elapsed > MaxFrameDelta ? MaxFrameDelta : elapsed);
+            }
         }
 
         if (generation == _generation && _callback != null)

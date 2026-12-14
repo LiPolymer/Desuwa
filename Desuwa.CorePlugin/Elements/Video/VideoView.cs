@@ -23,6 +23,10 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
     bool _unsupported;
     bool _ticking;
 
+    public long TransferredFrames { get; private set; }
+    public bool IsReady => OperatingSystem.IsWindows() && _player is { IsReady: true, HasError: false };
+    public bool HasError => _unsupported || OperatingSystem.IsWindows() && _player is { HasError: true };
+
     public void Mount(VideoElement element, ElementContext context) {
         _element = element;
         _context = context;
@@ -138,6 +142,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
     }
 
     void OnPlayerFrameReady() {
+        TransferredFrames++;
         InvalidateMeasure();
         InvalidateVisual();
         _context?.InvalidatePresentation();
@@ -177,6 +182,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
 
     void OnFrameTick(TimeSpan delta) {
         if (OperatingSystem.IsWindows() && _player != null && _player.TryTransferFrame()) {
+            TransferredFrames++;
             InvalidateVisual();
             _context?.InvalidatePresentation();
         }
