@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Editing;
@@ -10,31 +11,113 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Arrangements.Free;
 
 internal sealed class ResizeHandles : Canvas, IDisposable {
-    const double GripSize = 12;
+    const double HitSize = 20;
+    const double CornerGripSize = 9;
+    const double SideGripLong = 14;
+    const double SideGripShort = 6;
+    const double MinGripSpread = 13;
+
     static readonly (int X, int Y, StandardCursorType Cursor)[] Grips = [
         (-1, -1, StandardCursorType.TopLeftCorner), (0, -1, StandardCursorType.SizeNorthSouth),
         (1, -1, StandardCursorType.TopRightCorner), (1, 0, StandardCursorType.SizeWestEast),
         (1, 1, StandardCursorType.BottomRightCorner), (0, 1, StandardCursorType.SizeNorthSouth),
         (-1, 1, StandardCursorType.BottomLeftCorner), (-1, 0, StandardCursorType.SizeWestEast)
     ];
+
+    static readonly BoxShadows GripShadow = new(new BoxShadow {
+        OffsetX = 0, OffsetY = 1, Blur = 3, Color = Color.FromArgb(96, 0, 0, 0)
+    });
+
     readonly GizmoContext _context;
     readonly FreePlacement _placement;
+    readonly IBrush _accent;
+    readonly Border[] _handles = new Border[Grips.Length];
+    readonly Border[] _grips = new Border[Grips.Length];
+    readonly Cursor[] _cursors = new Cursor[Grips.Length];
+    readonly TextBlock _readoutText = new() {
+        FontSize = 12,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    readonly Border _readout = new() {
+        IsVisible = false,
+        IsHitTestVisible = false,
+        Height = 28,
+        MinWidth = 96,
+        Padding = new Thickness(8, 0),
+        CornerRadius = new CornerRadius(5),
+        BorderThickness = new Thickness(1)
+    };
+
+    internal DragFeedbackLayer Feedback { get; }
 
     internal ResizeHandles(FreeArrangement layout, GizmoContext context) {
         _context = context;
         _placement = layout.GetPlacement(context.Host.Context.Element);
-        var accent = context.Host.TryFindResource("AccentFillColorDefaultBrush", out var resource)
-            ? resource as IBrush : null;
-        foreach (var grip in Grips) {
-            Children.Add(new Border {
-                Width = GripSize, Height = GripSize, CornerRadius = new CornerRadius(2),
-                Background = Brushes.White, BorderBrush = accent ?? Brushes.DodgerBlue,
-                BorderThickness = new Thickness(2), Cursor = new Cursor(grip.Cursor)
-            });
+        _accent = Brush("AccentFillColorDefaultBrush", Brushes.DodgerBlue);
+
+        Feedback = new DragFeedbackLayer(context, _accent);
+        Children.Add(Feedback);
+
+        for (int i = 0; i < Grips.Length; i++) {
+            var grip = Grips[i];
+            bool isCorner = grip.X != 0 && grip.Y != 0;
+            bool isHorizontalSide = grip.Y == 0;
+            var inner = new Border {
+                Width = isCorner ? CornerGripSize : (isHorizontalSide ? SideGripShort : SideGripLong),
+                Height = isCorner ? CornerGripSize : (isHorizontalSide ? SideGripLong : SideGripShort),
+                CornerRadius = new CornerRadius(isCorner ? 2.5 : 3),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = Brushes.White,
+                BorderBrush = _accent,
+                BorderThickness = new Thickness(1.5),
+                BoxShadow = GripShadow
+            };
+            var cursor = new Cursor(grip.Cursor);
+            var handle = new Border {
+                Width = HitSize,
+                Height = HitSize,
+                Background = Brushes.Transparent,
+                Cursor = cursor,
+                Child = inner
+            };
+            handle.PointerEntered += OnHandlePointerEntered;
+            handle.PointerExited += OnHandlePointerExited;
+            _handles[i] = handle;
+            _grips[i] = inner;
+            _cursors[i] = cursor;
+            Children.Add(handle);
         }
+
+        _readout.Background = Brush("SolidBackgroundFillColorBaseBrush", Brushes.White);
+        _readout.BorderBrush = _accent;
+        _readoutText.Foreground = Brush("TextFillColorPrimaryBrush", Brushes.Black);
+        _readout.Child = _readoutText;
+        Children.Add(_readout);
+
         _placement.PropertyChanged += OnPlacementChanged;
         context.GeometryChanged += PositionHandles;
         PositionHandles();
+    }
+
+    IBrush Brush(string key, IBrush fallback) =>
+        _context.Host.TryFindResource(key, out var resource) && resource is IBrush brush ? brush : fallback;
+
+    void OnHandlePointerEntered(object? sender, PointerEventArgs e) {
+        if (sender is Border { Child: Border inner }) {
+            inner.Background = _accent;
+            inner.BorderBrush = Brushes.White;
+            inner.RenderTransform = new ScaleTransform(1.15, 1.15);
+        }
+    }
+
+    void OnHandlePointerExited(object? sender, PointerEventArgs e) {
+        if (sender is Border { Child: Border inner }) {
+            inner.Background = Brushes.White;
+            inner.BorderBrush = _accent;
+            inner.RenderTransform = null;
+        }
     }
 
     void OnPlacementChanged(object? sender, PropertyChangedEventArgs e) {
@@ -43,13 +126,17 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
     }
 
     void PositionHandles() {
+        var overlaySize = _context.OverlaySize;
+        Width = overlaySize.Width;
+        Height = overlaySize.Height;
+
         var host = _context.Host;
         if (_placement.IsFill) {
-            foreach (var child in Children)
-                child.IsVisible = false;
+            foreach (var handle in _handles)
+                handle.IsVisible = false;
             return;
         }
-        var visible = new Rect(_context.OverlaySize);
+        var visible = new Rect(overlaySize);
         for (var parent = host.GetVisualParent(); parent != null; parent = parent.GetVisualParent()) {
             if (parent.ClipToBounds && parent.TransformToVisual(host) is { } transform)
                 visible = visible.Intersect(new Rect(parent.Bounds.Size).TransformToAABB(transform * _context.LocalToOverlay));
@@ -61,42 +148,65 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         var y = Reach(new Vector(matrix.M21, matrix.M22), size.Height);
         for (int i = 0; i < Grips.Length; i++) {
             var grip = Grips[i];
-            var handle = Children[i];
+            var handle = _handles[i];
             var edge = _context.ToOverlay(new Point((grip.X + 1) * size.Width / 2, (grip.Y + 1) * size.Height / 2));
             handle.IsVisible = host.IsEffectivelyVisible && visible.Contains(edge);
             var position = center + x * grip.X + y * grip.Y;
-            SetLeft(handle, position.X - GripSize / 2);
-            SetTop(handle, position.Y - GripSize / 2);
+            SetLeft(handle, position.X - HitSize / 2);
+            SetTop(handle, position.Y - HitSize / 2);
         }
     }
 
     // Keep opposing grips distinct and the center draggable even on a 1-DIP slot.
     static Vector Reach(Vector axis, double length) {
         var scale = axis.Length;
-        return scale == 0 ? default : axis * Math.Max(length / 2, (GripSize + 1) / scale);
+        return scale == 0 ? default : axis * Math.Max(length / 2, MinGripSpread / scale);
     }
 
     internal IGizmoGesture? BeginResize(FreeArrangement layout, Point pointer) {
         if (_placement.IsFill || _context.Host.Parent is not FreeCanvas canvas)
             return null;
         for (int i = Grips.Length - 1; i >= 0; i--) {
-            var handle = Children[i];
+            var handle = _handles[i];
             if (handle.IsVisible && handle.Bounds.Contains(pointer)) {
                 var grip = Grips[i];
-                return new Resize(layout, _context, canvas, pointer, grip.X, grip.Y);
+                return new Resize(this, layout, _context, canvas, pointer, grip.X, grip.Y);
             }
         }
         return null;
     }
 
+    void ShowReadout(Rect rect, bool keepAspect, Point pointer) {
+        _readoutText.Text = keepAspect
+            ? $"{rect.Width:0} × {rect.Height:0} · 等比"
+            : $"{rect.Width:0} × {rect.Height:0}";
+        _readout.Measure(Size.Infinity);
+        var pillSize = _readout.DesiredSize;
+        var overlaySize = _context.OverlaySize;
+        var left = Math.Clamp(pointer.X - pillSize.Width / 2, 4, Math.Max(4, overlaySize.Width - pillSize.Width - 4));
+        var preferredTop = pointer.Y > pillSize.Height + 16 ? pointer.Y - pillSize.Height - 16 : pointer.Y + 16;
+        var top = Math.Clamp(preferredTop, 4, Math.Max(4, overlaySize.Height - pillSize.Height - 4));
+        SetLeft(_readout, left);
+        SetTop(_readout, top);
+        _readout.IsVisible = true;
+    }
+
+    void HideReadout() => _readout.IsVisible = false;
+
     public void Dispose() {
         _placement.PropertyChanged -= OnPlacementChanged;
         _context.GeometryChanged -= PositionHandles;
-        foreach (var handle in Children)
-            handle.Cursor?.Dispose();
+        for (int i = 0; i < _handles.Length; i++) {
+            _handles[i].PointerEntered -= OnHandlePointerEntered;
+            _handles[i].PointerExited -= OnHandlePointerExited;
+            _handles[i].Cursor = null;
+            _cursors[i].Dispose();
+        }
     }
 
     sealed class Resize : IGizmoGesture {
+        readonly ResizeHandles _owner;
+        readonly GizmoContext _context;
         readonly ElementHost _host;
         readonly FreeCanvas _canvas;
         readonly FreePlacement _placement;
@@ -106,7 +216,9 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         readonly Point _origin;
         readonly int _horizontal, _vertical;
 
-        public Resize(FreeArrangement layout, GizmoContext context, FreeCanvas canvas, Point origin, int horizontal, int vertical) {
+        public Resize(ResizeHandles owner, FreeArrangement layout, GizmoContext context, FreeCanvas canvas, Point origin, int horizontal, int vertical) {
+            _owner = owner;
+            _context = context;
             _host = context.Host;
             _canvas = canvas;
             _placement = layout.GetPlacement(_host.Context.Element);
@@ -119,14 +231,51 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
             _canvas.FrozenExtent = canvas.DesiredSize;
         }
 
-        Rect Preview(GizmoPointer pointer) =>
-            _limits.Resize(_bounds, _horizontal, _vertical, pointer.Position - _origin);
+        bool IsAspectLocked(GizmoPointer pointer) =>
+            _horizontal != 0 && _vertical != 0 &&
+            pointer.Modifiers.HasFlag(KeyModifiers.Shift) &&
+            _bounds.Width > 0 && _bounds.Height > 0;
 
-        public void Update(GizmoPointer pointer) => _canvas.SetPreview(_host, Preview(pointer));
+        Rect Preview(GizmoPointer pointer, out bool keepAspect) {
+            var offset = pointer.Position - _origin;
+            var candidate = _limits.Resize(_bounds, _horizontal, _vertical, offset);
+            keepAspect = IsAspectLocked(pointer);
+            if (!keepAspect)
+                return candidate;
+
+            double scaleX = candidate.Width / _bounds.Width;
+            double scaleY = candidate.Height / _bounds.Height;
+            double targetScale = Math.Abs(scaleX - 1) >= Math.Abs(scaleY - 1) ? scaleX : scaleY;
+
+            var parentDelta = new Vector(
+                _horizontal * (_bounds.Width * targetScale - _bounds.Width),
+                _vertical * (_bounds.Height * targetScale - _bounds.Height));
+            var matrix = _context.ParentToOverlay;
+            var overlayDelta = new Vector(
+                parentDelta.X * matrix.M11 + parentDelta.Y * matrix.M21,
+                parentDelta.X * matrix.M12 + parentDelta.Y * matrix.M22);
+
+            var clamped = _limits.Resize(_bounds, _horizontal, _vertical, overlayDelta);
+            double sW = clamped.Width / _bounds.Width;
+            double sH = clamped.Height / _bounds.Height;
+            double finalScale = targetScale >= 1 ? Math.Min(sW, sH) : Math.Max(sW, sH);
+
+            double finalWidth = Math.Clamp(_bounds.Width * finalScale, FreePlacement.MinDimension, FreePlacement.MaxDimension);
+            double finalHeight = Math.Clamp(_bounds.Height * finalScale, FreePlacement.MinDimension, FreePlacement.MaxDimension);
+            double finalX = _horizontal < 0 ? _bounds.Right - finalWidth : _bounds.X;
+            double finalY = _vertical < 0 ? _bounds.Bottom - finalHeight : _bounds.Y;
+            return new Rect(finalX, finalY, finalWidth, finalHeight);
+        }
+
+        public void Update(GizmoPointer pointer) {
+            var rect = Preview(pointer, out bool keepAspect);
+            _canvas.SetPreview(_host, rect);
+            _owner.ShowReadout(rect, keepAspect, pointer.Position);
+        }
 
         public void Complete(GizmoPointer pointer) {
             if (_host.Parent == _canvas && _placement.Slot == _start) {
-                var rect = Preview(pointer);
+                var rect = Preview(pointer, out _);
                 var containerSize = _canvas.Bounds.Size;
                 _placement.ApplyRect(rect, containerSize,
                     updateHorizontal: _horizontal != 0,
@@ -138,6 +287,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         }
 
         public void Cancel() {
+            _owner.HideReadout();
             _canvas.FrozenExtent = null;
             _canvas.ClearPreview(_host);
         }

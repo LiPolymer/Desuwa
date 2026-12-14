@@ -9,6 +9,7 @@ namespace Desuwa.Editor;
 internal sealed class SelectionOutline : Control {
     readonly EditorLayer _layer;
     readonly Pen _hover;
+    readonly Pen _hoverContrast = new(new SolidColorBrush(Colors.White, 0.75), 2);
     readonly Pen _selection;
     readonly Pen _contrast = new(Brushes.White, 3);
     bool _showBoundary;
@@ -39,15 +40,22 @@ internal sealed class SelectionOutline : Control {
             context.DrawRectangle(null, _contrast, edge);
             context.DrawRectangle(null, _selection, edge);
         }
-        if (_layer.HoveredHost is { } hovered)
-            Draw(context, hovered, _hover);
-        foreach (var selected in _layer.SelectedHosts) {
-            Draw(context, selected, _contrast);
-            Draw(context, selected, _selection);
-        }
+        var selected = _layer.SelectedHosts;
+        if (_layer.HoveredHost is { } hovered && !Contains(selected, hovered))
+            Draw(context, hovered, _hoverContrast, _hover);
+        for (int i = 0; i < selected.Count; i++)
+            Draw(context, selected[i], _contrast, _selection);
     }
 
-    void Draw(DrawingContext context, ElementHost host, Pen pen) {
+    static bool Contains(System.Collections.Generic.IReadOnlyList<ElementHost> hosts, ElementHost target) {
+        for (int i = 0; i < hosts.Count; i++) {
+            if (hosts[i] == target)
+                return true;
+        }
+        return false;
+    }
+
+    void Draw(DrawingContext context, ElementHost host, Pen contrast, Pen stroke) {
         if (!host.IsEffectivelyVisible || host.Bounds.Size == default)
             return;
         var clip = new Rect(Bounds.Size);
@@ -62,6 +70,11 @@ internal sealed class SelectionOutline : Control {
         var tr = bounds.TopRight.Transform(matrix);
         var bl = bounds.BottomLeft.Transform(matrix);
         var br = bounds.BottomRight.Transform(matrix);
+        DrawRect(context, contrast, tl, tr, br, bl);
+        DrawRect(context, stroke, tl, tr, br, bl);
+    }
+
+    static void DrawRect(DrawingContext context, Pen pen, Point tl, Point tr, Point br, Point bl) {
         context.DrawLine(pen, tl, tr);
         context.DrawLine(pen, tr, br);
         context.DrawLine(pen, br, bl);

@@ -15,6 +15,11 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
     const double RotateHitSize = 24;
     const double OriginHitSize = 22;
     const double RotateStemLength = 28;
+    static readonly BoxShadows RestShadow = new(new BoxShadow { Blur = 4, OffsetY = 1, Color = Color.FromArgb(48, 0, 0, 0) });
+    static readonly BoxShadows HoverShadow = new(new BoxShadow { Blur = 8, Spread = 1, OffsetY = 1, Color = Color.FromArgb(72, 0, 0, 0) });
+    static readonly BoxShadows ReadoutShadow = new(new BoxShadow { Blur = 10, OffsetY = 2, Color = Color.FromArgb(40, 0, 0, 0) });
+    static readonly ScaleTransform HoverScale = new(1.18, 1.18);
+    static readonly IBrush OriginHoverFill = new SolidColorBrush(Color.FromArgb(200, 255, 255, 255));
 
     readonly record struct Snapshot(
         double Rotation, double ScaleX, double ScaleY, bool FlipX, bool FlipY,
@@ -36,9 +41,18 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
     };
     readonly Border _readout = new() {
         IsVisible = false, IsHitTestVisible = false, MinWidth = 96, Height = 28,
-        Padding = new Thickness(10, 0), CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1)
+        Padding = new Thickness(10, 0), CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1),
+        BoxShadow = ReadoutShadow
     };
+    readonly Point[] _snapGridPoints = new Point[9];
+    Cursor? _nwseCursor;
+    Cursor? _neswCursor;
+    Cursor? _rotateCursor;
+    Cursor? _originCursor;
     bool _dragging;
+    bool _rotating;
+    bool _originDragging;
+    int _snappedGridIndex = -1;
 
     public void Mount(TransformModifier target, GizmoContext context) {
         if (context.Host.GetRuntime(target) is not TransformRuntime runtime)
@@ -51,42 +65,61 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         _frame = new FrameOverlay(_accent) { IsHitTestVisible = false };
         Children.Add(_frame);
 
-        var nwse = new Cursor(StandardCursorType.TopLeftCorner);
-        var nesw = new Cursor(StandardCursorType.TopRightCorner);
+        _nwseCursor = new Cursor(StandardCursorType.TopLeftCorner);
+        _neswCursor = new Cursor(StandardCursorType.TopRightCorner);
         string[] cornerNames = ["左上角缩放", "右上角缩放", "右下角缩放", "左下角缩放"];
         for (int i = 0; i < 4; i++) {
             var corner = _corners[i] = new Border {
                 Width = CornerHitSize, Height = CornerHitSize, Background = MediaBrushes.Transparent,
-                Cursor = i is 0 or 2 ? nwse : nesw,
+                Cursor = i is 0 or 2 ? _nwseCursor : _neswCursor,
                 Child = new Border {
                     Width = 10, Height = 10, CornerRadius = new CornerRadius(2),
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                    Background = MediaBrushes.White, BorderBrush = _accent, BorderThickness = new Thickness(2)
+                    Background = MediaBrushes.White, BorderBrush = _accent, BorderThickness = new Thickness(2),
+                    BoxShadow = RestShadow, RenderTransformOrigin = RelativePoint.Center
                 }
             };
+            corner.PointerEntered += OnHandlePointerEntered;
+            corner.PointerExited += OnHandlePointerExited;
             AutomationProperties.SetName(corner, cornerNames[i]);
             ToolTip.SetTip(corner, "拖动等比缩放（按住 Shift 自由缩放）");
             Children.Add(corner);
         }
 
+        _rotateCursor = new Cursor(StandardCursorType.Hand);
         _rotateHandle = new Border {
             Width = RotateHitSize, Height = RotateHitSize, Background = MediaBrushes.Transparent,
-            Cursor = new Cursor(StandardCursorType.Hand),
+            Cursor = _rotateCursor,
             Child = new Border {
                 Width = 12, Height = 12, CornerRadius = new CornerRadius(6),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                Background = _accent, BorderBrush = MediaBrushes.White, BorderThickness = new Thickness(2)
+                Background = _accent, BorderBrush = MediaBrushes.White, BorderThickness = new Thickness(2),
+                BoxShadow = RestShadow, RenderTransformOrigin = RelativePoint.Center
             }
         };
+        _rotateHandle.PointerEntered += OnHandlePointerEntered;
+        _rotateHandle.PointerExited += OnHandlePointerExited;
         AutomationProperties.SetName(_rotateHandle, "旋转手柄");
         ToolTip.SetTip(_rotateHandle, "拖动旋转（按住 Shift 按 15° 吸附）");
         Children.Add(_rotateHandle);
 
+        _originCursor = new Cursor(StandardCursorType.SizeAll);
         _originHandle = new Border {
             Width = OriginHitSize, Height = OriginHitSize, Background = MediaBrushes.Transparent,
-            Cursor = new Cursor(StandardCursorType.SizeAll),
-            Child = new OriginGlyph(_accent) { Width = 16, Height = 16, IsHitTestVisible = false }
+            Cursor = _originCursor,
+            Child = new Border {
+                Width = 18, Height = 18, CornerRadius = new CornerRadius(9),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Background = MediaBrushes.Transparent, BoxShadow = RestShadow,
+                RenderTransformOrigin = RelativePoint.Center,
+                Child = new OriginGlyph(_accent) {
+                    Width = 16, Height = 16, IsHitTestVisible = false,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                }
+            }
         };
+        _originHandle.PointerEntered += OnOriginPointerEntered;
+        _originHandle.PointerExited += OnOriginPointerExited;
         AutomationProperties.SetName(_originHandle, "变换中心");
         ToolTip.SetTip(_originHandle, "拖动调整变换中心（按住 Shift 吸附九宫格）");
         Children.Add(_originHandle);
@@ -99,6 +132,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         context.Visual = this;
         context.BeginGesture = BeginGesture;
+        context.KeyPressed = OnKeyPressed;
         context.GeometryChanged += Refresh;
         target.PropertyChanged += OnTargetChanged;
         Refresh();
@@ -109,8 +143,84 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             return;
         _target.PropertyChanged -= OnTargetChanged;
         _context.GeometryChanged -= Refresh;
+        _context.KeyPressed = null;
         _context.BeginGesture = null;
         _context.Visual = null;
+        for (int i = 0; i < 4; i++) {
+            if (_corners[i] is { } corner) {
+                corner.PointerEntered -= OnHandlePointerEntered;
+                corner.PointerExited -= OnHandlePointerExited;
+                corner.Cursor = null;
+            }
+        }
+        if (_rotateHandle != null) {
+            _rotateHandle.PointerEntered -= OnHandlePointerEntered;
+            _rotateHandle.PointerExited -= OnHandlePointerExited;
+            _rotateHandle.Cursor = null;
+        }
+        if (_originHandle != null) {
+            _originHandle.PointerEntered -= OnOriginPointerEntered;
+            _originHandle.PointerExited -= OnOriginPointerExited;
+            _originHandle.Cursor = null;
+        }
+        _nwseCursor?.Dispose();
+        _nwseCursor = null;
+        _neswCursor?.Dispose();
+        _neswCursor = null;
+        _rotateCursor?.Dispose();
+        _rotateCursor = null;
+        _originCursor?.Dispose();
+        _originCursor = null;
+    }
+
+    static void OnHandlePointerEntered(object? sender, PointerEventArgs e) {
+        if (sender is Border { Child: Border visual }) {
+            visual.BoxShadow = HoverShadow;
+            visual.RenderTransform = HoverScale;
+        }
+    }
+
+    static void OnHandlePointerExited(object? sender, PointerEventArgs e) {
+        if (sender is Border { Child: Border visual }) {
+            visual.BoxShadow = RestShadow;
+            visual.RenderTransform = null;
+        }
+    }
+
+    static void OnOriginPointerEntered(object? sender, PointerEventArgs e) {
+        if (sender is Border { Child: Border visual }) {
+            visual.BoxShadow = HoverShadow;
+            visual.Background = OriginHoverFill;
+            visual.RenderTransform = HoverScale;
+        }
+    }
+
+    static void OnOriginPointerExited(object? sender, PointerEventArgs e) {
+        if (sender is Border { Child: Border visual }) {
+            visual.BoxShadow = RestShadow;
+            visual.Background = MediaBrushes.Transparent;
+            visual.RenderTransform = null;
+        }
+    }
+
+    bool OnKeyPressed(Key key, KeyModifiers modifiers) {
+        if (_dragging || (modifiers & ~KeyModifiers.Shift) != 0)
+            return false;
+        var step = modifiers == KeyModifiers.Shift ? 10 : 1;
+        var (dx, dy) = key switch {
+            Key.Left => (-step, 0),
+            Key.Right => (step, 0),
+            Key.Up => (0, -step),
+            Key.Down => (0, step),
+            _ => (0, 0)
+        };
+        if (dx == 0 && dy == 0)
+            return false;
+        if (dx != 0)
+            _target.OffsetX = Math.Clamp(Math.Round(_target.OffsetX + dx, 2), -TransformModifier.MaxOffset, TransformModifier.MaxOffset);
+        if (dy != 0)
+            _target.OffsetY = Math.Clamp(Math.Round(_target.OffsetY + dy, 2), -TransformModifier.MaxOffset, TransformModifier.MaxOffset);
+        return true;
     }
 
     IBrush Brush(string key, IBrush fallback) =>
@@ -155,7 +265,16 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         var unitOut = len > 1e-3 ? new Vector(outward.X / len, outward.Y / len) : new Vector(0, -1);
         var rotatePos = topMid + unitOut * RotateStemLength;
 
-        _frame.Update(tl, tr, br, bl, topMid, rotatePos);
+        if (_originDragging) {
+            int k = 0;
+            for (int iy = 0; iy < 3; iy++) {
+                for (int ix = 0; ix < 3; ix++)
+                    _snapGridPoints[k++] = new Point(ix * 0.5 * size.Width, iy * 0.5 * size.Height).Transform(localToOverlay);
+            }
+        }
+
+        _frame.Update(tl, tr, br, bl, topMid, rotatePos, origin, _rotating,
+            _originDragging ? _snapGridPoints : null, _snappedGridIndex);
 
         Place(_corners[0], tl, CornerHitSize);
         Place(_corners[1], tr, CornerHitSize);
@@ -230,6 +349,9 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
     void EndGesture() {
         _dragging = false;
+        _rotating = false;
+        _originDragging = false;
+        _snappedGridIndex = -1;
         _readout.IsVisible = false;
         _runtime.Update(_target);
         Refresh();
@@ -254,6 +376,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             var startBase = startOverlay.Transform(overlayToBase);
             _startAngleRad = Math.Atan2(startBase.Y - _pivotBase.Y, startBase.X - _pivotBase.X);
             _gizmo._dragging = true;
+            _gizmo._rotating = true;
         }
 
         double ComputeRotation(GizmoPointer pointer) {
@@ -374,29 +497,37 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             _baseToOverlay = baseToOverlay;
             _overlayToLocal = overlayToLocal;
             _gizmo._dragging = true;
+            _gizmo._originDragging = true;
+            _gizmo._snappedGridIndex = -1;
         }
 
-        (double OriginX, double OriginY) ComputeOrigin(GizmoPointer pointer) {
+        (double OriginX, double OriginY, int SnapIndex) ComputeOrigin(GizmoPointer pointer) {
             var local = pointer.Position.Transform(_overlayToLocal);
             var ox = Math.Clamp(local.X / _size.Width, 0, 1);
             var oy = Math.Clamp(local.Y / _size.Height, 0, 1);
+            int snapIndex = -1;
             if (pointer.Modifiers.HasFlag(KeyModifiers.Shift)) {
-                ox = SnapGrid(ox);
-                oy = SnapGrid(oy);
+                var ix = SnapIndex(ox);
+                var iy = SnapIndex(oy);
+                ox = ix * 0.5;
+                oy = iy * 0.5;
+                snapIndex = iy * 3 + ix;
             }
-            return (Math.Round(ox, 2), Math.Round(oy, 2));
+            return (Math.Round(ox, 2), Math.Round(oy, 2), snapIndex);
         }
 
-        static double SnapGrid(double value) => value < 0.25 ? 0 : value > 0.75 ? 1 : 0.5;
+        static int SnapIndex(double value) => value < 0.25 ? 0 : value > 0.75 ? 2 : 1;
 
         public void Update(GizmoPointer pointer) {
-            var (ox, oy) = ComputeOrigin(pointer);
+            var (ox, oy, snapIndex) = ComputeOrigin(pointer);
+            _gizmo._snappedGridIndex = snapIndex;
             var preview = _start with { OriginX = ox, OriginY = oy };
-            _gizmo.ApplyPreview(_size, _baseToOverlay, preview, $"中心 {ox * 100:0}% · {oy * 100:0}%", pointer.Position);
+            var label = snapIndex >= 0 ? $"中心 {ox * 100:0}% · {oy * 100:0}% · 吸附" : $"中心 {ox * 100:0}% · {oy * 100:0}%";
+            _gizmo.ApplyPreview(_size, _baseToOverlay, preview, label, pointer.Position);
         }
 
         public void Complete(GizmoPointer pointer) {
-            var (ox, oy) = ComputeOrigin(pointer);
+            var (ox, oy, _) = ComputeOrigin(pointer);
             if (Snapshot.From(_gizmo._target) == _start) {
                 _gizmo._target.OriginX = ox;
                 _gizmo._target.OriginY = oy;
@@ -411,20 +542,33 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         readonly Pen _contrast = new(MediaBrushes.White, 3);
         readonly Pen _line;
         readonly Pen _dash;
-        Point _tl, _tr, _br, _bl, _topMid, _rotatePos;
+        readonly Pen _guide;
+        readonly Pen _snapRing = new(MediaBrushes.White, 1.5);
+        readonly IBrush _accent;
+        Point _tl, _tr, _br, _bl, _topMid, _rotatePos, _origin;
+        bool _showRotateGuide;
+        Point[]? _snapGrid;
+        int _snappedIndex = -1;
 
         internal FrameOverlay(IBrush accent) {
+            _accent = accent;
             _line = new Pen(accent, 1.5);
             _dash = new Pen(accent, 1.5, DashStyle.Dash);
+            _guide = new Pen(accent, 1.25, DashStyle.Dot);
         }
 
-        internal void Update(Point tl, Point tr, Point br, Point bl, Point topMid, Point rotatePos) {
+        internal void Update(Point tl, Point tr, Point br, Point bl, Point topMid, Point rotatePos,
+            Point origin, bool showRotateGuide, Point[]? snapGrid, int snappedIndex) {
             _tl = tl;
             _tr = tr;
             _br = br;
             _bl = bl;
             _topMid = topMid;
             _rotatePos = rotatePos;
+            _origin = origin;
+            _showRotateGuide = showRotateGuide;
+            _snapGrid = snapGrid;
+            _snappedIndex = snappedIndex;
             InvalidateVisual();
         }
 
@@ -433,7 +577,20 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             DrawSegment(context, _tr, _br, _dash);
             DrawSegment(context, _br, _bl, _dash);
             DrawSegment(context, _bl, _tl, _dash);
+            if (_showRotateGuide)
+                DrawSegment(context, _origin, _rotatePos, _guide);
             DrawSegment(context, _topMid, _rotatePos, _line);
+            if (_snapGrid is { Length: 9 } grid) {
+                for (int i = 0; i < grid.Length; i++) {
+                    bool snapped = i == _snappedIndex;
+                    if (snapped) {
+                        context.DrawEllipse(_accent, _snapRing, grid[i], 4.5, 4.5);
+                    } else {
+                        using (context.PushOpacity(0.55))
+                            context.DrawEllipse(_accent, _snapRing, grid[i], 2.5, 2.5);
+                    }
+                }
+            }
         }
 
         void DrawSegment(DrawingContext context, Point a, Point b, Pen pen) {

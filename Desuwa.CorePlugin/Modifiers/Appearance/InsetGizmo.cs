@@ -44,6 +44,7 @@ internal abstract class InsetGizmo<T, TRuntime> : Canvas, IGizmo<T>
         Context.GeometryChanged -= Refresh;
         Context.BeginGesture = null;
         Context.Visual = null;
+        DisposeHandles();
     }
 
     protected IBrush Brush(string key, IBrush fallback) =>
@@ -51,6 +52,7 @@ internal abstract class InsetGizmo<T, TRuntime> : Canvas, IGizmo<T>
 
     protected abstract void CreateHandles();
     protected abstract void UpdateHandles();
+    protected virtual void DisposeHandles() { }
     protected abstract IGizmoGesture? BeginGesture(GizmoPointer pointer);
 
     void OnChanged(object? sender, PropertyChangedEventArgs args) => UpdateHandles();
@@ -78,8 +80,9 @@ internal abstract class InsetGizmo<T, TRuntime> : Canvas, IGizmo<T>
 
     sealed class Outline : Control {
         readonly Pen _outer;
+        readonly Pen _outerContrast = new(new SolidColorBrush(Colors.White, 0.55), 2, DashStyle.Dash);
         readonly Pen _inner;
-        readonly Pen _contrast = new(MediaBrushes.White, 3);
+        readonly Pen _contrast = new(new SolidColorBrush(Colors.White, 0.75), 2.5);
         internal MatrixTransform Transform { get; } = new();
         internal Rect Inner { get; set; }
 
@@ -92,12 +95,13 @@ internal abstract class InsetGizmo<T, TRuntime> : Canvas, IGizmo<T>
         public override void Render(DrawingContext context) {
             var outer = new Rect(Bounds.Size);
             var inner = outer.Intersect(Inner);
-            using (context.PushOpacity(0.2)) {
+            using (context.PushOpacity(0.14)) {
                 context.FillRectangle(_inner.Brush!, new Rect(0, 0, outer.Width, inner.Top));
                 context.FillRectangle(_inner.Brush!, new Rect(0, inner.Bottom, outer.Width, outer.Height - inner.Bottom));
                 context.FillRectangle(_inner.Brush!, new Rect(0, inner.Top, inner.Left, inner.Height));
                 context.FillRectangle(_inner.Brush!, new Rect(inner.Right, inner.Top, outer.Width - inner.Right, inner.Height));
             }
+            context.DrawRectangle(null, _outerContrast, outer);
             context.DrawRectangle(null, _outer, outer);
             context.DrawRectangle(null, _contrast, inner);
             context.DrawRectangle(null, _inner, inner);
