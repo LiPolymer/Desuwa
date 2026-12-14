@@ -65,8 +65,8 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
     ];
 
     readonly SegmentedChoice _style = new(StyleOptions);
-    readonly BrushEditor _fill = new();
-    readonly BrushEditor _peakFill = new();
+    readonly BrushEditor _fill = new() { ResolveSlot = static view => (view as AudioVisualizerView)?.FillSlot };
+    readonly BrushEditor _peakFill = new() { ResolveSlot = static view => (view as AudioVisualizerView)?.PeakSlot };
     readonly StackPanel _peakFillField;
 
     readonly FANumberBox _barCountBox;

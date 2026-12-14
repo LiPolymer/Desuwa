@@ -68,6 +68,8 @@ public sealed class BrushEditor : UserControl {
         }
     }
 
+    internal Func<Control, BrushResolver?>? ResolveSlot { get; init; }
+
     internal Kind CurrentKind => Value switch {
         null => Kind.None, SolidSpec => Kind.Solid, LinearSpec => Kind.Linear, RadialSpec => Kind.Radial,
         ImageSpec => Kind.Image, AcrylicSpec => Kind.Acrylic, _ => throw new NotSupportedException()

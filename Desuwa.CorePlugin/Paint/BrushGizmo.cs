@@ -33,12 +33,14 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
     BrushEditor _editor = null!;
     GizmoContext _context = null!;
     IBrush _accent = Brushes.DodgerBlue;
+    BrushResolver? _slot;
     BrushSpec? _preview;
     BrushSpec? Current => _preview ?? _editor.Value;
 
     public void Mount(BrushEditor target, GizmoContext context) {
         _editor = target;
         _context = context;
+        _slot = target.ResolveSlot?.Invoke(context.Target);
         _accent = Brush("AccentFillColorDefaultBrush", Brushes.DodgerBlue);
         _readout.Background = Brush("SolidBackgroundFillColorBaseBrush", Brushes.White);
         _readout.BorderBrush = _accent;
@@ -59,6 +61,8 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
     public void Unmount() {
         if (_context == null)
             return;
+        SetPreview(null);
+        _slot = null;
         _context.GeometryChanged -= Refresh;
         _editor.PropertyChanged -= OnChanged;
         _editor.SelectedStopChanged -= Refresh;
@@ -80,8 +84,20 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
 
     void OnChanged(object? sender, AvaloniaPropertyChangedEventArgs e) {
         if (e.Property == BrushEditor.ValueProperty) {
-            _preview = null;
+            SetPreview(null);
             Refresh();
+        }
+    }
+
+    void SetPreview(BrushSpec? value) {
+        if (_preview == value)
+            return;
+        _preview = value;
+        if (_context.Target is BrushSurface surface)
+            surface.Value = value ?? _editor.Value;
+        else if (_slot is { } slot) {
+            slot.Preview(value);
+            _context.Target.InvalidateVisual();
         }
     }
 
@@ -349,9 +365,7 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
             }
 
             // Keep live drags outside the bound document and its autosave snapshots.
-            owner._preview = next;
-            if (owner._context.Target is BrushSurface surface)
-                surface.Value = next;
+            owner.SetPreview(next);
             owner.Refresh();
             if (readout != null)
                 owner.ShowReadout(readout, pointer.Position);
@@ -374,9 +388,7 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
 
         void End() {
             owner.HideReadout();
-            owner._preview = null;
-            if (owner._context.Target is BrushSurface surface)
-                surface.Value = owner._editor.Value;
+            owner.SetPreview(null);
             owner.Refresh();
         }
     }

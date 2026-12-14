@@ -17,7 +17,9 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
     const double DefaultWrapHeight = 480;
 
     readonly BrushResolver _fillResolver = new();
+    internal BrushResolver FillSlot => _fillResolver;
     readonly BrushResolver _strokeResolver = new();
+    internal BrushResolver StrokeSlot => _strokeResolver;
 
     TypographyElement? _element;
     ElementContext? _context;

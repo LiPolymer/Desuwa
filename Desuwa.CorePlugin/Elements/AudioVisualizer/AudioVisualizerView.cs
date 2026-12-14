@@ -16,7 +16,9 @@ public sealed class AudioVisualizerView : Control, IElementView<AudioVisualizerE
     static readonly IBrush DefaultPeakBrush = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255));
 
     readonly BrushResolver _fillResolver = new();
+    internal BrushResolver FillSlot => _fillResolver;
     readonly BrushResolver _peakResolver = new();
+    internal BrushResolver PeakSlot => _peakResolver;
     readonly Pen _waveStrokePen = new(DefaultPeakBrush, 1.75) {
         LineCap = PenLineCap.Round,
         LineJoin = PenLineJoin.Round

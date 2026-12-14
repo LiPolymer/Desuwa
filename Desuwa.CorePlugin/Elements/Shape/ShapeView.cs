@@ -11,7 +11,9 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     const double DefaultSize = 160;
 
     readonly BrushResolver _fillResolver = new();
+    internal BrushResolver FillSlot => _fillResolver;
     readonly BrushResolver _strokeResolver = new();
+    internal BrushResolver StrokeSlot => _strokeResolver;
 
     ShapeElement? _element;
     IBrush? _fillBrush;

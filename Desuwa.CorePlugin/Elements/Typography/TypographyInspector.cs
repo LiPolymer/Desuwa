@@ -44,8 +44,8 @@ public sealed class TypographyInspector : UserControl, IInspector<TypographyElem
     readonly ToggleSwitch _wrapText = new() { OnContent = "开", OffContent = "关" };
     readonly FANumberBox _letterSpacing;
     readonly FANumberBox _lineHeight;
-    readonly BrushEditor _fill = new();
-    readonly BrushEditor _stroke = new();
+    readonly BrushEditor _fill = new() { ResolveSlot = static view => (view as TypographyView)?.FillSlot };
+    readonly BrushEditor _stroke = new() { ResolveSlot = static view => (view as TypographyView)?.StrokeSlot };
     readonly FANumberBox _strokeThickness;
 
     TypographyElement? _target;

@@ -106,6 +106,7 @@ public sealed partial class TypographyModifier : Modifier {
 
 internal sealed class TypographyRuntime : Decorator, IModifierRuntime<TypographyModifier> {
     readonly BrushResolver _resolver = new();
+    internal BrushResolver PaintSlot => _resolver;
     BrushSpec? _foreground;
 
     public Decorator Mount(TypographyModifier model, ModifierContext context) => this;
@@ -192,7 +193,7 @@ internal sealed class TypographyInspector : AppearanceInspector<TypographyModifi
     readonly TextBox _size = new() { PlaceholderText = "默认" };
     readonly ComboBox _weight = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = WeightLabels };
     readonly ComboBox _italic = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = ItalicLabels };
-    readonly BrushEditor _foreground = new();
+    readonly BrushEditor _foreground = new() { ResolveSlot = static view => (view as TypographyRuntime)?.PaintSlot };
     string[] _fontValues = [];
 
     public TypographyInspector() {
