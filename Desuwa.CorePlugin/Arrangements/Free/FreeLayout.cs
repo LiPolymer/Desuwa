@@ -40,6 +40,9 @@ internal static class FreeLayout {
     static double Finite(double value) => double.IsFinite(value)
         ? value : throw new JsonException("Free placement coordinates must be finite.");
 
+    static double Fraction(double value) => value is >= 0 and <= 1
+        ? value : throw new JsonException("Relative placement must be between 0 and 1.");
+
     static double ReadOptionalFinite(JsonObject data, string key) =>
         data[key] == null ? 0 : Finite(Required<double>(data, key));
 
@@ -49,9 +52,11 @@ internal static class FreeLayout {
         data.Remove("left");
         data.Remove("right");
         data.Remove("offsetX");
+        data.Remove("relativeX");
         data.Remove("top");
         data.Remove("bottom");
         data.Remove("offsetY");
+        data.Remove("relativeY");
         data.Remove("width");
         data.Remove("height");
 
@@ -60,6 +65,7 @@ internal static class FreeLayout {
             HorizontalPin.Center => "center",
             HorizontalPin.Right => "right",
             HorizontalPin.Stretch => "stretch",
+            HorizontalPin.Relative => "relative",
             _ => throw new JsonException("Invalid horizontal pin.")
         };
         data["vPin"] = placement.VerticalPin switch {
@@ -67,6 +73,7 @@ internal static class FreeLayout {
             VerticalPin.Center => "center",
             VerticalPin.Bottom => "bottom",
             VerticalPin.Stretch => "stretch",
+            VerticalPin.Relative => "relative",
             _ => throw new JsonException("Invalid vertical pin.")
         };
 
@@ -77,6 +84,10 @@ internal static class FreeLayout {
                 break;
             case HorizontalPin.Right:
                 data["right"] = Finite(placement.Right);
+                WriteDimension(data, "width", placement.Width);
+                break;
+            case HorizontalPin.Relative:
+                data["relativeX"] = Fraction(placement.RelativeX);
                 WriteDimension(data, "width", placement.Width);
                 break;
             case HorizontalPin.Center:
@@ -96,6 +107,10 @@ internal static class FreeLayout {
                 break;
             case VerticalPin.Bottom:
                 data["bottom"] = Finite(placement.Bottom);
+                WriteDimension(data, "height", placement.Height);
+                break;
+            case VerticalPin.Relative:
+                data["relativeY"] = Fraction(placement.RelativeY);
                 WriteDimension(data, "height", placement.Height);
                 break;
             case VerticalPin.Center:
@@ -130,6 +145,7 @@ internal static class FreeLayout {
                 "center" => HorizontalPin.Center,
                 "right" => HorizontalPin.Right,
                 "stretch" => HorizontalPin.Stretch,
+                "relative" => HorizontalPin.Relative,
                 _ => throw new JsonException("Invalid horizontal pin.")
             };
         var vPin = data["vPin"] == null
@@ -139,6 +155,7 @@ internal static class FreeLayout {
                 "center" => VerticalPin.Center,
                 "bottom" => VerticalPin.Bottom,
                 "stretch" => VerticalPin.Stretch,
+                "relative" => VerticalPin.Relative,
                 _ => throw new JsonException("Invalid vertical pin.")
             };
 
@@ -151,6 +168,10 @@ internal static class FreeLayout {
                 break;
             case HorizontalPin.Right:
                 placement.Right = ReadOptionalFinite(data, "right");
+                placement.Width = ReadDimension(data, "width");
+                break;
+            case HorizontalPin.Relative:
+                placement.RelativeX = Fraction(Required<double>(data, "relativeX"));
                 placement.Width = ReadDimension(data, "width");
                 break;
             case HorizontalPin.Center:
@@ -171,6 +192,10 @@ internal static class FreeLayout {
                 break;
             case VerticalPin.Bottom:
                 placement.Bottom = ReadOptionalFinite(data, "bottom");
+                placement.Height = ReadDimension(data, "height");
+                break;
+            case VerticalPin.Relative:
+                placement.RelativeY = Fraction(Required<double>(data, "relativeY"));
                 placement.Height = ReadDimension(data, "height");
                 break;
             case VerticalPin.Center:
