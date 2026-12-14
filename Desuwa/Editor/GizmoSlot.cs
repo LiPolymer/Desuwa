@@ -58,7 +58,7 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
 
         public override ElementHost Host { get; }
         public override Control Target { get; }
-        public override IReadOnlyList<ElementHost> Selection => _layer.SelectedHosts;
+        public override IReadOnlyList<ElementHost> Selection => _layer.ManipulableHosts;
         public override CancellationToken Lifetime { get; }
         public override Size OverlaySize => _layer.Overlay.Bounds.Size;
         // Input can read coordinates before the pending geometry notification is delivered.

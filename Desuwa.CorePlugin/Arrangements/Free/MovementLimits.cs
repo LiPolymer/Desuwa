@@ -28,7 +28,7 @@ internal struct MovementLimits {
         var parent = canvas.Viewport;
         var size = parent?.ViewportSize is { Width: > 0, Height: > 0 } inner ? inner : canvas.Bounds.Size;
         return new MovementLimits(viewport, parentToOverlay, nested,
-            nested && parent is { CanScroll: false } ? size : null, size);
+            nested && parent is { CanScroll: false } ? size : null, canvas.Bounds.Size);
     }
 
     // A local Canvas preview must never become the origin of the next move.

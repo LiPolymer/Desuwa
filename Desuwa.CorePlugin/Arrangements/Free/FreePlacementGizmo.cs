@@ -35,6 +35,8 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             context.Visual = new DragFeedbackLayer(context, target.GetPlacement(context.Host.Context.Element), accent);
         }
         context.BeginGesture = pointer => {
+            if (!context.ParentToOverlay.TryInvert(out _))
+                return null;
             if (context.Visual is ResizeHandles handles && handles.BeginResize(target, pointer.Position) is { } resize)
                 return resize;
             if (context.Selection.Count == 0 || context.Selection[0].Parent is not FreeCanvas canvas)
@@ -59,7 +61,7 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
                 Key.Down => new Vector(0, step),
                 _ => default
             };
-            if (offset == default)
+            if (offset == default || !context.ParentToOverlay.TryInvert(out _))
                 return false;
             var hosts = context.Selection;
             var limits = MovementLimits.For(hosts[0], context.OverlaySize, context.ParentToOverlay);
@@ -98,6 +100,8 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
 
     sealed class Drag : IGizmoGesture {
         const double SnapThreshold = 6.0;
+        const double DragThreshold = 3.0;
+        bool _moving;
 
         readonly record struct Item(ElementHost Host, FreePlacement Placement, FreeSlot Start, Rect StartRect);
         readonly record struct SnapTarget(double Value, Rect ParentRect, bool IsCanvas);
@@ -122,7 +126,6 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             _parentToOverlay = context.ParentToOverlay;
             _handles = context.Visual as ResizeHandles;
             _feedback = _handles?.Feedback ?? context.Visual as DragFeedbackLayer;
-            _handles?.SetMoveDragActive(true);
             _limits = MovementLimits.For(context.Selection[0], context.OverlaySize, _parentToOverlay);
             _origin = point;
             _isMultiSelect = context.Selection.Count > 1;
@@ -263,7 +266,22 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             Math.Clamp(p.X, 0, _context.OverlaySize.Width),
             Math.Clamp(p.Y, 0, _context.OverlaySize.Height));
 
+        // Pressing an element also selects it. Clicks and double-clicks must never
+        // snap a nearby edge, replace an anchor or hide the resize handles.
+        bool BeginMove(Point position) {
+            if (_moving)
+                return true;
+            Vector offset = position - _origin;
+            if (offset.Length < DragThreshold)
+                return false;
+            _moving = true;
+            _handles?.SetMoveDragActive(true);
+            return true;
+        }
+
         public void Update(GizmoPointer pointer) {
+            if (!BeginMove(pointer.Position))
+                return;
             // Keep the preview local. Other displays and saves see the last committed values.
             var guides = new List<(Point Start, Point End)>(2);
             var (delta, _, _) = ResolveDrag(pointer, guides);
@@ -292,6 +310,8 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
         }
 
         public void Complete(GizmoPointer pointer) {
+            if (!BeginMove(pointer.Position))
+                return;
             foreach (var item in _items) {
                 if (item.Placement.Slot != item.Start) {
                     Cancel();
@@ -306,12 +326,12 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
                 if (!AutoAdjustAlignmentOnDrag)
                     continue;
                 var finalRect = new Rect(item.StartRect.Position + delta, item.StartRect.Size);
-                if ((centerX || delta.X != 0) && canvasSize.Width > 0 && item.Placement.HorizontalPin != HorizontalPin.Stretch) {
+                if (delta.X != 0 && canvasSize.Width > 0 && item.Placement.HorizontalPin != HorizontalPin.Stretch) {
                     var nextH = centerX ? HorizontalPin.Center
                         : finalRect.Center.X < canvasSize.Width / 2 ? HorizontalPin.Left : HorizontalPin.Right;
                     item.Placement.ConvertHorizontalPin(nextH, canvasSize.Width, finalRect.X, finalRect.Width);
                 }
-                if ((centerY || delta.Y != 0) && canvasSize.Height > 0 && item.Placement.VerticalPin != VerticalPin.Stretch) {
+                if (delta.Y != 0 && canvasSize.Height > 0 && item.Placement.VerticalPin != VerticalPin.Stretch) {
                     var nextV = centerY ? VerticalPin.Center
                         : finalRect.Center.Y < canvasSize.Height / 2 ? VerticalPin.Top : VerticalPin.Bottom;
                     item.Placement.ConvertVerticalPin(nextV, canvasSize.Height, finalRect.Y, finalRect.Height);

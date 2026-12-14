@@ -28,10 +28,13 @@ internal sealed class EditorLayer : IDisposable {
     readonly List<GizmoSlot> _slots = [];
     int _registeredCount;
     readonly List<ElementHost> _selected = [];
+    readonly List<ElementHost> _manipulable = [];
     ElementHost? _hover;
 
     internal Canvas Overlay { get; }
     internal IReadOnlyList<ElementHost> SelectedHosts => _selected;
+    // Inspectors may edit locked tree selections; on-canvas gestures may not.
+    internal IReadOnlyList<ElementHost> ManipulableHosts => _manipulable;
     internal ElementHost? HoveredHost => _hover;
     internal bool GeometryPending => _geometry.Pending;
 
@@ -146,6 +149,7 @@ internal sealed class EditorLayer : IDisposable {
         }
         _hosts.Clear();
         _selected.Clear();
+        _manipulable.Clear();
         _hover = null;
     }
 
@@ -156,7 +160,10 @@ internal sealed class EditorLayer : IDisposable {
             Rebuild();
         else if (e.PropertyName == nameof(Element.IsLocked)) {
             _workspace.CancelGesture();
-            RefreshGizmos();
+            // A lock on an ancestor can also change single/group handle mode.
+            foreach (var slot in _slots)
+                slot.Dispose();
+            UpdateSelection();
         }
     }
 
@@ -179,10 +186,13 @@ internal sealed class EditorLayer : IDisposable {
                 slot.Dispose();
         }
         _selected.Clear();
+        _manipulable.Clear();
         foreach (var element in _workspace.Selection) {
             if (!_hosts.TryGetValue(element, out var host))
                 continue;
             _selected.Add(host);
+            if (host.IsEffectivelyVisible && !IsEffectivelyLocked(element))
+                _manipulable.Add(host);
             if (_workspace.Property?.Create(this, host) is { } slot)
                 _slots.Add(slot);
         }
@@ -285,6 +295,10 @@ internal sealed class EditorLayer : IDisposable {
     }
 
     internal bool HandleKey(Element target, Key key, KeyModifiers modifiers) {
+        if (_manipulable.Count == 0)
+            return false;
+        if (IsEffectivelyLocked(target))
+            target = _manipulable[^1].Context.Element;
         for (int i = _slots.Count - 1; i >= 0; i--) {
             var context = _slots[i].Context;
             if (context?.Element.Element == target && context.KeyPressed?.Invoke(key, modifiers) == true)

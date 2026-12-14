@@ -49,7 +49,7 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
 
         context.Visual = _overlay;
         context.GeometryChanged += ResizeOverlay;
-        context.BeginGesture = pointer => context.Host.Parent is GridPanel panel
+        context.BeginGesture = pointer => context.Host.Parent is GridPanel panel && context.ParentToOverlay.TryInvert(out _)
             ? new Drag(this, panel, context, pointer.Position) : null;
         context.KeyPressed = (key, modifiers) => {
             if (modifiers != KeyModifiers.None || context.Host.Parent is not GridPanel panel)
@@ -187,6 +187,7 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
         readonly GridPanel _panel;
         readonly GizmoContext _context;
         readonly Point _origin;
+        readonly Matrix _toParent;
         readonly Size _pitch;
         readonly Size _cellSize;
         GridCell _offset;
@@ -196,7 +197,8 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
             _panel = panel;
             panel.UpdateLayout();
             _context = context;
-            _origin = context.ToParent(start);
+            _toParent = context.ParentToOverlay.Invert();
+            _origin = start.Transform(_toParent);
             _pitch = panel.Pitch;
             _cellSize = context.Host.Bounds.Size;
             _primaryOrigin = panel[context.Host].Position;
@@ -211,7 +213,7 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
         }
 
         public void Update(GizmoPointer pointer) {
-            var delta = _context.ToParent(pointer.Position) - _origin;
+            var delta = pointer.Position.Transform(_toParent) - _origin;
             var offset = new GridCell((int)Math.Round(delta.Y / _pitch.Height), (int)Math.Round(delta.X / _pitch.Width));
             bool valid = true;
             for (int i = 0; i < _items.Length; i++) {
