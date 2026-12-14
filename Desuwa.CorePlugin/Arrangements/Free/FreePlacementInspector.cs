@@ -1,10 +1,7 @@
 using System.ComponentModel;
-using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Desuwa.CorePlugin.Controls;
@@ -14,26 +11,6 @@ using FluentAvalonia.UI.Controls;
 namespace Desuwa.CorePlugin.Arrangements.Free;
 
 public sealed class FreePlacementInspector : UserControl, IInspector<FreePlacement> {
-    readonly PlacementFields _fields = new(multi: false);
-
-    public FreePlacementInspector() => Content = _fields;
-
-    public void Mount(FreePlacement target, InspectorContext context) => _fields.Mount(context, target);
-    public void Unmount() => _fields.Unmount();
-}
-
-public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadOnlyList<FreePlacement>> {
-    readonly PlacementFields _fields = new(multi: true);
-
-    public FreePlacementMultiInspector() => Content = _fields;
-
-    public void Mount(IReadOnlyList<FreePlacement> target, InspectorContext context) =>
-        _fields.Mount(context, target[0], target);
-
-    public void Unmount() => _fields.Unmount();
-}
-
-internal sealed class PlacementFields : StackPanel {
     static readonly HorizontalPin[] HorizontalPins = [
         HorizontalPin.Left, HorizontalPin.Center, HorizontalPin.Right, HorizontalPin.Stretch
     ];
@@ -53,9 +30,6 @@ internal sealed class PlacementFields : StackPanel {
         new("竖直拉伸", AlignmentIcons.VerticalStretch)
     ];
 
-    readonly bool _multi;
-    readonly TextBox? _multiX, _multiY;
-
     readonly AutoDimensionField? _widthField, _heightField;
     readonly CheckBox? _autoAlignCheck;
     readonly SegmentedChoice? _hChoice, _vChoice;
@@ -64,27 +38,11 @@ internal sealed class PlacementFields : StackPanel {
     double _shownH = double.NaN, _shownV = double.NaN;
     InspectorContext? _context;
     FreePlacement? _first;
-    IReadOnlyList<FreePlacement>? _group;
     bool _refreshing;
 
-    public PlacementFields(bool multi) {
-        _multi = multi;
-        Spacing = 10;
-
-        if (multi) {
-            var grid = new Avalonia.Controls.Grid {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,*,Auto"),
-                ColumnSpacing = 8
-            };
-            _multiX = AddMultiField(grid, 0, "ΔX");
-            _multiY = AddMultiField(grid, 2, "ΔY");
-            var unit = new TextBlock { Text = "DIP", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-            Avalonia.Controls.Grid.SetColumn(unit, 4);
-            grid.Children.Add(unit);
-            Children.Add(grid);
-            return;
-        }
-
+    public FreePlacementInspector() {
+        var panel = new StackPanel { Spacing = 10 };
+        Content = panel;
         _widthField = new AutoDimensionField("宽度", FreePlacement.MinDimension, FreePlacement.MaxDimension);
         _widthField.ValueCommitted += value => {
             if (!_refreshing && CanEdit && _first is { } first && first.HorizontalPin != HorizontalPin.Stretch)
@@ -122,13 +80,13 @@ internal sealed class PlacementFields : StackPanel {
         _hDistance = CreateDistanceBox("水平距离（DIP）", horizontal: true);
         _vDistance = CreateDistanceBox("垂直距离（DIP）", horizontal: false);
 
-        Children.Add(_widthField);
-        Children.Add(_heightField);
-        Children.Add(_autoAlignCheck);
-        Children.Add(LabeledRow("水平对齐", _hChoice));
-        Children.Add(LabeledRow("竖直对齐", _vChoice));
-        Children.Add(LabeledRow("水平距离", _hDistance));
-        Children.Add(LabeledRow("垂直距离", _vDistance));
+        panel.Children.Add(_widthField);
+        panel.Children.Add(_heightField);
+        panel.Children.Add(_autoAlignCheck);
+        panel.Children.Add(LabeledRow("水平对齐", _hChoice));
+        panel.Children.Add(LabeledRow("竖直对齐", _vChoice));
+        panel.Children.Add(LabeledRow("水平距离", _hDistance));
+        panel.Children.Add(LabeledRow("垂直距离", _vDistance));
     }
 
     bool CanEdit => _context != null && !_context.IsPreviewing && !_context.Lifetime.IsCancellationRequested;
@@ -174,40 +132,22 @@ internal sealed class PlacementFields : StackPanel {
         return box;
     }
 
-    TextBox AddMultiField(Avalonia.Controls.Grid grid, int column, string label) {
-        var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
-        var field = new TextBox();
-        Avalonia.Controls.Grid.SetColumn(caption, column);
-        Avalonia.Controls.Grid.SetColumn(field, column + 1);
-        AutomationProperties.SetName(field, $"{label}（DIP）");
-        field.KeyDown += OnMultiKeyDown;
-        field.LostFocus += OnMultiLostFocus;
-        grid.Children.Add(caption);
-        grid.Children.Add(field);
-        return field;
-    }
-
-    public void Mount(InspectorContext context, FreePlacement first, IReadOnlyList<FreePlacement>? group = null) {
+    public void Mount(FreePlacement target, InspectorContext context) {
         _context = context;
-        _first = first;
-        _group = group;
-        if (group is null) {
-            first.PropertyChanged += OnPlacementChanged;
-            FreePlacementGizmo.AutoAdjustAlignmentChanged += OnAutoAdjustChanged;
-        }
+        _first = target;
+        target.PropertyChanged += OnPlacementChanged;
+        FreePlacementGizmo.AutoAdjustAlignmentChanged += OnAutoAdjustChanged;
         context.PreviewChanged += Refresh;
         Refresh();
     }
 
     public void Unmount() {
-        if (_first is not null && _group is null) {
+        if (_first is not null)
             _first.PropertyChanged -= OnPlacementChanged;
-            FreePlacementGizmo.AutoAdjustAlignmentChanged -= OnAutoAdjustChanged;
-        }
+        FreePlacementGizmo.AutoAdjustAlignmentChanged -= OnAutoAdjustChanged;
         if (_context is not null)
             _context.PreviewChanged -= Refresh;
         _first = null;
-        _group = null;
         _context = null;
     }
 
@@ -281,22 +221,6 @@ internal sealed class PlacementFields : StackPanel {
         _refreshing = true;
         try {
             bool readOnly = _context.IsPreviewing;
-            if (_multi) {
-                _multiX!.IsReadOnly = readOnly;
-                _multiY!.IsReadOnly = readOnly;
-                if (readOnly && _context.SelectedHosts.Count > 0 &&
-                    _context.SelectedHosts[0].Parent is FreeCanvas canvas &&
-                    canvas.TryGetPreview(_context.SelectedHosts[0], out var preview)) {
-                    var current = first.ResolveRect(canvas.Bounds.Size, _context.SelectedHosts[0].Bounds.Size);
-                    _multiX.Text = (preview.X - current.X).ToString("0.##", CultureInfo.CurrentCulture);
-                    _multiY.Text = (preview.Y - current.Y).ToString("0.##", CultureInfo.CurrentCulture);
-                } else {
-                    _multiX.Text = "0";
-                    _multiY.Text = "0";
-                }
-                return;
-            }
-
             var host = _context.SelectedHosts.Count > 0 ? _context.SelectedHosts[0] : null;
             double measuredW = host?.Bounds.Width > 0 ? host.Bounds.Width : (first.Width ?? FreePlacement.MinDimension);
             double measuredH = host?.Bounds.Height > 0 ? host.Bounds.Height : (first.Height ?? FreePlacement.MinDimension);
@@ -409,54 +333,6 @@ internal sealed class PlacementFields : StackPanel {
             }
         } else {
             first.ApplyDelta(delta);
-        }
-    }
-
-    void OnMultiKeyDown(object? sender, KeyEventArgs e) {
-        if (_context == null || sender is not TextBox field || e.Key is not (Key.Enter or Key.Escape))
-            return;
-        e.Handled = true;
-        if (e.Key == Key.Enter)
-            CommitMulti(field);
-        else
-            Refresh();
-        field.SelectAll();
-    }
-
-    void OnMultiLostFocus(object? sender, RoutedEventArgs e) => CommitMulti((TextBox)sender!);
-
-    void CommitMulti(TextBox field) {
-        if (_refreshing || !CanEdit || !_multi)
-            return;
-        if (double.TryParse(field.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var value) &&
-            double.IsFinite(value))
-            MoveMulti(field == _multiX, value);
-        Refresh();
-    }
-
-    void MoveMulti(bool horizontal, double value) {
-        if (value == 0 || _group == null)
-            return;
-        var offset = horizontal ? new Vector(value, 0) : new Vector(0, value);
-        var hosts = _context!.SelectedHosts;
-        Vector delta = offset;
-        if (hosts.Count > 0 && _context.OverlaySize.Width > 0 && _context.OverlaySize.Height > 0 &&
-            _context.ParentToOverlay.TryInvert(out _)) {
-            var limits = MovementLimits.For(hosts[0], _context.OverlaySize, _context.ParentToOverlay);
-            int movable = 0;
-            for (int i = 0; i < _group.Count && i < hosts.Count; i++) {
-                if (_group[i].IsFill)
-                    continue;
-                limits.Include(hosts[i], _group[i]);
-                movable++;
-            }
-            if (movable == 0)
-                return;
-            delta = limits.ConstrainParent(offset);
-        }
-        foreach (var placement in _group) {
-            if (!placement.IsFill)
-                placement.ApplyDelta(delta);
         }
     }
 
