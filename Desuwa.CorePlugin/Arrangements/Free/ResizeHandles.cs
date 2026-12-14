@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Runtime;
 
@@ -34,7 +35,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
     readonly Border[] _handles = new Border[Grips.Length];
     readonly Border[] _grips = new Border[Grips.Length];
     readonly Cursor[] _cursors = new Cursor[Grips.Length];
-    readonly PlacementReadout _readout;
+    readonly GizmoReadout _readout;
     bool _isMoving;
     int _activeGrip = -1;
 
@@ -45,7 +46,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         _placement = layout.GetPlacement(context.Host.Context.Element);
         _accent = Brush("AccentFillColorDefaultBrush", Brushes.DodgerBlue);
 
-        _readout = new PlacementReadout(context, _accent);
+        _readout = new GizmoReadout(context, _accent, MinGripSpread);
         Feedback = new DragFeedbackLayer(context, _placement, _accent, _readout) { ZIndex = 0 };
         Children.Add(Feedback);
 
