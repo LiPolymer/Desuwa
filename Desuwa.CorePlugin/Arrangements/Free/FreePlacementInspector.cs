@@ -30,10 +30,12 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
         new("竖直拉伸", AlignmentIcons.VerticalStretch)
     ];
 
-    readonly AutoDimensionField? _widthField, _heightField;
-    readonly CheckBox? _autoAlignCheck;
-    readonly SegmentedChoice? _hChoice, _vChoice;
-    readonly FANumberBox? _hDistance, _vDistance;
+    readonly AutoDimensionField _widthField, _heightField;
+    readonly CheckBox _autoAlignCheck;
+    readonly SegmentedChoice _hChoice, _vChoice;
+    readonly FANumberBox _hDistance, _vDistance, _right, _bottom;
+    readonly TextBlock _hLabel = new(), _vLabel = new();
+    readonly Control _rightRow, _bottomRow;
 
     double _shownH = double.NaN, _shownV = double.NaN;
     InspectorContext? _context;
@@ -41,8 +43,6 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
     bool _refreshing;
 
     public FreePlacementInspector() {
-        var panel = new StackPanel { Spacing = 10 };
-        Content = panel;
         _widthField = new AutoDimensionField("宽度", FreePlacement.MinDimension, FreePlacement.MaxDimension);
         _widthField.ValueCommitted += value => {
             if (!_refreshing && CanEdit && _first is { } first && first.HorizontalPin != HorizontalPin.Stretch)
@@ -77,36 +77,45 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
                 OnPinChanged(horizontal: false, idx);
         };
 
-        _hDistance = CreateDistanceBox("水平距离（DIP）", horizontal: true);
-        _vDistance = CreateDistanceBox("垂直距离（DIP）", horizontal: false);
-
-        panel.Children.Add(_widthField);
-        panel.Children.Add(_heightField);
-        panel.Children.Add(_autoAlignCheck);
-        panel.Children.Add(LabeledRow("水平对齐", _hChoice));
-        panel.Children.Add(LabeledRow("竖直对齐", _vChoice));
-        panel.Children.Add(LabeledRow("水平距离", _hDistance));
-        panel.Children.Add(LabeledRow("垂直距离", _vDistance));
+        _hDistance = CreateDistanceBox(horizontal: true);
+        _vDistance = CreateDistanceBox(horizontal: false);
+        _right = CreateDistanceBox(horizontal: true, farInset: true);
+        _bottom = CreateDistanceBox(horizontal: false, farInset: true);
+        _rightRow = LabeledRow(new TextBlock { Text = "右边距" }, _right);
+        _bottomRow = LabeledRow(new TextBlock { Text = "下边距" }, _bottom);
+        AutomationProperties.SetName(_right, "右边距（DIP）");
+        AutomationProperties.SetName(_bottom, "下边距（DIP）");
+        Content = new StackPanel {
+            Spacing = 10,
+            Children = {
+                _widthField, _heightField, _autoAlignCheck,
+                LabeledRow(new TextBlock { Text = "水平对齐" }, _hChoice),
+                LabeledRow(_hLabel, _hDistance), _rightRow,
+                LabeledRow(new TextBlock { Text = "竖直对齐" }, _vChoice),
+                LabeledRow(_vLabel, _vDistance), _bottomRow,
+                new TextBlock {
+                    Text = "拖动时按 Alt 暂停吸附，按 Shift 锁定方向或等比缩放，Esc 取消。",
+                    FontSize = 12, Opacity = 0.75, TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                }
+            }
+        };
     }
 
     bool CanEdit => _context != null && !_context.IsPreviewing && !_context.Lifetime.IsCancellationRequested;
 
-    static Avalonia.Controls.Grid LabeledRow(string label, Control content) {
+    static Avalonia.Controls.Grid LabeledRow(TextBlock caption, Control content) {
         var row = new Avalonia.Controls.Grid {
             ColumnDefinitions = new ColumnDefinitions("56,*"),
             ColumnSpacing = 10
         };
-        var caption = new TextBlock {
-            Text = label,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        caption.VerticalAlignment = VerticalAlignment.Center;
         Avalonia.Controls.Grid.SetColumn(content, 1);
         row.Children.Add(caption);
         row.Children.Add(content);
         return row;
     }
 
-    FANumberBox CreateDistanceBox(string accessibleName, bool horizontal) {
+    FANumberBox CreateDistanceBox(bool horizontal, bool farInset = false) {
         var box = new FANumberBox {
             Minimum = -FreePlacement.MaxDimension,
             Maximum = FreePlacement.MaxDimension,
@@ -116,21 +125,32 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
             SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        AutomationProperties.SetName(box, accessibleName);
         box.ValueChanged += (_, e) => {
-            if (_refreshing || !CanEdit || !double.IsFinite(e.NewValue))
+            if (_refreshing || !CanEdit || !double.IsFinite(e.NewValue) || _first is not { } first)
                 return;
-            double shown = horizontal ? _shownH : _shownV;
-            if (!double.IsNaN(shown) && Math.Abs(e.NewValue - shown) < 1e-6)
-                return;
-            if (horizontal)
-                _shownH = e.NewValue;
-            else
-                _shownV = e.NewValue;
-            CommitDistance(horizontal, e.NewValue);
+            if (farInset) {
+                if (horizontal && first.HorizontalPin == HorizontalPin.Stretch)
+                    first.Right = LimitInset(e.NewValue, first.Left, ResolveContainerSize().Width);
+                if (!horizontal && first.VerticalPin == VerticalPin.Stretch)
+                    first.Bottom = LimitInset(e.NewValue, first.Top, ResolveContainerSize().Height);
+            } else {
+                double shown = horizontal ? _shownH : _shownV;
+                if (Math.Abs(e.NewValue - shown) < 1e-6)
+                    return;
+                if (horizontal && first.HorizontalPin == HorizontalPin.Stretch)
+                    first.Left = LimitInset(e.NewValue, first.Right, ResolveContainerSize().Width);
+                else if (!horizontal && first.VerticalPin == VerticalPin.Stretch)
+                    first.Top = LimitInset(e.NewValue, first.Bottom, ResolveContainerSize().Height);
+                else
+                    MoveSingle(horizontal, e.NewValue);
+            }
+            Refresh();
         };
         return box;
     }
+
+    static double LimitInset(double value, double opposite, double length) =>
+        Math.Max(-FreePlacement.MaxDimension, Math.Min(value, length - opposite - FreePlacement.MinDimension));
 
     public void Mount(FreePlacement target, InspectorContext context) {
         _context = context;
@@ -154,8 +174,6 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
     void OnPlacementChanged(object? sender, PropertyChangedEventArgs e) => Refresh();
 
     void OnAutoAdjustChanged() {
-        if (_autoAlignCheck == null)
-            return;
         _refreshing = true;
         try {
             _autoAlignCheck.IsChecked = FreePlacementGizmo.AutoAdjustAlignmentOnDrag;
@@ -229,13 +247,13 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
                 measuredH = previewRect.Height;
             }
 
-            _widthField!.Update(first.Width, measuredW, first.HorizontalPin == HorizontalPin.Stretch, readOnly);
-            _heightField!.Update(first.Height, measuredH, first.VerticalPin == VerticalPin.Stretch, readOnly);
+            _widthField.Update(first.Width, measuredW, first.HorizontalPin == HorizontalPin.Stretch, readOnly);
+            _heightField.Update(first.Height, measuredH, first.VerticalPin == VerticalPin.Stretch, readOnly);
 
-            _autoAlignCheck!.IsChecked = FreePlacementGizmo.AutoAdjustAlignmentOnDrag;
+            _autoAlignCheck.IsChecked = FreePlacementGizmo.AutoAdjustAlignmentOnDrag;
 
-            _hChoice!.IsEnabled = !readOnly;
-            _vChoice!.IsEnabled = !readOnly;
+            _hChoice.IsEnabled = !readOnly;
+            _vChoice.IsEnabled = !readOnly;
             _hChoice.SelectedIndex = Array.IndexOf(HorizontalPins, first.HorizontalPin);
             _vChoice.SelectedIndex = Array.IndexOf(VerticalPins, first.VerticalPin);
 
@@ -246,14 +264,27 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
     }
 
     void UpdateDistances(FreePlacement first, Framework.Runtime.ElementHost? host, bool readOnly) {
-        bool hEditable = !readOnly && first.HorizontalPin is HorizontalPin.Left or HorizontalPin.Right;
-        bool vEditable = !readOnly && first.VerticalPin is VerticalPin.Top or VerticalPin.Bottom;
-        _hDistance!.IsEnabled = hEditable;
-        _vDistance!.IsEnabled = vEditable;
-
+        _hDistance.IsEnabled = _vDistance.IsEnabled = _right.IsEnabled = _bottom.IsEnabled = !readOnly;
+        _rightRow.IsVisible = first.HorizontalPin == HorizontalPin.Stretch;
+        _bottomRow.IsVisible = first.VerticalPin == VerticalPin.Stretch;
+        _hLabel.Text = first.HorizontalPin switch {
+            HorizontalPin.Right => "右边距",
+            HorizontalPin.Center => "中心偏移",
+            _ => "左边距"
+        };
+        _vLabel.Text = first.VerticalPin switch {
+            VerticalPin.Bottom => "下边距",
+            VerticalPin.Center => "中心偏移",
+            _ => "上边距"
+        };
+        AutomationProperties.SetName(_hDistance, $"水平{_hLabel.Text}（DIP）");
+        AutomationProperties.SetName(_vDistance, $"竖直{_vLabel.Text}（DIP）");
+        double right = first.Right, bottom = first.Bottom;
         double hVal, vVal;
         if (readOnly && host?.Parent is FreeCanvas canvas && canvas.TryGetPreview(host, out var rect)) {
             var size = canvas.Bounds.Size;
+            right = size.Width - rect.Right;
+            bottom = size.Height - rect.Bottom;
             hVal = first.HorizontalPin switch {
                 HorizontalPin.Right => size.Width - rect.Right,
                 HorizontalPin.Center => (rect.Left + rect.Width / 2) - size.Width / 2,
@@ -283,29 +314,23 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
         _shownV = roundedV;
         _hDistance.Value = roundedH;
         _vDistance.Value = roundedV;
-    }
-
-    void CommitDistance(bool horizontal, double value) {
-        if (_first is not { } first)
-            return;
-        if (horizontal && first.HorizontalPin is not (HorizontalPin.Left or HorizontalPin.Right))
-            return;
-        if (!horizontal && first.VerticalPin is not (VerticalPin.Top or VerticalPin.Bottom))
-            return;
-
-        MoveSingle(horizontal, value);
-        Refresh();
+        _right.Value = Math.Round(right, 2);
+        _bottom.Value = Math.Round(bottom, 2);
     }
 
     void MoveSingle(bool horizontal, double value) {
         var first = _first!;
-        var current = horizontal
-            ? (first.HorizontalPin == HorizontalPin.Right ? first.Right : first.Left)
-            : (first.VerticalPin == VerticalPin.Bottom ? first.Bottom : first.Top);
-
         double distance = horizontal
-            ? (first.HorizontalPin == HorizontalPin.Right ? current - value : value - current)
-            : (first.VerticalPin == VerticalPin.Bottom ? current - value : value - current);
+            ? first.HorizontalPin switch {
+                HorizontalPin.Center => value - first.OffsetX,
+                HorizontalPin.Right => first.Right - value,
+                _ => value - first.Left
+            }
+            : first.VerticalPin switch {
+                VerticalPin.Center => value - first.OffsetY,
+                VerticalPin.Bottom => first.Bottom - value,
+                _ => value - first.Top
+            };
         if (distance == 0)
             return;
 
@@ -319,31 +344,11 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
             delta = limits.ConstrainParent(offset);
         }
 
-        if ((horizontal && delta.X == distance) || (!horizontal && delta.Y == distance)) {
-            if (horizontal) {
-                if (first.HorizontalPin == HorizontalPin.Right)
-                    first.Right = value;
-                else
-                    first.Left = value;
-            } else {
-                if (first.VerticalPin == VerticalPin.Bottom)
-                    first.Bottom = value;
-                else
-                    first.Top = value;
-            }
-        } else {
-            first.ApplyDelta(delta);
-        }
+        first.ApplyDelta(delta);
     }
 
     Size ResolveContainerSize() {
         if (_context!.SelectedHosts.Count > 0 && _context.SelectedHosts[0].GetVisualParent() is { } parent) {
-            if (parent is FreeCanvas canvas) {
-                var viewport = canvas.ResolveViewportSize();
-                if (!double.IsInfinity(viewport.Width) && !double.IsInfinity(viewport.Height) &&
-                    viewport.Width > 0 && viewport.Height > 0)
-                    return viewport;
-            }
             if (parent.Bounds.Width > 0 && parent.Bounds.Height > 0)
                 return parent.Bounds.Size;
         }
