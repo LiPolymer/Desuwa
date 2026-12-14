@@ -43,7 +43,7 @@ internal sealed class PatternInspector : ValueInspector<PatternElement> {
                 _pitch, _pitchSlider, _weight, _weightSlider,
                 new TextBlock {
                     FontSize = 12, Opacity = .75, TextWrapping = TextWrapping.Wrap,
-                    Text = "用「渐隐蒙版」让纹理在边缘消失，用「变换」旋转图案。"
+                    Text = "水平拖动画布内的圆点调间距，按 Shift 每 4 DIP 吸附。搭配「渐隐蒙版」可让纹理在边缘消失。"
                 }
             }
         };

@@ -10,6 +10,15 @@ namespace Desuwa.CorePlugin.Elements.Pattern;
 public sealed class PatternView : Control, IElementView<PatternElement> {
     PatternElement? _element;
     DrawingBrush? _tile;
+    internal double? PreviewPitch {
+        get;
+        set {
+            if (field == value)
+                return;
+            field = value;
+            Rebuild();
+        }
+    }
 
     public void Mount(PatternElement element, ElementContext context) {
         _element = element;
@@ -21,6 +30,7 @@ public sealed class PatternView : Control, IElementView<PatternElement> {
         if (_element != null)
             _element.PropertyChanged -= OnChanged;
         _element = null;
+        PreviewPitch = null;
         _tile = null;
     }
 
@@ -34,7 +44,7 @@ public sealed class PatternView : Control, IElementView<PatternElement> {
         if (_element == null)
             return;
 
-        var pitch = _element.Pitch;
+        var pitch = PreviewPitch ?? _element.Pitch;
         var weight = pitch * _element.WeightPercent / 100;
         var bounds = new Rect(0, 0, pitch, pitch);
         var drawing = new DrawingGroup {

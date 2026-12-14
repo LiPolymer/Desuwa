@@ -165,6 +165,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Catalog("平铺图案", "图形", static () => new FASymbolIcon { Symbol = FASymbol.AllApps, FontSize = 16 })
             .View<PatternView>()
             .Preview()
+            .Gizmo<PatternGizmo>()
             .State(PatternState.Write, PatternState.Read)
             .Inspector<PatternInspector>("平铺图案设置");
         builder.Element<TypographyElement>("art-text")
