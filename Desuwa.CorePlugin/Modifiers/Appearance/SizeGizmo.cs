@@ -485,9 +485,17 @@ internal sealed class SizeGizmo : Canvas, IGizmo<SizeModifier> {
             }
         }
 
-        public void Update(GizmoPointer pointer) {
-            if (!_hasMoved && Point.Distance(_originOverlay, pointer.Position) >= DragMoveThreshold)
+        bool Moved(Point position) {
+            if (!_hasMoved && Point.Distance(_originOverlay, position) >= DragMoveThreshold) {
                 _hasMoved = true;
+                _gizmo._lastClickHandle = -1;
+            }
+            return _hasMoved;
+        }
+
+        public void Update(GizmoPointer pointer) {
+            if (!Moved(pointer.Position))
+                return;
             var (w, h, keepAspect, hitMin, hitMax) = Compute(pointer);
             ReadoutLabel = FormatReadout(w, h, keepAspect, hitMin, hitMax);
             _gizmo._runtime.Preview(w, h);
@@ -495,7 +503,7 @@ internal sealed class SizeGizmo : Canvas, IGizmo<SizeModifier> {
         }
 
         public void Complete(GizmoPointer pointer) {
-            if (_hasMoved && Snapshot.From(_gizmo._target) == _start) {
+            if (Moved(pointer.Position) && Snapshot.From(_gizmo._target) == _start) {
                 var (w, h, _, _, _) = Compute(pointer);
                 if (_gx != 0 && w != _start.Width)
                     _gizmo._target.Width = w;
@@ -505,7 +513,10 @@ internal sealed class SizeGizmo : Canvas, IGizmo<SizeModifier> {
             _gizmo.EndGesture();
         }
 
-        public void Cancel() => _gizmo.EndGesture();
+        public void Cancel() {
+            _gizmo._lastClickHandle = -1;
+            _gizmo.EndGesture();
+        }
     }
 
     sealed class FrameOverlay : Control {
