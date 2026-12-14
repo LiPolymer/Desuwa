@@ -34,6 +34,7 @@ public sealed partial class TransformModifier : Modifier {
         builder.Modifier<TransformModifier>("transform")
             .Catalog("变换", "外观", static () => new FASymbolIcon { Symbol = FASymbol.Rotate, FontSize = 16 })
             .Runtime<TransformRuntime>()
+            .Gizmo<TransformGizmo>(GizmoActivation.Focused)
             .Inspector<TransformInspector>("变换")
             .State(write: static (model, data) => {
                 data["rotation"] = Validate(model.Rotation, "rotation", -MaxRotation, MaxRotation);
@@ -88,13 +89,22 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
         return this;
     }
 
-    public void Update(TransformModifier model) {
-        RenderTransformOrigin = new RelativePoint(model.OriginX, model.OriginY, RelativeUnit.Relative);
-        _scale.ScaleX = model.ScaleX * (model.FlipX ? -1 : 1);
-        _scale.ScaleY = model.ScaleY * (model.FlipY ? -1 : 1);
-        _rotate.Angle = model.Rotation;
-        _translate.X = model.OffsetX;
-        _translate.Y = model.OffsetY;
+    public void Update(TransformModifier model) =>
+        Apply(model.Rotation, model.ScaleX, model.ScaleY, model.FlipX, model.FlipY,
+            model.OffsetX, model.OffsetY, model.OriginX, model.OriginY);
+
+    internal void Preview(double rotation, double scaleX, double scaleY, bool flipX, bool flipY,
+        double offsetX, double offsetY, double originX, double originY) =>
+        Apply(rotation, scaleX, scaleY, flipX, flipY, offsetX, offsetY, originX, originY);
+
+    void Apply(double rotation, double scaleX, double scaleY, bool flipX, bool flipY,
+        double offsetX, double offsetY, double originX, double originY) {
+        RenderTransformOrigin = new RelativePoint(originX, originY, RelativeUnit.Relative);
+        _scale.ScaleX = scaleX * (flipX ? -1 : 1);
+        _scale.ScaleY = scaleY * (flipY ? -1 : 1);
+        _rotate.Angle = rotation;
+        _translate.X = offsetX;
+        _translate.Y = offsetY;
     }
 
     public void Unmount() => RenderTransform = null;
