@@ -16,7 +16,9 @@ using LayoutGrid = Avalonia.Controls.Grid;
 namespace Desuwa.CorePlugin.Arrangements.Free;
 
 public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadOnlyList<FreePlacement>> {
-    readonly record struct Item(ElementHost Host, FreePlacement Placement, Rect Rect);
+    readonly record struct Item(ElementHost Host, FreePlacement Placement, Rect Rect, Size ParentSize) {
+        public void Move(Vector delta) => Placement.ApplyDelta(delta, ParentSize, Rect.Size);
+    }
 
     readonly TextBox _x = new(), _y = new();
     readonly StackPanel _actions = new() { Spacing = 6 };
@@ -117,7 +119,7 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
                 continue;
             if (host.Context.Element.IsEffectivelyLocked())
                 continue;
-            result.Add(new Item(host, slots[i], slots[i].ResolveRect(canvas.Bounds.Size, host.Bounds.Size)));
+            result.Add(new Item(host, slots[i], slots[i].ResolveRect(canvas.Bounds.Size, host.Bounds.Size), canvas.Bounds.Size));
         }
         return result;
     }
@@ -150,7 +152,7 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
                 limits.Include(item.Host, item.Placement);
             var delta = limits.ConstrainParent(box == _x ? new Vector(value, 0) : new Vector(0, value));
             foreach (var item in items)
-                item.Placement.ApplyDelta(delta);
+                item.Move(delta);
         }
         Refresh();
     }
@@ -174,7 +176,7 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
         foreach (var item in items.OrderBy(i => Start(i) + Length(i) / 2)) {
             double destination = anchor is { } fraction ? start + (span - Length(item)) * fraction : cursor;
             double offset = destination - Start(item);
-            item.Placement.ApplyDelta(horizontal ? new Vector(offset, 0) : new Vector(0, offset));
+            item.Move(horizontal ? new Vector(offset, 0) : new Vector(0, offset));
             cursor += Length(item) + gap;
         }
         Refresh();

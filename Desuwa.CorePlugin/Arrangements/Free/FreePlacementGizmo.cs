@@ -61,7 +61,8 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
                 Key.Down => new Vector(0, step),
                 _ => default
             };
-            if (offset == default || !context.ParentToOverlay.TryInvert(out _))
+            if (offset == default || !context.ParentToOverlay.TryInvert(out _) ||
+                context.Selection.Count == 0 || context.Host.Parent is not FreeCanvas canvas)
                 return false;
             var hosts = context.Selection;
             var limits = MovementLimits.For(hosts[0], context.OverlaySize, context.ParentToOverlay);
@@ -81,7 +82,7 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
                 var host = hosts[i];
                 var placement = target.GetPlacement(host.Context.Element);
                 if (!placement.IsFill)
-                    placement.ApplyDelta(delta);
+                    placement.ApplyDelta(delta, canvas.Bounds.Size, host.Bounds.Size);
             }
             return true;
         };
@@ -322,16 +323,18 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             RestorePreview();
             var canvasSize = _canvas.Bounds.Size;
             foreach (var item in _items) {
-                item.Placement.ApplyDelta(delta);
+                item.Placement.ApplyDelta(delta, canvasSize, item.StartRect.Size);
                 if (!AutoAdjustAlignmentOnDrag)
                     continue;
                 var finalRect = new Rect(item.StartRect.Position + delta, item.StartRect.Size);
-                if (delta.X != 0 && canvasSize.Width > 0 && item.Placement.HorizontalPin != HorizontalPin.Stretch) {
+                if (delta.X != 0 && canvasSize.Width > 0 &&
+                    item.Placement.HorizontalPin is not (HorizontalPin.Stretch or HorizontalPin.Relative)) {
                     var nextH = centerX ? HorizontalPin.Center
                         : finalRect.Center.X < canvasSize.Width / 2 ? HorizontalPin.Left : HorizontalPin.Right;
                     item.Placement.ConvertHorizontalPin(nextH, canvasSize.Width, finalRect.X, finalRect.Width);
                 }
-                if (delta.Y != 0 && canvasSize.Height > 0 && item.Placement.VerticalPin != VerticalPin.Stretch) {
+                if (delta.Y != 0 && canvasSize.Height > 0 &&
+                    item.Placement.VerticalPin is not (VerticalPin.Stretch or VerticalPin.Relative)) {
                     var nextV = centerY ? VerticalPin.Center
                         : finalRect.Center.Y < canvasSize.Height / 2 ? VerticalPin.Top : VerticalPin.Bottom;
                     item.Placement.ConvertVerticalPin(nextV, canvasSize.Height, finalRect.Y, finalRect.Height);
@@ -445,13 +448,13 @@ internal sealed class DragFeedbackLayer : Canvas, IDisposable {
             var matrix = layer._context.ParentToOverlay;
             var center = child.Center;
             using var clip = context.PushClip(layer.VisibleArea());
-            if (placement.HorizontalPin is HorizontalPin.Left or HorizontalPin.Center)
+            if (placement.HorizontalPin is HorizontalPin.Left or HorizontalPin.Center or HorizontalPin.Relative)
                 Line(new Point(child.Left, center.Y), new Point(0, center.Y));
-            if (placement.HorizontalPin is HorizontalPin.Right or HorizontalPin.Center)
+            if (placement.HorizontalPin is HorizontalPin.Right or HorizontalPin.Center or HorizontalPin.Relative)
                 Line(new Point(child.Right, center.Y), new Point(parent.Width, center.Y));
-            if (placement.VerticalPin is VerticalPin.Top or VerticalPin.Center)
+            if (placement.VerticalPin is VerticalPin.Top or VerticalPin.Center or VerticalPin.Relative)
                 Line(new Point(center.X, child.Top), new Point(center.X, 0));
-            if (placement.VerticalPin is VerticalPin.Bottom or VerticalPin.Center)
+            if (placement.VerticalPin is VerticalPin.Bottom or VerticalPin.Center or VerticalPin.Relative)
                 Line(new Point(center.X, child.Bottom), new Point(center.X, parent.Height));
 
             void Line(Point from, Point to) {

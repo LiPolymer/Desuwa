@@ -12,6 +12,8 @@ internal struct MovementLimits {
     readonly Size _parentSize;
     Rect? _bounds;
     Rect? _localBounds;
+    double _minX = double.NegativeInfinity, _maxX = double.PositiveInfinity;
+    double _minY = double.NegativeInfinity, _maxY = double.PositiveInfinity;
 
     public MovementLimits(Size viewport, Matrix parentToOverlay, bool clampLocalMinZero = false, Size? localMaxSize = null, Size parentSize = default) {
         _viewport = viewport;
@@ -35,6 +37,16 @@ internal struct MovementLimits {
     public void Include(ElementHost host, FreePlacement placement) {
         var local = placement.ResolveRect(_parentSize, host.Bounds.Size);
         _localBounds = _localBounds?.Union(local) ?? local;
+        // Keep a mixed group's preview rigid. A percentage pin cannot extend
+        // the scrollable canvas beyond the two ends of its available travel.
+        if (placement.HorizontalPin == HorizontalPin.Relative) {
+            _minX = Math.Max(_minX, Math.Min(-local.Left, _parentSize.Width - local.Right));
+            _maxX = Math.Min(_maxX, Math.Max(-local.Left, _parentSize.Width - local.Right));
+        }
+        if (placement.VerticalPin == VerticalPin.Relative) {
+            _minY = Math.Max(_minY, Math.Min(-local.Top, _parentSize.Height - local.Bottom));
+            _maxY = Math.Min(_maxY, Math.Max(-local.Top, _parentSize.Height - local.Bottom));
+        }
         var bounds = local.TransformToAABB(_toOverlay);
         _bounds = _bounds?.Union(bounds) ?? bounds;
     }
@@ -49,6 +61,7 @@ internal struct MovementLimits {
     }
 
     readonly Vector ClampLocalDelta(Vector delta) {
+        delta = new Vector(Clamp(delta.X, _minX, _maxX), Clamp(delta.Y, _minY, _maxY));
         if (!_clampLocalMinZero || _localBounds is not { } local)
             return delta;
         double minDx = -local.Left;
