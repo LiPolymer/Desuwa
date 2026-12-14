@@ -94,14 +94,25 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         if (string.Equals(_cachedPathData, text, StringComparison.Ordinal))
             return;
         _cachedPathData = text;
-        if (string.IsNullOrWhiteSpace(text)) {
-            _cachedCustomGeometry = null;
-            return;
-        }
+        TryParsePath(text, out _cachedCustomGeometry);
+    }
+
+    internal static bool TryParsePath(string text, out Geometry? geometry) {
+        geometry = null;
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
         try {
-            _cachedCustomGeometry = Geometry.Parse(text);
-        } catch {
-            _cachedCustomGeometry = null;
+            var path = Geometry.Parse(text);
+            var bounds = path.Bounds;
+            if (!double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y) ||
+                !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height) ||
+                (bounds.Width <= 0 && bounds.Height <= 0))
+                return false;
+            geometry = path;
+            return true;
+        } catch (Exception e) when (e is InvalidDataException or FormatException or ArgumentException
+            or InvalidOperationException or IndexOutOfRangeException or OverflowException) {
+            return false;
         }
     }
 
