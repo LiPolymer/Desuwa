@@ -16,6 +16,7 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
 
     public Panel Panel => this;
     internal Size Pitch { get; private set; }
+    internal int ColumnLimit { get; private set; } = GridArrangement.MaxColumns;
     internal Slot this[ElementHost host] => _slots[host];
 
     internal sealed class Slot(GridPlacement placement) {
@@ -71,10 +72,12 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
     void OnChanged(object? sender, PropertyChangedEventArgs args) => InvalidateMeasure();
 
     internal bool CanPlace(GridCell cell, IReadOnlyList<ElementHost> selection) =>
-        cell.IsValid && (!_reserved.TryGetValue(cell, out var owner) || selection.Contains(owner));
+        cell.IsValid && cell.Column < ColumnLimit &&
+        (!_reserved.TryGetValue(cell, out var owner) || selection.Contains(owner));
 
     protected override Size MeasureOverride(Size availableSize) {
         _reserved.Clear();
+        ColumnLimit = GridArrangement.MaxColumns;
         if (Children.Count == 0)
             return default;
 
@@ -82,9 +85,20 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
         double colSpacing = _layout.ColumnSpacing;
         double rowSpacing = _layout.RowSpacing;
         bool stretchColumns = _layout.ColumnSizing == GridColumnSizing.EqualStretch && !double.IsInfinity(availableSize.Width);
-        double stretchWidth = stretchColumns
-            ? Math.Max(1, (availableSize.Width - Math.Max(0, columns - 1) * colSpacing) / columns)
-            : double.PositiveInfinity;
+        double stretchWidth = double.PositiveInfinity;
+        if (stretchColumns) {
+            // EqualStretch has no horizontal scroll. Keep authored pins visible after reducing
+            // the automatic column count, but never let a drag create an unreachable column.
+            ColumnLimit = columns;
+            foreach (ElementHost host in Children) {
+                if (host.IsVisible && _slots[host].Placement.Cell is { } pin)
+                    ColumnLimit = Math.Max(ColumnLimit, pin.Column + 1);
+            }
+            int gaps = ColumnLimit - 1;
+            if (gaps > 0)
+                colSpacing = Math.Min(colSpacing, Math.Max(0, availableSize.Width - ColumnLimit) / gaps);
+            stretchWidth = Math.Max(1, (availableSize.Width - gaps * colSpacing) / ColumnLimit);
+        }
         var childConstraint = stretchColumns
             ? new Size(stretchWidth, double.PositiveInfinity)
             : new Size(double.PositiveInfinity, double.PositiveInfinity);
