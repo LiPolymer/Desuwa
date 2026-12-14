@@ -10,6 +10,7 @@ using Desuwa.CorePlugin.Elements.Folder;
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Elements.Note;
 using Desuwa.CorePlugin.Elements.NowPlaying;
+using Desuwa.CorePlugin.Elements.Pattern;
 using Desuwa.CorePlugin.Elements.Shape;
 using Desuwa.CorePlugin.Elements.Shortcut;
 using Desuwa.CorePlugin.Elements.SkiaShader;
@@ -160,6 +161,12 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Gizmo<ShapeGizmo>()
             .State(ShapeState.Write, ShapeState.Read)
             .Inspector<ShapeInspector>("图形设置");
+        builder.Element<PatternElement>("pattern")
+            .Catalog("平铺图案", "图形", static () => new FASymbolIcon { Symbol = FASymbol.AllApps, FontSize = 16 })
+            .View<PatternView>()
+            .Preview()
+            .State(PatternState.Write, PatternState.Read)
+            .Inspector<PatternInspector>("平铺图案设置");
         builder.Element<TypographyElement>("art-text")
             .Catalog("艺术字", "文本", static () => new FASymbolIcon { Symbol = FASymbol.Font, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<TypographyElement?>(TypographyElement.CreateDefault()))
