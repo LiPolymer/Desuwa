@@ -1,80 +1,18 @@
-using System.ComponentModel;
 using Avalonia;
-using Avalonia.Automation;
-using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 
 namespace Desuwa.CorePlugin.Elements.Shape;
 
-// Small interior controls leave free-layout edge and corner handles available.
-internal sealed class ShapeGizmo : Canvas, IGizmo<ShapeElement> {
-    const double Hit = 22;
-    readonly Border[] _grips = new Border[2];
-    readonly Point[] _centers = new Point[2];
-    readonly Cursor _cursor = new(StandardCursorType.Hand);
-    ShapeElement _shape = null!;
-    ShapeView _view = null!;
-    GizmoContext _context = null!;
-    GizmoReadout _readout = null!;
+internal sealed class ShapeGizmo() : InteriorGizmo<ShapeElement, ShapeView>(2) {
+    protected override Rect DrawingRect => View.DrawingRect;
+    protected override void ClearPreview() => View.Preview = null;
+    protected override IGizmoGesture BeginDrag(int index, Point origin, Matrix inverse) =>
+        new Drag(this, index, origin, inverse);
 
-    public void Mount(ShapeElement target, GizmoContext context) {
-        if (context.Selection.Count != 1 || context.Target is not ShapeView view)
-            return;
-        _shape = target;
-        _view = view;
-        _context = context;
-        var accent = context.Host.TryFindResource("AccentFillColorDefaultBrush", out var resource) && resource is IBrush brush
-            ? brush : Brushes.DodgerBlue;
-        for (int i = 0; i < _grips.Length; i++) {
-            var dot = new Border {
-                Width = 12, Height = 12, CornerRadius = new CornerRadius(i == 0 ? 6 : 2),
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                Background = accent, BorderThickness = new Thickness(2), BorderBrush = Brushes.White,
-                BoxShadow = new BoxShadows(new BoxShadow { Color = Color.FromArgb(110, 0, 0, 0), Blur = 4, OffsetY = 1 })
-            };
-            _grips[i] = new Border { Width = Hit, Height = Hit, Background = Brushes.Transparent, Cursor = _cursor, Child = dot };
-            Children.Add(_grips[i]);
-        }
-        _readout = new GizmoReadout(context, accent);
-        Children.Add(_readout);
-        context.Visual = this;
-        context.BeginGesture = Begin;
-        context.GeometryChanged += Refresh;
-        target.PropertyChanged += OnChanged;
-        Refresh();
-    }
-
-    public void Unmount() {
-        if (_context != null) {
-            _shape.PropertyChanged -= OnChanged;
-            _context.GeometryChanged -= Refresh;
-            _context.BeginGesture = null;
-            _context.Visual = null;
-            _view.Preview = null;
-            foreach (var grip in _grips)
-                grip.Cursor = null;
-        }
-        _cursor.Dispose();
-    }
-
-    void OnChanged(object? sender, PropertyChangedEventArgs e) => Refresh();
-
-    void Refresh() {
-        Width = _context.OverlaySize.Width;
-        Height = _context.OverlaySize.Height;
-        var rect = _view.DrawingRect;
-        var transform = _context.LocalToOverlay;
-        var pose = _view.Preview ?? ShapePose.From(_shape);
-        _grips[0].IsVisible = _grips[1].IsVisible = false;
-        if (rect.Width <= 0 || rect.Height <= 0 || !transform.TryInvert(out _) ||
-            new Vector(transform.M11, transform.M12).Length * rect.Width < 72 ||
-            new Vector(transform.M21, transform.M22).Length * rect.Height < 72)
-            return;
-
+    protected override void PlaceGrips(Rect rect) {
+        var pose = View.Preview ?? ShapePose.From(Model);
         switch (pose.Kind) {
             case ShapeKind.Rectangle:
                 Position(0, new Point(rect.X + Math.Clamp(pose.CornerRadius, 0, ShapeAdjustment.MaxRadius(rect)), rect.Y + rect.Height / 4),
@@ -94,44 +32,14 @@ internal sealed class ShapeGizmo : Canvas, IGizmo<ShapeElement> {
         }
     }
 
-    void Position(int index, Point local, string tip) {
-        var center = _context.ToOverlay(local);
-        if (index > 0 && Point.Distance(center, _centers[0]) < Hit) {
-            // A full turn and a zero sweep share an endpoint with the start.
-            Vector inward = _context.ToOverlay(_view.DrawingRect.Center) - center;
-            if (inward.Length > 0)
-                center += inward * (Hit / inward.Length);
-        }
-        _centers[index] = center;
-        var grip = _grips[index];
-        grip.IsVisible = true;
-        SetLeft(grip, center.X - Hit / 2);
-        SetTop(grip, center.Y - Hit / 2);
-        if (!Equals(ToolTip.GetTip(grip), tip)) {
-            ToolTip.SetTip(grip, tip);
-            AutomationProperties.SetName(grip, tip);
-        }
-    }
-
-    IGizmoGesture? Begin(GizmoPointer pointer) {
-        if (!_context.LocalToOverlay.TryInvert(out var inverse))
-            return null;
-        for (int i = _grips.Length - 1; i >= 0; i--) {
-            if (_grips[i].IsVisible && _grips[i].Bounds.Width > 0 &&
-                new Rect(_centers[i] - new Vector(Hit / 2, Hit / 2), new Size(Hit, Hit)).Contains(pointer.Position))
-                return new Drag(this, i, pointer.Position, inverse);
-        }
-        return null;
-    }
-
     sealed class Drag(ShapeGizmo owner, int index, Point origin, Matrix inverse) : IGizmoGesture {
-        readonly ShapeAdjustment _edit = new(ShapePose.From(owner._shape), owner._view.DrawingRect, index == 1);
+        readonly ShapeAdjustment _edit = new(ShapePose.From(owner.Model), owner.View.DrawingRect, index == 1);
         bool _stale;
 
         public void Update(GizmoPointer pointer) {
-            if (_stale || (pointer.Position == origin && owner._view.Preview == null))
+            if (_stale || (pointer.Position == origin && owner.View.Preview == null))
                 return;
-            if (!_edit.Matches(owner._shape, owner._view.DrawingRect)) {
+            if (!_edit.Matches(owner.Model, owner.View.DrawingRect)) {
                 _stale = true;
                 Cancel();
                 return;
@@ -147,15 +55,15 @@ internal sealed class ShapeGizmo : Canvas, IGizmo<ShapeElement> {
                 ShapeKind.Arc when index == 0 => $"起始 {preview.StartAngle:0.#}°",
                 _ => $"扫掠 {preview.SweepAngle:0.#}°"
             };
-            owner._view.Preview = preview;
+            owner.View.Preview = preview;
             owner.Refresh();
-            owner._readout.Show(label, null, pointer.Position, owner._context.OverlaySize);
+            owner.Readout.Show(label, null, pointer.Position, owner.Context.OverlaySize);
         }
 
         public void Complete(GizmoPointer pointer) {
             Update(pointer);
-            if (!_stale && owner._view.Preview is { } pose) {
-                var shape = owner._shape;
+            if (!_stale && owner.View.Preview is { } pose) {
+                var shape = owner.Model;
                 switch (pose.Kind) {
                     case ShapeKind.Rectangle: shape.CornerRadius = pose.CornerRadius; break;
                     case ShapeKind.Star: shape.InnerRadiusRatio = pose.InnerRadiusRatio; break;
@@ -168,8 +76,8 @@ internal sealed class ShapeGizmo : Canvas, IGizmo<ShapeElement> {
         }
 
         public void Cancel() {
-            owner._readout.Hide();
-            owner._view.Preview = null;
+            owner.Readout.Hide();
+            owner.View.Preview = null;
             owner.Refresh();
         }
     }
