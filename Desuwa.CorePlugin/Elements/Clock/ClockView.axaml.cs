@@ -50,7 +50,11 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
         }
         var time = ClockElement.FormatTime(now, _zone, _element.Format);
         _invalidFormat = time is null;
-        TimeText.Text = time ?? "—";
+        var text = time ?? "—";
+        if (TimeText.Text != text) {
+            TimeText.Text = text;
+            ElementHost.GetContext(this)?.InvalidatePresentation();
+        }
     }
 
     public void Unmount() {

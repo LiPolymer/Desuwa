@@ -67,6 +67,7 @@ public sealed class ElementHost : Decorator, IDisposable {
             IsVisible = enabled;
             Context.SetEnabled(enabled);
         }
+        Context.InvalidatePresentation();
     }
 
     public void Dispose() {

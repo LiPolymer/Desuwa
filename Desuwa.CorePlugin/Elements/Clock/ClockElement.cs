@@ -1,9 +1,12 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Clock;
 
 public sealed partial class ClockElement : Element, ITextElement {
+    public override PresentationActivity Activity => PresentationActivity.OnChange;
+
     [ObservableProperty] public partial string Format { get; set; } = "HH:mm:ss";
     [ObservableProperty] public partial string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
 

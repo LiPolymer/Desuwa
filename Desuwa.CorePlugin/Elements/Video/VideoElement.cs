@@ -3,12 +3,15 @@ using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Video;
 
 public sealed partial class VideoElement : Element {
     internal const double MinSpeed = 0.1;
     internal const double MaxSpeed = 4.0;
+
+    public override PresentationActivity Activity => PresentationActivity.Animated;
 
     [ObservableProperty] public partial string Path { get; set; } = string.Empty;
     [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.UniformToFill;

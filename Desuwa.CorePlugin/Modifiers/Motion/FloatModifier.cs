@@ -16,6 +16,9 @@ public sealed partial class FloatModifier : Modifier {
     internal const double MinPeriod = 0.2;
     internal const double MaxPeriod = 60;
 
+    public override PresentationActivity Activity => AmplitudeX > 0 || AmplitudeY > 0
+        ? PresentationActivity.Animated : PresentationActivity.Static;
+
     [ObservableProperty] public partial double AmplitudeX { get; set; }
     [ObservableProperty] public partial double AmplitudeY { get; set; } = 8;
     [ObservableProperty] public partial double PeriodSeconds { get; set; } = 4;
@@ -62,7 +65,7 @@ internal sealed class FloatRuntime : Decorator, IModifierRuntime<FloatModifier> 
     }
 
     public void Update(FloatModifier model) {
-        bool shouldTick = model.AmplitudeX > 0 || model.AmplitudeY > 0;
+        bool shouldTick = (model.Activity & PresentationActivity.Animated) != 0;
         if (shouldTick && !_ticking && _context != null) {
             _ticking = true;
             _context.FrameTick += OnFrameTick;

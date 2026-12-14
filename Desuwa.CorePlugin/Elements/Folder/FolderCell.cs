@@ -40,12 +40,17 @@ internal sealed class FolderCell : Control {
 
     internal FolderCell(FileIcons icons) {
         _icons = icons;
-        _iconReady = InvalidateVisual;
+        _iconReady = InvalidateCell;
         ClipToBounds = true;
         Avalonia.Media.RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.HighQuality);
         AutomationProperties.SetControlTypeOverride(this, AutomationControlType.ListItem);
         ActualThemeVariantChanged += (_, _) => ResetTheme();
         ResourcesChanged += (_, _) => ResetTheme();
+    }
+
+    void InvalidateCell() {
+        InvalidateVisual();
+        Desuwa.Framework.Runtime.ElementHost.GetContext(this)?.InvalidatePresentation();
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new ControlAutomationPeer(this);
@@ -86,7 +91,7 @@ internal sealed class FolderCell : Control {
             return;
         (_selected, _focused, _dropTarget) = (selected, focused, dropTarget);
         AutomationProperties.SetItemStatus(this, dropTarget ? "放置目标" : selected ? "已选中" : "");
-        InvalidateVisual();
+        InvalidateCell();
     }
 
     internal void Release() {

@@ -15,6 +15,9 @@ public sealed partial class ParallaxModifier : Modifier {
     internal const double MaxStrength = 200;
     internal const double MinSmoothness = 0.05;
 
+    public override PresentationActivity Activity => StrengthX != 0 || StrengthY != 0
+        ? PresentationActivity.Pointer : PresentationActivity.Static;
+
     [ObservableProperty] public partial double StrengthX { get; set; } = 24;
     [ObservableProperty] public partial double StrengthY { get; set; } = 24;
     [ObservableProperty] public partial double Smoothness { get; set; } = 0.15;

@@ -9,9 +9,7 @@ internal sealed class DisplayAssignmentStore {
     readonly AppSettings _settings;
     readonly SceneLibrary _library;
 
-    internal sealed record AssignmentSnapshot(
-        Dictionary<string, string?> Entries,
-        string? ActiveSceneId);
+    internal sealed record AssignmentSnapshot(Dictionary<string, string> Entries, string? ActiveSceneId);
 
     internal DisplayAssignmentStore(AppSettings settings, SceneLibrary library) {
         _settings = settings;
@@ -80,63 +78,33 @@ internal sealed class DisplayAssignmentStore {
             _settings.Save();
     }
 
-    internal AssignmentSnapshot CaptureSnapshot(IEnumerable<string> persistentIds) {
-        var entries = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var id in persistentIds) {
-            if (string.IsNullOrWhiteSpace(id))
-                continue;
-            entries[id] = _settings.WallpaperAssignments.TryGetValue(id, out var value) ? value : null;
-        }
-        return new AssignmentSnapshot(entries, _settings.ActiveSceneId);
-    }
+    // Include disconnected displays: deleting a scene also changes their saved references.
+    internal AssignmentSnapshot CaptureSnapshot() =>
+        new(new(_settings.WallpaperAssignments, StringComparer.OrdinalIgnoreCase), _settings.ActiveSceneId);
 
-    internal void RestoreSnapshot(AssignmentSnapshot snapshot, bool save = true) {
-        foreach (var (id, previous) in snapshot.Entries) {
-            if (previous is null)
-                _settings.WallpaperAssignments.Remove(id);
-            else
-                _settings.WallpaperAssignments[id] = previous;
-        }
+    internal void RestoreSnapshot(AssignmentSnapshot snapshot) {
+        _settings.WallpaperAssignments = snapshot.Entries;
         _settings.ActiveSceneId = snapshot.ActiveSceneId;
-        if (save)
-            _settings.Save();
     }
 
-    internal void SetAssignments(IEnumerable<(DisplaySlot Slot, string? SceneId, bool IsPrimary)> updates, bool save = true) {
-        bool any = false;
-        foreach (var (slot, sceneId, isPrimary) in updates) {
-            if (slot.Layer != PresentationLayer.Wallpaper || string.IsNullOrWhiteSpace(slot.MonitorPersistentId))
-                continue;
-            _settings.WallpaperAssignments[slot.MonitorPersistentId] = sceneId ?? string.Empty;
-            if (sceneId != null && (isPrimary || !HasPreset(_settings.ActiveSceneId)))
+    internal void SetAssignments(IReadOnlyCollection<string> targets, string? sceneId, string? primaryId, string? deleting) {
+        foreach (var id in targets) {
+            _settings.WallpaperAssignments[id] = sceneId ?? string.Empty;
+            if (sceneId != null && (string.Equals(id, primaryId, StringComparison.OrdinalIgnoreCase) || !HasPreset(_settings.ActiveSceneId)))
                 _settings.ActiveSceneId = sceneId;
-            any = true;
         }
-        if (any && save)
-            _settings.Save();
+        if (deleting == null)
+            return;
+        foreach (var (id, assigned) in _settings.WallpaperAssignments) {
+            if (assigned == deleting)
+                _settings.WallpaperAssignments[id] = sceneId ?? string.Empty;
+        }
+        if (_settings.ActiveSceneId == deleting)
+            _settings.ActiveSceneId = sceneId;
     }
 
-    internal void ReplaceStoredSceneReferences(string oldSceneId, string? replacementSceneId, bool save = true) {
-        bool changed = false;
-        var keys = _settings.WallpaperAssignments
-            .Where(kv => string.Equals(kv.Value, oldSceneId, StringComparison.Ordinal))
-            .Select(kv => kv.Key)
-            .ToArray();
-
-        foreach (var key in keys) {
-            _settings.WallpaperAssignments[key] = replacementSceneId ?? string.Empty;
-            changed = true;
-        }
-
-        if (string.Equals(_settings.ActiveSceneId, oldSceneId, StringComparison.Ordinal)) {
-            _settings.ActiveSceneId = replacementSceneId
-                ?? _library.Presets.FirstOrDefault(p => !string.Equals(p.Id, oldSceneId, StringComparison.Ordinal))?.Id;
-            changed = true;
-        }
-
-        if (changed && save)
-            _settings.Save();
-    }
+    internal static string PersistentId(MonitorInfo monitor) =>
+        string.IsNullOrWhiteSpace(monitor.PersistentId) ? monitor.DeviceName : monitor.PersistentId;
 
     internal static string? GetPrimaryPersistentId(IReadOnlyList<MonitorInfo> monitors) =>
         monitors.FirstOrDefault(static m => m.IsPrimary)?.PersistentId

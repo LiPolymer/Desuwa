@@ -62,22 +62,41 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
 
     public ObservableCollection<PresetMediaItemViewModel> MediaItems { get; } = [];
     public bool HasMediaItems => MediaItems.Count > 0;
-    public bool HasNoMediaItems => MediaItems.Count == 0 && MediaError == null;
+    public bool HasNoMediaItems => MediaStatus != null && MediaItems.Count == 0 && MediaError == null;
     public bool HasAssignedDisplaysText => !string.IsNullOrWhiteSpace(AssignedDisplaysText);
     public string UpdatedText => $"更新于 {UpdatedAt:yyyy-MM-dd HH:mm}";
     public string FavoriteTooltip => IsFavorite ? "取消收藏" : "收藏";
 
-    internal GalleryPreviews Previews { get; }
+    internal GalleryViewModel Gallery { get; }
+    internal GalleryPreviews Previews => Gallery.Previews;
+    internal GalleryMetadata? Metadata { get; set; }
+    internal Task<bool>? MediaCheck { get; set; }
+    internal int MediaScan { get; set; }
+    internal int MediaRevision { get; set; }
+    internal bool Removed { get; set; }
 
-    internal ScenePresetItemViewModel(ScenePresetInfo info, GalleryPreviews previews) {
-        Previews = previews;
+    internal ScenePresetItemViewModel(ScenePresetInfo info, GalleryViewModel gallery) {
+        Gallery = gallery;
         Id = info.Id;
         Name = info.Name;
         UpdatedAt = info.UpdatedAt;
         IsFavorite = info.IsFavorite;
     }
 
-    internal void SetMediaItems(IEnumerable<PresetMediaItemViewModel> items, string? error) {
+    internal void SetMediaItems(GalleryMetadata? metadata, string? error) {
+        if (ReferenceEquals(Metadata, metadata) && MediaError == error)
+            return;
+        Metadata = metadata;
+        var items = metadata?.Items ?? [];
+        MissingMedia = items.FirstOrDefault(d => d.IsMissing)?.Reference;
+        CanRelocate = MissingMedia != null;
+        HasMediaIssue = CanRelocate || error != null;
+        MediaStatus = error ?? (MissingMedia is { } lost ? $"缺少素材：{lost.Path}"
+            : items.Length switch {
+                0 => "纯场景（无外部素材）",
+                1 => items[0].StatusLabel,
+                _ => $"{items.Length} 项素材"
+            });
         MediaItems.Clear();
         foreach (var item in items)
             MediaItems.Add(item);
@@ -96,6 +115,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     readonly SceneLibrary _library;
     readonly Window _owner;
     readonly GalleryPreviews _previews;
+    internal GalleryPreviews Previews => _previews;
     readonly List<ScenePresetItemViewModel> _allPresets = [];
     bool _autoCollapsedDetail;
 
@@ -130,16 +150,14 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         Refresh();
     }
 
-    partial void OnSearchTextChanged(string value) {
-        OnPropertyChanged(nameof(HasActiveFilters));
-        OnPropertyChanged(nameof(EmptyStateText));
-        ApplyView();
-    }
+    partial void OnSearchTextChanged(string value) => UpdateFilter();
+    partial void OnFilterIndexChanged(int value) => UpdateFilter();
 
-    partial void OnFilterIndexChanged(int value) {
+    void UpdateFilter() {
         OnPropertyChanged(nameof(HasActiveFilters));
         OnPropertyChanged(nameof(EmptyStateText));
         ApplyView();
+        IndexMedia();
     }
 
     partial void OnSortIndexChanged(int value) => ApplyView();
@@ -147,8 +165,10 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     partial void OnSelectedPresetChanged(ScenePresetItemViewModel? oldValue, ScenePresetItemViewModel? newValue) {
         if (oldValue != null)
             oldValue.IsSelected = false;
-        if (newValue != null)
+        if (newValue != null) {
             newValue.IsSelected = true;
+            _ = CheckMediaAsync(newValue);
+        }
         OnPropertyChanged(nameof(ShowDetailPane));
     }
 
@@ -172,8 +192,8 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     }
 
     void OnSceneSaved(string sceneId) {
-        if (_visible)
-            _previews.Invalidate(sceneId);
+        if (_allPresets.FirstOrDefault(p => p.Id == sceneId) is { } item)
+            InvalidateMedia(item);
     }
 
     void OnDesktopPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
@@ -182,24 +202,27 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     }
 
     void Refresh() {
+        StopObservingMedia();
         var existingById = _allPresets.ToDictionary(p => p.Id, StringComparer.Ordinal);
         var previousSelectedId = SelectedPreset?.Id;
         _allPresets.Clear();
         bool canDelete = _library.Presets.Count > 1;
         foreach (var preset in _library.Presets) {
-            if (existingById.TryGetValue(preset.Id, out var item)) {
+            if (existingById.Remove(preset.Id, out var item)) {
                 item.Name = preset.Name;
                 item.UpdatedAt = preset.UpdatedAt;
                 item.IsFavorite = preset.IsFavorite;
                 item.CanDelete = canDelete;
             } else {
-                item = new ScenePresetItemViewModel(preset, _previews) {
+                item = new ScenePresetItemViewModel(preset, this) {
                     CanDelete = canDelete
                 };
             }
             UpdateItemState(item);
             _allPresets.Add(item);
         }
+        foreach (var removed in existingById.Values)
+            removed.Removed = true;
 
         ApplyView();
         var nextSelected = (previousSelectedId != null ? _allPresets.FirstOrDefault(p => p.Id == previousSelectedId) : null)
@@ -568,30 +591,18 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         if (fallback == null)
             return;
 
-        if (_desktop.IsSceneAssigned(item.Id)) {
-            bool replaced = false;
-            await RunMediaOperation("正在切换壁纸…", async token => {
+        await RunMediaOperation("正在删除壁纸…", async token => {
+            if (_desktop.IsSceneAssigned(item.Id))
                 await ValidateMediaAsync(fallback.Id, token);
-                token.ThrowIfCancellationRequested();
-                replaced = _desktop.ReplaceScene(item.Id, fallback.Id, enable: false);
-                if (!replaced)
-                    Notice = _desktop.Notice ?? "未能切换壁纸，已取消删除。";
-            });
-            if (!replaced)
+            token.ThrowIfCancellationRequested();
+            if (!_desktop.DeleteScene(item.Id, fallback.Id)) {
+                Notice = _desktop.Notice ?? "未能切换壁纸，已取消删除。";
                 return;
-        } else {
-            _desktop.ReplaceScene(item.Id, fallback.Id, enable: false);
-        }
-
-        try {
-            if (_library.Delete(item.Id)) {
-                Refresh();
-                NotifyLibraryChanged();
-                await _previews.RemoveAsync(item.Id);
             }
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            Notice = $"删除壁纸失败：{ex.Message}";
-        }
+            Refresh();
+            NotifyLibraryChanged();
+            await _previews.RemoveAsync(item.Id);
+        });
     }
 
     [RelayCommand]

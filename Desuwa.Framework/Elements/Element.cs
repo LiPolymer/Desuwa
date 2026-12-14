@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Elements;
 
@@ -9,6 +10,7 @@ public abstract partial class Element : ObservableObject {
     public Guid Id { get; internal set; } = Guid.NewGuid();
     public IContainer? Parent { get; internal set; }
     public ModifierCollection Modifiers { get; }
+    public virtual PresentationActivity Activity => PresentationActivity.Static;
     internal bool IsDocumentRoot { get; set; }
 
     [ObservableProperty] public partial string Name { get; set; } = string.Empty;

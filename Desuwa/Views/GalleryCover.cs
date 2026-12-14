@@ -24,6 +24,8 @@ public sealed class GalleryCover : Grid {
     CancellationTokenSource? _loading;
     CancellationTokenSource? _hover;
     GalleryPreview? _live;
+    GalleryMetadata? _metadata;
+    CoverKey? _mediaKey;
     bool _inView;
     bool _hasMotion;
 
@@ -36,7 +38,10 @@ public sealed class GalleryCover : Grid {
         Children.Add(_motion);
         RenderOptions.SetBitmapInterpolationMode(_image, BitmapInterpolationMode.HighQuality);
         Loaded += (_, _) => Bind(DataContext as ScenePresetItemViewModel);
-        Unloaded += (_, _) => Bind(null);
+        Unloaded += (_, _) => {
+            _inView = false;
+            Bind(null);
+        };
         DataContextChanged += (_, _) => {
             if (IsLoaded)
                 Bind(DataContext as ScenePresetItemViewModel);
@@ -75,6 +80,8 @@ public sealed class GalleryCover : Grid {
         StopHover();
         _loading?.Cancel();
         _loading = null;
+        _metadata = null;
+        _mediaKey = null;
         SetCover(null);
     }
 
@@ -96,10 +103,23 @@ public sealed class GalleryCover : Grid {
         _loading?.Cancel();
         using var request = _loading = new CancellationTokenSource();
         try {
+            if (!await item.Gallery.CheckMediaAsync(item) || request.IsCancellationRequested)
+                return;
+            var metadata = item.Metadata;
+            var key = metadata == null ? null : await metadata.FingerprintAsync(item.Id, request.Token);
+            if (request.IsCancellationRequested)
+                return;
+            if (_image.Source != null && metadata != null && _metadata == metadata && _mediaKey == key) {
+                if (IsPointerOver)
+                    StartHover();
+                return;
+            }
             var (cover, hasMotion) = await item.Previews.CoverAsync(item.Id, _stage, request.Token);
             if (request.IsCancellationRequested)
                 cover.Dispose();
             else {
+                _metadata = metadata;
+                _mediaKey = key;
                 _hasMotion = hasMotion;
                 SetCover(cover);
                 if (IsPointerOver)

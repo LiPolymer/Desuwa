@@ -14,15 +14,25 @@ using Desuwa.Framework.Plugins;
 namespace Desuwa.Editor;
 
 public partial class EditorToolWindow : Window {
+    const double ExpandedMinWidth = 560;
+    const double ExpandedMinHeight = 260;
+    const double CollapsedWidth = 360;
+    const double CollapsedHeight = 48;
+
     bool _positioned;
-    internal event Action? HideRequested;
+    bool _collapsed;
+    double _expandedWidth = 700;
+    double _expandedHeight = 510;
+
+    internal event Action? SaveRequested;
+    internal event Action? FinishRequested;
     readonly HierarchyTree _tree = new();
     HierarchyCommands _commands = null!;
     CancellationTokenSource? _creation;
 
     public EditorToolWindow() => InitializeComponent();
 
-    internal void Initialize(Window main, HierarchyCommands commands) {
+    internal void Initialize(Window main, HierarchyCommands commands, int targetDisplayCount) {
         var theme = Bind(RequestedThemeVariantProperty, main.GetObservable(ActualThemeVariantProperty));
         Closed += (_, _) => theme.Dispose();
         Closing += OnWindowClosing;
@@ -30,6 +40,12 @@ public partial class EditorToolWindow : Window {
         TreeHost.Child = _tree;
         _tree.Initialize(commands.Root, commands.Registry, commands);
         Search.TextChanging += (_, _) => _tree.Filter(Search.Text ?? string.Empty);
+        if (targetDisplayCount > 1) {
+            SyncHint.Text = $"已同步 {targetDisplayCount} 台显示器";
+            SyncHint.IsVisible = true;
+        } else {
+            SyncHint.IsVisible = false;
+        }
     }
 
     internal void ShowOn(Screen screen) {
@@ -37,10 +53,12 @@ public partial class EditorToolWindow : Window {
             var area = screen.WorkingArea;
             double scale = screen.Scaling;
             const int inset = 24;
-            MinWidth = 560;
-            MinHeight = 260;
-            Width = Math.Clamp(area.Width / scale - 2 * inset, MinWidth, Width);
-            Height = Math.Clamp(area.Height / scale - 2 * inset, MinHeight, Height);
+            MinWidth = ExpandedMinWidth;
+            MinHeight = ExpandedMinHeight;
+            _expandedWidth = Math.Clamp(area.Width / scale - 2 * inset, ExpandedMinWidth, Width);
+            _expandedHeight = Math.Clamp(area.Height / scale - 2 * inset, ExpandedMinHeight, Height);
+            Width = _expandedWidth;
+            Height = _expandedHeight;
             Position = new PixelPoint(
                 Math.Max(area.X, area.Right - (int)Math.Round((Width + inset) * scale)),
                 area.Y + Math.Max(0, (area.Height - (int)Math.Round(Height * scale)) / 2));
@@ -50,22 +68,75 @@ public partial class EditorToolWindow : Window {
         SyncSelection();
     }
 
+    internal void EnsureExpanded() {
+        if (_collapsed)
+            SetCollapsed(false);
+    }
+
+    void SetCollapsed(bool collapsed) {
+        if (_collapsed == collapsed)
+            return;
+
+        double oldWidth = Width;
+        if (collapsed) {
+            _expandedWidth = Math.Max(ExpandedMinWidth, Width);
+            _expandedHeight = Math.Max(ExpandedMinHeight, Height);
+            EndInput();
+            AddButton.Flyout?.Hide();
+            CancelCreation();
+
+            _collapsed = true;
+            ExpandedRoot.IsVisible = false;
+            CollapsedBar.IsVisible = true;
+            CanResize = false;
+            MinWidth = CollapsedWidth;
+            MinHeight = CollapsedHeight;
+            Width = CollapsedWidth;
+            Height = CollapsedHeight;
+        } else {
+            _collapsed = false;
+            CollapsedBar.IsVisible = false;
+            ExpandedRoot.IsVisible = true;
+            MinWidth = ExpandedMinWidth;
+            MinHeight = ExpandedMinHeight;
+            Width = _expandedWidth;
+            Height = _expandedHeight;
+            CanResize = true;
+        }
+
+        // Keep the top-right collapse/expand button anchored under the pointer.
+        double scale = RenderScaling > 0 ? RenderScaling : 1;
+        int dx = (int)Math.Round((oldWidth - Width) * scale);
+        int nextX = Position.X + dx;
+        int nextY = Position.Y;
+        if (Screens.ScreenFromWindow(this) is { } screen) {
+            var area = screen.WorkingArea;
+            int wPx = (int)Math.Round(Width * scale);
+            int hPx = (int)Math.Round(Height * scale);
+            nextX = Math.Clamp(nextX, area.X, Math.Max(area.X, area.Right - wPx));
+            nextY = Math.Clamp(nextY, area.Y, Math.Max(area.Y, area.Bottom - hPx));
+        }
+        Position = new PixelPoint(nextX, nextY);
+    }
+
+    void OnToggleCollapseClick(object? sender, RoutedEventArgs e) => SetCollapsed(!_collapsed);
+    void OnSaveClick(object? sender, RoutedEventArgs e) => SaveRequested?.Invoke();
+    void OnFinishClick(object? sender, RoutedEventArgs e) => FinishRequested?.Invoke();
+
     void OnDrag(object? sender, PointerPressedEventArgs e) {
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             BeginMoveDrag(e);
     }
 
     void OnResize(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (!_collapsed && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             BeginResizeDrag(WindowEdge.SouthEast, e);
     }
-
-    void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
 
     void OnWindowClosing(object? sender, WindowClosingEventArgs e) {
         if (e.CloseReason == WindowCloseReason.WindowClosing) {
             e.Cancel = true;
-            HideRequested?.Invoke();
+            FinishRequested?.Invoke();
         }
     }
 
@@ -90,16 +161,11 @@ public partial class EditorToolWindow : Window {
         FocusManager.Focus(null);
     }
 
-    internal void HidePanel() {
-        EndInput();
-        AddButton.Flyout!.Hide();
-        CancelCreation();
-        Hide();
-    }
-
     internal void Shutdown() {
         if (_commands != null) {
-            HidePanel();
+            EndInput();
+            AddButton.Flyout?.Hide();
+            CancelCreation();
             _tree.Dispose();
         }
         Closing -= OnWindowClosing;
@@ -135,6 +201,7 @@ public partial class EditorToolWindow : Window {
                 _commands.Delete();
                 break;
             case Key.F2 when _commands.CanRename:
+                EnsureExpanded();
                 Activate();
                 Search.Clear();
                 _tree.BeginRename();
@@ -147,6 +214,7 @@ public partial class EditorToolWindow : Window {
 
     internal void OpenCatalog() {
         if (_creation == null && _commands.AddTarget != null) {
+            EnsureExpanded();
             Activate();
             AddButton.Flyout!.ShowAt(AddButton);
         }
@@ -207,6 +275,13 @@ public partial class EditorToolWindow : Window {
     void SetBusy(bool busy) {
         AddButton.IsVisible = DeleteButton.IsVisible = !busy;
         CancelButton.IsVisible = busy;
+    }
+
+    internal bool TryCancelCreation() {
+        if (_creation == null)
+            return false;
+        CancelCreation();
+        return true;
     }
 
     void CancelCreation() {

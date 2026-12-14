@@ -108,11 +108,19 @@ public sealed class ModifierContext {
             return;
         IsPreviewPointerOver = over;
         _previewPointerChanged?.Invoke();
+        Element.InvalidatePresentation();
     }
 
     void OnElementPausedChanged(bool paused) => _pausedChanged?.Invoke(paused);
-    void OnElementPointerChanged() => _pointerChanged?.Invoke();
-    void OnElementFrameTick(TimeSpan delta) => _frameTick?.Invoke(delta);
+    void OnElementPointerChanged() {
+        _pointerChanged?.Invoke();
+        Element.InvalidatePresentation();
+    }
+
+    void OnElementFrameTick(TimeSpan delta) {
+        _frameTick?.Invoke(delta);
+        Element.InvalidatePresentation();
+    }
 
     internal void End() {
         if (_ended)

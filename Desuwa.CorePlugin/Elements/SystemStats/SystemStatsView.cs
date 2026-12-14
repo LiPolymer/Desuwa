@@ -107,6 +107,7 @@ public sealed class SystemStatsView : UserControl, IElementView<SystemStatsEleme
             var label = snapshot.IsCharging ? $"{pct}% · 充电中" : $"{pct}%";
             _battery.SetValue(label, pct, element.ShowBars);
         }
+        _context?.InvalidatePresentation();
     }
 
     sealed class MetricRow : StackPanel, IDisposable {

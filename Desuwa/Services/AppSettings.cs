@@ -48,15 +48,27 @@ public sealed class AppSettings {
     }
 
     public void Save(string? path = null) {
+        try {
+            SaveChecked(path);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
+            // Preferences are best-effort. Assignment transactions use SaveChecked.
+        }
+    }
+
+    internal void SaveChecked(string? path = null) {
         Normalize();
         var target = Path.GetFullPath(path ?? DefaultPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var temp = $"{target}.{Guid.NewGuid():N}.tmp";
         try {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            var temp = $"{target}.{Guid.NewGuid():N}.tmp";
             File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, JsonOptions));
             File.Move(temp, target, overwrite: true);
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
-            // Best-effort settings save.
+        } finally {
+            try {
+                File.Delete(temp);
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                // Preserve the original write error.
+            }
         }
     }
 

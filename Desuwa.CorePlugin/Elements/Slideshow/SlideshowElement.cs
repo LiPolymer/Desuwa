@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Slideshow;
 
@@ -10,6 +11,8 @@ public sealed partial class SlideshowElement : Element {
     internal const int MinIntervalSeconds = 3;
     internal const int MaxIntervalSeconds = 86_400;
     internal const int MaxTransitionMs = 5_000;
+
+    public override PresentationActivity Activity => PresentationActivity.Animated;
 
     [ObservableProperty] public partial string FolderPath { get; set; } = string.Empty;
     [ObservableProperty] public partial int IntervalSeconds { get; set; } = 30;

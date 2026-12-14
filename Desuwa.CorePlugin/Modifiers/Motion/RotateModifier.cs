@@ -16,6 +16,9 @@ public sealed partial class RotateModifier : Modifier {
     internal const double MaxAngle = 360;
     internal const double MaxSpeed = 360;
 
+    public override PresentationActivity Activity => SpeedDegPerSec != 0
+        ? PresentationActivity.Animated : PresentationActivity.Static;
+
     [ObservableProperty] public partial double Angle { get; set; }
     [ObservableProperty] public partial double SpeedDegPerSec { get; set; } = 12;
 
@@ -55,7 +58,7 @@ internal sealed class RotateRuntime : Decorator, IModifierRuntime<RotateModifier
     }
 
     public void Update(RotateModifier model) {
-        bool shouldTick = model.SpeedDegPerSec != 0;
+        bool shouldTick = (model.Activity & PresentationActivity.Animated) != 0;
         if (shouldTick && !_ticking && _context != null) {
             _ticking = true;
             _context.FrameTick += OnFrameTick;

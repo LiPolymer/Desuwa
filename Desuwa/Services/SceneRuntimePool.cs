@@ -167,27 +167,16 @@ internal sealed class SceneRuntimePool : IDisposable {
         _stateChanged();
     }
 
-    internal bool ReleaseSurface(string sceneId, SceneSurface surface) {
+    internal void ReleaseSurface(SceneRuntimeInstance instance, SceneSurface surface) {
         surface.Dispose();
-        if (!_active.TryGetValue(sceneId, out var instance))
-            return false;
-        if (!instance.RemoveSurface(surface))
-            return false;
-
-        Retire(instance);
-        return true;
+        // A reload temporarily has two sessions with the same ID.
+        if (instance.RemoveSurface(surface) && _active.GetValueOrDefault(instance.SceneId) == instance)
+            Retire(instance);
     }
 
     internal void ReleaseIfUnused(string sceneId) {
         if (_active.TryGetValue(sceneId, out var instance) && instance.SurfaceCount == 0)
             Retire(instance);
-    }
-
-    internal void DiscardPending(string sceneId) {
-        if (_pendingSaveFailures.Remove(sceneId, out var pending)) {
-            pending.Dispose();
-            _stateChanged();
-        }
     }
 
     internal bool FlushScene(string sceneId, out string? failure) {

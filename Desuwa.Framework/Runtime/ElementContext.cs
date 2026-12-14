@@ -26,6 +26,14 @@ public sealed class ElementContext {
     public Point? PointerPosition => Surface.PointerPosition;
     public Point? NormalizedPointer => Surface.NormalizedPointer;
 
+    internal event Action? PresentationInvalidated;
+
+    /// <summary>Notify enclosing filters after an event changes pixels without changing the scene model.</summary>
+    public void InvalidatePresentation() {
+        for (ElementContext? node = this; node != null; node = node.Parent)
+            node.PresentationInvalidated?.Invoke();
+    }
+
     public event Action<bool>? PausedChanged {
         add {
             if (_ended || value == null)
@@ -135,6 +143,7 @@ public sealed class ElementContext {
         else
             Surface.PausedChanged -= OnParentPausedChanged;
         _pausedChanged = null;
+        PresentationInvalidated = null;
         _pointerChanged = null;
         _frameTick = null;
         UpdateSurfaceSubscriptions();

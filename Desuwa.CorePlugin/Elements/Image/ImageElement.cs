@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Image;
 
@@ -18,6 +19,17 @@ public sealed partial class ImageElement : Element {
     [ObservableProperty] public partial BitmapInterpolationMode InterpolationMode { get; set; } = BitmapInterpolationMode.None;
     [ObservableProperty] public partial double PlaybackSpeed { get; set; } = 1.0;
     [ObservableProperty] public partial bool IsPlaying { get; set; } = true;
+
+    public override PresentationActivity Activity {
+        get {
+            if (!IsPlaying || PlaybackSpeed <= 0)
+                return PresentationActivity.Static;
+            var extension = System.IO.Path.GetExtension(Path.AsSpan());
+            return extension.Equals(".gif", StringComparison.OrdinalIgnoreCase)
+                || extension.Equals(".webp", StringComparison.OrdinalIgnoreCase)
+                ? PresentationActivity.Animated : PresentationActivity.Static;
+        }
+    }
 
     internal int FrameCount { get; private set; }
     internal event Action? FrameCountChanged;

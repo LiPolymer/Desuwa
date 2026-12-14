@@ -6,6 +6,7 @@ namespace Desuwa.Framework.Runtime;
 internal abstract class ModifierMount(ModifierContext context) : IDisposable {
     internal ModifierContext Context { get; } = context;
     internal Decorator? Wrapper => Context.Wrapper;
+    internal Decorator? Input => Wrapper is FilterLayer filter ? filter.Input : Wrapper;
     internal abstract object Runtime { get; }
     internal abstract void Update();
     protected abstract void Unmount();
@@ -16,7 +17,8 @@ internal abstract class ModifierMount(ModifierContext context) : IDisposable {
         var mount = new TypedMount<T>((T)model, context, runtime);
         try {
             var wrapper = runtime.Mount((T)model, context);
-            if (wrapper != null && (wrapper.Child != null || wrapper.Parent != null || wrapper == context.Target))
+            var input = wrapper is FilterLayer filter ? filter.Input : wrapper;
+            if (wrapper != null && (input!.Child != null || wrapper.Parent != null || wrapper == context.Target))
                 throw new InvalidOperationException("A modifier must return its own empty wrapper.");
             context.Wrapper = wrapper;
             mount.Update();
@@ -28,8 +30,8 @@ internal abstract class ModifierMount(ModifierContext context) : IDisposable {
     }
 
     public void Dispose() {
-        if (Wrapper != null)
-            Wrapper.Child = null;
+        if (Input is { } input)
+            input.Child = null;
         try {
             Context.End();
         } finally {

@@ -2,12 +2,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Desuwa.CorePlugin.Elements.Clock;
-using Desuwa.CorePlugin.Modifiers.Motion;
-using Desuwa.Framework.Elements;
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.CorePlugin.Elements.Video;
+using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -22,24 +20,10 @@ public sealed class PreviewMedia : IDisposable {
 
     static PreviewMedia For(IServiceProvider services) => (PreviewMedia)services.GetService(typeof(PreviewMedia))!;
 
-    public static bool HasMotion(Element element) {
-        if (!element.IsEnabled)
-            return false;
-        if (element is ClockElement or VideoElement or SlideshowElement || element is ImageElement image && MayAnimate(image))
-            return true;
-        if (element.Modifiers.Any(m => m.IsEnabled && m is FloatModifier or RotateModifier or ParallaxModifier or CursorSpotlightModifier))
-            return true;
-        return element is IContainer container && container.Children.Any(HasMotion);
-    }
-
-    static bool MayAnimate(ImageElement image) {
-        var extension = Path.GetExtension(image.Path);
-        return image.IsPlaying && (extension.Equals(".gif", StringComparison.OrdinalIgnoreCase)
-            || extension.Equals(".webp", StringComparison.OrdinalIgnoreCase));
-    }
+    public static bool HasMotion(Element element) => SceneActivity.Get(element) != PresentationActivity.Static;
 
     internal static Control Image(ImageElement image, ElementContext context) {
-        if (context.Purpose == ScenePurpose.Preview && MayAnimate(image))
+        if (context.Purpose == ScenePurpose.Preview && (image.Activity & PresentationActivity.Animated) != 0)
             return new ImageView();
         return For(context.Services).Add(PreviewFrame.ImageAsync, image.Path, image.Stretch, image.AlignmentX, image.AlignmentY);
     }

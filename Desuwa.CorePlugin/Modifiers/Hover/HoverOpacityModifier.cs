@@ -2,11 +2,15 @@ using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Modifiers.Hover;
 
 public sealed partial class HoverOpacityModifier : Modifier {
+    public override PresentationActivity Activity => RestOpacity != HoverOpacity
+        ? PresentationActivity.Pointer : PresentationActivity.Static;
+
     [ObservableProperty] public partial double RestOpacity { get; set; } = 0.2;
     [ObservableProperty] public partial double HoverOpacity { get; set; } = 0.8;
     [ObservableProperty] public partial int DurationMs { get; set; } = 200;
@@ -33,6 +37,7 @@ internal static class HoverModifiers {
                 model.DurationMs = duration;
             })
             .Inspector<HoverOpacityInspector>();
+        HoverTransformModifier.Register(builder);
     }
 
     static void Validate(double rest, double hover, int duration) {

@@ -186,12 +186,15 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
             var interval = _context?.Purpose == ScenePurpose.Preview ? SlideshowElement.MinIntervalSeconds : element.IntervalSeconds;
             if (_holdElapsed >= interval) {
                 Advance();
+                _context?.InvalidatePresentation();
                 return;
             }
         }
 
-        if (redraw)
+        if (redraw) {
             InvalidateVisual();
+            _context?.InvalidatePresentation();
+        }
     }
 
     void ReleaseBitmaps() {

@@ -121,8 +121,10 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
 
     void OnFrameTick(TimeSpan delta) {
         if (_player != null && _element is { IsPlaying: true } element &&
-            _player.Advance(delta, element.PlaybackSpeed))
+            _player.Advance(delta, element.PlaybackSpeed)) {
             InvalidateVisual();
+            _context?.InvalidatePresentation();
+        }
     }
 
     protected override Size MeasureOverride(Size availableSize) {

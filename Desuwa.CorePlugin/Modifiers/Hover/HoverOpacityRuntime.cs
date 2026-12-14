@@ -59,8 +59,10 @@ public sealed class HoverOpacityRuntime : Border, IModifierRuntime<HoverOpacityM
             Progress = IsPointerOver || _context.IsPreviewPointerOver ? 1 : 0;
     }
 
-    void UpdateOpacity(HoverOpacityModifier model) =>
+    void UpdateOpacity(HoverOpacityModifier model) {
         Opacity = double.Lerp(model.RestOpacity, model.HoverOpacity, Progress);
+        _context?.Element.InvalidatePresentation();
+    }
 
     public void Unmount() {
         if (_context is not null)

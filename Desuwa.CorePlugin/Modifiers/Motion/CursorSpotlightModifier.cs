@@ -20,6 +20,9 @@ public sealed partial class CursorSpotlightModifier : Modifier {
     internal const double MinRadius = 20;
     internal const double MaxRadius = 1200;
 
+    public override PresentationActivity Activity => Opacity > 0 && Color.A > 0
+        ? PresentationActivity.Pointer : PresentationActivity.Static;
+
     [ObservableProperty] public partial Color Color { get; set; } = Color.FromArgb(102, 255, 255, 255);
     [ObservableProperty] public partial double Radius { get; set; } = 220;
     [ObservableProperty] public partial double CornerRadius { get; set; } = 12;

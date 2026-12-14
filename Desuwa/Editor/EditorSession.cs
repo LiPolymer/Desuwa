@@ -19,7 +19,6 @@ internal sealed class EditorSession : IDisposable {
     // The desktop service remains responsible for the panic hotkey and shell recovery.
     readonly DesktopCoupCoordinator _overlays = new(new CoupOptions { PanicHotKey = null });
     readonly List<EditorOverlayWindow> _windows = [];
-    readonly EditorToolbarWindow _toolbar = new();
     readonly EditorWorkspace _workspace;
     readonly EditorToolWindow _tools = new();
     InspectorSession? _inspector;
@@ -33,8 +32,9 @@ internal sealed class EditorSession : IDisposable {
         _finish = finish;
         _session = session;
         _storage = storage;
-        _toolbar.DataContext = storage;
-        _toolbar.SaveRequested += Save;
+        _tools.DataContext = storage;
+        _tools.SaveRequested += Save;
+        _tools.FinishRequested += RequestFinish;
         _workspace = new EditorWorkspace(session.Registry);
         _commands = new HierarchyCommands(session, _workspace, _tools.OpenCatalog);
         _workspace.SelectionChanged += UpdateSelection;
@@ -51,7 +51,7 @@ internal sealed class EditorSession : IDisposable {
             var window = new EditorOverlayWindow(monitor);
             _windows.Add(window);
             Prepare(window, main);
-            window.AddHandler(InputElement.PointerPressedEvent, ActivateToolbar, RoutingStrategies.Tunnel);
+            window.AddHandler(InputElement.PointerPressedEvent, ActivateTools, RoutingStrategies.Tunnel);
             window.Show();
             if (window.ActualTransparencyLevel != WindowTransparencyLevel.Transparent)
                 return "当前系统不支持透明编辑层。";
@@ -65,17 +65,13 @@ internal sealed class EditorSession : IDisposable {
         }
 
         _session.SetEditing(true);
-        Prepare(_toolbar, main);
-        _tools.Initialize(main, _commands);
-        _tools.AddHandler(InputElement.KeyDownEvent, OnSaveKey, RoutingStrategies.Tunnel);
+        _tools.Initialize(main, _commands, targets.Count);
+        _tools.AddHandler(InputElement.KeyDownEvent, OnToolsKeyDown, RoutingStrategies.Tunnel);
         _workspace.StructureChanged += _tools.SyncSelection;
-        _toolbar.ToolsToggled += ToggleTools;
-        _tools.HideRequested += HideTools;
-        _toolbar.SetSelection(_workspace.SelectionCount);
         var screen = main.Screens.ScreenFromWindow(main) ?? main.Screens.Primary!;
         main.Hide();
-        _toolbar.ShowOn(screen);
-        ShowTools();
+        _tools.ShowOn(screen);
+        _inspector = new InspectorSession(_workspace, _commands.Registry, _tools);
         return null;
     }
 
@@ -96,37 +92,13 @@ internal sealed class EditorSession : IDisposable {
         return true;
     }
 
-    void ToggleTools() {
-        if (_toolbar.ToolsVisible)
-            ShowTools();
-        else
-            HideTools();
-    }
-
-    void ShowTools() {
-        if (_tools.IsVisible)
-            return;
-        _toolbar.ToolsVisible = true;
-        _tools.ShowOn(_toolbar.Screens.ScreenFromWindow(_toolbar) ?? _toolbar.Screens.Primary!);
-        _inspector = new InspectorSession(_workspace, _commands.Registry, _tools);
-    }
-
-    void HideTools() {
-        _toolbar.ToolsVisible = false;
-        _tools.HidePanel();
-        _inspector?.Dispose();
-        _inspector = null;
-        _toolbar.Activate();
-    }
-
-    void ActivateToolbar(object? sender, PointerPressedEventArgs e) {
+    void ActivateTools(object? sender, PointerPressedEventArgs e) {
         _tools.EndInput();
-        if (!_toolbar.IsActive)
-            _toolbar.Activate();
+        if (!_tools.IsActive)
+            _tools.Activate();
     }
 
     void UpdateSelection() {
-        _toolbar.SetSelection(_workspace.SelectionCount);
         if (_tools.IsVisible)
             _tools.SyncSelection();
     }
@@ -143,17 +115,24 @@ internal sealed class EditorSession : IDisposable {
         }
     }
 
+    void OnToolsKeyDown(object? sender, KeyEventArgs e) {
+        OnSaveKey(sender, e);
+        if (e.Handled)
+            return;
+        if (_tools.FocusManager?.GetFocusedElement() is TextBox)
+            return;
+        OnKeyDown(sender, e);
+    }
+
     void OnKeyDown(object? sender, KeyEventArgs e) {
         OnSaveKey(sender, e);
         if (e.Handled)
             return;
         if (e.Key == Key.Escape) {
             e.Handled = true;
-            if (!_workspace.CancelOrDeselect())
+            if (!_tools.TryCancelCreation() && !_workspace.CancelOrDeselect())
                 _finish();
         } else if (!_workspace.IsDragging && e.KeyModifiers == KeyModifiers.None && e.Key is Key.F2 or Key.Delete or Key.Insert) {
-            if (e.Key != Key.Delete)
-                ShowTools();
             _tools.ExecuteShortcut(e.Key);
             e.Handled = true;
         } else if (_workspace.HandleKey(e)) {
@@ -184,18 +163,16 @@ internal sealed class EditorSession : IDisposable {
         _disposed = true;
         _session.SetEditing(false);
         _workspace.SelectionChanged -= UpdateSelection;
-        _toolbar.SaveRequested -= Save;
-        _tools.RemoveHandler(InputElement.KeyDownEvent, OnSaveKey);
+        _tools.SaveRequested -= Save;
+        _tools.FinishRequested -= RequestFinish;
+        _tools.RemoveHandler(InputElement.KeyDownEvent, OnToolsKeyDown);
         _workspace.StructureChanged -= _tools.SyncSelection;
-        _toolbar.ToolsToggled -= ToggleTools;
-        _tools.HideRequested -= HideTools;
         _tools.EndInput();
         _inspector?.Dispose();
         _tools.Shutdown();
         _workspace.Dispose();
-        Close(_toolbar);
         foreach (var window in _windows) {
-            window.RemoveHandler(InputElement.PointerPressedEvent, ActivateToolbar);
+            window.RemoveHandler(InputElement.PointerPressedEvent, ActivateTools);
             Close(window);
         }
         _overlays.Dispose();

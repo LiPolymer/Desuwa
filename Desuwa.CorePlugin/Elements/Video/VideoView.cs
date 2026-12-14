@@ -140,6 +140,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
     void OnPlayerFrameReady() {
         InvalidateMeasure();
         InvalidateVisual();
+        _context?.InvalidatePresentation();
         UpdateTicking();
     }
 
@@ -175,8 +176,10 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
     }
 
     void OnFrameTick(TimeSpan delta) {
-        if (OperatingSystem.IsWindows() && _player != null && _player.TryTransferFrame())
+        if (OperatingSystem.IsWindows() && _player != null && _player.TryTransferFrame()) {
             InvalidateVisual();
+            _context?.InvalidatePresentation();
+        }
     }
 
     void DisposePlayer() {

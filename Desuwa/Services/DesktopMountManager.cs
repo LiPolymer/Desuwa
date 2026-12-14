@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using Avalonia.Controls;
+using Desuwa.Coup;
+using Desuwa.Framework.Runtime;
+using Desuwa.Views;
+
+namespace Desuwa.Services;
+
+internal sealed class MountedMonitor(MonitorInfo monitor, SceneRuntimeInstance instance, DesktopWindow window, SceneSurface surface) {
+    internal nint MonitorId => monitor.MonitorId;
+    internal string PersistentId => DisplayAssignmentStore.PersistentId(monitor);
+    internal string SceneId => Instance.SceneId;
+    internal DesktopWindow Window => window;
+    internal SceneRuntimeInstance Instance { get; set; } = instance;
+    internal SceneSurface Surface { get; set; } = surface;
+}
+
+// A window owns exactly one surface. Keep the old one until every target and the
+// persistent assignment have succeeded, including when reloading the same scene ID.
+internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerChanged, Action<string> finishEditing,
+    Action<string> closed) {
+    readonly Dictionary<nint, MountedMonitor> _entries = [];
+    internal IReadOnlyDictionary<nint, MountedMonitor> Entries => _entries;
+
+    internal DesktopWindow? Create(MonitorInfo monitor, string sceneId, DesktopPlaybackPolicy playback, out string? error) {
+        var instance = pool.Acquire(sceneId, out error);
+        if (instance == null)
+            return null;
+        SceneSurface? surface = null;
+        try {
+            surface = instance.CreateSurface(monitor.DeviceName);
+            playback.Configure(surface, DisplayAssignmentStore.PersistentId(monitor), monitor.RefreshRateHz);
+            var window = new DesktopWindow {
+                Title = $"Desuwa · {(string.IsNullOrWhiteSpace(monitor.FriendlyName) ? monitor.DeviceName : monitor.FriendlyName)}",
+                Content = surface
+            };
+            var entry = new MountedMonitor(monitor, instance, window, surface);
+            _entries.Add(monitor.MonitorId, entry);
+            surface.PointerPreviewRequirementChanged += pointerChanged;
+            window.Closing += (_, args) => {
+                if (args.CloseReason == WindowCloseReason.WindowClosing)
+                    finishEditing(entry.SceneId);
+            };
+            window.Closed += (_, _) => {
+                if (IsCurrent(entry))
+                    _entries.Remove(entry.MonitorId);
+                Release(entry.Instance, entry.Surface);
+                closed(entry.SceneId);
+            };
+            return window;
+        } catch (Exception ex) when (ex is COMException or InvalidOperationException or IOException or UnauthorizedAccessException) {
+            error = $"无法创建壁纸表面：{ex.Message}";
+            if (surface == null)
+                pool.ReleaseIfUnused(sceneId);
+            else
+                Release(instance, surface);
+            return null;
+        }
+    }
+
+    bool IsCurrent(MountedMonitor entry) =>
+        _entries.TryGetValue(entry.MonitorId, out var current) && ReferenceEquals(current, entry);
+
+    void Release(SceneRuntimeInstance instance, SceneSurface surface) {
+        surface.PointerPreviewRequirementChanged -= pointerChanged;
+        pool.ReleaseSurface(instance, surface);
+    }
+
+    internal Swap BeginSwap(DesktopPlaybackPolicy playback) => new(this, playback, pointerChanged);
+
+    internal sealed class Swap(DesktopMountManager owner, DesktopPlaybackPolicy playback, Action pointerChanged) : IDisposable {
+        readonly List<(MountedMonitor Entry, SceneRuntimeInstance Previous, SceneSurface Old)> _replacements = [];
+        bool _committed;
+
+        internal void Replace(MountedMonitor entry, SceneRuntimeInstance next) {
+            var old = entry.Surface;
+            var surface = next.CreateSurface(old.DisplayName);
+            _replacements.Add((entry, entry.Instance, old));
+            old.PointerPreviewRequirementChanged -= pointerChanged;
+            entry.Instance = next;
+            entry.Surface = surface;
+            playback.Configure(surface, entry.PersistentId, old.DisplayRefreshRateHz);
+            surface.SetPaused(old.IsPaused);
+            surface.PointerPreviewRequirementChanged += pointerChanged;
+            entry.Window.Content = surface;
+        }
+
+        internal void Commit() => _committed = true;
+
+        public void Dispose() {
+            foreach (var (entry, previous, old) in _replacements) {
+                // A window closed during shell recovery already released its current surface.
+                if (_committed || !owner.IsCurrent(entry)) {
+                    owner.Release(previous, old);
+                    continue;
+                }
+                var next = entry.Instance;
+                var replacement = entry.Surface;
+                entry.Instance = previous;
+                entry.Surface = old;
+                old.PointerPreviewRequirementChanged += pointerChanged;
+                entry.Window.Content = old;
+                owner.Release(next, replacement);
+            }
+        }
+    }
+}

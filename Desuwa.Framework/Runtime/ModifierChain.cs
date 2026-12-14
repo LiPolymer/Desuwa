@@ -47,8 +47,10 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
     void OnChanged(object? sender, PropertyChangedEventArgs e) {
         if (e.PropertyName == nameof(Modifier.IsEnabled))
             Reconcile();
-        else
+        else {
             _mounts[(Modifier)sender!]?.Update();
+            host.Context.InvalidatePresentation();
+        }
     }
 
     void Reconcile() {
@@ -73,18 +75,19 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
             mount.Context.Retarget(inner);
             if (mount.Wrapper is not { } wrapper)
                 continue;
-            if (wrapper.Child != inner)
-                wrapper.Child = null;
+            if (mount.Input is { } input && input.Child != inner)
+                input.Child = null;
             inner = wrapper;
         }
         if (host.Child != inner)
             host.Child = null;
         for (int i = models.Count - 1; i >= 0; i--) {
-            if (_mounts[models[i]] is { Wrapper: { Child: null } wrapper } mount)
-                wrapper.Child = mount.Context.Target;
+            if (_mounts[models[i]] is { Input: { Child: null } input } mount)
+                input.Child = mount.Context.Target;
         }
         host.Child ??= inner;
         host.NotifyRuntimesChanged();
+        context.InvalidatePresentation();
     }
 
     void Clear() {

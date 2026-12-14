@@ -246,7 +246,10 @@ internal sealed class WindowsVideoPlayer : IDisposable {
                         _engine.Pause();
                     else
                         _engine.Play();
-                    if (TransferCurrentFrame()) {
+                    // CANPLAY can precede the first decoded frame. Don't freeze an empty
+                    // transfer into the gallery cache while the decoder is still starting.
+                    if ((eventId == evtFirstFrameReady || _engine.OnVideoStreamTick(out _) == 0) &&
+                        TransferCurrentFrame()) {
                         _previewCaptured = _preview;
                         FrameReady?.Invoke();
                     }
