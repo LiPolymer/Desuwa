@@ -58,6 +58,9 @@
                                     <MenuItem Header="极简信息桌面（渐变背景 + 状态 + 便签）"
                                               Command="{Binding CreateTemplateCommand}"
                                               CommandParameter="{x:Static services:SceneTemplate.FluidDashboard}" />
+                                    <MenuItem Header="潮汐暮色（落日海湾 + 纹理 + 时钟）"
+                                              Command="{Binding CreateTemplateCommand}"
+                                              CommandParameter="{x:Static services:SceneTemplate.TidalLight}" />
                                     <MenuItem Header="空白画布"
                                               Command="{Binding CreateTemplateCommand}"
                                               CommandParameter="{x:Static services:SceneTemplate.Blank}" />
