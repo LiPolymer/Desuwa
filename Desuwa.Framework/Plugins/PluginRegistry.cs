@@ -4,6 +4,7 @@ using Avalonia;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Expressions;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Scene;
 using Desuwa.Framework.Runtime;
@@ -104,6 +105,8 @@ public sealed class PluginRegistry {
     readonly Dictionary<Type, PluginRegistration> _byType = [];
     readonly Dictionary<Type, Func<object>> _services = [];
     Action<int, JsonObject>? _sceneMigrations;
+    internal List<ExpressionInput> ExpressionInputs { get; } = [];
+    internal List<ExpressionFunction> ExpressionFunctions { get; } = [];
 
     internal PluginRegistry() { }
 
@@ -193,7 +196,20 @@ public sealed class PluginRegistry {
                 throw new InvalidOperationException($"Model type '{entry.ModelType}' is already registered.");
         }
 
+        var symbols = ExpressionInputs.Select(x => x.Symbol).Concat(ExpressionFunctions.Select(x => x.Symbol))
+            .Concat(BuiltinExpressions.Functions.Select(x => x.Symbol)).Append(BuiltinExpressions.DaySymbol);
+        var expressionIds = symbols.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
+        var expressionNames = symbols.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var symbol in builder.ExpressionInputs.Select(x => x.Symbol).Concat(builder.ExpressionFunctions.Select(x => x.Symbol))) {
+            if (!ExpressionSymbol.ValidName(symbol.Name))
+                throw new InvalidOperationException($"Invalid expression symbol name '{symbol.Name}'.");
+            if (!expressionIds.Add(symbol.Id) || !expressionNames.Add(symbol.Name))
+                throw new InvalidOperationException($"Duplicate expression symbol '{symbol.Name}' ({symbol.Id}).");
+        }
+
         builder.Published = true;
+        ExpressionInputs.AddRange(builder.ExpressionInputs);
+        ExpressionFunctions.AddRange(builder.ExpressionFunctions);
         foreach (var entry in entries) {
             entry.Published = true;
             _byId.Add(entry.Id, entry);
