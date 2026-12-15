@@ -147,7 +147,8 @@ public static class ExpressionLanguage {
             .Select(x => new Suggestion(x.Name, TypeName(x.Body.Type) + " · 场景变量", x.Name));
         var symbols = scope.Symbols.Where(x => Match(x.Name, x.Type)).Select(x => x.Parameters.IsDefault
             ? new Suggestion(x.Name, TypeName(x.Type) + " · 输入", x.Name)
-            : new Suggestion(x.Name, $"({string.Join(", ", x.Parameters.Select(TypeName))}) → {TypeName(x.Type)}", hasParen ? x.Name : x.Name + "("));
+            : new Suggestion(x.Name, $"{(x.Parameters.IsEmpty ? "函数" : "魔法变量")} · ({string.Join(", ", x.Parameters.Select(TypeName))}) → {TypeName(x.Type)}",
+                hasParen ? x.Name : x.Name + "("));
         var items = vars.Concat(symbols).OrderBy(x => x.Label, StringComparer.Ordinal).Take(limit).ToList();
         if (wanted == ExpressionType.Curve && prefix.Length == 0)
             items.Insert(0, new("关键点", "HH:mm=数值，~ 表示柔和过渡", "[00:00=0, 12:00=1~]"));
