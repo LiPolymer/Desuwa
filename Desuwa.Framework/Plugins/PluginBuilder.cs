@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -36,6 +37,11 @@ public sealed class PluginBuilder {
     public ElementBuilder<T> Element<T>(string id) where T : Element, new() => new(Add<T>(id));
     public ArrangementBuilder<T> Arrangement<T>(string id) where T : Arrangement, new() => new(Add<T>(id));
     public ModifierBuilder<T> Modifier<T>(string id) where T : Modifier, new() => new(Add<T>(id));
+
+    public ModifierBuilder<T> PropertyModifier<T>(string id) where T : PropertyModifier, new() =>
+        Modifier<T>(id).State(
+            static (model, state) => PropertyState.Write(model.Properties, state),
+            static (model, state) => PropertyState.Read(model.Properties, state));
 
     public void Service<T>(Func<T> factory) where T : class {
         EnsureMutable();
