@@ -61,7 +61,7 @@
                                     <MenuItem Header="潮汐暮色（落日海湾 + 纹理 + 时钟）"
                                               Command="{Binding CreateTemplateCommand}"
                                               CommandParameter="{x:Static services:SceneTemplate.TidalLight}" />
-                                    <MenuItem Header="夜航（昼夜曲线实验）"
+                                    <MenuItem Header="夜航（场景变量实验）"
                                               Command="{Binding CreateTemplateCommand}"
                                               CommandParameter="{x:Static services:SceneTemplate.Nightfall}" />
                                     <MenuItem Header="空白画布"

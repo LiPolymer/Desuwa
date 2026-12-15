@@ -1,32 +1,70 @@
+using System;
 using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Elements.Typography;
 using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.CorePlugin.Elements.Shape;
 using Desuwa.CorePlugin.Modifiers.Appearance;
+using Desuwa.CorePlugin.Modifiers.Typography;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Expressions;
 using Desuwa.Framework.Properties;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Services;
 
-// One curve is the entire transition. Both palettes are ordinary editable layers.
+// The wallpaper listens to one scene variable, not three synchronized timelines.
 internal static class NightfallTemplate {
     internal static SceneDocument Create() {
+        var curve = new CallExpression("core.curve", ExpressionType.Number, [
+            new InputUse("core.day", ExpressionType.Number),
+            new CurveLiteral([Key(5, 1), Key(7, 0), Key(18, 0), Key(20, 1)])
+        ]);
+        var nightValue = new SceneVariable(Guid.NewGuid(), "夜色", curve);
+        var nightRef = new VariableUse(nightValue.Id, ExpressionType.Number);
+        var starsValue = new SceneVariable(Guid.NewGuid(), "星光",
+            new CallExpression("core.multiply", ExpressionType.Number, [nightRef, nightRef]));
+        var caption = new SceneVariable(Guid.NewGuid(), "夜航读数", new TextTemplate([
+            new TextLiteral("夜航   /   "),
+            new CallExpression("core.time", ExpressionType.Text, [new TextLiteral("HH:mm")]),
+            new TextLiteral("   ·   "),
+            new CallExpression("core.percent", ExpressionType.Text, [nightRef])
+        ]));
+
         var root = new ContainerElement { Name = "Desktop", Overflow = ContainerOverflow.Clip };
         Fill(root, Landscape(false));
         var night = Landscape(true);
-        var blend = new OpacityModifier();
-        blend.Opacity.SetKey(new PropertyFrame(5 * 60), 1, smooth: true);
-        blend.Opacity.SetKey(new PropertyFrame(7 * 60), 0, smooth: true);
-        blend.Opacity.SetKey(new PropertyFrame(18 * 60), 0, smooth: true);
-        blend.Opacity.SetKey(new PropertyFrame(20 * 60), 1, smooth: true);
-        // The fade must wrap the background as well as the silhouette shapes.
-        night.Modifiers.Insert(0, blend);
+        // Fade both the gradient background and silhouette shapes.
+        night.Modifiers.Insert(0, Opacity(nightRef));
         Fill(root, night);
-        return new SceneDocument(root);
+        var stars = Stars();
+        stars.IsLocked = true;
+        stars.Modifiers.Add(Opacity(new VariableUse(starsValue.Id, ExpressionType.Number)));
+        Fill(root, stars);
+
+        var label = new TypographyElement {
+            Name = "夜航读数", Text = "夜航", TextExpression = new VariableUse(caption.Id, ExpressionType.Text),
+            LetterSpacing = 2, Fill = new SolidSpec(Color.Parse("#E9FFF8EA"))
+        };
+        label.Modifiers.Add(new TypographyModifier { FontSize = 15, FontWeight = FontWeight.Medium });
+        root.Children.Add(label);
+        var placement = ((FreeArrangement)root.Arrangement).GetPlacement(label);
+        placement.HorizontalPin = HorizontalPin.Left;
+        placement.VerticalPin = VerticalPin.Bottom;
+        placement.Left = 32;
+        placement.Bottom = 25;
+        return new SceneDocument(root, [nightValue, starsValue, caption]);
+    }
+
+    static DayKey Key(int hour, double value) => new(new PropertyFrame(hour * 60), value, Smooth: true);
+
+    static OpacityModifier Opacity(ExpressionNode expression) {
+        var fade = new OpacityModifier();
+        fade.Opacity.Bind(expression);
+        return fade;
     }
 
     static ContainerElement Landscape(bool night) {
@@ -42,15 +80,6 @@ internal static class NightfallTemplate {
                 Tint(.48, "#FFECBC", "#5075A0"), Tint(.56, "#FFDBA6", "#77ACBE"),
                 Tint(.56, "#F5BC94", "#386486"), Tint(.78, "#AC8191", "#1E375B"), Tint(1, "#575878", "#0A132D")])
         });
-
-        if (night)
-            Fill(layer, Cutout("星群",
-                "M117 91 l1 6 3 2 -3 1 -1 7 -1 -7 -4 -1 4 -2 Z M90 192 h2 v3 h-2 Z M157 189 h1 v2 h-1 Z " +
-                "M230 135 h2 v3 h-2 Z M266 58 h1 v2 h-1 Z M382 93 h2 v3 h-2 Z M420 210 h1 v2 h-1 Z " +
-                "M473 172 l1 8 5 2 -5 2 -1 9 -1 -9 -5 -2 5 -2 Z M443 85 h1 v2 h-1 Z M544 72 h2 v3 h-2 Z " +
-                "M624 144 h2 v3 h-2 Z M683 78 h1 v2 h-1 Z M731 116 h2 v3 h-2 Z M817 221 h1 v2 h-1 Z " +
-                "M711 218 h2 v3 h-2 Z M843 55 h2 v3 h-2 Z M903 108 h1 v2 h-1 Z M973 82 h1 v2 h-1 Z",
-                new SolidSpec(Color.Parse("#DBEEFFFC"))));
 
         var disc = new ShapeElement {
             Name = night ? "月" : "日", Kind = ShapeKind.Ellipse,
@@ -92,6 +121,14 @@ internal static class NightfallTemplate {
                 Tint(.721, "#41314D", "#0A1233")])));
         return layer;
     }
+
+    static ShapeElement Stars() => Cutout("星光",
+                "M117 91 l1 6 3 2 -3 1 -1 7 -1 -7 -4 -1 4 -2 Z M90 192 h2 v3 h-2 Z M157 189 h1 v2 h-1 Z " +
+                "M230 135 h2 v3 h-2 Z M266 58 h1 v2 h-1 Z M382 93 h2 v3 h-2 Z M420 210 h1 v2 h-1 Z " +
+                "M473 172 l1 8 5 2 -5 2 -1 9 -1 -9 -5 -2 5 -2 Z M443 85 h1 v2 h-1 Z M544 72 h2 v3 h-2 Z " +
+                "M624 144 h2 v3 h-2 Z M683 78 h1 v2 h-1 Z M731 116 h2 v3 h-2 Z M817 221 h1 v2 h-1 Z " +
+                "M711 218 h2 v3 h-2 Z M843 55 h2 v3 h-2 Z M903 108 h1 v2 h-1 Z M973 82 h1 v2 h-1 Z",
+                new SolidSpec(Color.Parse("#DBEEFFFC")));
 
     static void Fill(ContainerElement parent, Element element) {
         parent.Children.Add(element);
