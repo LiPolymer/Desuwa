@@ -11,6 +11,8 @@ using Desuwa.Framework.Scene;
 namespace Desuwa.CorePlugin.Elements.Typography;
 
 public sealed class TypographyView : Control, IElementView<TypographyElement> {
+    static TypographyView() => AffectsRender<TypographyView>(TextStyle.ForegroundProperty);
+
     const double DefaultFontSize = 56;
     const FontWeight DefaultFontWeight = FontWeight.SemiBold;
     const double DefaultWrapWidth = 480;
@@ -81,8 +83,6 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
             change.Property == TextStyle.FontWeightProperty ||
             change.Property == TextStyle.FontStyleProperty) {
             InvalidateLayout();
-        } else if (change.Property == TextStyle.ForegroundProperty) {
-            InvalidateVisual();
         }
     }
 
