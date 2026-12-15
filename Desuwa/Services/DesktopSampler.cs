@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using Desuwa.CorePlugin.Elements.Video;
 using Desuwa.Framework.Runtime;
 
@@ -9,7 +10,7 @@ namespace Desuwa.Services;
 internal readonly record struct DisplayMetrics(string? Scene, int SharedBy, PauseReason Pause, bool Running,
     double? Updates, int Videos, int Ready, int Errors, double? VideoFrames);
 
-internal readonly record struct VideoProducerMetrics(int ActivePlayers, int Players, int GpuOutputs,
+internal readonly record struct VideoProducerMetrics(int ActivePlayers, int Players, int GpuOutputs, string DecoderSummary,
     double? UpdatesPerSecond, double? SkippedPerSecond, double? PublishedPerSecond, double? SoftwareBytesPerSecond);
 
 // Read on the UI thread. Screens receive frames independently, but several
@@ -28,6 +29,7 @@ internal sealed class DesktopSampler(IReadOnlyDictionary<nint, MountedMonitor> m
     }
 
     Counters _last = new(), _current = new();
+    readonly Dictionary<(string? Decoder, bool? GpuOutput), int> _decoders = [];
 
     internal VideoProducerMetrics Sample(IReadOnlyList<DisplayInfo> displays, Span<DisplayMetrics> results) {
         _current.Timestamp = Stopwatch.GetTimestamp();
@@ -88,11 +90,14 @@ internal sealed class DesktopSampler(IReadOnlyDictionary<nint, MountedMonitor> m
         // was replaced. Changing only the mirrors leaves this interval valid.
         bool comparable = _last.Timestamp != 0 && seconds > 0 && total == _last.Players.Count;
         long updates = 0, skipped = 0, published = 0, bytes = 0;
+        _decoders.Clear();
         foreach (var (player, now) in _current.Players) {
             if (player.IsActive)
                 active++;
             if (player.GpuOutput)
                 gpu++;
+            (string?, bool?) decoder = (player.Decoder, player.Published > 0 ? player.GpuOutput : null);
+            _decoders[decoder] = _decoders.GetValueOrDefault(decoder) + 1;
             if (!comparable || !_last.Players.TryGetValue(player, out var before)) {
                 comparable = false;
                 continue;
@@ -102,9 +107,16 @@ internal sealed class DesktopSampler(IReadOnlyDictionary<nint, MountedMonitor> m
             published += now.Published - before.Published;
             bytes += now.SoftwareBytes - before.SoftwareBytes;
         }
+        string decoderSummary = _decoders.Count == 0 ? "—" : string.Join(" · ", _decoders
+            .OrderBy(group => group.Key.Decoder, StringComparer.Ordinal).ThenBy(group => group.Key.GpuOutput)
+            .Select(group => {
+                var (decoder, output) = group.Key;
+                var outputName = output switch { true => "GPU", false => "软件", null => "未出帧" };
+                return $"{decoder ?? "未知"} / {outputName} ×{group.Value}";
+            }));
         return comparable
-            ? new(active, total, gpu, updates / seconds, skipped / seconds, published / seconds, bytes / seconds)
-            : new(active, total, gpu, null, null, null, null);
+            ? new(active, total, gpu, decoderSummary, updates / seconds, skipped / seconds, published / seconds, bytes / seconds)
+            : new(active, total, gpu, decoderSummary, null, null, null, null);
     }
 
     string SceneName(string sceneId) {
