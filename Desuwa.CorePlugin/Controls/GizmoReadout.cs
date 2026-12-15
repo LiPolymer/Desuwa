@@ -44,8 +44,9 @@ internal sealed class GizmoReadout : Border {
 
     internal void Show(string text, Rect? avoidOverlayBounds, Point pointer, Size overlaySize, bool preferBelow = false) {
         _text.Text = text;
+        IsVisible = true;
         Measure(Size.Infinity);
-        double pillW = Math.Max(MinWidth, DesiredSize.Width);
+        double pillW = DesiredSize.Width;
         double pillH = Height;
         double maxLeft = Math.Max(ScreenMargin, overlaySize.Width - pillW - ScreenMargin);
         double maxTop = Math.Max(ScreenMargin, overlaySize.Height - pillH - ScreenMargin);
@@ -97,7 +98,6 @@ internal sealed class GizmoReadout : Border {
 
         Canvas.SetLeft(this, left);
         Canvas.SetTop(this, top);
-        IsVisible = true;
     }
 
     internal void Hide() => IsVisible = false;
