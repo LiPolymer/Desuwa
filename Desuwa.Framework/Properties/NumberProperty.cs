@@ -46,7 +46,10 @@ public sealed class NumberProperty : PropertyField {
         var b = Keys[next == Keys.Length ? 0 : next];
         int start = a.Time.Minute - (next == 0 ? PropertyFrame.MinutesPerDay : 0);
         int end = b.Time.Minute + (next == Keys.Length ? PropertyFrame.MinutesPerDay : 0);
-        return double.Lerp(a.Value, b.Value, (double)(time.Minute - start) / (end - start));
+        // The two rounded products in Lerp can land just below 0.1 even
+        // between identical 0.1 keys. A sample must itself be recordable.
+        double value = double.Lerp(a.Value, b.Value, (double)(time.Minute - start) / (end - start));
+        return Math.Clamp(value, Math.Min(a.Value, b.Value), Math.Max(a.Value, b.Value));
     }
 
     int Find(PropertyFrame time) => Keys.AsSpan().BinarySearch(new Search(time.Minute));
