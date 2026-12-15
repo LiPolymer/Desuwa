@@ -234,6 +234,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         readonly MovementLimits _limits;
         readonly Point _origin;
         readonly int _horizontal, _vertical;
+        readonly bool _relativeResize;
 
         public Resize(ResizeHandles owner, FreeArrangement layout, GizmoContext context, FreeCanvas canvas, Point origin, int horizontal, int vertical, int gripIndex) {
             _owner = owner;
@@ -247,7 +248,11 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
             _origin = origin;
             _horizontal = horizontal;
             _vertical = vertical;
-            _canvas.FrozenExtent = canvas.DesiredSize;
+            bool relativeWidth = horizontal != 0 && _start.HorizontalPin == HorizontalPin.Relative;
+            bool relativeHeight = vertical != 0 && _start.VerticalPin == VerticalPin.Relative;
+            _relativeResize = relativeWidth || relativeHeight;
+            _canvas.FrozenExtent = (relativeWidth ? null : canvas.DesiredSize.Width,
+                                    relativeHeight ? null : canvas.DesiredSize.Height);
             _owner.SetActiveGrip(gripIndex);
         }
 
@@ -287,9 +292,19 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
             return new Rect(finalX, finalY, finalWidth, finalHeight);
         }
 
-        public void Update(GizmoPointer pointer) {
-            var rect = Preview(pointer, out bool keepAspect);
+        Rect LayoutPreview(Rect rect) {
             _canvas.SetPreview(_host, rect, _horizontal != 0, _vertical != 0);
+            if (!_relativeResize)
+                return rect;
+
+            // Read the canvas extent from its actual arrange pass, including the
+            // ScrollViewer's viewport floor and the other children.
+            _canvas.UpdateLayout();
+            return _host.Bounds;
+        }
+
+        public void Update(GizmoPointer pointer) {
+            var rect = LayoutPreview(Preview(pointer, out bool keepAspect));
             var overlayBounds = rect.TransformToAABB(_context.ParentToOverlay);
             _owner.ShowReadout(rect, keepAspect, pointer.Position, _vertical > 0 && overlayBounds.Height > 120);
         }
@@ -297,6 +312,8 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         public void Complete(GizmoPointer pointer) {
             if (_host.Parent == _canvas && _placement.Slot == _start) {
                 var rect = Preview(pointer, out _);
+                if (_relativeResize)
+                    LayoutPreview(rect);
                 var containerSize = _canvas.Bounds.Size;
                 _placement.ApplyRect(rect, containerSize,
                     updateHorizontal: _horizontal != 0,
@@ -310,7 +327,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
         public void Cancel() {
             _owner.HideReadout();
             _owner.SetActiveGrip(-1);
-            _canvas.FrozenExtent = null;
+            _canvas.FrozenExtent = default;
             _canvas.ClearPreview(_host);
         }
     }

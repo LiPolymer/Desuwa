@@ -9,7 +9,7 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
 
     readonly Dictionary<ElementHost, PreviewState> _previews = [];
 
-    internal Size? FrozenExtent { get; set; }
+    internal (double? Width, double? Height) FrozenExtent { get; set; }
 
     internal void SetPreview(ElementHost host, Rect rect, bool resizeWidth = false, bool resizeHeight = false) {
         _previews[host] = new PreviewState(rect, resizeWidth, resizeHeight);
@@ -33,7 +33,7 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
 
     internal bool TryGetPreview(ElementHost host, out Rect rect) {
         if (_previews.TryGetValue(host, out var preview)) {
-            rect = preview.Rect;
+            rect = ResolvePreview(preview, layout.GetPlacement(host.Context.Element), Bounds.Size);
             return true;
         }
         rect = default;
@@ -69,8 +69,8 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
                     : (placement.Height ?? double.PositiveInfinity);
             host.Measure(new Size(availW, availH));
 
-            if (FrozenExtent is null) {
-                var desired = host.DesiredSize;
+            var desired = host.DesiredSize;
+            if (FrozenExtent.Width is null) {
                 right = Math.Max(right, placement.HorizontalPin switch {
                     HorizontalPin.Left => placement.Left + desired.Width,
                     HorizontalPin.Right => placement.Right + desired.Width,
@@ -80,6 +80,8 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
                         : Math.Max(0, placement.Left) + Math.Max(0, placement.Right) + desired.Width,
                     _ => desired.Width
                 });
+            }
+            if (FrozenExtent.Height is null) {
                 bottom = Math.Max(bottom, placement.VerticalPin switch {
                     VerticalPin.Top => placement.Top + desired.Height,
                     VerticalPin.Bottom => placement.Bottom + desired.Height,
@@ -92,16 +94,32 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
             }
         }
 
-        return FrozenExtent ?? new Size(right, bottom);
+        return new Size(FrozenExtent.Width ?? right, FrozenExtent.Height ?? bottom);
+    }
+
+    // Relative pins express a fraction of the travel after layout, not of the
+    // pre-drag scroll extent. Use the same conversion as FreePlacement.ApplyRect.
+    static Rect ResolvePreview(PreviewState preview, FreePlacement placement, Size extent) {
+        var rect = preview.Rect;
+        double travelX = extent.Width - rect.Width;
+        double travelY = extent.Height - rect.Height;
+        double x = preview.ResizeWidth && placement.HorizontalPin == HorizontalPin.Relative
+            ? travelX * FreePlacement.Fraction(rect.X, travelX, placement.RelativeX)
+            : rect.X;
+        double y = preview.ResizeHeight && placement.VerticalPin == VerticalPin.Relative
+            ? travelY * FreePlacement.Fraction(rect.Y, travelY, placement.RelativeY)
+            : rect.Y;
+        return new Rect(x, y, rect.Width, rect.Height);
     }
 
     protected override Size ArrangeOverride(Size finalSize) {
         foreach (ElementHost host in Children) {
             if (!host.IsVisible)
                 continue;
+            var placement = layout.GetPlacement(host.Context.Element);
             var rect = _previews.TryGetValue(host, out var preview)
-                ? preview.Rect
-                : layout.GetPlacement(host.Context.Element).ResolveRect(finalSize, host.DesiredSize);
+                ? ResolvePreview(preview, placement, finalSize)
+                : placement.ResolveRect(finalSize, host.DesiredSize);
             host.Arrange(rect);
         }
         return finalSize;
