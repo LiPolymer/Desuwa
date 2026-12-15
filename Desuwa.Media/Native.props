@@ -5,7 +5,7 @@
         <DesuwaFetchLibMpv Condition="'$(DesuwaFetchLibMpv)' == ''">true</DesuwaFetchLibMpv>
     </PropertyGroup>
 
-    <PropertyGroup Condition="'$(DesuwaFetchLibMpv)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(_IsPublishing)' != 'true'">
+    <PropertyGroup Condition="'$(DesuwaFetchLibMpv)' == 'true' and '$(DesignTimeBuild)' != 'true'">
         <_MpvRid>$(RuntimeIdentifier)</_MpvRid>
         <_MpvRid Condition="'$(_MpvRid)' == '' and '$(OS)' == 'Windows_NT' and '$(PlatformTarget)' != '' and '$(PlatformTarget)' != 'AnyCPU'">win-$(PlatformTarget)</_MpvRid>
         <_MpvRid Condition="'$(_MpvRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_MpvRid>
@@ -22,14 +22,16 @@
         <_MpvSha256>e5092a8ec0878127fcac2c33d15c566c569bd9dcf13cee4829ae91a2770abbcb</_MpvSha256>
     </PropertyGroup>
 
-    <ItemGroup Condition="'$(_MpvArch)' != ''">
+    <!-- Keep an existing development sidecar in the build output manifest during publish.
+         Publishing from a cold cache must neither fetch it nor include it in the publish output. -->
+    <ItemGroup Condition="'$(_MpvArch)' != '' and ('$(_IsPublishing)' != 'true' or Exists('$(_MpvCache)/libmpv-2.dll'))">
         <None Include="$(_MpvCache)/libmpv-2.dll" TargetPath="libmpv-2.dll" Visible="false"
               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never"
               ExcludeFromSingleFile="true" Pack="false" />
     </ItemGroup>
 
     <Target Name="FetchLibMpv" BeforeTargets="GetCopyToOutputDirectoryItems"
-            Condition="'$(_MpvArch)' != '' and !Exists('$(_MpvCache)/libmpv-2.dll')">
+            Condition="'$(_MpvArch)' != '' and '$(_IsPublishing)' != 'true' and !Exists('$(_MpvCache)/libmpv-2.dll')">
         <DownloadFile SourceUrl="https://github.com/mpv-player/mpv/releases/download/v$(_MpvVersion)/libmpv-v$(_MpvVersion)-$(_MpvArch)-w64-mingw32-lgpl.zip"
                       DestinationFolder="$(_MpvCache)" DestinationFileName="libmpv.zip" SkipUnchangedFiles="false" />
         <VerifyFileHash File="$(_MpvCache)/libmpv.zip" Algorithm="SHA256" Hash="$(_MpvSha256)" />
