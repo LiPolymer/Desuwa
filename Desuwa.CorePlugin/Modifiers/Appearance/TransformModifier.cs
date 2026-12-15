@@ -65,9 +65,16 @@ internal sealed class TransformRuntime : PropertyLayer<TransformModifier> {
 
     public TransformRuntime() => RenderTransform = new TransformGroup { Children = { _scale, _rotate, _translate } };
 
-    protected override void Apply(TransformModifier model, PropertyFrame frame) => Show(TransformPose.From(model, frame));
+    TransformPose? _preview;
 
-    internal void Show(TransformPose pose) {
+    internal void Preview(TransformPose? pose) {
+        _preview = pose;
+        RefreshSample();
+    }
+
+    protected override void Apply(TransformModifier model, PropertyFrame frame) {
+        // A live minute tick must not displace the pointer's temporary pose.
+        var pose = _preview ?? TransformPose.From(model, frame);
         RenderTransformOrigin = new RelativePoint(pose.OriginX, pose.OriginY, RelativeUnit.Relative);
         _scale.ScaleX = pose.ScaleX * (pose.FlipX ? -1 : 1);
         _scale.ScaleY = pose.ScaleY * (pose.FlipY ? -1 : 1);

@@ -236,13 +236,8 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         _context.Host.TryFindResource(key, out var resource) && resource is IBrush brush ? brush : fallback;
 
     void OnPreview(TransformModifier target, TransformPose? state) {
-        if (target != _target)
-            return;
-        if (state is { } s)
-            _runtime.Show(s);
-        else
-            _runtime.Update(target);
-        _context.Element.InvalidatePresentation();
+        if (target == _target)
+            _runtime.Preview(state);
     }
 
     void Refresh() {

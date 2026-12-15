@@ -27,20 +27,20 @@ public abstract class PropertyLayer<T> : Decorator, IModifierRuntime<T> where T 
             return;
         _bound = bound;
         if (bound)
-            _element.Day.Changed += OnSample;
+            _element.Day.Changed += RefreshSample;
         else
-            _element.Day.Changed -= OnSample;
+            _element.Day.Changed -= RefreshSample;
     }
 
     void OnPause(bool paused) {
         Listen(!paused && _model.Properties.HasBindings);
         if (_bound)
-            OnSample();
+            RefreshSample();
     }
 
     protected abstract void Apply(T model, PropertyFrame frame);
 
-    void OnSample() {
+    protected void RefreshSample() {
         Apply(_model, _element.Day.Current);
         _element.InvalidatePresentation();
     }
