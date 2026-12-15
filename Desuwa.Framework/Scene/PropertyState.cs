@@ -21,8 +21,12 @@ internal static class PropertyState {
                     if (number.IsBound) {
                         var tracks = SceneJson.Object(state[Day] ??= new JsonObject());
                         var keys = new JsonArray();
-                        foreach (var key in number.Keys)
-                            keys.Add(new JsonObject { ["minute"] = key.Time.Minute, ["value"] = key.Value });
+                        foreach (var key in number.Keys) {
+                            var point = new JsonObject { ["minute"] = key.Time.Minute, ["value"] = key.Value };
+                            if (key.Smooth)
+                                point["smooth"] = true;
+                            keys.Add(point);
+                        }
                         tracks[field.Key] = keys;
                     }
                     break;
@@ -57,7 +61,8 @@ internal static class PropertyState {
             int minute = SceneJson.Take<int>(point, "minute");
             if (minute <= previous)
                 throw new JsonException($"Expected increasing times for '{number.Key}'.");
-            keys.Add(new DayKey(new PropertyFrame(minute), number.Checked(SceneJson.Take<double>(point, "value"))));
+            var smooth = point.ContainsKey("smooth") && SceneJson.Take<bool>(point, "smooth");
+            keys.Add(new DayKey(new PropertyFrame(minute), number.Checked(SceneJson.Take<double>(point, "value")), smooth));
             previous = minute;
         }
         return keys.MoveToImmutable();

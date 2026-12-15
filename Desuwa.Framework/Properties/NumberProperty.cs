@@ -2,7 +2,8 @@ using System.Collections.Immutable;
 
 namespace Desuwa.Framework.Properties;
 
-public readonly record struct DayKey(PropertyFrame Time, double Value);
+// Smooth describes the segment leaving this key, including the wrap across midnight.
+public readonly record struct DayKey(PropertyFrame Time, double Value, bool Smooth = false);
 
 public sealed class NumberProperty : PropertyField {
     readonly double _initial;
@@ -32,24 +33,38 @@ public sealed class NumberProperty : PropertyField {
         ? value : throw new ArgumentOutOfRangeException(Key, value, $"Expected {Minimum} to {Maximum}.");
 
     // The first key follows the last across midnight; 24:00 isn't a second copy of 00:00.
-    internal double Evaluate(PropertyFrame time) {
-        if (!IsBound)
-            return Literal;
-        if (Keys.Length == 1)
-            return Keys[0].Value;
-        int index = Find(time);
+    internal double Evaluate(PropertyFrame time) => IsBound ? Sample(Keys, time.Minute) : Literal;
+
+    internal static double Sample(ImmutableArray<DayKey> keys, int minute) {
+        if (keys.Length == 1)
+            return keys[0].Value;
+        int index = keys.AsSpan().BinarySearch(new Search(minute));
         if (index >= 0)
-            return Keys[index].Value;
+            return keys[index].Value;
 
         int next = ~index;
-        var a = Keys[next == 0 ? Keys.Length - 1 : next - 1];
-        var b = Keys[next == Keys.Length ? 0 : next];
+        var a = keys[next == 0 ? keys.Length - 1 : next - 1];
+        var b = keys[next == keys.Length ? 0 : next];
         int start = a.Time.Minute - (next == 0 ? PropertyFrame.MinutesPerDay : 0);
-        int end = b.Time.Minute + (next == Keys.Length ? PropertyFrame.MinutesPerDay : 0);
-        // The two rounded products in Lerp can land just below 0.1 even
-        // between identical 0.1 keys. A sample must itself be recordable.
-        double value = double.Lerp(a.Value, b.Value, (double)(time.Minute - start) / (end - start));
-        return Math.Clamp(value, Math.Min(a.Value, b.Value), Math.Max(a.Value, b.Value));
+        int end = b.Time.Minute + (next == keys.Length ? PropertyFrame.MinutesPerDay : 0);
+        double t = (double)(minute - start) / (end - start);
+        if (a.Smooth)
+            t = t * t * (3 - 2 * t);
+
+        // Lerp can round outside the endpoints. Every sample must be recordable.
+        return Math.Clamp(double.Lerp(a.Value, b.Value, t), Math.Min(a.Value, b.Value), Math.Max(a.Value, b.Value));
+    }
+
+    internal static int SegmentAt(ImmutableArray<DayKey> keys, PropertyFrame time) {
+        int index = keys.AsSpan().BinarySearch(new Search(time.Minute));
+        return SegmentStart(index, keys.Length);
+    }
+
+    static int SegmentStart(int index, int count) {
+        if (index >= 0)
+            return index;
+        int next = ~index;
+        return next == 0 ? count - 1 : next - 1;
     }
 
     int Find(PropertyFrame time) => Keys.AsSpan().BinarySearch(new Search(time.Minute));
@@ -67,9 +82,10 @@ public sealed class NumberProperty : PropertyField {
             SetKey(time, value);
     }
 
-    public void SetKey(PropertyFrame time, double value) {
-        var key = new DayKey(time, Checked(value));
+    public void SetKey(PropertyFrame time, double value, bool? smooth = null) {
         int index = Find(time);
+        bool ease = smooth ?? (IsBound && Keys[SegmentStart(index, Keys.Length)].Smooth);
+        var key = new DayKey(new PropertyFrame(time.Minute), Checked(value), ease);
         if (index < 0)
             Replace(Literal, Keys.Insert(~index, key));
         else if (Keys[index] != key)
