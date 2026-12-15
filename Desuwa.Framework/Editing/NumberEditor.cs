@@ -123,16 +123,21 @@ internal sealed class NumberEditor : StackPanel {
     internal void Refresh(bool restoreText = false) {
         _refreshing = true;
         var frame = _day.Current;
-        var value = frame[_number] * _factor;
+        var value = _day.SampleFrame[_number] * _factor;
         if (_draft == null)
             _input.Value = (decimal)value;
         if (restoreText)
             _input.Text = _input.Value?.ToString(_input.FormatString, _input.NumberFormat);
         if (_slider != null)
             _slider.Value = value;
-        _source.Content = !_number.IsBound ? "◇" : _number.HasKey(frame) ? "◆" : "◈";
+        var glyph = !_number.IsBound ? "◇" : _number.HasKey(frame) ? "◆" : "◈";
+        bool showLabel = _number.IsBound && _number.Slider;
+        _source.Width = showLabel ? 66 : 26;
+        _source.Content = showLabel ? $"{glyph} 曲线" : glyph;
         ToolTip.SetTip(_source, _number.IsBound
-            ? $"一天进度 · {frame}，编辑数值会记录关键点" : "绑定一天进度或重置");
+            ? $"点击编辑曲线 · {frame}，编辑数值会记录关键点" : "绑定一天进度或重置");
+        if (_options.IsOpen && _number.IsBound && _options.Content is DayCurvePanel curve)
+            curve.Refresh();
         _refreshing = false;
     }
 
@@ -142,7 +147,7 @@ internal sealed class NumberEditor : StackPanel {
     }
 
     Control Options() {
-        var panel = new StackPanel { Width = 225, Spacing = 6 };
+        var panel = _number.IsBound ? new DayCurvePanel(_number, _day) : new StackPanel { Width = 245, Spacing = 6 };
         void ActionButton(Panel parent, string label, Action action) {
             var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch };
             button.Click += (_, _) => {
@@ -152,32 +157,26 @@ internal sealed class NumberEditor : StackPanel {
             parent.Children.Add(button);
         }
 
+        Panel actions = panel;
         var frame = _day.Current;
         string Format(double value) => $"{value * _factor:0.###}{_number.Unit}";
-        panel.Children.Add(new TextBlock { Text = $"{_number.Label} · {frame}", FontWeight = FontWeight.SemiBold });
-        panel.Children.Add(new TextBlock {
-            Text = "绑定后，拖动编辑器顶部的时间，再改数值或拖动画布手柄，便会记录当天此刻的值。各点之间线性过渡，每天循环。",
-            TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.8
-        });
         if (!_number.IsBound) {
+            panel.Children.Add(new TextBlock { Text = $"{_number.Label} · {frame}", FontWeight = FontWeight.SemiBold });
+            panel.Children.Add(new TextBlock {
+                Text = "让数值随一天的时间变化。绑定后，点击菱形编辑曲线；解除绑定时恢复原值。",
+                TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.8
+            });
             ActionButton(panel, "绑定一天进度", () => {
                 _day.Preview = frame;
                 _number.SetKey(frame, _number.Literal);
             });
         } else {
-            if (!_number.HasKey(frame))
-                ActionButton(panel, $"记录 {frame} · {Format(frame[_number])}", () => _number.SetKey(frame, frame[_number]));
-            else if (_number.Keys.Length > 1)
-                ActionButton(panel, $"删除 {frame} 的关键点", () => _number.RemoveKey(frame));
-
-            var list = new StackPanel { Spacing = 2 };
-            foreach (var key in _number.Keys)
-                ActionButton(list, $"转到 {key.Time}     {Format(key.Value)}", () => _day.Preview = key.Time);
-            panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 152 });
-            ActionButton(panel, $"解除绑定，恢复 {Format(_number.Literal)}", _number.Unbind);
+            actions = new UniformGrid { Columns = 2, ColumnSpacing = 8 };
+            panel.Children.Add(actions);
+            ActionButton(actions, $"解除绑定，恢复 {Format(_number.Literal)}", _number.Unbind);
         }
 
-        ActionButton(panel, _number.IsBound ? "清除关键点并重置" : "恢复默认值", () => {
+        ActionButton(actions, _number.IsBound ? "清除关键点并重置" : "恢复默认值", () => {
             _number.Reset();
             _afterEdit?.Invoke(_day.Current, _number.Literal);
         });
