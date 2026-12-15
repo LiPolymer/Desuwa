@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.Framework.Expressions;
 using Desuwa.Framework.Properties;
 using Desuwa.Framework.Scene;
 
@@ -17,6 +18,9 @@ internal sealed class NumberEditor : StackPanel {
     readonly Slider? _slider;
     readonly Button _source;
     readonly NumberProperty _number;
+    readonly SceneExpressions _scope;
+    ExpressionNode? _observed;
+    IDisposable? _subscription;
     readonly DayProgress _day;
     readonly double _factor;
     readonly Flyout _options = new();
@@ -26,9 +30,10 @@ internal sealed class NumberEditor : StackPanel {
     bool _resumeLive;
     bool _refreshing;
 
-    internal NumberEditor(NumberProperty number, DayProgress day, Action<PropertyFrame, double>? afterEdit) {
+    internal NumberEditor(NumberProperty number, SceneExpressions scope, Action<PropertyFrame, double>? afterEdit) {
         _number = number;
-        _day = day;
+        _scope = scope;
+        _day = scope.Day;
         _afterEdit = afterEdit;
         _factor = number.DisplayScale;
         var label = number.Unit.Length == 0 ? number.Label : $"{number.Label}（{number.Unit}）";
@@ -112,7 +117,7 @@ internal sealed class NumberEditor : StackPanel {
     }
 
     void Edit(PropertyFrame frame, double value) {
-        if (_refreshing)
+        if (_refreshing || _number.Expression != null)
             return;
         if (_number.IsBound)
             _day.Preview = frame;
@@ -122,20 +127,29 @@ internal sealed class NumberEditor : StackPanel {
 
     internal void Refresh(bool restoreText = false) {
         _refreshing = true;
-        var frame = _day.Current;
-        var value = _day.SampleFrame[_number] * _factor;
+        var expression = _number.Expression;
+        if (_observed != expression) {
+            _subscription?.Dispose();
+            _observed = expression;
+            _subscription = expression == null ? null : _scope.Observe(expression, () => Refresh());
+        }
+        var frame = _scope.Frame;
+        var value = frame[_number] * _factor;
+        _input.IsReadOnly = expression != null;
+        if (_slider != null)
+            _slider.IsEnabled = expression == null;
         if (_draft == null)
             _input.Value = (decimal)value;
         if (restoreText)
             _input.Text = _input.Value?.ToString(_input.FormatString, _input.NumberFormat);
         if (_slider != null)
             _slider.Value = value;
-        var glyph = !_number.IsBound ? "◇" : _number.HasKey(frame) ? "◆" : "◈";
+        var glyph = expression != null ? "ƒ" : !_number.IsBound ? "◇" : _number.HasKey(frame) ? "◆" : "◈";
         bool showLabel = _number.IsBound && _number.Slider;
         _source.Width = showLabel ? 66 : 26;
-        _source.Content = showLabel ? $"{glyph} 曲线" : glyph;
-        ToolTip.SetTip(_source, _number.IsBound
-            ? $"点击编辑曲线 · {frame}，编辑数值会记录关键点" : "绑定一天进度或重置");
+        _source.Content = showLabel ? (expression == null ? $"{glyph} 曲线" : $"{glyph} 表达式") : glyph;
+        ToolTip.SetTip(_source, expression != null ? "编辑数值表达式 · 绑定时不能直接改数值"
+            : _number.IsBound ? $"点击编辑曲线 · {frame}，编辑数值会记录关键点" : "绑定表达式、一天进度或重置");
         if (_options.IsOpen && _number.IsBound && _options.Content is DayCurvePanel curve)
             curve.Refresh();
         _refreshing = false;
@@ -144,10 +158,48 @@ internal sealed class NumberEditor : StackPanel {
     internal void Close() {
         FinishDraft(false);
         _options.Hide();
+        _subscription?.Dispose();
+        _subscription = null;
+        _observed = null;
+    }
+
+    Control ExpressionOptions() {
+        var fields = new StackPanel { Width = 350, Spacing = 8 };
+        fields.Children.Add(new TextBlock { Text = $"{_number.Label} · 数值表达式", FontWeight = FontWeight.SemiBold });
+        if (!_number.Keys.IsEmpty) {
+            fields.Children.Add(new TextBlock { Text = "应用后以表达式取代此属性的旧关键点。",
+                TextWrapping = TextWrapping.Wrap, FontSize = 12 });
+        }
+        var edit = new ExpressionEditor(_scope, ExpressionType.Number, _number.Expression, expression => {
+            _number.Bind(expression);
+            _options.Hide();
+            return null;
+        });
+        fields.Children.Add(edit);
+        if (_number.Expression != null) {
+            var unbind = new Button { Content = "解除绑定，恢复原值" };
+            unbind.Click += (_, _) => {
+                _options.Hide();
+                _number.Unbind();
+            };
+            fields.Children.Add(unbind);
+            var reset = new Button { Content = "恢复默认值" };
+            reset.Click += (_, _) => {
+                _options.Hide();
+                _number.Reset();
+                _afterEdit?.Invoke(_day.Current, _number.Literal);
+            };
+            fields.Children.Add(reset);
+        }
+        return fields;
     }
 
     Control Options() {
+        if (_number.Expression != null)
+            return ExpressionOptions();
         var panel = _number.IsBound ? new DayCurvePanel(_number, _day) : new StackPanel { Width = 245, Spacing = 6 };
+        var expression = new Button { Content = "绑定数值表达式…" };
+        expression.Click += (_, _) => _options.Content = ExpressionOptions();
         void ActionButton(Panel parent, string label, Action action) {
             var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch };
             button.Click += (_, _) => {
@@ -180,6 +232,7 @@ internal sealed class NumberEditor : StackPanel {
             _number.Reset();
             _afterEdit?.Invoke(_day.Current, _number.Literal);
         });
+        panel.Children.Add(expression);
         return panel;
     }
 }

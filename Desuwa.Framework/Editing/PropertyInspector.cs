@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Desuwa.Framework.Expressions;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Properties;
 using Desuwa.Framework.Scene;
@@ -12,12 +13,14 @@ public class PropertyInspector<T> : UserControl, IInspector<T> where T : Propert
     readonly List<NumberEditor> _numbers = [];
     readonly List<(ToggleProperty Property, CheckBox Box)> _toggles = [];
     T _model = null!;
+    SceneExpressions _scope = null!;
     DayProgress _day = null!;
     bool _refreshing;
 
     public void Mount(T target, InspectorContext context) {
         _model = target;
-        _day = context.SelectedHosts[0].Context.Day;
+        _scope = context.SelectedHosts[0].Context.Expressions;
+        _day = _scope.Day;
         Content = Build(target);
         target.PropertyChanged += OnChanged;
         _day.Changed += Refresh;
@@ -39,7 +42,7 @@ public class PropertyInspector<T> : UserControl, IInspector<T> where T : Propert
     }
 
     protected Control Number(NumberProperty property, Action<PropertyFrame, double>? afterEdit = null) {
-        var editor = new NumberEditor(property, _day, afterEdit);
+        var editor = new NumberEditor(property, _scope, afterEdit);
         _numbers.Add(editor);
         return editor;
     }
@@ -63,7 +66,7 @@ public class PropertyInspector<T> : UserControl, IInspector<T> where T : Propert
             number.Refresh();
         foreach (var (property, box) in _toggles)
             box.IsChecked = property.Value;
-        RefreshCustom(_model, _day.Current);
+        RefreshCustom(_model, _scope.Frame);
         _refreshing = false;
     }
 }

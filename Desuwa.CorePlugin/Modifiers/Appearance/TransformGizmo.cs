@@ -29,6 +29,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
     Point _pressPosition;
     PropertyFrame _pressTime;
+    TransformPose _pressAuthored;
     TransformPose AtPress => TransformPose.From(_target, _pressTime);
 
     TransformModifier _target = null!;
@@ -252,10 +253,12 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         var size = _context.TargetSize;
         bool valid = size.Width > 0 && size.Height > 0;
         _frame.IsVisible = valid;
-        _rotateHandle.IsVisible = valid;
-        _originHandle.IsVisible = valid;
+        // A handle must not preview a value it cannot commit into a driven axis.
+        _rotateHandle.IsVisible = valid && _target.Rotation.Expression == null;
+        _originHandle.IsVisible = valid && _target.OriginX.Expression == null && _target.OriginY.Expression == null;
+        bool scaleWritable = valid && _target.ScaleX.Expression == null && _target.ScaleY.Expression == null;
         for (int i = 0; i < 4; i++)
-            _corners[i].IsVisible = valid;
+            _corners[i].IsVisible = scaleWritable;
         if (!valid)
             return;
 
@@ -312,7 +315,8 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         _pressPosition = pointer.Position;
         _pressTime = _context.Element.Day.Current;
-        var start = AtPress;
+        _pressAuthored = AtPress;
+        var start = TransformPose.From(_target, _context.Element.Expressions.Frame);
         var localToOverlay = _context.LocalToOverlay;
         var origin = Matrix.CreateTranslation(_runtime.RenderTransformOrigin.ToPixels(size));
         var transform0 = -origin * _runtime.RenderTransform!.Value * origin;
@@ -338,8 +342,8 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
     static bool Hit(Control handle, Point point) => handle.IsVisible && handle.Bounds.Contains(point);
 
-    bool ShouldCommit(GizmoPointer pointer, TransformPose start) =>
-        pointer.Position != _pressPosition && AtPress == start;
+    bool ShouldCommit(GizmoPointer pointer) =>
+        pointer.Position != _pressPosition && AtPress == _pressAuthored;
 
     // A sampled axis can have more precision than the handle. Don't round an
     // untouched axis into a new key when the other axis moves.
@@ -400,7 +404,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         public void Complete(GizmoPointer pointer) {
             var angle = ComputeRotation(pointer);
-            if (_gizmo.ShouldCommit(pointer, _start))
+            if (_gizmo.ShouldCommit(pointer))
                 _gizmo._target.Rotation.Edit(_gizmo._pressTime, angle);
             _gizmo.EndGesture();
         }
@@ -471,7 +475,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         public void Complete(GizmoPointer pointer) {
             var (sx, sy) = ComputeScale(pointer);
-            if (_gizmo.ShouldCommit(pointer, _start)) {
+            if (_gizmo.ShouldCommit(pointer)) {
                 _gizmo._target.ScaleX.Edit(_gizmo._pressTime, sx);
                 _gizmo._target.ScaleY.Edit(_gizmo._pressTime, sy);
             }
@@ -523,7 +527,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         public void Complete(GizmoPointer pointer) {
             var (ox, oy, _) = ComputeOrigin(pointer);
-            if (_gizmo.ShouldCommit(pointer, _start)) {
+            if (_gizmo.ShouldCommit(pointer)) {
                 _gizmo._target.OriginX.Edit(_gizmo._pressTime, ox);
                 _gizmo._target.OriginY.Edit(_gizmo._pressTime, oy);
             }
