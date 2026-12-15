@@ -9,6 +9,8 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Editing;
+using Desuwa.Framework.Expressions;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Properties;
 using Desuwa.Framework.Scene;
@@ -33,6 +35,13 @@ public partial class EditorToolWindow : Window {
     CancellationTokenSource? _creation;
 
     public EditorToolWindow() => InitializeComponent();
+
+    internal void ShowExpressions(SceneExpressions scope) {
+        var flyout = new Flyout();
+        flyout.Opening += (_, _) => flyout.Content = new SceneVariablesPanel(scope);
+        VariablesButton.Flyout = flyout;
+        VariablesButton.IsVisible = true;
+    }
 
     internal void ShowDay(DayProgress day) {
         bool refreshing = false;

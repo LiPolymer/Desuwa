@@ -28,10 +28,14 @@
                     <ColumnDefinition Width="8" />
                     <ColumnDefinition Width="12*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
-                    <ui:FAFontIcon Classes="windows dragGrip" Margin="12,0,0,0" VerticalAlignment="Center" />
-                    <TextBlock Text="场景树" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
-                </StackPanel>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
+                        <ui:FAFontIcon Classes="windows dragGrip" Margin="12,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Text="场景树" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
+                    </StackPanel>
+                    <Button x:Name="VariablesButton" Grid.Column="1" Content="变量" Padding="9,4" FontSize="12"
+                            IsVisible="False" VerticalAlignment="Center" AutomationProperties.Name="场景变量" />
+                </Grid>
                 <Grid Grid.Column="2" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
                     <Border Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
                         <TextBlock Margin="12,0,6,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />

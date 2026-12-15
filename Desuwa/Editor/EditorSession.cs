@@ -67,6 +67,7 @@ internal sealed class EditorSession : IDisposable {
         _session.SetEditing(true);
         _tools.Initialize(main, _commands, targets.Count);
         _tools.ShowDay(_session.Day);
+        _tools.ShowExpressions(_session.Expressions);
         _tools.AddHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown, RoutingStrategies.Tunnel);
         _tools.KeyDown += OnToolsKeyDown;
         _workspace.StructureChanged += _tools.SyncSelection;
