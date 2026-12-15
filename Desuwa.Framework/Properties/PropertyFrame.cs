@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Desuwa.Framework.Expressions;
 
 namespace Desuwa.Framework.Properties;
 
@@ -18,8 +19,15 @@ public readonly record struct PropertyFrame {
     }
 
     internal DayDraft? Draft { get; init; }
-    public double this[NumberProperty property] => Draft is { } d && d.Field == property
-        ? NumberProperty.Sample(d.Keys, Minute) : property.Evaluate(this);
+    internal SceneExpressions? Expressions { get; init; }
+    public double this[NumberProperty property] {
+        get {
+            if (property.Expression is { } expression)
+                return Math.Clamp(Expressions?.ReadNumber(expression, property.Literal) ?? property.Literal,
+                    property.Minimum, property.Maximum);
+            return Draft is { } d && d.Field == property ? NumberProperty.Sample(d.Keys, Minute) : property.Evaluate(this);
+        }
+    }
     public bool this[ToggleProperty property] => property.Value;
 
     public override string ToString() => $"{Minute / 60:00}:{Minute % 60:00}";

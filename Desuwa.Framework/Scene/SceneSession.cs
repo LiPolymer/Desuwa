@@ -1,3 +1,4 @@
+using Desuwa.Framework.Expressions;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
@@ -16,6 +17,7 @@ public sealed class SceneSession : IDisposable {
     internal SceneScheduler Scheduler { get; }
     public SceneClock Clock => Scheduler.Clock;
     public DayProgress Day { get; }
+    public SceneExpressions Expressions { get; }
     public int SurfaceCount => _surfaces.Count;
 
     public ScenePurpose Purpose { get; private set; }
@@ -27,7 +29,9 @@ public sealed class SceneSession : IDisposable {
         Document = document;
         Registry = registry;
         Scheduler = new SceneScheduler(_surfaces);
-        Day = new DayProgress(Clock, timeProvider ?? TimeProvider.System);
+        var time = timeProvider ?? TimeProvider.System;
+        Day = new DayProgress(Clock, time);
+        Expressions = new SceneExpressions(document, registry, Day, time);
         _services = new SessionServices(registry);
     }
 
@@ -61,6 +65,7 @@ public sealed class SceneSession : IDisposable {
         foreach (var surface in _surfaces)
             surface.Dispose();
         _surfaces.Clear();
+        Expressions.Dispose();
         _services.Dispose();
         Scheduler.Close();
     }

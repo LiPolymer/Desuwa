@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Desuwa.Framework.Expressions;
 
 namespace Desuwa.Framework.Properties;
 
@@ -27,13 +28,14 @@ public sealed class NumberProperty : PropertyField {
     public double DisplayScale { get; }
     public double Literal { get; private set; }
     public ImmutableArray<DayKey> Keys { get; private set; } = [];
-    public bool IsBound => !Keys.IsEmpty;
+    public ExpressionNode? Expression { get; private set; }
+    public bool IsBound => !Keys.IsEmpty || Expression != null;
 
     internal double Checked(double value) => value >= Minimum && value <= Maximum
         ? value : throw new ArgumentOutOfRangeException(Key, value, $"Expected {Minimum} to {Maximum}.");
 
     // The first key follows the last across midnight; 24:00 isn't a second copy of 00:00.
-    internal double Evaluate(PropertyFrame time) => IsBound ? Sample(Keys, time.Minute) : Literal;
+    internal double Evaluate(PropertyFrame time) => Keys.IsEmpty ? Literal : Sample(Keys, time.Minute);
 
     internal static double Sample(ImmutableArray<DayKey> keys, int minute) {
         if (keys.Length == 1)
@@ -76,7 +78,9 @@ public sealed class NumberProperty : PropertyField {
 
     // Both a canvas gesture and a field edit use this path. Binding never destroys the literal.
     public void Edit(PropertyFrame time, double value) {
-        if (!IsBound)
+        if (Expression != null)
+            return; // A driven field has no writable value or key at this time.
+        if (Keys.IsEmpty)
             Replace(Checked(value), []);
         else if (value != time[this])
             SetKey(time, value);
@@ -84,7 +88,7 @@ public sealed class NumberProperty : PropertyField {
 
     public void SetKey(PropertyFrame time, double value, bool? smooth = null) {
         int index = Find(time);
-        bool ease = smooth ?? (IsBound && Keys[SegmentStart(index, Keys.Length)].Smooth);
+        bool ease = smooth ?? (!Keys.IsEmpty && Keys[SegmentStart(index, Keys.Length)].Smooth);
         var key = new DayKey(new PropertyFrame(time.Minute), Checked(value), ease);
         if (index < 0)
             Replace(Literal, Keys.Insert(~index, key));
@@ -93,14 +97,21 @@ public sealed class NumberProperty : PropertyField {
     }
 
     public void RemoveKey(PropertyFrame time) => Replace(Literal, Keys.RemoveAt(Find(time)));
+    public void Bind(ExpressionNode expression) {
+        if (expression.Type != ExpressionType.Number)
+            throw new ArgumentException("A number field needs a numeric expression.", nameof(expression));
+        Replace(Literal, [], expression);
+    }
+
     public void Unbind() => Replace(Literal, []);
     public override void Reset() => Replace(_initial, []);
 
-    internal void Replace(double literal, ImmutableArray<DayKey> keys) {
-        if (Literal == literal && Keys == keys)
+    internal void Replace(double literal, ImmutableArray<DayKey> keys, ExpressionNode? expression = null) {
+        if (Literal == literal && Keys == keys && Expression == expression)
             return;
         Literal = literal;
         Keys = keys;
+        Expression = expression;
         Changed(Key);
     }
 }

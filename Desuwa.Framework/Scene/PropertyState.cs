@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Desuwa.Framework.Expressions;
 using Desuwa.Framework.Properties;
 
 namespace Desuwa.Framework.Scene;
@@ -9,6 +10,7 @@ namespace Desuwa.Framework.Scene;
 // (including tracks on fields we don't know) remains in the document's extension data.
 internal static class PropertyState {
     const string Day = PropertySet.DayTracks;
+    const string Bindings = PropertySet.Expressions;
 
     internal static void Write(PropertySet properties, JsonObject state) {
         foreach (var field in properties.Fields) {
@@ -18,15 +20,14 @@ internal static class PropertyState {
                     break;
                 case NumberProperty number:
                     state[field.Key] = number.Literal;
-                    if (number.IsBound) {
+                    if (number.Expression is { } expression) {
+                        var bindings = SceneJson.Object(state[Bindings] ??= new JsonObject());
+                        bindings[field.Key] = ExpressionState.Write(expression);
+                    } else if (!number.Keys.IsEmpty) {
                         var tracks = SceneJson.Object(state[Day] ??= new JsonObject());
                         var keys = new JsonArray();
-                        foreach (var key in number.Keys) {
-                            var point = new JsonObject { ["minute"] = key.Time.Minute, ["value"] = key.Value };
-                            if (key.Smooth)
-                                point["smooth"] = true;
-                            keys.Add(point);
-                        }
+                        foreach (var key in number.Keys)
+                            keys.Add(ExpressionState.WriteKey(key));
                         tracks[field.Key] = keys;
                     }
                     break;
@@ -36,6 +37,7 @@ internal static class PropertyState {
 
     internal static void Read(PropertySet properties, JsonObject state) {
         var tracks = state.ContainsKey(Day) ? SceneJson.Object(state[Day]) : null;
+        var bindings = state.ContainsKey(Bindings) ? SceneJson.Object(state[Bindings]) : null;
         foreach (var field in properties.Fields) {
             switch (field) {
                 case ToggleProperty toggle:
@@ -45,25 +47,28 @@ internal static class PropertyState {
                     var literal = number.Checked(SceneJson.Take<double>(state, field.Key));
                     var keys = tracks != null && tracks.ContainsKey(field.Key)
                         ? ReadKeys(number, SceneJson.ArrayField(tracks, field.Key)) : [];
-                    number.Replace(literal, keys);
+                    ExpressionNode? expression = bindings != null && bindings.Remove(field.Key, out var code)
+                        ? ExpressionState.Read(code) : null;
+                    if (expression != null && (expression.Type != ExpressionType.Number || !keys.IsEmpty))
+                        throw new JsonException($"Invalid value source for '{field.Key}'.");
+                    number.Replace(literal, keys, expression);
                     break;
             }
         }
         if (tracks?.Count == 0)
             state.Remove(Day);
+        if (bindings?.Count == 0)
+            state.Remove(Bindings);
     }
 
     static ImmutableArray<DayKey> ReadKeys(NumberProperty number, JsonArray array) {
         var keys = ImmutableArray.CreateBuilder<DayKey>(array.Count);
         int previous = -1;
         foreach (var node in array) {
-            var point = SceneJson.Object(node);
-            int minute = SceneJson.Take<int>(point, "minute");
-            if (minute <= previous)
-                throw new JsonException($"Expected increasing times for '{number.Key}'.");
-            var smooth = point.ContainsKey("smooth") && SceneJson.Take<bool>(point, "smooth");
-            keys.Add(new DayKey(new PropertyFrame(minute), number.Checked(SceneJson.Take<double>(point, "value")), smooth));
-            previous = minute;
+            var key = ExpressionState.ReadKey(SceneJson.Object(node), previous);
+            number.Checked(key.Value);
+            keys.Add(key);
+            previous = key.Time.Minute;
         }
         return keys.MoveToImmutable();
     }

@@ -1,12 +1,18 @@
+using Desuwa.Framework.Expressions;
+
 namespace Desuwa.Framework.Properties;
 
 // Fields belong to the document, not to an inspector or a particular display.
 public sealed class PropertySet(Action<string> changed) {
     internal const string DayTracks = "dayProgress";
+    internal const string Expressions = "expressions";
     readonly Dictionary<string, PropertyField> _fields = [];
 
     public IReadOnlyCollection<PropertyField> Fields => _fields.Values;
     public bool HasBindings => _fields.Values.Any(static f => f is NumberProperty { IsBound: true });
+    internal bool HasDayTracks => _fields.Values.Any(static f => f is NumberProperty n && !n.Keys.IsEmpty);
+    internal IEnumerable<ExpressionNode> Bindings => _fields.Values.OfType<NumberProperty>()
+        .Select(n => n.Expression).OfType<ExpressionNode>();
 
     public NumberProperty Number(string key, string label, double minimum, double maximum, double initial,
         string unit = "", double step = 1, bool slider = false) =>
@@ -19,7 +25,7 @@ public sealed class PropertySet(Action<string> changed) {
         Add(new ToggleProperty(key, label, initial, changed));
 
     T Add<T>(T field) where T : PropertyField {
-        if (field.Key == DayTracks)
+        if (field.Key is DayTracks or Expressions)
             throw new ArgumentException($"'{DayTracks}' is reserved for tracks.");
         _fields.Add(field.Key, field);
         return field;

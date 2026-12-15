@@ -1,5 +1,6 @@
 using Avalonia;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Expressions;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Runtime;
@@ -26,6 +27,7 @@ public sealed class ElementContext {
     public bool IsPaused => _isPaused;
     public SceneClock Clock => Surface.Session.Clock;
     public DayProgress Day => Surface.Session.Day;
+    public SceneExpressions Expressions => Surface.Session.Expressions;
     public bool IsExplicitlyPaused => Surface.IsExplicitlyPaused;
     public bool IsPresenting => !_ended && !_isPaused && Surface.IsPresenting;
     public double PresentationRate => Surface.Pacer.PresentationRate;
