@@ -258,7 +258,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
 
         Rect Preview(GizmoPointer pointer, out bool keepAspect) {
             var offset = pointer.Position - _origin;
-            var candidate = _limits.Resize(_bounds, _horizontal, _vertical, offset);
+            var candidate = _limits.Resize(_bounds, _start, _horizontal, _vertical, offset);
             keepAspect = IsAspectLocked(pointer);
             if (!keepAspect)
                 return candidate;
@@ -275,7 +275,7 @@ internal sealed class ResizeHandles : Canvas, IDisposable {
                 parentDelta.X * matrix.M11 + parentDelta.Y * matrix.M21,
                 parentDelta.X * matrix.M12 + parentDelta.Y * matrix.M22);
 
-            var clamped = _limits.Resize(_bounds, _horizontal, _vertical, overlayDelta);
+            var clamped = _limits.Resize(_bounds, _start, _horizontal, _vertical, overlayDelta);
             double sW = clamped.Width / _bounds.Width;
             double sH = clamped.Height / _bounds.Height;
             double finalScale = targetScale >= 1 ? Math.Min(sW, sH) : Math.Max(sW, sH);

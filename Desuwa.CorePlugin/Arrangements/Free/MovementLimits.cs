@@ -73,24 +73,40 @@ internal struct MovementLimits {
 
     // Resizing keeps the opposite edge stationary. Allow shrinking even if the
     // original slot is clipped, but never extend it farther outside the display.
-    public readonly Rect Resize(Rect start, int horizontal, int vertical, Vector overlayOffset) {
+    public readonly Rect Resize(Rect start, FreeSlot slot, int horizontal, int vertical, Vector overlayOffset) {
         var delta = Transform(overlayOffset, _toParent);
         var result = start;
         if (horizontal != 0 && delta.X != 0) {
-            var width = ResizeLength(start.Width, horizontal * delta.X, start, new Vector(horizontal, 0));
+            var width = ResizeLength(start.Width, horizontal * delta.X, start, new Vector(horizontal, 0),
+                slot.HorizontalPin == HorizontalPin.Relative);
             var x = horizontal < 0 ? start.X + (start.Width - width) : start.X;
             result = new Rect(x, start.Y, width, start.Height);
         }
         if (vertical != 0 && delta.Y != 0) {
-            var height = ResizeLength(start.Height, vertical * delta.Y, result, new Vector(0, vertical));
+            var height = ResizeLength(start.Height, vertical * delta.Y, result, new Vector(0, vertical),
+                slot.VerticalPin == VerticalPin.Relative);
             var y = vertical < 0 ? start.Y + (start.Height - height) : start.Y;
             result = new Rect(result.X, y, result.Width, height);
         }
         return result;
     }
 
-    readonly double ResizeLength(double length, double change, Rect slot, Vector direction) {
+    readonly double ResizeLength(double length, double change, Rect slot, Vector direction, bool relative) {
         var requested = Math.Clamp(length + change, FreePlacement.MinDimension, FreePlacement.MaxDimension);
+        if (relative) {
+            double extent = direction.X != 0 ? _parentSize.Width : _parentSize.Height;
+            double fixedInset = direction.X switch {
+                > 0 => slot.Left,
+                < 0 => extent - slot.Right,
+                _ => direction.Y > 0 ? slot.Top : extent - slot.Bottom
+            };
+            double edgeLength = extent - fixedInset;
+            // The fixed edge must remain a fraction of the remaining travel.
+            // With an oversized start, an outside fixed edge also bounds shrinking.
+            requested = fixedInset < 0
+                ? Math.Clamp(requested, Math.Min(length, edgeLength), length)
+                : Math.Min(requested, Math.Max(length, edgeLength));
+        }
         if (requested <= length)
             return requested;
         var axis = Transform(direction, _toOverlay);
