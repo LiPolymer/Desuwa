@@ -25,6 +25,7 @@ public sealed class ElementContext {
     public IServiceProvider Services => Surface.Session.Services;
     public bool IsPaused => _isPaused;
     public SceneClock Clock => Surface.Session.Clock;
+    public DayProgress Day => Surface.Session.Day;
     public bool IsExplicitlyPaused => Surface.IsExplicitlyPaused;
     public bool IsPresenting => !_ended && !_isPaused && Surface.IsPresenting;
     public double PresentationRate => Surface.Pacer.PresentationRate;

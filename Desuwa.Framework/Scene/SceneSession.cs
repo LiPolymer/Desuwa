@@ -15,16 +15,19 @@ public sealed class SceneSession : IDisposable {
     public IServiceProvider Services => _services;
     internal SceneScheduler Scheduler { get; }
     public SceneClock Clock => Scheduler.Clock;
+    public DayProgress Day { get; }
     public int SurfaceCount => _surfaces.Count;
 
     public ScenePurpose Purpose { get; private set; }
     internal bool IsPreview => Purpose is ScenePurpose.Preview or ScenePurpose.Thumbnail;
 
-    public SceneSession(SceneDocument document, PluginRegistry registry, ScenePurpose purpose = ScenePurpose.Runtime) {
+    public SceneSession(SceneDocument document, PluginRegistry registry, ScenePurpose purpose = ScenePurpose.Runtime,
+        TimeProvider? timeProvider = null) {
         Purpose = purpose;
         Document = document;
         Registry = registry;
         Scheduler = new SceneScheduler(_surfaces);
+        Day = new DayProgress(Clock, timeProvider ?? TimeProvider.System);
         _services = new SessionServices(registry);
     }
 
@@ -33,6 +36,8 @@ public sealed class SceneSession : IDisposable {
         if (IsPreview)
             throw new InvalidOperationException("A preview cannot be edited.");
         Purpose = editing ? ScenePurpose.Editor : ScenePurpose.Runtime;
+        if (!editing)
+            Day.Preview = null;
     }
 
     public SceneSurface CreateSurface(string? displayName = null) {

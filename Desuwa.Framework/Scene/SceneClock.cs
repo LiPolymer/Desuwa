@@ -13,6 +13,7 @@ public sealed class SceneClock {
     internal TimeSpan NextDeadline => _deadlines.TryPeek(out _, out long due)
         ? TimeSpan.FromTicks(due) : TimeSpan.MaxValue;
     public TimeSpan Elapsed => _time.Elapsed;
+    internal event Action? Resumed;
     public bool IsRunning => _time.IsRunning;
 
     /// <summary>Create a reusable one-shot alarm. Dispose it when its owner unmounts.</summary>
@@ -25,10 +26,12 @@ public sealed class SceneClock {
     internal void SetRunning(bool running) {
         if (_disposed || running == IsRunning)
             return;
-        if (running)
+        if (running) {
             _time.Start();
-        else
+            Resumed?.Invoke();
+        } else {
             _time.Stop();
+        }
     }
 
     internal void Schedule(SceneWakeup wakeup, TimeSpan delay) {
