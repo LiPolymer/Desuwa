@@ -27,6 +27,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         internal void Set(TransformModifier target, TransformPose? state) => Changed?.Invoke(target, state);
     }
 
+    Point _pressPosition;
     PropertyFrame _pressTime;
     TransformPose AtPress => TransformPose.From(_target, _pressTime);
 
@@ -227,7 +228,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             Nudge(_target.OffsetY, dy);
 
         void Nudge(NumberProperty axis, double delta) =>
-            axis.Edit(frame, Math.Clamp(Math.Round(frame[axis] + delta, 2), axis.Minimum, axis.Maximum));
+            axis.Edit(frame, Math.Clamp(frame[axis] + delta, axis.Minimum, axis.Maximum));
         return true;
     }
 
@@ -314,6 +315,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         if (size.Width <= 0 || size.Height <= 0)
             return null;
 
+        _pressPosition = pointer.Position;
         _pressTime = _context.Element.Day.Current;
         var start = AtPress;
         var localToOverlay = _context.LocalToOverlay;
@@ -340,6 +342,16 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
     }
 
     static bool Hit(Control handle, Point point) => handle.IsVisible && handle.Bounds.Contains(point);
+
+    bool ShouldCommit(GizmoPointer pointer, TransformPose start) =>
+        pointer.Position != _pressPosition && AtPress == start;
+
+    // A sampled axis can have more precision than the handle. Don't round an
+    // untouched axis into a new key when the other axis moves.
+    static double RoundEdit(double start, double value, int digits) {
+        double rounded = Math.Round(value, digits);
+        return rounded == Math.Round(start, digits) ? start : rounded;
+    }
 
     void ApplyPreview(TransformPose preview, string readout, Point pointer) {
         _previews.Set(_target, preview);
@@ -380,8 +392,8 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             var deltaDeg = (currentAngle - _startAngleRad) * 180.0 / Math.PI;
             var angle = NormalizeAngle(_start.Rotation + deltaDeg);
             if (pointer.Modifiers.HasFlag(KeyModifiers.Shift))
-                angle = NormalizeAngle(Math.Round(angle / 15.0) * 15.0);
-            return Math.Round(angle, 1);
+                return NormalizeAngle(Math.Round(angle / 15.0) * 15.0);
+            return RoundEdit(_start.Rotation, angle, 1);
         }
 
         public void Update(GizmoPointer pointer) {
@@ -393,7 +405,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         public void Complete(GizmoPointer pointer) {
             var angle = ComputeRotation(pointer);
-            if (_gizmo.AtPress == _start)
+            if (_gizmo.ShouldCommit(pointer, _start))
                 _gizmo._target.Rotation.Edit(_gizmo._pressTime, angle);
             _gizmo.EndGesture();
         }
@@ -444,16 +456,16 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             if (pointer.Modifiers.HasFlag(KeyModifiers.Shift)) {
                 var sx = Math.Abs(_startLocal.X) > 1 ? _start.ScaleX * (current.X / _startLocal.X) : _start.ScaleX;
                 var sy = Math.Abs(_startLocal.Y) > 1 ? _start.ScaleY * (current.Y / _startLocal.Y) : _start.ScaleY;
-                return (ClampScale(sx), ClampScale(sy));
+                return (ClampScale(_start.ScaleX, sx), ClampScale(_start.ScaleY, sy));
             }
             if (_startRadius <= 1)
                 return (_start.ScaleX, _start.ScaleY);
             var ratio = double.Hypot(current.X, current.Y) / _startRadius;
-            return (ClampScale(_start.ScaleX * ratio), ClampScale(_start.ScaleY * ratio));
+            return (ClampScale(_start.ScaleX, _start.ScaleX * ratio), ClampScale(_start.ScaleY, _start.ScaleY * ratio));
         }
 
-        static double ClampScale(double value) =>
-            double.IsFinite(value) ? Math.Round(Math.Clamp(value, TransformModifier.MinScale, TransformModifier.MaxScale), 2) : 1;
+        static double ClampScale(double start, double value) =>
+            RoundEdit(start, Math.Clamp(value, TransformModifier.MinScale, TransformModifier.MaxScale), 2);
 
         public void Update(GizmoPointer pointer) {
             var (sx, sy) = ComputeScale(pointer);
@@ -464,7 +476,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         public void Complete(GizmoPointer pointer) {
             var (sx, sy) = ComputeScale(pointer);
-            if (_gizmo.AtPress == _start) {
+            if (_gizmo.ShouldCommit(pointer, _start)) {
                 _gizmo._target.ScaleX.Edit(_gizmo._pressTime, sx);
                 _gizmo._target.ScaleY.Edit(_gizmo._pressTime, sy);
             }
@@ -479,30 +491,29 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         readonly Size _size;
         readonly TransformPose _start;
         readonly Matrix _overlayToLocal;
+        readonly Point _startLocal;
 
         internal OriginGesture(TransformGizmo gizmo, Size size, TransformPose start, Matrix overlayToLocal) {
             _gizmo = gizmo;
             _size = size;
             _start = start;
             _overlayToLocal = overlayToLocal;
+            _startLocal = gizmo._pressPosition.Transform(overlayToLocal);
             _gizmo._dragging = true;
             _gizmo._originDragging = true;
             _gizmo.Refresh();
         }
 
         (double OriginX, double OriginY, int SnapIndex) ComputeOrigin(GizmoPointer pointer) {
-            var local = pointer.Position.Transform(_overlayToLocal);
-            var ox = Math.Clamp(local.X / _size.Width, 0, 1);
-            var oy = Math.Clamp(local.Y / _size.Height, 0, 1);
-            int snapIndex = -1;
+            var delta = pointer.Position.Transform(_overlayToLocal) - _startLocal;
+            var ox = Math.Clamp(_start.OriginX + delta.X / _size.Width, 0, 1);
+            var oy = Math.Clamp(_start.OriginY + delta.Y / _size.Height, 0, 1);
             if (pointer.Modifiers.HasFlag(KeyModifiers.Shift)) {
                 var ix = SnapIndex(ox);
                 var iy = SnapIndex(oy);
-                ox = ix * 0.5;
-                oy = iy * 0.5;
-                snapIndex = iy * 3 + ix;
+                return (ix * 0.5, iy * 0.5, iy * 3 + ix);
             }
-            return (Math.Round(ox, 2), Math.Round(oy, 2), snapIndex);
+            return (RoundEdit(_start.OriginX, ox, 2), RoundEdit(_start.OriginY, oy, 2), -1);
         }
 
         static int SnapIndex(double value) => value < 0.25 ? 0 : value > 0.75 ? 2 : 1;
@@ -517,7 +528,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         public void Complete(GizmoPointer pointer) {
             var (ox, oy, _) = ComputeOrigin(pointer);
-            if (_gizmo.AtPress == _start) {
+            if (_gizmo.ShouldCommit(pointer, _start)) {
                 _gizmo._target.OriginX.Edit(_gizmo._pressTime, ox);
                 _gizmo._target.OriginY.Edit(_gizmo._pressTime, oy);
             }
