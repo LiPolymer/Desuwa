@@ -19,6 +19,7 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
         if (!_rebuild)
             return;
         Unsubscribe();
+        document.VariableChanged += OnVariableChanged;
         WatchElement(document.Root);
         _rebuild = false;
     }
@@ -75,7 +76,10 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
         changed();
     }
 
+    void OnVariableChanged(Guid _) => Changed();
+
     void Unsubscribe() {
+        document.VariableChanged -= OnVariableChanged;
         foreach (var model in _models)
             model.PropertyChanged -= OnPropertyChanged;
         foreach (var collection in _collections) {

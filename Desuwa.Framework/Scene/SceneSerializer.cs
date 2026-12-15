@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Expressions;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using static Desuwa.Framework.Scene.SceneJson;
@@ -24,6 +25,13 @@ public sealed class SceneSerializer(PluginRegistry registry) {
         data["schemaVersion"] = Version;
         data["id"] = document.Id;
         data["root"] = WriteElement(document, document.Root, 0);
+        if (!document.Variables.IsEmpty) {
+            var variables = new JsonArray();
+            foreach (var variable in document.Variables)
+                variables.Add(new JsonObject { ["id"] = variable.Id, ["name"] = variable.Name,
+                    ["value"] = ExpressionState.Write(variable.Body) });
+            data["variables"] = variables;
+        }
         return JsonSerializer.SerializeToUtf8Bytes(data, Options);
     }
 
@@ -130,9 +138,25 @@ public sealed class SceneSerializer(PluginRegistry registry) {
             var root = ReadElement(Object(node));
             if (root is not IContainer)
                 throw new JsonException("Scene root must be a container.");
-            var document = new SceneDocument(root) { Id = id, Extensions = _extensions, MissingTypes = _missing };
+            var variables = data.ContainsKey("variables") ? ReadVariables(ArrayField(data, "variables")) : [];
+            var document = new SceneDocument(root, variables) { Id = id, Extensions = _extensions, MissingTypes = _missing };
             Keep(document, data);
             return document;
+        }
+
+        static List<SceneVariable> ReadVariables(JsonArray data) {
+            List<SceneVariable> variables = [];
+            HashSet<Guid> ids = [];
+            HashSet<string> names = new(StringComparer.Ordinal);
+            foreach (var node in data) {
+                var record = Object(node);
+                var id = Take<Guid>(record, "id");
+                var name = Take<string>(record, "name");
+                if (id == Guid.Empty || !ids.Add(id) || !names.Add(name))
+                    throw new JsonException("Duplicate or invalid scene variable.");
+                variables.Add(new SceneVariable(id, name, ExpressionState.Read(record["value"])));
+            }
+            return variables;
         }
 
         Guid Identity(JsonObject data) {
