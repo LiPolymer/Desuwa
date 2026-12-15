@@ -34,8 +34,8 @@ public sealed class CountdownInspector : UserControl, IInspector<CountdownElemen
     ];
     static readonly SegmentedOption[] StyleOptions = [
         new("数字", static () => new FASymbolIcon { Symbol = FASymbol.Calculator, FontSize = 15 }),
-        new("进度条", static () => new FASymbolIcon { Symbol = FASymbol.List, FontSize = 15 }),
-        new("圆环", static () => new FASymbolIcon { Symbol = FASymbol.Sync, FontSize = 15 })
+        new("进度条", static () => new FASymbolIcon { Symbol = FASymbol.DockBottom, FontSize = 15 }),
+        new("圆环", static () => new FASymbolIcon { Symbol = FluentGlyphs.CircleRing, FontSize = 15 })
     ];
 
     readonly TextBox _titleBox = new() { PlaceholderText = "例如：新年倒计时" };

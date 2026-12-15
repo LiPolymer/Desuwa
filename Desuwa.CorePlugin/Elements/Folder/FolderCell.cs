@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media.TextFormatting;
 using Desuwa.CorePlugin.Sources.Directory;
 using Desuwa.CorePlugin.Sources.Files;
+using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Folder;
 
@@ -19,10 +20,13 @@ internal sealed class FolderCell : Control {
     static readonly Pen DesktopEdge = new(Brushes.White, 1);
     static readonly Pen DesktopFocus = new(Brushes.White, 1, DashStyle.Dash);
     static readonly string[] SizeUnits = ["KB", "MB", "GB", "TB", "PB", "EB"];
-    static readonly Pen PaperEdge = new(Brushes.SlateGray, .8);
-    static readonly StreamGeometry Paper = StreamGeometry.Parse("M3 1H10L13 4V15H3ZM10 1V4H13 M5 8H11 M5 10H11 M5 12H9");
-    static readonly StreamGeometry FolderBack = StreamGeometry.Parse("M1 14V3Q1 2 2 2H6L8 4H14Q15 4 15 5V14Z");
-    static readonly StreamGeometry Arrow = StreamGeometry.Parse("M2 14Q2 6 8 5V2L14 7L8 12V9Q4 9 2 14Z");
+    static readonly Pen BadgeEdge = new(Brushes.SlateGray, .8);
+    // Cells paint directly to keep the virtualization tree small. These three
+    // layouts use the exact bundled font and FASymbols used by FASymbolIcon.
+    static readonly Typeface SymbolTypeface = new(new FontFamily("avares://FluentAvalonia/Fonts#Symbols"));
+    static readonly Lazy<TextLayout> FileGlyph = new(() => Symbol(FASymbol.Document, Brushes.SlateGray));
+    static readonly Lazy<TextLayout> FolderGlyph = new(() => Symbol(FASymbol.FolderFilled, Brushes.Goldenrod));
+    static readonly Lazy<TextLayout> ShortcutGlyph = new(() => Symbol(FASymbol.Forward, Brushes.RoyalBlue, 12));
 
     readonly FileIcons _icons;
     readonly Action _iconReady;
@@ -229,20 +233,21 @@ internal sealed class FolderCell : Control {
         } else {
             double scale = _iconSize / 16d;
             using var transform = context.PushTransform(new Matrix(scale, 0, 0, scale, x, y));
-            if (directory) {
-                context.DrawGeometry(Brushes.Goldenrod, null, FolderBack);
-                context.FillRectangle(Brushes.Gold, new Rect(1, 5, 14, 9), 1);
-            } else {
-                context.DrawGeometry(Brushes.AliceBlue, PaperEdge, Paper);
-            }
+            DrawSymbol(context, (directory ? FolderGlyph : FileGlyph).Value);
         }
         if (_request?.IsShortcut == true) {
             double side = Math.Clamp(Math.Round(_iconSize / 3d), 8, 32);
             using var transform = context.PushTransform(new Matrix(side / 16, 0, 0, side / 16, x, y + _iconSize - side));
-            context.DrawRectangle(Brushes.White, PaperEdge, new Rect(.5, .5, 15, 15), 2, 2);
-            context.DrawGeometry(Brushes.RoyalBlue, null, Arrow);
+            context.DrawRectangle(Brushes.White, BadgeEdge, new Rect(.5, .5, 15, 15), 2, 2);
+            DrawSymbol(context, ShortcutGlyph.Value);
         }
     }
+
+    static TextLayout Symbol(FASymbol symbol, IBrush brush, double size = 16) =>
+        new(char.ConvertFromUtf32((int)symbol), SymbolTypeface, size, brush);
+
+    static void DrawSymbol(DrawingContext context, TextLayout glyph) =>
+        glyph.Draw(context, new Point((16 - glyph.Width) / 2, (16 - glyph.Height) / 2));
 
     void DrawLabel(DrawingContext context, ref TextLayout? layout, string text, double x, double y, double width,
         bool secondary = false, double font = 13, TextAlignment alignment = TextAlignment.Left) {

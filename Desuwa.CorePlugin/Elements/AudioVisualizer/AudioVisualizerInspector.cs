@@ -4,7 +4,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
-using Avalonia.Media;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
@@ -20,48 +19,11 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
         VisualizerStyle.Dots
     ];
 
-    static readonly StreamGeometry BarsIconData = BuildIcon(ctx => {
-        AddRect(ctx, 2, 8, 2.5, 6);
-        AddRect(ctx, 5.5, 4, 2.5, 10);
-        AddRect(ctx, 9, 2, 2.5, 12);
-        AddRect(ctx, 12.5, 6, 2.5, 8);
-    });
-
-    static readonly StreamGeometry WaveIconData = BuildIcon(ctx => {
-        ctx.BeginFigure(new Point(1, 8), isFilled: true);
-        ctx.CubicBezierTo(new Point(4, 2), new Point(6, 2), new Point(8, 8));
-        ctx.CubicBezierTo(new Point(10, 14), new Point(12, 14), new Point(15, 8));
-        ctx.CubicBezierTo(new Point(12, 10), new Point(10, 10), new Point(8, 8));
-        ctx.CubicBezierTo(new Point(6, 6), new Point(4, 6), new Point(1, 8));
-        ctx.EndFigure(isClosed: true);
-    });
-
-    static readonly StreamGeometry RingIconData = BuildIcon(ctx => {
-        for (int i = 0; i < 8; i++) {
-            double a = i * Math.PI / 4.0;
-            double len = (i % 2 == 0) ? 3.2 : 2.0;
-            double r0 = 3.8;
-            double r1 = r0 + len;
-            double cx = 8 + Math.Cos(a) * ((r0 + r1) * 0.5);
-            double cy = 8 + Math.Sin(a) * ((r0 + r1) * 0.5);
-            AddRect(ctx, cx - 0.9, cy - 0.9, 1.8, 1.8);
-        }
-    });
-
-    static readonly StreamGeometry DotsIconData = BuildIcon(ctx => {
-        double[] heights = [2, 4, 3, 2];
-        for (int c = 0; c < 4; c++) {
-            double x = 2 + c * 3.4;
-            for (int r = 0; r < heights[c]; r++)
-                AddRect(ctx, x, 12 - r * 3.2, 2.2, 2.2);
-        }
-    });
-
     static readonly SegmentedOption[] StyleOptions = [
-        new("柱状频谱", () => StyleIcon(BarsIconData)),
-        new("对称波形", () => StyleIcon(WaveIconData)),
-        new("环形频谱", () => StyleIcon(RingIconData)),
-        new("点阵矩阵", () => StyleIcon(DotsIconData))
+        new("柱状频谱", static () => StyleIcon(FASymbol.FourBars)),
+        new("对称波形", static () => StyleIcon(FluentGlyphs.AreaChart)),
+        new("环形频谱", static () => StyleIcon(FluentGlyphs.CircleRing)),
+        new("点阵矩阵", static () => StyleIcon(FluentGlyphs.GridView))
     ];
 
     readonly SegmentedChoice _style = new(StyleOptions);
@@ -323,27 +285,7 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
         };
     }
 
-    static Control StyleIcon(Geometry data) => new FAPathIcon {
-        Data = data,
-        Width = 16,
-        Height = 16,
-        Stretch = Stretch.Uniform,
-        IsHitTestVisible = false
+    static FASymbolIcon StyleIcon(FASymbol symbol) => new() {
+        Symbol = symbol, FontSize = 16, Width = 16, Height = 16, IsHitTestVisible = false
     };
-
-    static StreamGeometry BuildIcon(Action<StreamGeometryContext> draw) {
-        var geometry = new StreamGeometry();
-        using var ctx = geometry.Open();
-        ctx.SetFillRule(FillRule.NonZero);
-        draw(ctx);
-        return geometry;
-    }
-
-    static void AddRect(StreamGeometryContext ctx, double x, double y, double w, double h) {
-        ctx.BeginFigure(new Point(x, y), isFilled: true);
-        ctx.LineTo(new Point(x + w, y));
-        ctx.LineTo(new Point(x + w, y + h));
-        ctx.LineTo(new Point(x, y + h));
-        ctx.EndFigure(isClosed: true);
-    }
 }

@@ -18,15 +18,9 @@ public sealed class NowPlayingInspector : UserControl, IInspector<NowPlayingElem
     ];
 
     static readonly SegmentedOption[] LayoutOptions = [
-        new("卡片布局", () => new FASymbolIcon { Symbol = FASymbol.DockLeft, FontSize = 15 }),
-        new("紧凑条", () => new FAPathIcon {
-            Data = Geometry.Parse("M1.5,6.5 A1.5,1.5 0 0 1 3,5 L13,5 A1.5,1.5 0 0 1 14.5,6.5 L14.5,9.5 A1.5,1.5 0 0 1 13,11 L3,11 A1.5,1.5 0 0 1 1.5,9.5 Z"),
-            Width = 15, Height = 15, Stretch = Stretch.Uniform, IsHitTestVisible = false
-        }),
-        new("黑胶唱片", () => new FAPathIcon {
-            Data = Geometry.Parse("M8,1.5 A6.5,6.5 0 1 0 8,14.5 A6.5,6.5 0 1 0 8,1.5 Z M8,6 A2,2 0 1 1 8,10 A2,2 0 1 1 8,6 Z"),
-            Width = 15, Height = 15, Stretch = Stretch.Uniform, IsHitTestVisible = false
-        })
+        new("卡片布局", static () => new FASymbolIcon { Symbol = FASymbol.DockLeft, FontSize = 15 }),
+        new("紧凑条", static () => new FASymbolIcon { Symbol = FASymbol.DockBottom, FontSize = 15, IsHitTestVisible = false }),
+        new("黑胶唱片", static () => new FASymbolIcon { Symbol = FASymbol.RadioButtonFilled, FontSize = 15, IsHitTestVisible = false })
     ];
 
     readonly SegmentedChoice _layout = new(LayoutOptions);
