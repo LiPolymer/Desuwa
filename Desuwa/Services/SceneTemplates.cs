@@ -15,13 +15,14 @@ using Desuwa.Framework.Scene;
 
 namespace Desuwa.Services;
 
-public enum SceneTemplate { GradientClock, FluidDashboard, Blank, TidalLight }
+public enum SceneTemplate { GradientClock, FluidDashboard, Blank, TidalLight, Nightfall }
 
 internal static class SceneTemplates {
     internal static (string Name, SceneDocument Document) Create(SceneTemplate template) => template switch {
         SceneTemplate.GradientClock => ("流光时钟", BuildGradientClock()),
         SceneTemplate.FluidDashboard => ("极简信息桌面", BuildFluidDashboard()),
         SceneTemplate.TidalLight => ("潮汐暮色", TidalLightTemplate.Create()),
+        SceneTemplate.Nightfall => ("夜航", NightfallTemplate.Create()),
         SceneTemplate.Blank => ("空白画布", Blank()),
         _ => throw new ArgumentOutOfRangeException(nameof(template))
     };
