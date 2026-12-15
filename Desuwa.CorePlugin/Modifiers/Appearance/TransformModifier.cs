@@ -1,210 +1,122 @@
-using System.Text.Json;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Properties;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
-public sealed partial class TransformModifier : Modifier {
+public sealed class TransformModifier : PropertyModifier {
     internal const double MaxRotation = 180;
     internal const double MinScale = 0.1;
     internal const double MaxScale = 5;
     internal const double MaxOffset = 4096;
 
-    [ObservableProperty] public partial double Rotation { get; set; }
-    [ObservableProperty] public partial double ScaleX { get; set; } = 1;
-    [ObservableProperty] public partial double ScaleY { get; set; } = 1;
-    [ObservableProperty] public partial bool FlipX { get; set; }
-    [ObservableProperty] public partial bool FlipY { get; set; }
-    [ObservableProperty] public partial double OffsetX { get; set; }
-    [ObservableProperty] public partial double OffsetY { get; set; }
-    [ObservableProperty] public partial double OriginX { get; set; } = 0.5;
-    [ObservableProperty] public partial double OriginY { get; set; } = 0.5;
+    public NumberProperty Rotation { get; }
+    public NumberProperty ScaleX { get; }
+    public NumberProperty ScaleY { get; }
+    public ToggleProperty FlipX { get; }
+    public ToggleProperty FlipY { get; }
+    public NumberProperty OffsetX { get; }
+    public NumberProperty OffsetY { get; }
+    public NumberProperty OriginX { get; }
+    public NumberProperty OriginY { get; }
+
+    public TransformModifier() {
+        Rotation = Properties.Number("rotation", "旋转", -MaxRotation, MaxRotation, 0, "°", slider: true);
+        ScaleX = Properties.Number("scaleX", "水平缩放", MinScale, MaxScale, 1, step: 0.1);
+        ScaleY = Properties.Number("scaleY", "垂直缩放", MinScale, MaxScale, 1, step: 0.1);
+        FlipX = Properties.Toggle("flipX", "水平翻转");
+        FlipY = Properties.Toggle("flipY", "垂直翻转");
+        OffsetX = Properties.Number("offsetX", "水平偏移", -MaxOffset, MaxOffset, 0, "DIP");
+        OffsetY = Properties.Number("offsetY", "垂直偏移", -MaxOffset, MaxOffset, 0, "DIP");
+        OriginX = Properties.Percent("originX", "中心 X", 0.5);
+        OriginY = Properties.Percent("originY", "中心 Y", 0.5);
+    }
 
     internal static void Register(PluginBuilder builder) {
         builder.Service(static () => new TransformGizmo.Previews());
-        builder.Modifier<TransformModifier>("transform")
+        builder.PropertyModifier<TransformModifier>("transform")
             .Catalog("变换", "外观", static () => new FASymbolIcon { Symbol = FASymbol.Rotate, FontSize = 16 })
             .Runtime<TransformRuntime>()
             .Gizmo<TransformGizmo>(GizmoActivation.Focused)
-            .Inspector<TransformInspector>("变换")
-            .State(write: static (model, data) => {
-                data["rotation"] = Validate(model.Rotation, "rotation", -MaxRotation, MaxRotation);
-                data["scaleX"] = Validate(model.ScaleX, "scaleX", MinScale, MaxScale);
-                data["scaleY"] = Validate(model.ScaleY, "scaleY", MinScale, MaxScale);
-                data["flipX"] = model.FlipX;
-                data["flipY"] = model.FlipY;
-                data["offsetX"] = Validate(model.OffsetX, "offsetX", -MaxOffset, MaxOffset);
-                data["offsetY"] = Validate(model.OffsetY, "offsetY", -MaxOffset, MaxOffset);
-                data["originX"] = Validate(model.OriginX, "originX", 0, 1);
-                data["originY"] = Validate(model.OriginY, "originY", 0, 1);
-            }, read: static (model, data) => {
-                var rotation = Validate(CorePlugin.Required<double>(data, "rotation"), "rotation", -MaxRotation, MaxRotation);
-                var scaleX = Validate(CorePlugin.Required<double>(data, "scaleX"), "scaleX", MinScale, MaxScale);
-                var scaleY = Validate(CorePlugin.Required<double>(data, "scaleY"), "scaleY", MinScale, MaxScale);
-                var flipX = CorePlugin.Required<bool>(data, "flipX");
-                var flipY = CorePlugin.Required<bool>(data, "flipY");
-                var offsetX = Validate(CorePlugin.Required<double>(data, "offsetX"), "offsetX", -MaxOffset, MaxOffset);
-                var offsetY = Validate(CorePlugin.Required<double>(data, "offsetY"), "offsetY", -MaxOffset, MaxOffset);
-                var originX = Validate(CorePlugin.Required<double>(data, "originX"), "originX", 0, 1);
-                var originY = Validate(CorePlugin.Required<double>(data, "originY"), "originY", 0, 1);
-                model.Rotation = rotation;
-                model.ScaleX = scaleX;
-                model.ScaleY = scaleY;
-                model.FlipX = flipX;
-                model.FlipY = flipY;
-                model.OffsetX = offsetX;
-                model.OffsetY = offsetY;
-                model.OriginX = originX;
-                model.OriginY = originY;
-            });
+            .Inspector<TransformInspector>("变换");
     }
-
-    static double Validate(double value, string field, double min, double max) =>
-        value >= min && value <= max ? value : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }
 
-internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformModifier> {
+internal readonly record struct TransformPose(
+    double Rotation, double ScaleX, double ScaleY, bool FlipX, bool FlipY,
+    double OffsetX, double OffsetY, double OriginX, double OriginY) {
+    internal static TransformPose From(TransformModifier m, PropertyFrame frame) =>
+        new(frame[m.Rotation], frame[m.ScaleX], frame[m.ScaleY], frame[m.FlipX], frame[m.FlipY],
+            frame[m.OffsetX], frame[m.OffsetY], frame[m.OriginX], frame[m.OriginY]);
+}
+
+internal sealed class TransformRuntime : PropertyLayer<TransformModifier> {
     readonly ScaleTransform _scale = new();
     readonly RotateTransform _rotate = new();
     readonly TranslateTransform _translate = new();
-    readonly TransformGroup _group;
 
-    public TransformRuntime() {
-        _group = new TransformGroup {
-            Children = { _scale, _rotate, _translate }
-        };
+    public TransformRuntime() => RenderTransform = new TransformGroup { Children = { _scale, _rotate, _translate } };
+
+    protected override void Apply(TransformModifier model, PropertyFrame frame) => Show(TransformPose.From(model, frame));
+
+    internal void Show(TransformPose pose) {
+        RenderTransformOrigin = new RelativePoint(pose.OriginX, pose.OriginY, RelativeUnit.Relative);
+        _scale.ScaleX = pose.ScaleX * (pose.FlipX ? -1 : 1);
+        _scale.ScaleY = pose.ScaleY * (pose.FlipY ? -1 : 1);
+        _rotate.Angle = pose.Rotation;
+        _translate.X = pose.OffsetX;
+        _translate.Y = pose.OffsetY;
     }
-
-    public Decorator Mount(TransformModifier model, ModifierContext context) {
-        RenderTransform = _group;
-        return this;
-    }
-
-    public void Update(TransformModifier model) =>
-        Apply(model.Rotation, model.ScaleX, model.ScaleY, model.FlipX, model.FlipY,
-            model.OffsetX, model.OffsetY, model.OriginX, model.OriginY);
-
-    internal void Preview(double rotation, double scaleX, double scaleY, bool flipX, bool flipY,
-        double offsetX, double offsetY, double originX, double originY) =>
-        Apply(rotation, scaleX, scaleY, flipX, flipY, offsetX, offsetY, originX, originY);
-
-    void Apply(double rotation, double scaleX, double scaleY, bool flipX, bool flipY,
-        double offsetX, double offsetY, double originX, double originY) {
-        RenderTransformOrigin = new RelativePoint(originX, originY, RelativeUnit.Relative);
-        _scale.ScaleX = scaleX * (flipX ? -1 : 1);
-        _scale.ScaleY = scaleY * (flipY ? -1 : 1);
-        _rotate.Angle = rotation;
-        _translate.X = offsetX;
-        _translate.Y = offsetY;
-    }
-
-    public void Unmount() => RenderTransform = null;
 }
 
-internal sealed class TransformInspector : AppearanceInspector<TransformModifier> {
-    readonly Slider _rotationSlider = new() {
-        Minimum = -TransformModifier.MaxRotation, Maximum = TransformModifier.MaxRotation,
-        TickFrequency = 1, IsSnapToTickEnabled = true,
-        VerticalAlignment = VerticalAlignment.Bottom
-    };
-    readonly FANumberBox _rotation, _scaleX, _scaleY, _offsetX, _offsetY, _originX, _originY;
-    readonly CheckBox _lockScale = new() { Content = "锁定比例", VerticalAlignment = VerticalAlignment.Center };
-    readonly CheckBox _flipX = new() { Content = "水平翻转" };
-    readonly CheckBox _flipY = new() { Content = "垂直翻转" };
+internal sealed class TransformInspector : PropertyInspector<TransformModifier> {
+    readonly CheckBox _lockScale = new() { Content = "锁定比例" };
+    readonly Button _reset = new() { HorizontalAlignment = HorizontalAlignment.Right };
 
-    public TransformInspector() {
-        const string rotationLabel = "旋转（°）";
-        AutomationProperties.SetName(_rotationSlider, rotationLabel);
-        _rotationSlider.ValueChanged += (_, e) => {
-            if (Editing is { } model)
-                model.Rotation = e.NewValue;
-        };
-        _rotation = Number(rotationLabel, static (m, v) => m.Rotation = v, TransformModifier.MaxRotation, -TransformModifier.MaxRotation);
-
-        _scaleX = Number("水平缩放", (m, v) => {
-            m.ScaleX = v;
-            if (_lockScale.IsChecked == true)
-                m.ScaleY = v;
-        }, TransformModifier.MaxScale, TransformModifier.MinScale);
-        _scaleX.SmallChange = 0.1;
-
-        _scaleY = Number("垂直缩放", (m, v) => {
-            m.ScaleY = v;
-            if (_lockScale.IsChecked == true)
-                m.ScaleX = v;
-        }, TransformModifier.MaxScale, TransformModifier.MinScale);
-        _scaleY.SmallChange = 0.1;
-
+    protected override Control Build(TransformModifier model) {
+        _lockScale.IsChecked = model.ScaleX.Literal == model.ScaleY.Literal;
         _lockScale.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target && _lockScale.IsChecked == true)
-                target.ScaleY = target.ScaleX;
+            if (_lockScale.IsChecked == true)
+                model.ScaleY.Edit(default, model.ScaleX.Literal);
         };
-        _flipX.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.FlipX = _flipX.IsChecked == true;
-        };
-        _flipY.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.FlipY = _flipY.IsChecked == true;
-        };
+        _reset.Click += (_, _) => model.Properties.Reset();
 
-        _offsetX = Number("水平偏移（DIP）", static (m, v) => m.OffsetX = v, TransformModifier.MaxOffset, -TransformModifier.MaxOffset);
-        _offsetY = Number("垂直偏移（DIP）", static (m, v) => m.OffsetY = v, TransformModifier.MaxOffset, -TransformModifier.MaxOffset);
-        _originX = Number("中心 X（%）", static (m, v) => m.OriginX = v / 100, 100);
-        _originY = Number("中心 Y（%）", static (m, v) => m.OriginY = v / 100, 100);
+        Control Scale(NumberProperty axis, NumberProperty other) => Number(axis, (frame, value) => {
+            if (_lockScale.IsChecked == true)
+                other.Edit(frame, value);
+        });
 
-        var reset = new Button { Content = "重置", HorizontalAlignment = HorizontalAlignment.Right };
-        reset.Click += (_, _) => {
-            if (Editing is not { } target)
-                return;
-            target.Rotation = 0;
-            target.ScaleX = 1;
-            target.ScaleY = 1;
-            target.FlipX = false;
-            target.FlipY = false;
-            target.OffsetX = 0;
-            target.OffsetY = 0;
-            target.OriginX = 0.5;
-            target.OriginY = 0.5;
-        };
+        static Control Pair(Control x, Control y) =>
+            new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { x, y } };
 
-        Content = new StackPanel {
+        return new StackPanel {
             Spacing = 8,
             Children = {
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _rotation, _rotationSlider } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _scaleX, _scaleY } },
-                new WrapPanel { ItemSpacing = 12, LineSpacing = 4, Children = { _lockScale, _flipX, _flipY } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _offsetX, _offsetY } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _originX, _originY } },
-                reset
+                Number(model.Rotation),
+                Pair(Scale(model.ScaleX, model.ScaleY), Scale(model.ScaleY, model.ScaleX)),
+                new WrapPanel { ItemSpacing = 12, LineSpacing = 4,
+                    Children = { _lockScale, Toggle(model.FlipX), Toggle(model.FlipY) } },
+                Pair(Number(model.OffsetX), Number(model.OffsetY)),
+                Pair(Number(model.OriginX), Number(model.OriginY)),
+                _reset
             }
         };
     }
 
-    public override void Mount(TransformModifier target, InspectorContext context) {
-        _lockScale.IsChecked = target.ScaleX == target.ScaleY;
-        base.Mount(target, context);
-    }
-
-    protected override void ShowValues(TransformModifier target) {
-        _rotationSlider.Value = _rotation.Value = target.Rotation;
-        _scaleX.Value = target.ScaleX;
-        _scaleY.Value = target.ScaleY;
-        _flipX.IsChecked = target.FlipX;
-        _flipY.IsChecked = target.FlipY;
-        _offsetX.Value = target.OffsetX;
-        _offsetY.Value = target.OffsetY;
-        _originX.Value = target.OriginX * 100;
-        _originY.Value = target.OriginY * 100;
+    protected override void RefreshCustom(TransformModifier model, PropertyFrame frame) {
+        // Two independently animated axes must never write keys into one another.
+        _lockScale.IsEnabled = !model.ScaleX.IsBound && !model.ScaleY.IsBound;
+        if (!_lockScale.IsEnabled)
+            _lockScale.IsChecked = false;
+        ToolTip.SetTip(_lockScale, _lockScale.IsEnabled ? null : "缩放已绑定时间，两个方向独立编辑");
+        _reset.Content = model.Properties.HasBindings ? "清除绑定并重置变换" : "重置变换";
     }
 }

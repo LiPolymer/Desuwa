@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Properties;
 using MediaBrushes = Avalonia.Media.Brushes;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
@@ -22,16 +23,12 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
     // Only mounted gizmos in the same scene share previews. Each mirror resolves its own geometry.
     internal sealed class Previews {
-        internal event Action<TransformModifier, Snapshot?>? Changed;
-        internal void Set(TransformModifier target, Snapshot? state) => Changed?.Invoke(target, state);
+        internal event Action<TransformModifier, TransformPose?>? Changed;
+        internal void Set(TransformModifier target, TransformPose? state) => Changed?.Invoke(target, state);
     }
 
-    internal readonly record struct Snapshot(
-        double Rotation, double ScaleX, double ScaleY, bool FlipX, bool FlipY,
-        double OffsetX, double OffsetY, double OriginX, double OriginY) {
-        internal static Snapshot From(TransformModifier m) =>
-            new(m.Rotation, m.ScaleX, m.ScaleY, m.FlipX, m.FlipY, m.OffsetX, m.OffsetY, m.OriginX, m.OriginY);
-    }
+    PropertyFrame _pressTime;
+    TransformPose AtPress => TransformPose.From(_target, _pressTime);
 
     TransformModifier _target = null!;
     TransformRuntime _runtime = null!;
@@ -223,21 +220,25 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         };
         if (dx == 0 && dy == 0)
             return false;
+        var frame = _context.Element.Day.Current;
         if (dx != 0)
-            _target.OffsetX = Math.Clamp(Math.Round(_target.OffsetX + dx, 2), -TransformModifier.MaxOffset, TransformModifier.MaxOffset);
+            Nudge(_target.OffsetX, dx);
         if (dy != 0)
-            _target.OffsetY = Math.Clamp(Math.Round(_target.OffsetY + dy, 2), -TransformModifier.MaxOffset, TransformModifier.MaxOffset);
+            Nudge(_target.OffsetY, dy);
+
+        void Nudge(NumberProperty axis, double delta) =>
+            axis.Edit(frame, Math.Clamp(Math.Round(frame[axis] + delta, 2), axis.Minimum, axis.Maximum));
         return true;
     }
 
     IBrush Brush(string key, IBrush fallback) =>
         _context.Host.TryFindResource(key, out var resource) && resource is IBrush brush ? brush : fallback;
 
-    void OnPreview(TransformModifier target, Snapshot? state) {
+    void OnPreview(TransformModifier target, TransformPose? state) {
         if (target != _target)
             return;
         if (state is { } s)
-            _runtime.Preview(s.Rotation, s.ScaleX, s.ScaleY, s.FlipX, s.FlipY, s.OffsetX, s.OffsetY, s.OriginX, s.OriginY);
+            _runtime.Show(s);
         else
             _runtime.Update(target);
         _context.Element.InvalidatePresentation();
@@ -313,7 +314,8 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         if (size.Width <= 0 || size.Height <= 0)
             return null;
 
-        var start = Snapshot.From(_target);
+        _pressTime = _context.Element.Day.Current;
+        var start = AtPress;
         var localToOverlay = _context.LocalToOverlay;
         var origin = Matrix.CreateTranslation(_runtime.RenderTransformOrigin.ToPixels(size));
         var transform0 = -origin * _runtime.RenderTransform!.Value * origin;
@@ -339,7 +341,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
     static bool Hit(Control handle, Point point) => handle.IsVisible && handle.Bounds.Contains(point);
 
-    void ApplyPreview(Snapshot preview, string readout, Point pointer) {
+    void ApplyPreview(TransformPose preview, string readout, Point pointer) {
         _previews.Set(_target, preview);
         ShowReadout(readout, pointer);
     }
@@ -355,12 +357,12 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
     sealed class RotateGesture : IGizmoGesture {
         readonly TransformGizmo _gizmo;
-        readonly Snapshot _start;
+        readonly TransformPose _start;
         readonly Matrix _overlayToBase;
         readonly Point _pivotBase;
         readonly double _startAngleRad;
 
-        internal RotateGesture(TransformGizmo gizmo, Size size, Snapshot start, Matrix overlayToBase, Point startOverlay) {
+        internal RotateGesture(TransformGizmo gizmo, Size size, TransformPose start, Matrix overlayToBase, Point startOverlay) {
             _gizmo = gizmo;
             _start = start;
             _overlayToBase = overlayToBase;
@@ -391,8 +393,8 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         public void Complete(GizmoPointer pointer) {
             var angle = ComputeRotation(pointer);
-            if (Snapshot.From(_gizmo._target) == _start)
-                _gizmo._target.Rotation = angle;
+            if (_gizmo.AtPress == _start)
+                _gizmo._target.Rotation.Edit(_gizmo._pressTime, angle);
             _gizmo.EndGesture();
         }
 
@@ -410,7 +412,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
     sealed class ScaleGesture : IGizmoGesture {
         readonly TransformGizmo _gizmo;
-        readonly Snapshot _start;
+        readonly TransformPose _start;
         readonly Matrix _overlayToBase;
         readonly Point _pivotBase;
         readonly Vector _startLocal;
@@ -418,7 +420,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         readonly double _cosNeg;
         readonly double _sinNeg;
 
-        internal ScaleGesture(TransformGizmo gizmo, Size size, Snapshot start, Matrix overlayToBase, Point startOverlay) {
+        internal ScaleGesture(TransformGizmo gizmo, Size size, TransformPose start, Matrix overlayToBase, Point startOverlay) {
             _gizmo = gizmo;
             _start = start;
             _overlayToBase = overlayToBase;
@@ -462,9 +464,9 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         public void Complete(GizmoPointer pointer) {
             var (sx, sy) = ComputeScale(pointer);
-            if (Snapshot.From(_gizmo._target) == _start) {
-                _gizmo._target.ScaleX = sx;
-                _gizmo._target.ScaleY = sy;
+            if (_gizmo.AtPress == _start) {
+                _gizmo._target.ScaleX.Edit(_gizmo._pressTime, sx);
+                _gizmo._target.ScaleY.Edit(_gizmo._pressTime, sy);
             }
             _gizmo.EndGesture();
         }
@@ -475,10 +477,10 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
     sealed class OriginGesture : IGizmoGesture {
         readonly TransformGizmo _gizmo;
         readonly Size _size;
-        readonly Snapshot _start;
+        readonly TransformPose _start;
         readonly Matrix _overlayToLocal;
 
-        internal OriginGesture(TransformGizmo gizmo, Size size, Snapshot start, Matrix overlayToLocal) {
+        internal OriginGesture(TransformGizmo gizmo, Size size, TransformPose start, Matrix overlayToLocal) {
             _gizmo = gizmo;
             _size = size;
             _start = start;
@@ -515,9 +517,9 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
 
         public void Complete(GizmoPointer pointer) {
             var (ox, oy, _) = ComputeOrigin(pointer);
-            if (Snapshot.From(_gizmo._target) == _start) {
-                _gizmo._target.OriginX = ox;
-                _gizmo._target.OriginY = oy;
+            if (_gizmo.AtPress == _start) {
+                _gizmo._target.OriginX.Edit(_gizmo._pressTime, ox);
+                _gizmo._target.OriginY.Edit(_gizmo._pressTime, oy);
             }
             _gizmo.EndGesture();
         }
