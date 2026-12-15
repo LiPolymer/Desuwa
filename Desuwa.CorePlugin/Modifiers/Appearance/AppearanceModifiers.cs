@@ -54,6 +54,7 @@ internal static class AppearanceModifiers {
             .Inspector<OpacityInspector>("不透明度")
             .State(write: static (model, data) => data["opacity"] = Validate(model.Opacity, "opacity", 1),
                 read: static (model, data) => model.Opacity = Validate(CorePlugin.Required<double>(data, "opacity"), "opacity", 1));
+        FadeMaskModifier.Register(builder);
         BlurModifier.Register(builder);
         TransformModifier.Register(builder);
         VignetteModifier.Register(builder);

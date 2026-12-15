@@ -48,6 +48,7 @@ public sealed partial class BorderModifier : Modifier {
 
 internal sealed class BorderRuntime : Decorator, IModifierRuntime<BorderModifier> {
     readonly BrushResolver _resolver = new();
+    internal BrushResolver PaintSlot => _resolver;
     BrushSpec? _brush;
     IBrush? _stroke;
     double _thickness;
@@ -102,7 +103,7 @@ internal sealed class BorderRuntime : Decorator, IModifierRuntime<BorderModifier
 }
 
 internal sealed class BorderInspector : AppearanceInspector<BorderModifier> {
-    readonly BrushEditor _brush = new();
+    readonly BrushEditor _brush = new() { ResolveSlot = static view => (view as BorderRuntime)?.PaintSlot };
     readonly FANumberBox _thickness, _radius;
 
     public BorderInspector() {

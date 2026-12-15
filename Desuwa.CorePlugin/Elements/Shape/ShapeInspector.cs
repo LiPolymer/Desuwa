@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Paint;
@@ -21,8 +22,8 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
     static readonly string[] StretchLabels = ["原始大小", "拉伸填满", "等比适应", "等比填满"];
 
     readonly ComboBox _kind = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = KindLabels };
-    readonly BrushEditor _fill = new();
-    readonly BrushEditor _stroke = new();
+    readonly BrushEditor _fill = new() { ResolveSlot = static view => (view as ShapeView)?.FillSlot };
+    readonly BrushEditor _stroke = new() { ResolveSlot = static view => (view as ShapeView)?.StrokeSlot };
     readonly FANumberBox _strokeThickness;
     readonly ToggleSwitch _dashed = new() { OnContent = "开启", OffContent = "关闭" };
     readonly FANumberBox _dashLength;
@@ -45,6 +46,11 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
     };
     readonly ComboBox _pathStretch = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = StretchLabels };
     readonly Control _pathSection;
+    readonly TextBlock _pathError = new() {
+        IsVisible = false, FontSize = 12, TextWrapping = TextWrapping.Wrap,
+        Text = "路径尚不可绘制，未保存。按 Esc 恢复上次有效路径。"
+    };
+    readonly TextBlock _hint = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = .75 };
 
     ShapeElement? _target;
     bool _refreshing;
@@ -108,9 +114,20 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
         _lineAngle = Number("角度（°）", ShapeElement.MinLineAngle, ShapeElement.MaxLineAngle,
             static (t, v) => t.LineAngle = v);
 
-        _pathData.TextChanged += (_, _) => {
-            if (Editing is { } target)
-                target.PathData = _pathData.Text ?? string.Empty;
+        _pathData.TextChanging += (_, _) => {
+            if (Editing is not { } target)
+                return;
+            var text = _pathData.Text ?? string.Empty;
+            _pathError.IsVisible = !ShapeView.TryParsePath(text, out _);
+            if (!_pathError.IsVisible)
+                target.PathData = text;
+        };
+        _pathData.KeyDown += (_, e) => {
+            if (e.Key != Key.Escape || !_pathError.IsVisible || Editing is not { } target)
+                return;
+            _pathData.Text = target.PathData;
+            _pathData.SelectAll();
+            e.Handled = true;
         };
         _pathStretch.SelectionChanged += (_, _) => {
             if (Editing is { } target && _pathStretch.SelectedIndex >= 0)
@@ -119,7 +136,7 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
         _pathSection = new StackPanel {
             Spacing = 8,
             Children = {
-                Field("SVG 路径数据", _pathData),
+                Field("SVG 路径数据", _pathData), _pathError,
                 Field("路径缩放方式", _pathStretch)
             }
         };
@@ -128,6 +145,7 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
             Spacing = 10,
             Children = {
                 Field("图形类型", _kind),
+                _hint,
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,
                     Children = {
@@ -174,6 +192,8 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
 
     public void Mount(ShapeElement target, InspectorContext context) {
         _target = target;
+        _pathData.Text = target.PathData;
+        _pathError.IsVisible = !ShapeView.TryParsePath(target.PathData, out _);
         _fill.Context = context;
         _fill.ResolveTarget = static host => host.View;
         _stroke.Context = context;
@@ -198,6 +218,14 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
         _refreshing = true;
         try {
             _kind.SelectedIndex = Array.IndexOf(Kinds, target.Kind);
+            _hint.Text = target.Kind switch {
+                ShapeKind.Rectangle => "水平拖动画布内的圆点可调圆角。",
+                ShapeKind.Star => "拖动星形内侧圆点可调内径。",
+                ShapeKind.Line => "拖动圆点旋转直线，按 Shift 每 15° 吸附。",
+                ShapeKind.Arc => "圆点旋转圆弧，方点调整扫掠角。按 Shift 每 15° 吸附。",
+                _ => null
+            };
+            _hint.IsVisible = _hint.Text != null;
             if (_fill.Value != target.Fill)
                 _fill.Value = target.Fill;
             if (_stroke.Value != target.Stroke)
@@ -224,7 +252,7 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
             _lineAngle.Value = target.LineAngle;
             _lineAngle.IsVisible = target.Kind == ShapeKind.Line;
 
-            if (_pathData.Text != target.PathData)
+            if (!_pathError.IsVisible && _pathData.Text != target.PathData)
                 _pathData.Text = target.PathData;
             _pathStretch.SelectedIndex = Array.IndexOf(Stretches, target.PathStretch);
             _pathSection.IsVisible = target.Kind == ShapeKind.CustomPath;

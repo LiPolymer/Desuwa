@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="using:FluentAvalonia.UI.Controls"
+        xmlns:icons="using:Desuwa.CorePlugin.Controls"
         xmlns:paint="using:Desuwa.CorePlugin.Paint"
         x:Class="Desuwa.CorePlugin.Paint.BrushEditorWindow"
         Title="Desuwa · 画刷" Width="380" MaxHeight="620" SizeToContent="Height"
@@ -39,7 +40,7 @@
         <Grid RowDefinitions="48,*">
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
-                    <ui:FAFontIcon Classes="windows dragGrip" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <ui:FASymbolIcon Classes="dragGrip" Symbol="{x:Static icons:FluentGlyphs.DragGrip}" Margin="12,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Classes="caption" Text="画刷" FontSize="16" FontWeight="SemiBold" />
                 </StackPanel>
                 <Button x:Name="Dismiss" Grid.Column="1" Margin="0,8,8,8" Width="32" Height="32" Padding="0"

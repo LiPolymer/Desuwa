@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:icons="using:Desuwa.CorePlugin.Controls"
              x:Class="Desuwa.Editor.ModifierCard">
     <Grid>
         <Border CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
@@ -9,7 +10,7 @@
                 <Grid ColumnDefinitions="26,*,Auto,32" ColumnSpacing="4" Margin="2,4,4,4">
                     <Border x:Name="Grip" Background="Transparent" Cursor="SizeAll" ToolTip.Tip="拖动排序"
                             PointerPressed="OnGripPressed">
-                        <ui:FAFontIcon Classes="windows dragGrip" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                        <ui:FASymbolIcon Classes="dragGrip" Symbol="{x:Static icons:FluentGlyphs.DragGrip}" VerticalAlignment="Center" HorizontalAlignment="Center" />
                     </Border>
                     <Decorator x:Name="Heading" Grid.Column="1" />
                     <ToggleSwitch Grid.Column="2" x:Name="EnableSwitch" OnContent="{x:Null}" OffContent="{x:Null}"

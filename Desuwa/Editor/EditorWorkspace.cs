@@ -244,7 +244,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
     }
 
     public bool HandleKey(KeyEventArgs e) => _gesture != null ||
-        (_selection.Count > 0 && _active?.HandleKey(_selection[^1], e.Key, e.KeyModifiers) == true);
+        _active?.HandleKey(e.Key, e.KeyModifiers) == true;
 
     public void Dispose() {
         CancelGesture();

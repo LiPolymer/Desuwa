@@ -10,6 +10,7 @@ using Desuwa.CorePlugin.Elements.Folder;
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Elements.Note;
 using Desuwa.CorePlugin.Elements.NowPlaying;
+using Desuwa.CorePlugin.Elements.Pattern;
 using Desuwa.CorePlugin.Elements.Shape;
 using Desuwa.CorePlugin.Elements.Shortcut;
 using Desuwa.CorePlugin.Elements.SkiaShader;
@@ -26,6 +27,7 @@ using Desuwa.CorePlugin.Sources.Directory;
 using Desuwa.CorePlugin.Sources.Files;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.CorePlugin.Sources.MediaSession;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Plugins;
 using FluentAvalonia.UI.Controls;
 
@@ -147,7 +149,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Inspector<VideoInspector>("视频壁纸设置");
         builder.Service(static () => new SystemStatsService());
         builder.Element<SystemStatsElement>("system-stats")
-            .Catalog("系统状态", "信息", static () => new FASymbolIcon { Symbol = FASymbol.Sync, FontSize = 16 },
+            .Catalog("系统状态", "信息", static () => new FASymbolIcon { Symbol = FluentGlyphs.Diagnostic, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<SystemStatsElement?>(SystemStatsElement.CreateDefault()))
             .View<SystemStatsView>()
             .State(SystemStatsState.Write, SystemStatsState.Read)
@@ -157,8 +159,16 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 creator: static _ => ValueTask.FromResult<ShapeElement?>(ShapeElement.CreateDefault()))
             .View<ShapeView>()
             .Preview()
+            .Gizmo<ShapeGizmo>()
             .State(ShapeState.Write, ShapeState.Read)
             .Inspector<ShapeInspector>("图形设置");
+        builder.Element<PatternElement>("pattern")
+            .Catalog("平铺图案", "图形", static () => new FASymbolIcon { Symbol = FluentGlyphs.GridView, FontSize = 16 })
+            .View<PatternView>()
+            .Preview()
+            .Gizmo<PatternGizmo>()
+            .State(PatternState.Write, PatternState.Read)
+            .Inspector<PatternInspector>("平铺图案设置");
         builder.Element<TypographyElement>("art-text")
             .Catalog("艺术字", "文本", static () => new FASymbolIcon { Symbol = FASymbol.Font, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<TypographyElement?>(TypographyElement.CreateDefault()))
@@ -174,7 +184,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .State(CalendarState.Write, CalendarState.Read)
             .Inspector<CalendarInspector>("日历设置");
         builder.Element<CountdownElement>("countdown")
-            .Catalog("倒计时", "时间", static () => new FASymbolIcon { Symbol = FASymbol.RotateCounterClockwise, FontSize = 16 },
+            .Catalog("倒计时", "时间", static () => new FASymbolIcon { Symbol = FluentGlyphs.Stopwatch, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<CountdownElement?>(CountdownElement.CreateDefault()))
             .View<CountdownView>()
             .Preview()
@@ -182,7 +192,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Inspector<CountdownInspector>("倒计时设置");
         builder.Service(static () => new AudioCaptureService());
         builder.Element<AudioVisualizerElement>("audio-visualizer")
-            .Catalog("音频频谱", "视觉", static () => new FASymbolIcon { Symbol = FASymbol.Audio, FontSize = 16 })
+            .Catalog("音频频谱", "视觉", static () => new FASymbolIcon { Symbol = FluentGlyphs.Equalizer, FontSize = 16 })
             .View<AudioVisualizerView>()
             .Preview()
             .State(AudioVisualizerState.Write, AudioVisualizerState.Read)

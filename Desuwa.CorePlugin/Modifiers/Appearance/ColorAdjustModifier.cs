@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -27,7 +28,7 @@ public sealed partial class ColorAdjustModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<ColorAdjustModifier>("color-adjust")
-            .Catalog("色彩调整", "外观", static () => new FASymbolIcon { Symbol = FASymbol.Preview, FontSize = 16 })
+            .Catalog("色彩调整", "外观", static () => new FASymbolIcon { Symbol = FluentGlyphs.Color, FontSize = 16 })
             .Runtime<ColorAdjustRuntime>()
             .Inspector<ColorAdjustInspector>("色彩调整")
             .State(write: static (model, data) => {

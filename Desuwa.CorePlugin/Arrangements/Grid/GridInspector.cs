@@ -51,7 +51,7 @@ internal sealed class GridPlacementInspector : LayoutInspector<GridPlacement> {
     readonly Button _reset = new() { Content = "恢复自动排列" };
     readonly TextBlock _hint = new() { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
     GridPanel.Slot? _slot;
-    bool _occupied;
+    string? _problem;
 
     public GridPlacementInspector() {
         _row = Integer("行", GridArrangement.MaxRows, (target, value) => Move(target, row: value - 1));
@@ -59,7 +59,7 @@ internal sealed class GridPlacementInspector : LayoutInspector<GridPlacement> {
         _reset.Click += (_, _) => {
             if (Editing is not { } target || Context.IsPreviewing)
                 return;
-            _occupied = false;
+            _problem = null;
             target.Cell = null;
         };
         Content = new StackPanel {
@@ -96,9 +96,9 @@ internal sealed class GridPlacementInspector : LayoutInspector<GridPlacement> {
         _row.IsEnabled = _column.IsEnabled = !Context.IsPreviewing;
         _reset.IsVisible = target.Cell != null;
         _reset.IsEnabled = !Context.IsPreviewing;
-        _hint.Text = _occupied ? "该单元格已有固定项目，请选择其他位置" :
-            target.Cell == null ? "自动排列 · 拖动或修改行列可固定位置" : "已固定位置 · 方向键可移动一格";
-        _occupied = false;
+        _hint.Text = _problem ?? (target.Cell == null
+            ? "自动排列 · 拖动或修改行列可固定位置" : "已固定位置 · 方向键可移动一格");
+        _problem = null;
     }
 
     void Move(GridPlacement target, int? row = null, int? column = null) {
@@ -107,8 +107,11 @@ internal sealed class GridPlacementInspector : LayoutInspector<GridPlacement> {
         panel.UpdateLayout();
         var current = target.Cell ?? panel[Context.SelectedHosts[0]].Position;
         var cell = new GridCell(row ?? current.Row, column ?? current.Column);
-        _occupied = !panel.CanPlace(cell, Context.SelectedHosts);
-        if (!_occupied && cell != current)
+        if (cell.Column >= panel.ColumnLimit)
+            _problem = $"等分宽度下最多 {panel.ColumnLimit} 列，请先增加容器的自动列数";
+        else if (!panel.CanPlace(cell, Context.SelectedHosts))
+            _problem = "该单元格已有固定项目，请选择其他位置";
+        else if (cell != current)
             target.Cell = cell;
     }
 }

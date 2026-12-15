@@ -66,7 +66,8 @@ internal sealed class EditorSession : IDisposable {
 
         _session.SetEditing(true);
         _tools.Initialize(main, _commands, targets.Count);
-        _tools.AddHandler(InputElement.KeyDownEvent, OnToolsKeyDown, RoutingStrategies.Tunnel);
+        _tools.AddHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown, RoutingStrategies.Tunnel);
+        _tools.KeyDown += OnToolsKeyDown;
         _workspace.StructureChanged += _tools.SyncSelection;
         var screen = main.Screens.ScreenFromWindow(main) ?? main.Screens.Primary!;
         main.Hide();
@@ -115,13 +116,19 @@ internal sealed class EditorSession : IDisposable {
         }
     }
 
-    void OnToolsKeyDown(object? sender, KeyEventArgs e) {
+    void OnToolsPreviewKeyDown(object? sender, KeyEventArgs e) {
         OnSaveKey(sender, e);
-        if (e.Handled)
-            return;
-        if (_tools.FocusManager?.GetFocusedElement() is TextBox)
-            return;
-        OnKeyDown(sender, e);
+        if (!e.Handled && _workspace.IsDragging && e.Key == Key.Escape) {
+            _workspace.CancelGesture();
+            e.Handled = true;
+        }
+    }
+
+    void OnToolsKeyDown(object? sender, KeyEventArgs e) {
+        // Bubble after the focused inspector, picker or reorder gesture. An
+        // arrow key on a slider should not also nudge the selected element.
+        if (!e.Handled && _tools.FocusManager?.GetFocusedElement() is not TextBox)
+            OnKeyDown(sender, e);
     }
 
     void OnKeyDown(object? sender, KeyEventArgs e) {
@@ -165,7 +172,8 @@ internal sealed class EditorSession : IDisposable {
         _workspace.SelectionChanged -= UpdateSelection;
         _tools.SaveRequested -= Save;
         _tools.FinishRequested -= RequestFinish;
-        _tools.RemoveHandler(InputElement.KeyDownEvent, OnToolsKeyDown);
+        _tools.RemoveHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown);
+        _tools.KeyDown -= OnToolsKeyDown;
         _workspace.StructureChanged -= _tools.SyncSelection;
         _tools.EndInput();
         _inspector?.Dispose();

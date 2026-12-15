@@ -29,11 +29,14 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
             GizmoActivation.Focused => selected && section != null && Matches(section),
             _ => false
         };
-        if (!active || !host.IsEffectivelyVisible || EditorLayer.IsEffectivelyLocked(host.Context.Element)) {
+        if (!active || !host.IsEffectivelyVisible || host.Context.Element.IsEffectivelyLocked()) {
             Dispose();
             return;
         }
-        var visual = drawingTarget ?? (target is Modifier modifier ? host.GetLayer(modifier) : null) ?? host;
+        // Element geometry belongs to the view inside padding and transforms.
+        // Placement still uses the unmodified host in its parent's coordinates.
+        var visual = drawingTarget ?? (target is Modifier modifier ? host.GetLayer(modifier)
+            : ReferenceEquals(target, host.Context.Element) ? host.View : null) ?? host;
         if (_context?.Target == visual)
             return;
         Dispose();
@@ -58,7 +61,7 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
 
         public override ElementHost Host { get; }
         public override Control Target { get; }
-        public override IReadOnlyList<ElementHost> Selection => _layer.SelectedHosts;
+        public override IReadOnlyList<ElementHost> Selection => _layer.ManipulableHosts;
         public override CancellationToken Lifetime { get; }
         public override Size OverlaySize => _layer.Overlay.Bounds.Size;
         // Input can read coordinates before the pending geometry notification is delivered.

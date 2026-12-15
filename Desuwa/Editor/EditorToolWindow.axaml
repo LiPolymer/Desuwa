@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="using:FluentAvalonia.UI.Controls"
+        xmlns:icons="using:Desuwa.CorePlugin.Controls"
         xmlns:services="using:Desuwa.Services"
         x:Class="Desuwa.Editor.EditorToolWindow" x:DataType="services:ScenePersistence"
         Title="Desuwa · 编辑器" Width="700" Height="510"
@@ -29,7 +30,7 @@
                     <ColumnDefinition Width="12*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
-                    <ui:FAFontIcon Classes="windows dragGrip" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <ui:FASymbolIcon Classes="dragGrip" Symbol="{x:Static icons:FluentGlyphs.DragGrip}" Margin="12,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Text="场景树" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                 </StackPanel>
                 <Grid Grid.Column="2" ColumnDefinitions="*,Auto">
@@ -129,7 +130,7 @@
                 </Grid>
                 <Border Grid.Row="2" Grid.Column="2" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                         Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize">
-                    <ui:FAFontIcon Classes="windows" Glyph="&#xE788;" FontSize="12"
+                    <ui:FASymbolIcon Symbol="{x:Static icons:FluentGlyphs.ResizeGrip}" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </Border>
             </Grid>
@@ -137,7 +138,7 @@
             <!-- 收折态：紧凑单条（保留左侧手柄 + 标题“编辑器” + 保存/完成 + 展开按钮） -->
             <Grid x:Name="CollapsedBar" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
-                    <ui:FAFontIcon Classes="windows dragGrip" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <ui:FASymbolIcon Classes="dragGrip" Symbol="{x:Static icons:FluentGlyphs.DragGrip}" Margin="12,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Text="编辑器" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="0,0,8,0" VerticalAlignment="Center">

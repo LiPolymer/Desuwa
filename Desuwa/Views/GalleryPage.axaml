@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:icons="using:Desuwa.CorePlugin.Controls"
              xmlns:vm="using:Desuwa.ViewModels"
              xmlns:services="using:Desuwa.Services"
              xmlns:views="using:Desuwa.Views"
@@ -58,6 +59,9 @@
                                     <MenuItem Header="极简信息桌面（渐变背景 + 状态 + 便签）"
                                               Command="{Binding CreateTemplateCommand}"
                                               CommandParameter="{x:Static services:SceneTemplate.FluidDashboard}" />
+                                    <MenuItem Header="潮汐暮色（落日海湾 + 纹理 + 时钟）"
+                                              Command="{Binding CreateTemplateCommand}"
+                                              CommandParameter="{x:Static services:SceneTemplate.TidalLight}" />
                                     <MenuItem Header="空白画布"
                                               Command="{Binding CreateTemplateCommand}"
                                               CommandParameter="{x:Static services:SceneTemplate.Blank}" />
@@ -211,7 +215,7 @@
                                                                 Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyToDisplaysCommand}"
                                                                 CommandParameter="{Binding}"
                                                                 ToolTip.Tip="应用到其他显示器…" AutomationProperties.Name="应用到其他显示器">
-                                                            <ui:FAFontIcon Classes="windows" Glyph="&#xE7F4;" FontSize="14" />
+                                                            <ui:FASymbolIcon Symbol="{x:Static icons:FluentGlyphs.Display}" FontSize="14" />
                                                         </Button>
                                                         <Button Width="32" Height="32" Padding="0"
                                                                 HorizontalContentAlignment="Center"

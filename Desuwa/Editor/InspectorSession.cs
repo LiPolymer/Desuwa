@@ -142,7 +142,7 @@ internal sealed class InspectorSession : IDisposable {
             if (layout.GetInspector(multi, placement: true) != null) {
                 if (Include(InspectorTab.Placement, layout,
                         _selection.Select(child => layout.ResolvePlacement(parent, child)).ToArray(), "位置", parent)) {
-                    specs.Add(new TabSpec(InspectorTab.Placement, multi ? "整体偏移" : "位置与尺寸"));
+                    specs.Add(new TabSpec(InspectorTab.Placement, multi ? "选区排版" : "位置与尺寸"));
                 }
             } else {
                 partial |= multi && layout.GetInspector(false, placement: true) != null;

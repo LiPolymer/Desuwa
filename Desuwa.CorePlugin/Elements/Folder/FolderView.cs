@@ -12,6 +12,7 @@ using Desuwa.CorePlugin.Arrangements;
 using Desuwa.CorePlugin.Sources.Directory;
 using Desuwa.CorePlugin.Sources.Files;
 using Desuwa.Framework.Runtime;
+using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Folder;
 
@@ -255,9 +256,15 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
         if (_header.Children.Count == 0) {
             for (int i = 0; i < Columns.Length; i++) {
                 var index = i;
+                var indicator = new FASymbolIcon { FontSize = 10, IsHitTestVisible = false, Margin = new Thickness(2, 0, 0, 0) };
+                DockPanel.SetDock(indicator, Dock.Right);
                 var button = new Button {
                     Background = Brushes.Transparent, BorderThickness = default, Height = 34,
-                    Padding = new Thickness(8, 0), HorizontalContentAlignment = HorizontalAlignment.Left
+                    Padding = new Thickness(8, 0), HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Content = new DockPanel { Children = {
+                        indicator,
+                        new TextBlock { Text = Columns[i].Name, TextTrimming = TextTrimming.CharacterEllipsis }
+                    } }
                 };
                 button.Click += (_, _) => {
                     var sort = Columns[index].Sort;
@@ -292,7 +299,11 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
             var button = (Button)_header.Children[2 * i];
             button.Width = _model.ColumnWidths[i] - 7;
             var (name, sort) = Columns[i];
-            button.Content = _model.Sort != sort ? name : name + (_model.Descending ? " ↓" : " ↑");
+            var icon = (FASymbolIcon)((DockPanel)button.Content!).Children[0];
+            bool active = _model.Sort == sort;
+            icon.IsVisible = active;
+            icon.Symbol = _model.Descending ? FASymbol.ChevronDown : FASymbol.ChevronUp;
+            AutomationProperties.SetName(button, active ? $"{name}（{(_model.Descending ? "降序" : "升序")}）" : name);
         }
     }
 
