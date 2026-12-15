@@ -75,21 +75,28 @@ public sealed class GpuFrame : IDisposable {
         var texture = _texture ?? throw new ObjectDisposedException(nameof(GpuFrame));
         if (_snapshot != null)
             throw new InvalidOperationException("Frame already submitted.");
-        _snapshot = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        texture.Bridge.Enqueue(this);
-        return _snapshot.Task;
+        var snapshot = _snapshot = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try {
+            texture.Bridge.Enqueue(this);
+        } catch (Exception ex) {
+            snapshot.TrySetException(new GpuException("无法提交 GPU 视频帧。", ex));
+            Interlocked.Exchange(ref _texture, null)?.Release();
+        }
+        return snapshot.Task;
     }
 
     internal void Snapshot() {
-        var texture = _texture!;
+        var texture = Interlocked.Exchange(ref _texture, null);
+        if (texture == null)
+            return;
         try {
-            _snapshot!.SetResult(new TextureBitmap(texture.Snapshot()));
-        } catch (Exception ex) when (ex is PlatformGraphicsContextLostException or InvalidOperationException or
-                                     NotSupportedException or Avalonia.OpenGL.OpenGlException or
-                                     System.Runtime.InteropServices.COMException or GpuException) {
-            _snapshot!.SetException(new GpuException("GPU 纹理导入失败。", ex));
+            var bitmap = new TextureBitmap(texture.Snapshot());
+            if (!_snapshot!.TrySetResult(bitmap))
+                bitmap.Dispose();
+        } catch (Exception ex) {
+            // Avalonia logs and swallows handler exceptions. Always settle the waiting consumer here.
+            _snapshot!.TrySetException(new GpuException("GPU 纹理导入失败。", ex));
         } finally {
-            _texture = null;
             texture.Release();
         }
     }

@@ -243,7 +243,8 @@ internal sealed class VideoPlayback : IDisposable {
                     Bitmap bitmap;
                     try {
                         bitmap = await frame.TakeBitmapAsync();
-                    } catch (GpuException) {
+                    } catch (GpuException ex) {
+                        System.Diagnostics.Trace.TraceWarning("{0}", ex);
                         Metrics.Player?.UseSoftware();
                         continue;
                     }
