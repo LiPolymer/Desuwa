@@ -10,6 +10,8 @@ using Avalonia.Layout;
 using Avalonia.Platform;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Properties;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Editor;
 
@@ -31,6 +33,36 @@ public partial class EditorToolWindow : Window {
     CancellationTokenSource? _creation;
 
     public EditorToolWindow() => InitializeComponent();
+
+    internal void ShowDay(DayProgress day) {
+        bool refreshing = false;
+        void Refresh() {
+            refreshing = true;
+            var frame = day.Current;
+            DaySlider.Value = frame.Minute;
+            LiveTime.IsEnabled = day.Preview != null;
+            DayLabel.Text = day.Preview == null ? $"本地 {frame}" : $"预览 {frame}";
+            refreshing = false;
+        }
+
+        DaySlider.ValueChanged += (_, e) => {
+            if (!refreshing)
+                day.Preview = new PropertyFrame((int)Math.Round(e.NewValue));
+        };
+        var picker = new TimePickerPresenter { ClockIdentifier = "24HourClock" };
+        var flyout = new Flyout { Content = picker };
+        flyout.Opening += (_, _) => picker.Time = TimeSpan.FromMinutes(day.Current.Minute);
+        picker.Confirmed += (_, _) => {
+            day.Preview = new PropertyFrame((int)picker.Time.TotalMinutes);
+            flyout.Hide();
+        };
+        picker.Dismissed += (_, _) => flyout.Hide();
+        ChooseTime.Flyout = flyout;
+        LiveTime.Click += (_, _) => day.Preview = null;
+        day.Changed += Refresh;
+        Closed += (_, _) => day.Changed -= Refresh;
+        Refresh();
+    }
 
     internal void Initialize(Window main, HierarchyCommands commands, int targetDisplayCount) {
         var theme = Bind(RequestedThemeVariantProperty, main.GetObservable(ActualThemeVariantProperty));

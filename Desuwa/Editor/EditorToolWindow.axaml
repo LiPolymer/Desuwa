@@ -32,11 +32,21 @@
                     <ui:FAFontIcon Classes="windows dragGrip" Margin="12,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Text="场景树" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                 </StackPanel>
-                <Grid Grid.Column="2" ColumnDefinitions="*,Auto">
+                <Grid Grid.Column="2" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
                     <Border Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
-                        <TextBlock Margin="12,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock Margin="12,0,6,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                     </Border>
-                    <Button Grid.Column="1" Margin="0,8,8,8" Width="32" Height="32" Padding="0"
+                    <Slider x:Name="DaySlider" Grid.Column="1" Minimum="0" Maximum="1439"
+                            TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="60"
+                            VerticalAlignment="Center" AutomationProperties.Name="一天进度预览"
+                            ToolTip.Tip="预览绑定了一天进度的属性，方向键微调 1 分钟。预览时间不保存。" />
+                    <Button x:Name="ChooseTime" Grid.Column="2" VerticalAlignment="Center" Padding="5,3"
+                            ToolTip.Tip="选择精确的预览时间" AutomationProperties.Name="选择预览时间">
+                        <TextBlock x:Name="DayLabel" FontSize="12" />
+                    </Button>
+                    <Button x:Name="LiveTime" Grid.Column="3" Content="现在" Padding="8,3" FontSize="12"
+                            VerticalAlignment="Center" AutomationProperties.Name="返回本地时间" />
+                    <Button Grid.Column="4" Margin="0,8,8,8" Width="32" Height="32" Padding="0"
                             Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center"
                             AutomationProperties.Name="收折编辑器" ToolTip.Tip="收折编辑器" Click="OnToggleCollapseClick">
                         <ui:FASymbolIcon Symbol="ChevronUp" FontSize="16" />

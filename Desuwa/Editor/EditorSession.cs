@@ -66,6 +66,7 @@ internal sealed class EditorSession : IDisposable {
 
         _session.SetEditing(true);
         _tools.Initialize(main, _commands, targets.Count);
+        _tools.ShowDay(_session.Day);
         _tools.AddHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown, RoutingStrategies.Tunnel);
         _tools.KeyDown += OnToolsKeyDown;
         _workspace.StructureChanged += _tools.SyncSelection;
@@ -168,7 +169,6 @@ internal sealed class EditorSession : IDisposable {
         if (_disposed)
             return;
         _disposed = true;
-        _session.SetEditing(false);
         _workspace.SelectionChanged -= UpdateSelection;
         _tools.SaveRequested -= Save;
         _tools.FinishRequested -= RequestFinish;
@@ -179,6 +179,7 @@ internal sealed class EditorSession : IDisposable {
         _inspector?.Dispose();
         _tools.Shutdown();
         _workspace.Dispose();
+        _session.SetEditing(false);
         foreach (var window in _windows) {
             window.RemoveHandler(InputElement.PointerPressedEvent, ActivateTools);
             Close(window);
