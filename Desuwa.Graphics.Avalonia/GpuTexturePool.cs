@@ -93,7 +93,9 @@ internal sealed class GpuTexture {
         const int acquireSyncSlot = 8;
         nint instance = mutex.NativePointer;
         var acquire = (delegate* unmanaged[Stdcall]<nint, ulong, uint, int>)(*(nint**)instance)[acquireSyncSlot];
-        return acquire(instance, 0, MutexWaitMs);
+        int result = acquire(instance, 0, MutexWaitMs);
+        GC.KeepAlive(mutex);
+        return result;
     }
 
     internal GpuFrame? Draw(Action<nint> draw) {
