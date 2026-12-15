@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Expressions;
 using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Typography;
@@ -38,6 +39,11 @@ public sealed class TypographyInspector : UserControl, IInspector<TypographyElem
         MaxHeight = 160,
         PlaceholderText = "输入艺术字内容，支持 {time:HH:mm} 等占位符…"
     };
+    readonly TextBlock _textLabel = new() { Text = "文本内容" };
+    readonly Flyout _expressionFlyout = new();
+    readonly Button _expression = new();
+    readonly Button _unbindExpression = new() { Content = "恢复原文本" };
+    InspectorContext? _context;
     readonly SegmentedChoice _alignment = new(AlignmentOptions);
     readonly ToggleSwitch _vertical = new() { OnContent = "开", OffContent = "关" };
     readonly ToggleSwitch _uppercase = new() { OnContent = "开", OffContent = "关" };
@@ -65,6 +71,27 @@ public sealed class TypographyInspector : UserControl, IInspector<TypographyElem
             if (Editing is { } target)
                 target.Text = _text.Text ?? string.Empty;
         };
+
+        _expression.Flyout = _expressionFlyout;
+        _expressionFlyout.Opening += (_, _) => {
+            var target = _target!;
+            var scope = _context!.SelectedHosts[0].Context.Expressions;
+            var editor = new ExpressionEditor(scope, ExpressionType.Text, target.TextExpression, expression => {
+                target.TextExpression = expression;
+                _expressionFlyout.Hide();
+                return null;
+            }, template: true);
+            _expressionFlyout.Content = new StackPanel {
+                Spacing = 6,
+                Children = { new TextBlock { Text = """示例：夜航 · {时刻("HH:mm")}""", FontSize = 12 }, editor }
+            };
+        };
+        _expressionFlyout.Closed += (_, _) => _expressionFlyout.Content = null;
+        _unbindExpression.Click += (_, _) => {
+            if (Editing is { } target)
+                target.TextExpression = null;
+        };
+        var actions = new WrapPanel { ItemSpacing = 8, Children = { _expression, _unbindExpression } };
 
         var chips = new WrapPanel { Orientation = Orientation.Horizontal };
         foreach (var (label, token) in Placeholders) {
@@ -119,8 +146,8 @@ public sealed class TypographyInspector : UserControl, IInspector<TypographyElem
         Content = new StackPanel {
             Spacing = 10,
             Children = {
-                Field("文本内容", _text),
-                chips,
+                actions,
+                new StackPanel { Spacing = 4, Children = { _textLabel, _text, chips } },
                 Field("对齐方式", _alignment),
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,
@@ -179,6 +206,7 @@ public sealed class TypographyInspector : UserControl, IInspector<TypographyElem
 
     public void Mount(TypographyElement target, InspectorContext context) {
         _target = target;
+        _context = context;
         _fill.Context = context;
         _fill.ResolveTarget = static host => host.View;
         _stroke.Context = context;
@@ -190,7 +218,9 @@ public sealed class TypographyInspector : UserControl, IInspector<TypographyElem
     public void Unmount() {
         if (_target is not null)
             _target.PropertyChanged -= OnChanged;
+        _expressionFlyout.Hide();
         _target = null;
+        _context = null;
         _fill.Context = null;
         _fill.ResolveTarget = null;
         _stroke.Context = null;
@@ -202,6 +232,10 @@ public sealed class TypographyInspector : UserControl, IInspector<TypographyElem
     void Refresh(TypographyElement target) {
         _refreshing = true;
         try {
+            bool bound = target.TextExpression != null;
+            _textLabel.Text = bound ? "备用文本" : "文本内容";
+            _expression.Content = bound ? "编辑文字模板" : "绑定文字模板";
+            _unbindExpression.IsVisible = bound;
             if (_text.Text != target.Text)
                 _text.Text = target.Text;
             _alignment.SelectedIndex = Array.IndexOf(Alignments, target.TextAlignment);

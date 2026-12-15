@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Modifiers.Typography;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Expressions;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Typography;
@@ -22,6 +23,7 @@ public sealed partial class TypographyElement : Element, ITextElement {
     static readonly string[] WeekdayNames = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
     [ObservableProperty] public partial string Text { get; set; } = "DESUWA";
+    [ObservableProperty] public partial ExpressionNode? TextExpression { get; set; }
     [ObservableProperty] public partial bool Vertical { get; set; } = false;
     [ObservableProperty] public partial double LetterSpacing { get; set; } = 2.0;
     [ObservableProperty] public partial double LineHeight { get; set; } = 0;
@@ -95,6 +97,10 @@ public sealed partial class TypographyElement : Element, ITextElement {
 internal static class TypographyState {
     internal static void Write(TypographyElement model, JsonObject data) {
         data["text"] = model.Text ?? string.Empty;
+        if (model.TextExpression is { } expression)
+            data["textExpression"] = ExpressionState.Write(expression);
+        else
+            data.Remove("textExpression");
         data["vertical"] = model.Vertical;
         data["letterSpacing"] = ValidateRange(model.LetterSpacing, "letterSpacing", TypographyElement.MinLetterSpacing, TypographyElement.MaxLetterSpacing);
         data["lineHeight"] = ValidateLineHeight(model.LineHeight);
@@ -139,6 +145,11 @@ internal static class TypographyState {
         var uppercase = CorePlugin.Required<bool>(data, "uppercase");
 
         model.Text = text;
+        if (data.Remove("textExpression", out var expression)) {
+            var binding = ExpressionState.Read(expression ?? throw new JsonException("Expected a text expression."));
+            model.TextExpression = binding.Type == ExpressionType.Text ? binding
+                : throw new JsonException("Expected a text expression.");
+        }
         model.Vertical = vertical;
         model.LetterSpacing = letterSpacing;
         model.LineHeight = lineHeight;

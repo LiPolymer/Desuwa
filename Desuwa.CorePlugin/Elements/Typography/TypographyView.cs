@@ -25,6 +25,7 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
     ElementContext? _context;
     ClockService? _clock;
     bool _clockSubscribed;
+    IDisposable? _expressionSubscription;
 
     IBrush? _fillBrush;
     IBrush? _strokeBrush;
@@ -40,7 +41,8 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
         _context = context;
         _clock = context.Services.GetService(typeof(ClockService)) as ClockService;
         element.PropertyChanged += OnElementChanged;
-        UpdateClockSubscription();
+        context.PausedChanged += OnPausedChanged;
+        UpdateSubscriptions();
         UpdateResolvedText();
         if (VisualRoot != null)
             ResolveBrushes(Bounds.Size);
@@ -49,6 +51,9 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
 
     public void Unmount() {
         SetClockSubscribed(false);
+        _expressionSubscription?.Dispose();
+        _expressionSubscription = null;
+        _context!.PausedChanged -= OnPausedChanged;
         if (_element is not null)
             _element.PropertyChanged -= OnElementChanged;
         _element = null;
@@ -65,10 +70,10 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
     void OnElementChanged(object? sender, PropertyChangedEventArgs e) {
         if (_element is null)
             return;
-        if (e.PropertyName is nameof(TypographyElement.Text) or nameof(TypographyElement.Uppercase)) {
-            UpdateClockSubscription();
+        if (e.PropertyName is nameof(TypographyElement.Text) or nameof(TypographyElement.TextExpression))
+            UpdateSubscriptions();
+        if (e.PropertyName is nameof(TypographyElement.Text) or nameof(TypographyElement.TextExpression) or nameof(TypographyElement.Uppercase))
             UpdateResolvedText();
-        }
         if (e.PropertyName is nameof(TypographyElement.Fill) or nameof(TypographyElement.Stroke) && VisualRoot != null)
             ResolveBrushes(Bounds.Size);
         InvalidateLayout();
@@ -99,12 +104,20 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
         base.OnDetachedFromVisualTree(e);
     }
 
-    void UpdateClockSubscription() {
-        var needsClock = _element is not null
-            && _context?.Purpose != ScenePurpose.Thumbnail
-            && _clock is not null
-            && TypographyElement.ContainsDynamicTokens(_element.Text);
-        SetClockSubscribed(needsClock);
+    void OnPausedChanged(bool paused) {
+        UpdateSubscriptions();
+        if (!paused)
+            RefreshText();
+    }
+
+    bool HasLiveUpdates => _context is { IsPaused: false, Purpose: not ScenePurpose.Thumbnail };
+
+    void UpdateSubscriptions() {
+        _expressionSubscription?.Dispose();
+        _expressionSubscription = HasLiveUpdates && _element?.TextExpression is { } expression
+            ? _context!.Expressions.Observe(expression, RefreshText) : null;
+        if (!HasLiveUpdates)
+            SetClockSubscribed(false);
     }
 
     void SetClockSubscribed(bool subscribe) {
@@ -117,22 +130,27 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
             _clock.Tick -= OnClockTick;
     }
 
-    void OnClockTick(DateTimeOffset utcNow) {
-        if (_element is null)
+    void OnClockTick(DateTimeOffset utcNow) => RefreshText(utcNow);
+
+    void RefreshText() => RefreshText(_clock?.UtcNow ?? DateTimeOffset.UtcNow);
+
+    void RefreshText(DateTimeOffset utcNow) {
+        var previous = _resolvedText;
+        UpdateResolvedText(utcNow);
+        if (string.Equals(previous, _resolvedText, StringComparison.Ordinal))
             return;
-        var next = TypographyElement.EvaluateText(_element.Text, utcNow, _element.Uppercase);
-        if (string.Equals(_resolvedText, next, StringComparison.Ordinal))
-            return;
-        _resolvedText = next;
         InvalidateLayout();
         ElementHost.GetContext(this)?.InvalidatePresentation();
     }
 
-    void UpdateResolvedText() {
-        if (_element is null)
-            return;
-        var now = _clock?.UtcNow ?? DateTimeOffset.UtcNow;
-        _resolvedText = TypographyElement.EvaluateText(_element.Text, now, _element.Uppercase);
+    void UpdateResolvedText() => UpdateResolvedText(_clock?.UtcNow ?? DateTimeOffset.UtcNow);
+
+    void UpdateResolvedText(DateTimeOffset now) {
+        var element = _element!;
+        var text = element.TextExpression is { } expression ? _context!.Expressions.ReadText(expression) : null;
+        SetClockSubscribed(text == null && HasLiveUpdates && TypographyElement.ContainsDynamicTokens(element.Text));
+        text ??= TypographyElement.EvaluateText(element.Text, now, uppercase: false);
+        _resolvedText = element.Uppercase ? text.ToUpper(CultureInfo.CurrentCulture) : text;
     }
 
     void InvalidateLayout() {
