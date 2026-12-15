@@ -19,7 +19,7 @@ public abstract class PropertyLayer<T> : Decorator, IModifierRuntime<T> where T 
 
     public void Update(T model) {
         Listen(model.Properties.HasBindings && !_element.IsPaused);
-        Apply(model, _element.Day.Current);
+        Apply(model, _element.Day.SampleFrame);
     }
 
     void Listen(bool bound) {
@@ -41,7 +41,7 @@ public abstract class PropertyLayer<T> : Decorator, IModifierRuntime<T> where T 
     protected abstract void Apply(T model, PropertyFrame frame);
 
     protected void RefreshSample() {
-        Apply(_model, _element.Day.Current);
+        Apply(_model, _element.Day.SampleFrame);
         _element.InvalidatePresentation();
     }
 

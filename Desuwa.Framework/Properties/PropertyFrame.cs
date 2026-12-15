@@ -1,4 +1,9 @@
+using System.Collections.Immutable;
+
 namespace Desuwa.Framework.Properties;
+
+// Only display frames carry this editor overlay. Persisted keys always use plain time.
+internal sealed record DayDraft(NumberProperty Field, ImmutableArray<DayKey> Keys);
 
 // A single sample for an entire edit or draw. A frame never owns or mutates scene data.
 public readonly record struct PropertyFrame {
@@ -12,7 +17,9 @@ public readonly record struct PropertyFrame {
         Minute = minute;
     }
 
-    public double this[NumberProperty property] => property.Evaluate(this);
+    internal DayDraft? Draft { get; init; }
+    public double this[NumberProperty property] => Draft is { } d && d.Field == property
+        ? NumberProperty.Sample(d.Keys, Minute) : property.Evaluate(this);
     public bool this[ToggleProperty property] => property.Value;
 
     public override string ToString() => $"{Minute / 60:00}:{Minute % 60:00}";

@@ -21,6 +21,17 @@ public sealed class DayProgress {
 
     public PropertyFrame Current => _preview ?? (_changed == null ? Minute(_time.GetLocalNow()) : _live);
 
+    // Scrubbing changes the time. Dragging a key keeps the observation time
+    // fixed and auditions a candidate curve on this session's mirrors only.
+    internal PropertyFrame SampleFrame => Current with { Draft = Draft };
+    internal DayDraft? Draft {
+        get;
+        set {
+            field = value;
+            _changed?.Invoke();
+        }
+    }
+
     public PropertyFrame? Preview {
         get => _preview;
         set {
