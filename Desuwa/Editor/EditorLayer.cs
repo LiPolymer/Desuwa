@@ -28,10 +28,13 @@ internal sealed class EditorLayer : IDisposable {
     readonly List<GizmoSlot> _slots = [];
     int _registeredCount;
     readonly List<ElementHost> _selected = [];
+    readonly List<ElementHost> _manipulable = [];
     ElementHost? _hover;
 
     internal Canvas Overlay { get; }
     internal IReadOnlyList<ElementHost> SelectedHosts => _selected;
+    // Inspectors may edit locked tree selections; on-canvas gestures may not.
+    internal IReadOnlyList<ElementHost> ManipulableHosts => _manipulable;
     internal ElementHost? HoveredHost => _hover;
     internal bool GeometryPending => _geometry.Pending;
 
@@ -57,14 +60,6 @@ internal sealed class EditorLayer : IDisposable {
     // instead of walking across disconnected Avalonia roots or applying DPI twice.
     internal Matrix Transform(Visual visual) => visual.TransformToVisual(_surface) ?? default;
     internal bool Contains(Element element) => _hosts.ContainsKey(element);
-
-    internal static bool IsEffectivelyLocked(Element element) {
-        for (Element? current = element; current != null; current = current.Parent as Element) {
-            if (current.IsLocked)
-                return true;
-        }
-        return false;
-    }
 
     internal Matrix ChildSpace(IContainer parent) {
         _surface.UpdateLayout();
@@ -146,6 +141,7 @@ internal sealed class EditorLayer : IDisposable {
         }
         _hosts.Clear();
         _selected.Clear();
+        _manipulable.Clear();
         _hover = null;
     }
 
@@ -156,7 +152,10 @@ internal sealed class EditorLayer : IDisposable {
             Rebuild();
         else if (e.PropertyName == nameof(Element.IsLocked)) {
             _workspace.CancelGesture();
-            RefreshGizmos();
+            // A lock on an ancestor can also change single/group handle mode.
+            foreach (var slot in _slots)
+                slot.Dispose();
+            UpdateSelection();
         }
     }
 
@@ -179,10 +178,13 @@ internal sealed class EditorLayer : IDisposable {
                 slot.Dispose();
         }
         _selected.Clear();
+        _manipulable.Clear();
         foreach (var element in _workspace.Selection) {
             if (!_hosts.TryGetValue(element, out var host))
                 continue;
             _selected.Add(host);
+            if (host.IsEffectivelyVisible && !element.IsEffectivelyLocked())
+                _manipulable.Add(host);
             if (_workspace.Property?.Create(this, host) is { } slot)
                 _slots.Add(slot);
         }
@@ -248,7 +250,7 @@ internal sealed class EditorLayer : IDisposable {
                 return null;
         }
         if (visual is ElementHost { Context.Element: not IContainer } leaf)
-            return inside && !IsEffectivelyLocked(leaf.Context.Element) ? leaf : null;
+            return inside && !leaf.Context.Element.IsEffectivelyLocked() ? leaf : null;
         ElementHost? hit = null;
         int z = int.MinValue;
         foreach (var child in visual.GetVisualChildren()) {
@@ -257,14 +259,14 @@ internal sealed class EditorLayer : IDisposable {
                 hit = candidate;
             }
         }
-        return hit ?? (inside && visual is ElementHost { Context.Parent: not null } host && !IsEffectivelyLocked(host.Context.Element) ? host : null);
+        return hit ?? (inside && visual is ElementHost { Context.Parent: not null } host && !host.Context.Element.IsEffectivelyLocked() ? host : null);
     }
 
     internal GizmoContext? FindHandle(Visual? source) {
         if (source == null || source == Overlay)
             return null;
         foreach (var slot in _slots) {
-            if (!IsEffectivelyLocked(slot.Host.Context.Element) &&
+            if (!slot.Host.Context.Element.IsEffectivelyLocked() &&
                 slot.Context is { Visual: { } visual } context &&
                 (source == visual || visual.IsVisualAncestorOf(source)))
                 return context;
@@ -274,7 +276,7 @@ internal sealed class EditorLayer : IDisposable {
 
     // Try the topmost contribution first. A declined gesture falls through to placement.
     internal IGizmoGesture? BeginGesture(Element target, GizmoPointer pointer) {
-        if (IsEffectivelyLocked(target))
+        if (target.IsEffectivelyLocked())
             return null;
         for (int i = _slots.Count - 1; i >= 0; i--) {
             var context = _slots[i].Context;
@@ -284,7 +286,10 @@ internal sealed class EditorLayer : IDisposable {
         return null;
     }
 
-    internal bool HandleKey(Element target, Key key, KeyModifiers modifiers) {
+    internal bool HandleKey(Key key, KeyModifiers modifiers) {
+        if (_manipulable.Count == 0)
+            return false;
+        var target = _manipulable[^1].Context.Element;
         for (int i = _slots.Count - 1; i >= 0; i--) {
             var context = _slots[i].Context;
             if (context?.Element.Element == target && context.KeyPressed?.Invoke(key, modifiers) == true)

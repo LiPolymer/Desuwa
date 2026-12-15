@@ -68,6 +68,8 @@ public sealed class BrushEditor : UserControl {
         }
     }
 
+    internal Func<Control, BrushResolver?>? ResolveSlot { get; init; }
+
     internal Kind CurrentKind => Value switch {
         null => Kind.None, SolidSpec => Kind.Solid, LinearSpec => Kind.Linear, RadialSpec => Kind.Radial,
         ImageSpec => Kind.Image, AcrylicSpec => Kind.Acrylic, _ => throw new NotSupportedException()
@@ -95,6 +97,7 @@ public sealed class BrushEditor : UserControl {
         var previous = _selectedStop;
         _selectedStop = ClampStop(previous);
         _window?.Refresh();
+        UpdateGizmo();
         if (_selectedStop != previous)
             SelectedStopChanged?.Invoke();
     }
@@ -117,12 +120,23 @@ public sealed class BrushEditor : UserControl {
         };
         window.ShowFor(this, owner);
         if (Context is { } context && _window == window) {
-            if (ResolveTarget is { } resolve)
-                _gizmo = context.RequestGizmo<BrushEditor, BrushGizmo>(this, resolve);
+            UpdateGizmo();
             _lifetime = context.Lifetime.Register(() => {
                 if (Dispatcher.UIThread.CheckAccess()) window.Close();
                 else Dispatcher.UIThread.Post(() => { if (_window == window) window.Close(); });
             });
+        }
+    }
+
+    // Opening a solid swatch should not take placement controls off the canvas.
+    void UpdateGizmo() {
+        if (_window is null || Context is not { } context || context.Lifetime.IsCancellationRequested)
+            return;
+        if (Value is GradientSpec or ImageSpec && ResolveTarget is { } resolve)
+            _gizmo ??= context.RequestGizmo<BrushEditor, BrushGizmo>(this, resolve);
+        else {
+            _gizmo?.Dispose();
+            _gizmo = null;
         }
     }
 

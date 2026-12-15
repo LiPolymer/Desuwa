@@ -1,8 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 
 namespace Desuwa.CorePlugin.Arrangements.Grid;
@@ -11,8 +11,7 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
     GizmoContext? _context;
     Canvas? _overlay;
     CellOverlay? _cells;
-    Border? _readout;
-    TextBlock? _readoutText;
+    GizmoReadout? _readout;
     IBrush _accent = Brushes.DodgerBlue;
     IBrush _critical = Brushes.Red;
 
@@ -22,24 +21,7 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
         _critical = Brush(context, "SystemFillColorCriticalBrush", Brushes.Red);
 
         _cells = new CellOverlay(this) { IsHitTestVisible = false };
-        _readoutText = new TextBlock {
-            FontSize = 12,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brush(context, "TextFillColorPrimaryBrush", Brushes.Black)
-        };
-        _readout = new Border {
-            IsVisible = false,
-            IsHitTestVisible = false,
-            MinWidth = 112,
-            Height = 28,
-            Padding = new Thickness(10, 0),
-            CornerRadius = new CornerRadius(5),
-            BorderThickness = new Thickness(1),
-            Background = Brush(context, "SolidBackgroundFillColorBaseBrush", Brushes.White),
-            BorderBrush = _accent,
-            Child = _readoutText
-        };
+        _readout = new GizmoReadout(context, _accent);
         _overlay = new Canvas {
             IsHitTestVisible = false,
             IsVisible = false,
@@ -49,7 +31,7 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
 
         context.Visual = _overlay;
         context.GeometryChanged += ResizeOverlay;
-        context.BeginGesture = pointer => context.Host.Parent is GridPanel panel
+        context.BeginGesture = pointer => context.Host.Parent is GridPanel panel && context.ParentToOverlay.TryInvert(out _)
             ? new Drag(this, panel, context, pointer.Position) : null;
         context.KeyPressed = (key, modifiers) => {
             if (modifiers != KeyModifiers.None || context.Host.Parent is not GridPanel panel)
@@ -87,7 +69,6 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
         _overlay = null;
         _cells = null;
         _readout = null;
-        _readoutText = null;
         _context = null;
     }
 
@@ -102,27 +83,21 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
         _cells.InvalidateVisual();
     }
 
-    void ShowOverlay(GridCell[] targets, Size pitch, Size cellSize, bool valid, GridCell primaryTarget, Point pointer) {
-        if (_overlay == null || _cells == null || _readout == null || _readoutText == null)
+    void ShowOverlay(GridCell[] targets, Size pitch, Size cellSize, bool valid, GridCell primaryTarget, Point pointer, bool outside = false) {
+        if (_overlay == null || _cells == null || _readout == null)
             return;
         ResizeOverlay();
         _cells.Update(targets, pitch, cellSize, valid);
-        _readoutText.Text = valid
+        var label = valid
             ? $"第 {primaryTarget.Row + 1} 行 · 第 {primaryTarget.Column + 1} 列"
-            : "位置冲突";
+            : outside ? "超出网格范围" : "该位置已固定其他项目";
         _readout.BorderBrush = valid ? _accent : _critical;
-        _readout.Measure(Size.Infinity);
-        var w = Math.Max(_readout.MinWidth, _readout.DesiredSize.Width);
-        var h = _readout.Height;
-        Canvas.SetLeft(_readout, Math.Clamp(pointer.X - w / 2, 0, Math.Max(0, _overlay.Width - w)));
-        Canvas.SetTop(_readout, pointer.Y > h + 16 ? pointer.Y - h - 16 : pointer.Y + 16);
-        _readout.IsVisible = true;
+        _readout.Show(label, null, pointer, new Size(_overlay.Width, _overlay.Height));
         _overlay.IsVisible = true;
     }
 
     void HideOverlay() {
-        if (_readout != null)
-            _readout.IsVisible = false;
+        _readout?.Hide();
         if (_overlay != null)
             _overlay.IsVisible = false;
         _cells?.Clear();
@@ -187,6 +162,7 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
         readonly GridPanel _panel;
         readonly GizmoContext _context;
         readonly Point _origin;
+        readonly Matrix _toParent;
         readonly Size _pitch;
         readonly Size _cellSize;
         GridCell _offset;
@@ -196,7 +172,8 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
             _panel = panel;
             panel.UpdateLayout();
             _context = context;
-            _origin = context.ToParent(start);
+            _toParent = context.ParentToOverlay.Invert();
+            _origin = start.Transform(_toParent);
             _pitch = panel.Pitch;
             _cellSize = context.Host.Bounds.Size;
             _primaryOrigin = panel[context.Host].Position;
@@ -211,19 +188,21 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
         }
 
         public void Update(GizmoPointer pointer) {
-            var delta = _context.ToParent(pointer.Position) - _origin;
+            var delta = pointer.Position.Transform(_toParent) - _origin;
             var offset = new GridCell((int)Math.Round(delta.Y / _pitch.Height), (int)Math.Round(delta.X / _pitch.Width));
-            bool valid = true;
+            bool valid = true, outside = false;
             for (int i = 0; i < _items.Length; i++) {
                 var target = Offset(_items[i].Origin, offset);
                 _targets[i] = target;
-                if (!_panel.CanPlace(target, _context.Selection))
+                if (!_panel.CanPlace(target, _context.Selection)) {
+                    outside |= !target.IsValid || target.Column >= _panel.ColumnLimit;
                     valid = false;
+                }
             }
 
             if (!valid) {
                 ClearPreview();
-                _owner.ShowOverlay(_targets, _pitch, _cellSize, false, Offset(_primaryOrigin, offset), pointer.Position);
+                _owner.ShowOverlay(_targets, _pitch, _cellSize, false, Offset(_primaryOrigin, offset), pointer.Position, outside);
                 return;
             }
 

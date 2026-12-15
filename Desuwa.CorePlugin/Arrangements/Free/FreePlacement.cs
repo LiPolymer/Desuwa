@@ -8,14 +8,16 @@ public enum HorizontalPin {
     Left,
     Center,
     Right,
-    Stretch
+    Stretch,
+    Relative
 }
 
 public enum VerticalPin {
     Top,
     Center,
     Bottom,
-    Stretch
+    Stretch,
+    Relative
 }
 
 public sealed partial class FreePlacement : Placement {
@@ -24,6 +26,10 @@ public sealed partial class FreePlacement : Placement {
 
     [ObservableProperty] public partial HorizontalPin HorizontalPin { get; set; } = HorizontalPin.Left;
     [ObservableProperty] public partial VerticalPin VerticalPin { get; set; } = VerticalPin.Top;
+    // Fractions of the available travel (parent extent minus item extent). Both
+    // ends stay flush to the corresponding edge even when the item auto-sizes.
+    [ObservableProperty] public partial double RelativeX { get; set; } = .5;
+    [ObservableProperty] public partial double RelativeY { get; set; } = .5;
     [ObservableProperty] public partial double Left { get; set; }
     [ObservableProperty] public partial double Right { get; set; }
     [ObservableProperty] public partial double OffsetX { get; set; }
@@ -47,10 +53,12 @@ public sealed partial class FreePlacement : Placement {
     }
 
     internal FreeSlot Slot {
-        get => new(HorizontalPin, VerticalPin, Left, Right, OffsetX, Top, Bottom, OffsetY, Width, Height);
+        get => new(HorizontalPin, VerticalPin, RelativeX, RelativeY, Left, Right, OffsetX, Top, Bottom, OffsetY, Width, Height);
         set {
             HorizontalPin = value.HorizontalPin;
             VerticalPin = value.VerticalPin;
+            RelativeX = value.RelativeX;
+            RelativeY = value.RelativeY;
             Left = value.Left;
             Right = value.Right;
             OffsetX = value.OffsetX;
@@ -68,6 +76,7 @@ public sealed partial class FreePlacement : Placement {
             : (Width ?? desiredSize.Width);
         double x = HorizontalPin switch {
             HorizontalPin.Left or HorizontalPin.Stretch => Left,
+            HorizontalPin.Relative => (containerSize.Width - width) * RelativeX,
             HorizontalPin.Right => containerSize.Width - Right - width,
             HorizontalPin.Center => (containerSize.Width - width) / 2 + OffsetX,
             _ => Left
@@ -78,6 +87,7 @@ public sealed partial class FreePlacement : Placement {
             : (Height ?? desiredSize.Height);
         double y = VerticalPin switch {
             VerticalPin.Top or VerticalPin.Stretch => Top,
+            VerticalPin.Relative => (containerSize.Height - height) * RelativeY,
             VerticalPin.Bottom => containerSize.Height - Bottom - height,
             VerticalPin.Center => (containerSize.Height - height) / 2 + OffsetY,
             _ => Top
@@ -86,13 +96,26 @@ public sealed partial class FreePlacement : Placement {
         return new Rect(x, y, width, height);
     }
 
-    public void ApplyDelta(Vector delta) {
+    internal static double Fraction(double origin, double travel, double fallback) =>
+        Math.Abs(travel) < 1e-7 ? fallback : Math.Clamp(origin / travel, 0, 1);
+
+    // Legacy DIP pins need no geometry. A relative pin needs the current slot
+    // and parent extents; zero travel keeps its ratio for the next resize.
+    public void ApplyDelta(Vector delta) => ApplyDelta(delta, default, default);
+
+    public void ApplyDelta(Vector delta, Size container, Size item) {
         switch (HorizontalPin) {
             case HorizontalPin.Left:
                 Left += delta.X;
                 break;
             case HorizontalPin.Right:
                 Right -= delta.X;
+                break;
+            case HorizontalPin.Relative:
+                if (delta.X != 0) {
+                    var travel = container.Width - item.Width;
+                    RelativeX = Fraction(travel * RelativeX + delta.X, travel, RelativeX);
+                }
                 break;
             case HorizontalPin.Center:
                 OffsetX += delta.X;
@@ -109,6 +132,12 @@ public sealed partial class FreePlacement : Placement {
                 break;
             case VerticalPin.Bottom:
                 Bottom -= delta.Y;
+                break;
+            case VerticalPin.Relative:
+                if (delta.Y != 0) {
+                    var travel = container.Height - item.Height;
+                    RelativeY = Fraction(travel * RelativeY + delta.Y, travel, RelativeY);
+                }
                 break;
             case VerticalPin.Center:
                 OffsetY += delta.Y;
@@ -133,6 +162,11 @@ public sealed partial class FreePlacement : Placement {
                     if (pinWidth)
                         Width = Math.Clamp(rect.Width, MinDimension, MaxDimension);
                     break;
+                case HorizontalPin.Relative:
+                    RelativeX = Fraction(rect.Left, containerSize.Width - rect.Width, RelativeX);
+                    if (pinWidth)
+                        Width = Math.Clamp(rect.Width, MinDimension, MaxDimension);
+                    break;
                 case HorizontalPin.Center:
                     OffsetX = (rect.Left + rect.Width / 2) - containerSize.Width / 2;
                     if (pinWidth)
@@ -154,6 +188,11 @@ public sealed partial class FreePlacement : Placement {
                     break;
                 case VerticalPin.Bottom:
                     Bottom = containerSize.Height - rect.Bottom;
+                    if (pinHeight)
+                        Height = Math.Clamp(rect.Height, MinDimension, MaxDimension);
+                    break;
+                case VerticalPin.Relative:
+                    RelativeY = Fraction(rect.Top, containerSize.Height - rect.Height, RelativeY);
                     if (pinHeight)
                         Height = Math.Clamp(rect.Height, MinDimension, MaxDimension);
                     break;
@@ -183,6 +222,9 @@ public sealed partial class FreePlacement : Placement {
             case HorizontalPin.Right:
                 Right = containerWidth - (currentX + currentWidth);
                 break;
+            case HorizontalPin.Relative:
+                RelativeX = Fraction(currentX, containerWidth - currentWidth, .5);
+                break;
             case HorizontalPin.Center:
                 OffsetX = (currentX + currentWidth / 2) - containerWidth / 2;
                 break;
@@ -207,6 +249,9 @@ public sealed partial class FreePlacement : Placement {
             case VerticalPin.Bottom:
                 Bottom = containerHeight - (currentY + currentHeight);
                 break;
+            case VerticalPin.Relative:
+                RelativeY = Fraction(currentY, containerHeight - currentHeight, .5);
+                break;
             case VerticalPin.Center:
                 OffsetY = (currentY + currentHeight / 2) - containerHeight / 2;
                 break;
@@ -222,6 +267,8 @@ public sealed partial class FreePlacement : Placement {
 internal readonly record struct FreeSlot(
     HorizontalPin HorizontalPin,
     VerticalPin VerticalPin,
+    double RelativeX,
+    double RelativeY,
     double Left,
     double Right,
     double OffsetX,

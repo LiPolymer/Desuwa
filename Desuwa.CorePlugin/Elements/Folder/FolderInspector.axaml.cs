@@ -3,8 +3,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
 
@@ -85,23 +85,29 @@ public partial class FolderInspector : UserControl, IInspector<FolderViewElement
     }
 
     static StackPanel ModeTile(FolderViewMode mode) {
-        var (label, path) = mode switch {
-            FolderViewMode.Desktop => ("桌面", "M0 0H22V14H12V16H16V18H6V16H10V14H0Z M2 2V12H20V2Z"),
-            FolderViewMode.ExtraLargeIcons => ("超大图标", "M0 0H20V14H0Z M2 2V12L8 6L12 10L15 7L18 10V2Z M4 16H16V18H4Z"),
-            FolderViewMode.LargeIcons => ("大图标", "M0 0H9V8H0Z M11 0H20V8H11Z M0 10H9V18H0Z M11 10H20V18H11Z"),
-            FolderViewMode.MediumIcons => ("中等图标", "M0 0H6V6H0Z M8 0H14V6H8Z M16 0H22V6H16Z M0 9H6V15H0Z M8 9H14V15H8Z M16 9H22V15H16Z"),
-            FolderViewMode.SmallIcons => ("小图标", "M0 0h4v4H0Z M6 1h4v2H6Z M12 0h4v4H12Z M18 1h4v2H18Z M0 7h4v4H0Z M6 8h4v2H6Z M12 7h4v4H12Z M18 8h4v2H18Z M0 14h4v4H0Z M6 15h4v2H6Z M12 14h4v4H12Z M18 15h4v2H18Z"),
-            FolderViewMode.List => ("列表", "M0 0h4v4H0Z M7 1h15v2H7Z M0 7h4v4H0Z M7 8h15v2H7Z M0 14h4v4H0Z M7 15h15v2H7Z"),
-            FolderViewMode.Details => ("详细信息", "M0 0H22V4H0Z M0 7h9v2H0Z M12 7h4v2H12Z M18 7h4v2H18Z M0 11h9v2H0Z M12 11h4v2H12Z M18 11h4v2H18Z M0 15h9v2H0Z M12 15h4v2H12Z M18 15h4v2H18Z"),
-            FolderViewMode.Tiles => ("平铺", "M0 0h8v8H0Z M10 1h12v2H10Z M10 5h8v2H10Z M0 10h8v8H0Z M10 11h12v2H10Z M10 15h8v2H10Z"),
-            FolderViewMode.Content => ("内容", "M0 0h6v6H0Z M8 0h14v2H8Z M8 4h9v2H8Z M0 8H22V10H0Z M0 12h6v6H0Z M8 12h14v2H8Z M8 16h9v2H8Z"),
+        var (label, symbol) = mode switch {
+            FolderViewMode.Desktop => ("桌面", FluentGlyphs.Display),
+            FolderViewMode.ExtraLargeIcons => ("超大图标", FASymbol.Image),
+            FolderViewMode.LargeIcons => ("大图标", FluentGlyphs.GridView),
+            FolderViewMode.MediumIcons => ("中等图标", FluentGlyphs.GridView),
+            FolderViewMode.SmallIcons => ("小图标", FluentGlyphs.GridView),
+            FolderViewMode.List => ("列表", FASymbol.List),
+            FolderViewMode.Details => ("详细信息", FluentGlyphs.GroupList),
+            FolderViewMode.Tiles => ("平铺", FluentGlyphs.Tiles),
+            FolderViewMode.Content => ("内容", FASymbol.ImageAltText),
             _ => throw new ArgumentOutOfRangeException(nameof(mode))
+        };
+        // Keep the tile height stable; the same grid at three sizes conveys density.
+        double size = mode switch {
+            FolderViewMode.MediumIcons => 15,
+            FolderViewMode.SmallIcons => 12,
+            _ => 18
         };
         var tile = new StackPanel {
             Spacing = 3,
             Children = {
-                new FAPathIcon { Data = Geometry.Parse(path), Width = 22, Height = 18, Stretch = Stretch.Uniform,
-                    HorizontalAlignment = HorizontalAlignment.Center },
+                new FASymbolIcon { Symbol = symbol, FontSize = size, Width = 22, Height = 18,
+                    HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false },
                 new TextBlock { Text = label, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center }
             }
         };

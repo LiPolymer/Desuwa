@@ -19,7 +19,7 @@ public sealed partial class HoverOpacityModifier : Modifier {
 internal static class HoverModifiers {
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<HoverOpacityModifier>("hover-opacity")
-            .Catalog("悬浮不透明度", "交互", static () => new FASymbolIcon { Symbol = FASymbol.Play, FontSize = 16 })
+            .Catalog("悬浮不透明度", "交互", static () => new FASymbolIcon { Symbol = FASymbol.View, FontSize = 16 })
             .SingleInstance()
             .Runtime<HoverOpacityRuntime>()
             .State(write: static (model, data) => {

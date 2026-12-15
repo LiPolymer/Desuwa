@@ -2,9 +2,9 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Runtime;
 
@@ -35,6 +35,8 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             context.Visual = new DragFeedbackLayer(context, target.GetPlacement(context.Host.Context.Element), accent);
         }
         context.BeginGesture = pointer => {
+            if (!context.ParentToOverlay.TryInvert(out _))
+                return null;
             if (context.Visual is ResizeHandles handles && handles.BeginResize(target, pointer.Position) is { } resize)
                 return resize;
             if (context.Selection.Count == 0 || context.Selection[0].Parent is not FreeCanvas canvas)
@@ -59,7 +61,8 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
                 Key.Down => new Vector(0, step),
                 _ => default
             };
-            if (offset == default)
+            if (offset == default || !context.ParentToOverlay.TryInvert(out _) ||
+                context.Selection.Count == 0 || context.Host.Parent is not FreeCanvas canvas)
                 return false;
             var hosts = context.Selection;
             var limits = MovementLimits.For(hosts[0], context.OverlaySize, context.ParentToOverlay);
@@ -79,7 +82,7 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
                 var host = hosts[i];
                 var placement = target.GetPlacement(host.Context.Element);
                 if (!placement.IsFill)
-                    placement.ApplyDelta(delta);
+                    placement.ApplyDelta(delta, canvas.Bounds.Size, host.Bounds.Size);
             }
             return true;
         };
@@ -98,6 +101,8 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
 
     sealed class Drag : IGizmoGesture {
         const double SnapThreshold = 6.0;
+        const double DragThreshold = 3.0;
+        bool _moving;
 
         readonly record struct Item(ElementHost Host, FreePlacement Placement, FreeSlot Start, Rect StartRect);
         readonly record struct SnapTarget(double Value, Rect ParentRect, bool IsCanvas);
@@ -122,7 +127,6 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             _parentToOverlay = context.ParentToOverlay;
             _handles = context.Visual as ResizeHandles;
             _feedback = _handles?.Feedback ?? context.Visual as DragFeedbackLayer;
-            _handles?.SetMoveDragActive(true);
             _limits = MovementLimits.For(context.Selection[0], context.OverlaySize, _parentToOverlay);
             _origin = point;
             _isMultiSelect = context.Selection.Count > 1;
@@ -263,7 +267,22 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             Math.Clamp(p.X, 0, _context.OverlaySize.Width),
             Math.Clamp(p.Y, 0, _context.OverlaySize.Height));
 
+        // Pressing an element also selects it. Clicks and double-clicks must never
+        // snap a nearby edge, replace an anchor or hide the resize handles.
+        bool BeginMove(Point position) {
+            if (_moving)
+                return true;
+            Vector offset = position - _origin;
+            if (offset.Length < DragThreshold)
+                return false;
+            _moving = true;
+            _handles?.SetMoveDragActive(true);
+            return true;
+        }
+
         public void Update(GizmoPointer pointer) {
+            if (!BeginMove(pointer.Position))
+                return;
             // Keep the preview local. Other displays and saves see the last committed values.
             var guides = new List<(Point Start, Point End)>(2);
             var (delta, _, _) = ResolveDrag(pointer, guides);
@@ -292,6 +311,8 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
         }
 
         public void Complete(GizmoPointer pointer) {
+            if (!BeginMove(pointer.Position))
+                return;
             foreach (var item in _items) {
                 if (item.Placement.Slot != item.Start) {
                     Cancel();
@@ -302,16 +323,18 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
             RestorePreview();
             var canvasSize = _canvas.Bounds.Size;
             foreach (var item in _items) {
-                item.Placement.ApplyDelta(delta);
+                item.Placement.ApplyDelta(delta, canvasSize, item.StartRect.Size);
                 if (!AutoAdjustAlignmentOnDrag)
                     continue;
                 var finalRect = new Rect(item.StartRect.Position + delta, item.StartRect.Size);
-                if ((centerX || delta.X != 0) && canvasSize.Width > 0 && item.Placement.HorizontalPin != HorizontalPin.Stretch) {
+                if (delta.X != 0 && canvasSize.Width > 0 &&
+                    item.Placement.HorizontalPin is not (HorizontalPin.Stretch or HorizontalPin.Relative)) {
                     var nextH = centerX ? HorizontalPin.Center
                         : finalRect.Center.X < canvasSize.Width / 2 ? HorizontalPin.Left : HorizontalPin.Right;
                     item.Placement.ConvertHorizontalPin(nextH, canvasSize.Width, finalRect.X, finalRect.Width);
                 }
-                if ((centerY || delta.Y != 0) && canvasSize.Height > 0 && item.Placement.VerticalPin != VerticalPin.Stretch) {
+                if (delta.Y != 0 && canvasSize.Height > 0 &&
+                    item.Placement.VerticalPin is not (VerticalPin.Stretch or VerticalPin.Relative)) {
                     var nextV = centerY ? VerticalPin.Center
                         : finalRect.Center.Y < canvasSize.Height / 2 ? VerticalPin.Top : VerticalPin.Bottom;
                     item.Placement.ConvertVerticalPin(nextV, canvasSize.Height, finalRect.Y, finalRect.Height);
@@ -330,108 +353,14 @@ public sealed class FreePlacementGizmo : IGizmo<FreeArrangement> {
     }
 }
 
-internal sealed class PlacementReadout : Border {
-    const double ScreenMargin = 8;
-    const double HandleOutsetBase = 5;
-    const double HandleClearance = 18;
-    static readonly BoxShadows PillShadow = new(new BoxShadow {
-        Blur = 10, OffsetY = 2, Color = Color.FromArgb(48, 0, 0, 0)
-    });
-
-    readonly TextBlock _text = new() {
-        FontSize = 12,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center
-    };
-
-    internal PlacementReadout(GizmoContext context, IBrush accent) {
-        IsVisible = false;
-        IsHitTestVisible = false;
-        ZIndex = 100;
-        Height = 28;
-        MinWidth = 96;
-        Padding = new Thickness(10, 0);
-        CornerRadius = new CornerRadius(5);
-        BorderThickness = new Thickness(1);
-        BoxShadow = PillShadow;
-        Background = Brush(context, "SolidBackgroundFillColorBaseBrush", Brushes.White);
-        BorderBrush = accent;
-        _text.Foreground = Brush(context, "TextFillColorPrimaryBrush", Brushes.Black);
-        Child = _text;
-    }
-
-    static IBrush Brush(GizmoContext context, string key, IBrush fallback) =>
-        context.Host.TryFindResource(key, out var resource) && resource is IBrush brush ? brush : fallback;
-
-    internal void Show(string text, Rect? avoidOverlayBounds, Point pointer, Size overlaySize, bool preferBelow = false) {
-        _text.Text = text;
-        Measure(Size.Infinity);
-        double pillW = Math.Max(MinWidth, DesiredSize.Width);
-        double pillH = Height;
-        double maxLeft = Math.Max(ScreenMargin, overlaySize.Width - pillW - ScreenMargin);
-        double maxTop = Math.Max(ScreenMargin, overlaySize.Height - pillH - ScreenMargin);
-
-        double left;
-        double top;
-        if (avoidOverlayBounds is not { } bounds) {
-            left = Math.Clamp(pointer.X - pillW / 2, ScreenMargin, maxLeft);
-            double preferredTop = pointer.Y > pillH + 20 ? pointer.Y - pillH - 20 : pointer.Y + 20;
-            top = Math.Clamp(preferredTop, ScreenMargin, maxTop);
-        } else {
-            // Leave generous clearance outside both the element edges and any opposing resize pills.
-            double outsetX = Math.Max(HandleOutsetBase, ResizeHandles.MinGripSpread + HandleOutsetBase - bounds.Width / 2);
-            double outsetY = Math.Max(HandleOutsetBase, ResizeHandles.MinGripSpread + HandleOutsetBase - bounds.Height / 2);
-            double clearX = outsetX + HandleClearance;
-            double clearY = outsetY + HandleClearance;
-
-            left = Math.Clamp(pointer.X - pillW / 2, ScreenMargin, maxLeft);
-            double topAbove = bounds.Top - clearY - pillH;
-            double topBelow = bounds.Bottom + clearY;
-            bool canAbove = topAbove >= ScreenMargin;
-            bool canBelow = topBelow <= maxTop;
-
-            if (preferBelow && canBelow) {
-                top = topBelow;
-            } else if (canAbove) {
-                top = topAbove;
-            } else if (canBelow) {
-                top = topBelow;
-            } else if (bounds.Right + clearX <= maxLeft) {
-                left = bounds.Right + clearX;
-                top = Math.Clamp(pointer.Y - pillH / 2, ScreenMargin, maxTop);
-            } else if (bounds.Left - clearX - pillW >= ScreenMargin) {
-                left = bounds.Left - clearX - pillW;
-                top = Math.Clamp(pointer.Y - pillH / 2, ScreenMargin, maxTop);
-            } else {
-                // Element fills the viewport: inset safely inside so edge/corner handles remain clear.
-                double innerMinX = Math.Clamp(bounds.Left + clearX, ScreenMargin, maxLeft);
-                double innerMaxX = Math.Clamp(bounds.Right - clearX - pillW, innerMinX, maxLeft);
-                double innerMinY = Math.Clamp(bounds.Top + clearY, ScreenMargin, maxTop);
-                double innerMaxY = Math.Clamp(bounds.Bottom - clearY - pillH, innerMinY, maxTop);
-                left = Math.Clamp(pointer.X - pillW / 2, innerMinX, innerMaxX);
-                double preferredInnerY = pointer.Y - pillH - 20;
-                if (preferredInnerY < innerMinY)
-                    preferredInnerY = pointer.Y + 20;
-                top = Math.Clamp(preferredInnerY, innerMinY, innerMaxY);
-            }
-        }
-
-        Canvas.SetLeft(this, left);
-        Canvas.SetTop(this, top);
-        IsVisible = true;
-    }
-
-    internal void Hide() => IsVisible = false;
-}
-
 internal sealed class DragFeedbackLayer : Canvas, IDisposable {
     readonly GizmoContext _context;
     readonly FreePlacement _placement;
     readonly FreeCanvas _canvas;
     readonly GuideLinesControl _guides;
-    readonly PlacementReadout _readout;
+    readonly GizmoReadout _readout;
 
-    internal DragFeedbackLayer(GizmoContext context, FreePlacement placement, IBrush accent, PlacementReadout? sharedReadout = null) {
+    internal DragFeedbackLayer(GizmoContext context, FreePlacement placement, IBrush accent, GizmoReadout? sharedReadout = null) {
         _context = context;
         _placement = placement;
         _canvas = (FreeCanvas)context.Host.Parent!;
@@ -442,7 +371,7 @@ internal sealed class DragFeedbackLayer : Canvas, IDisposable {
         if (sharedReadout != null) {
             _readout = sharedReadout;
         } else {
-            _readout = new PlacementReadout(context, accent);
+            _readout = new GizmoReadout(context, accent, ResizeHandles.MinGripSpread);
             Children.Add(_readout);
         }
 
@@ -519,13 +448,13 @@ internal sealed class DragFeedbackLayer : Canvas, IDisposable {
             var matrix = layer._context.ParentToOverlay;
             var center = child.Center;
             using var clip = context.PushClip(layer.VisibleArea());
-            if (placement.HorizontalPin is HorizontalPin.Left or HorizontalPin.Center)
+            if (placement.HorizontalPin is HorizontalPin.Left or HorizontalPin.Center or HorizontalPin.Relative)
                 Line(new Point(child.Left, center.Y), new Point(0, center.Y));
-            if (placement.HorizontalPin is HorizontalPin.Right or HorizontalPin.Center)
+            if (placement.HorizontalPin is HorizontalPin.Right or HorizontalPin.Center or HorizontalPin.Relative)
                 Line(new Point(child.Right, center.Y), new Point(parent.Width, center.Y));
-            if (placement.VerticalPin is VerticalPin.Top or VerticalPin.Center)
+            if (placement.VerticalPin is VerticalPin.Top or VerticalPin.Center or VerticalPin.Relative)
                 Line(new Point(center.X, child.Top), new Point(center.X, 0));
-            if (placement.VerticalPin is VerticalPin.Bottom or VerticalPin.Center)
+            if (placement.VerticalPin is VerticalPin.Bottom or VerticalPin.Center or VerticalPin.Relative)
                 Line(new Point(center.X, child.Bottom), new Point(center.X, parent.Height));
 
             void Line(Point from, Point to) {

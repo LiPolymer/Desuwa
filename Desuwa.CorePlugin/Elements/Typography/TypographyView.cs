@@ -11,13 +11,17 @@ using Desuwa.Framework.Scene;
 namespace Desuwa.CorePlugin.Elements.Typography;
 
 public sealed class TypographyView : Control, IElementView<TypographyElement> {
+    static TypographyView() => AffectsRender<TypographyView>(TextStyle.ForegroundProperty);
+
     const double DefaultFontSize = 56;
     const FontWeight DefaultFontWeight = FontWeight.SemiBold;
     const double DefaultWrapWidth = 480;
     const double DefaultWrapHeight = 480;
 
     readonly BrushResolver _fillResolver = new();
+    internal BrushResolver FillSlot => _fillResolver;
     readonly BrushResolver _strokeResolver = new();
+    internal BrushResolver StrokeSlot => _strokeResolver;
 
     TypographyElement? _element;
     ElementContext? _context;
@@ -79,8 +83,6 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
             change.Property == TextStyle.FontWeightProperty ||
             change.Property == TextStyle.FontStyleProperty) {
             InvalidateLayout();
-        } else if (change.Property == TextStyle.ForegroundProperty) {
-            InvalidateVisual();
         }
     }
 

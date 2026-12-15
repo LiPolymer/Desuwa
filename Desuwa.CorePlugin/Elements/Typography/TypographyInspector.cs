@@ -21,7 +21,7 @@ public sealed class TypographyInspector : UserControl, IInspector<TypographyElem
         new("左对齐", static () => new FASymbolIcon { Symbol = FASymbol.AlignLeft, FontSize = 16 }),
         new("居中", static () => new FASymbolIcon { Symbol = FASymbol.AlignCenter, FontSize = 16 }),
         new("右对齐", static () => new FASymbolIcon { Symbol = FASymbol.AlignRight, FontSize = 16 }),
-        new("两端对齐", static () => new FASymbolIcon { Symbol = FASymbol.List, FontSize = 16 })
+        new("两端对齐", static () => new FASymbolIcon { Symbol = FASymbol.AlignJustified, FontSize = 16 })
     ];
 
     static readonly (string Label, string Token)[] Placeholders = [
@@ -44,8 +44,8 @@ public sealed class TypographyInspector : UserControl, IInspector<TypographyElem
     readonly ToggleSwitch _wrapText = new() { OnContent = "开", OffContent = "关" };
     readonly FANumberBox _letterSpacing;
     readonly FANumberBox _lineHeight;
-    readonly BrushEditor _fill = new();
-    readonly BrushEditor _stroke = new();
+    readonly BrushEditor _fill = new() { ResolveSlot = static view => (view as TypographyView)?.FillSlot };
+    readonly BrushEditor _stroke = new() { ResolveSlot = static view => (view as TypographyView)?.StrokeSlot };
     readonly FANumberBox _strokeThickness;
 
     TypographyElement? _target;

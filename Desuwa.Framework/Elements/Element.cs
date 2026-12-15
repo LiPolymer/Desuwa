@@ -13,6 +13,14 @@ public abstract partial class Element : ObservableObject {
     public virtual PresentationActivity Activity => PresentationActivity.Static;
     internal bool IsDocumentRoot { get; set; }
 
+    public bool IsEffectivelyLocked() {
+        for (Element? current = this; current != null; current = current.Parent as Element) {
+            if (current.IsLocked)
+                return true;
+        }
+        return false;
+    }
+
     [ObservableProperty] public partial string Name { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsEnabled { get; set; } = true;
     [ObservableProperty] public partial bool IsLocked { get; set; }

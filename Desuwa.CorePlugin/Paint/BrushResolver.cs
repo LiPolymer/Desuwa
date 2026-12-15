@@ -9,6 +9,8 @@ namespace Desuwa.CorePlugin.Paint;
 /// thread and dispose it when the slot is removed. The returned brush belongs to the resolver.
 /// </summary>
 public sealed class BrushResolver : IDisposable {
+    BrushSpec? _requested;
+    BrushSpec? _preview;
     BrushSpec? _value;
     Brush? _brush;
     Size _size;
@@ -20,6 +22,22 @@ public sealed class BrushResolver : IDisposable {
     /// Acrylic needs a visual layer; plain brush consumers receive its fallback color.
     /// </summary>
     public IBrush? Resolve(BrushSpec? value, Size targetSize) {
+        if (_requested != value)
+            _preview = null;
+        _requested = value;
+        return ResolveCurrent(_preview ?? value, targetSize);
+    }
+
+    // A gesture only moves stops, coordinates or image transforms. Reusing
+    // the same brush updates this visual's slot, never its model or mirrors.
+    internal void Preview(BrushSpec? value) {
+        if (value != null && value.GetType() != _requested?.GetType())
+            return;
+        _preview = value;
+        ResolveCurrent(value ?? _requested, _size);
+    }
+
+    IBrush? ResolveCurrent(BrushSpec? value, Size targetSize) {
         if (_value == value && (value is not ImageSpec || _size == targetSize))
             return _brush;
 

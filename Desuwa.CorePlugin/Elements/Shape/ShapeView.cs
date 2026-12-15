@@ -11,7 +11,9 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     const double DefaultSize = 160;
 
     readonly BrushResolver _fillResolver = new();
+    internal BrushResolver FillSlot => _fillResolver;
     readonly BrushResolver _strokeResolver = new();
+    internal BrushResolver StrokeSlot => _strokeResolver;
 
     ShapeElement? _element;
     IBrush? _fillBrush;
@@ -33,6 +35,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         if (_element is not null)
             _element.PropertyChanged -= OnElementChanged;
         _element = null;
+        Preview = null;
         _fillBrush = _fillResolver.Resolve(null, default);
         _strokeBrush = _strokeResolver.Resolve(null, default);
         _fillResolver.Dispose();
@@ -91,34 +94,57 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         if (string.Equals(_cachedPathData, text, StringComparison.Ordinal))
             return;
         _cachedPathData = text;
-        if (string.IsNullOrWhiteSpace(text)) {
-            _cachedCustomGeometry = null;
-            return;
-        }
+        TryParsePath(text, out _cachedCustomGeometry);
+    }
+
+    internal static bool TryParsePath(string text, out Geometry? geometry) {
+        geometry = null;
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
         try {
-            _cachedCustomGeometry = Geometry.Parse(text);
-        } catch {
-            _cachedCustomGeometry = null;
+            var path = Geometry.Parse(text);
+            var bounds = path.Bounds;
+            if (!double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y) ||
+                !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height) ||
+                (bounds.Width <= 0 && bounds.Height <= 0))
+                return false;
+            geometry = path;
+            return true;
+        } catch (Exception e) when (e is InvalidDataException or FormatException or ArgumentException
+            or InvalidOperationException or IndexOutOfRangeException or OverflowException) {
+            return false;
         }
     }
+
+    internal ShapePose? Preview {
+        get;
+        set {
+            if (field == value)
+                return;
+            field = value;
+            InvalidateVisual();
+        }
+    }
+
+    double StrokeWidth => _strokeBrush != null && _element is { StrokeThickness: > 0 } shape ? shape.StrokeThickness : 0;
+    internal Rect DrawingRect => new Rect(Bounds.Size).Deflate(StrokeWidth / 2);
 
     public override void Render(DrawingContext context) {
         if (_element is not { } element || Bounds.Width <= 0 || Bounds.Height <= 0)
             return;
 
-        var hasStroke = _strokeBrush is not null && element.StrokeThickness > 0;
-        var strokeThickness = hasStroke ? element.StrokeThickness : 0;
-        var rect = new Rect(Bounds.Size).Deflate(strokeThickness / 2.0);
+        var pose = Preview ?? ShapePose.From(element);
+        var rect = DrawingRect;
         if (rect.Width <= 0 || rect.Height <= 0)
             return;
 
-        var pen = BuildPen(_strokeBrush, strokeThickness, element.Dashed, element.DashLength, element.DashGap);
+        var pen = BuildPen(_strokeBrush, StrokeWidth, element.Dashed, element.DashLength, element.DashGap);
         var fill = _fillBrush;
 
-        switch (element.Kind) {
+        switch (pose.Kind) {
             case ShapeKind.Rectangle: {
                 var maxRadius = Math.Min(rect.Width, rect.Height) / 2.0;
-                var radius = Math.Clamp(element.CornerRadius, 0, maxRadius);
+                var radius = Math.Clamp(pose.CornerRadius, 0, maxRadius);
                 context.DrawRectangle(fill, pen, new RoundedRect(rect, radius));
                 break;
             }
@@ -126,13 +152,13 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
                 context.DrawEllipse(fill, pen, rect.Center, rect.Width / 2.0, rect.Height / 2.0);
                 break;
             case ShapeKind.Polygon: {
-                var geometry = BuildPolygon(rect, Math.Clamp(element.Sides, ShapeElement.MinSides, ShapeElement.MaxSides), fill is not null);
+                var geometry = BuildPolygon(rect, pose.Sides, fill is not null);
                 context.DrawGeometry(fill, pen, geometry);
                 break;
             }
             case ShapeKind.Star: {
-                var sides = Math.Clamp(element.Sides, ShapeElement.MinSides, ShapeElement.MaxSides);
-                var ratio = Math.Clamp(element.InnerRadiusRatio, ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio);
+                var sides = pose.Sides;
+                var ratio = Math.Clamp(pose.InnerRadiusRatio, ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio);
                 var geometry = BuildStar(rect, sides, ratio, fill is not null);
                 context.DrawGeometry(fill, pen, geometry);
                 break;
@@ -143,23 +169,15 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
                     : null);
                 if (linePen is null)
                     break;
-                var rad = element.LineAngle * (Math.PI / 180.0);
-                var dx = Math.Cos(rad);
-                var dy = Math.Sin(rad);
-                var tx = Math.Abs(dx) > 1e-9 ? (rect.Width / 2.0) / Math.Abs(dx) : double.PositiveInfinity;
-                var ty = Math.Abs(dy) > 1e-9 ? (rect.Height / 2.0) / Math.Abs(dy) : double.PositiveInfinity;
-                var t = Math.Min(tx, ty);
-                var center = rect.Center;
-                var p1 = new Point(center.X - dx * t, center.Y - dy * t);
-                var p2 = new Point(center.X + dx * t, center.Y + dy * t);
-                context.DrawLine(linePen, p1, p2);
+                var ray = pose.LineRay(rect);
+                context.DrawLine(linePen, rect.Center - ray, rect.Center + ray);
                 break;
             }
             case ShapeKind.Arc: {
-                if (Math.Abs(element.SweepAngle) >= 359.999) {
+                if (Math.Abs(pose.SweepAngle) >= 359.999) {
                     context.DrawEllipse(fill, pen, rect.Center, rect.Width / 2.0, rect.Height / 2.0);
                 } else {
-                    var geometry = BuildArc(rect, element.StartAngle, element.SweepAngle, fill is not null);
+                    var geometry = BuildArc(rect, pose.StartAngle, pose.SweepAngle, fill is not null);
                     context.DrawGeometry(fill, pen, geometry);
                 }
                 break;
@@ -242,19 +260,13 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     static StreamGeometry BuildArc(Rect rect, double startDeg, double sweepDeg, bool isFilled) {
         var geometry = new StreamGeometry();
         using var ctx = geometry.Open();
-        var cx = rect.Center.X;
-        var cy = rect.Center.Y;
-        var rx = rect.Width / 2.0;
-        var ry = rect.Height / 2.0;
-        var startRad = startDeg * (Math.PI / 180.0);
-        var endRad = (startDeg + sweepDeg) * (Math.PI / 180.0);
-        var startPt = new Point(cx + rx * Math.Cos(startRad), cy + ry * Math.Sin(startRad));
-        var endPt = new Point(cx + rx * Math.Cos(endRad), cy + ry * Math.Sin(endRad));
+        var startPt = ShapePose.EllipsePoint(rect, startDeg);
+        var endPt = ShapePose.EllipsePoint(rect, startDeg + sweepDeg);
 
         ctx.BeginFigure(startPt, isFilled);
         ctx.ArcTo(
             endPt,
-            new Size(rx, ry),
+            new Size(rect.Width / 2, rect.Height / 2),
             0,
             Math.Abs(sweepDeg) > 180,
             sweepDeg >= 0 ? SweepDirection.Clockwise : SweepDirection.CounterClockwise);
