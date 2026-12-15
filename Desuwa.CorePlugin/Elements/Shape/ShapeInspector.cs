@@ -22,7 +22,7 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
     static readonly string[] StretchLabels = ["原始大小", "拉伸填满", "等比适应", "等比填满"];
 
     readonly ComboBox _kind = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = KindLabels };
-    readonly BrushEditor _fill = new() { ResolveSlot = static view => (view as ShapeView)?.FillSlot };
+    readonly BrushEditor _fill = new() { AllowAcrylic = true, ResolveSlot = static view => (view as ShapeView)?.FillSlot };
     readonly BrushEditor _stroke = new() { ResolveSlot = static view => (view as ShapeView)?.StrokeSlot };
     readonly FANumberBox _strokeThickness;
     readonly ToggleSwitch _dashed = new() { OnContent = "开启", OffContent = "关闭" };

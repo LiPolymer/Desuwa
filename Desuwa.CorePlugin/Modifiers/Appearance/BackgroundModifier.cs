@@ -28,7 +28,7 @@ internal sealed class BackgroundRuntime : BrushSurface, IModifierRuntime<Backgro
 }
 
 internal sealed class BackgroundInspector : AppearanceInspector<BackgroundModifier> {
-    readonly BrushEditor _brush = new();
+    readonly BrushEditor _brush = new() { AllowAcrylic = true };
     readonly FANumberBox _radius;
 
     public BackgroundInspector() {

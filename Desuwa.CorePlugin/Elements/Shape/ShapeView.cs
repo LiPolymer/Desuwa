@@ -18,6 +18,9 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     ShapeElement? _element;
     IBrush? _fillBrush;
     IBrush? _strokeBrush;
+    TopLevel? _window;
+    ExperimentalAcrylicBorder? _acrylic;
+    StrokeOverlay? _strokeOverlay;
     string _cachedPathData = string.Empty;
     Geometry? _cachedCustomGeometry;
 
@@ -25,10 +28,12 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         _element = element;
         element.PropertyChanged += OnElementChanged;
         UpdateCustomPathCache(element.PathData);
-        if (VisualRoot != null)
+        if (VisualRoot != null) {
             ResolveBrushes(Bounds.Size);
+            UpdateAcrylicClip(Bounds.Size);
+        }
         InvalidateMeasure();
-        InvalidateVisual();
+        InvalidateDisplay();
     }
 
     public void Unmount() {
@@ -38,6 +43,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         Preview = null;
         _fillBrush = _fillResolver.Resolve(null, default);
         _strokeBrush = _strokeResolver.Resolve(null, default);
+        ClearAcrylic();
         _fillResolver.Dispose();
         _strokeResolver.Dispose();
         _cachedPathData = string.Empty;
@@ -49,44 +55,124 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
             return;
         if (e.PropertyName == nameof(ShapeElement.PathData))
             UpdateCustomPathCache(_element.PathData);
-        if (e.PropertyName is nameof(ShapeElement.Fill) or nameof(ShapeElement.Stroke) && VisualRoot != null)
+        if (e.PropertyName is nameof(ShapeElement.Fill) or nameof(ShapeElement.Stroke) or nameof(ShapeElement.Kind) && VisualRoot != null)
             ResolveBrushes(Bounds.Size);
         if (e.PropertyName is nameof(ShapeElement.Kind) or nameof(ShapeElement.PathData) or nameof(ShapeElement.PathStretch))
             InvalidateMeasure();
-        InvalidateVisual();
+        UpdateAcrylicClip(Bounds.Size);
+        InvalidateDisplay();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
         base.OnAttachedToVisualTree(e);
         if (_element is not null)
             ResolveBrushes(Bounds.Size);
-        InvalidateVisual();
+        UpdateAcrylicClip(Bounds.Size);
+        InvalidateDisplay();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
         _fillBrush = _fillResolver.Resolve(null, default);
         _strokeBrush = _strokeResolver.Resolve(null, default);
+        ClearAcrylic();
         base.OnDetachedFromVisualTree(e);
     }
 
     protected override Size MeasureOverride(Size availableSize) {
         var width = double.IsFinite(availableSize.Width) ? availableSize.Width : DefaultSize;
         var height = double.IsFinite(availableSize.Height) ? availableSize.Height : DefaultSize;
-        return new Size(width, height);
+        var size = new Size(width, height);
+        _acrylic?.Measure(size);
+        _strokeOverlay?.Measure(size);
+        return size;
     }
 
     protected override Size ArrangeOverride(Size finalSize) {
         var arranged = base.ArrangeOverride(finalSize);
+        _acrylic?.Arrange(new Rect(arranged));
+        _strokeOverlay?.Arrange(new Rect(arranged));
         if (_element is not null && VisualRoot != null)
             ResolveBrushes(arranged);
+        UpdateAcrylicClip(arranged);
         return arranged;
     }
 
     void ResolveBrushes(Size size) {
         if (_element is null)
             return;
-        _fillBrush = _fillResolver.Resolve(_element.Fill, size);
         _strokeBrush = _strokeResolver.Resolve(_element.Stroke, size);
+        bool wantsAcrylic = _element.Fill is AcrylicSpec && _element.Kind != ShapeKind.Line;
+        var window = wantsAcrylic ? TopLevel.GetTopLevel(this) : null;
+        if (_window != window) {
+            if (_window != null)
+                _window.PropertyChanged -= OnWindowChanged;
+            _window = window;
+            if (_window != null)
+                _window.PropertyChanged += OnWindowChanged;
+        }
+
+        if (_element.Fill is AcrylicSpec spec && wantsAcrylic && window != null &&
+            window.ActualTransparencyLevel != WindowTransparencyLevel.None) {
+            _fillBrush = _fillResolver.Resolve(null, default);
+            if (_acrylic == null) {
+                _acrylic = BrushSurface.CreateAcrylicLayer();
+                _strokeOverlay = new StrokeOverlay(this) { IsHitTestVisible = false };
+                VisualChildren.Insert(0, _acrylic);
+                VisualChildren.Add(_strokeOverlay);
+                InvalidateMeasure();
+                InvalidateArrange();
+            }
+            BrushSurface.ApplyAcrylic(_acrylic, spec);
+            _strokeOverlay!.Stroke = _strokeBrush;
+        } else {
+            RemoveAcrylicVisuals();
+            _fillBrush = _fillResolver.Resolve(_element.Fill, size);
+        }
+    }
+
+    void OnWindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e) {
+        if (e.Property == TopLevel.ActualTransparencyLevelProperty && _element is not null && VisualRoot != null) {
+            ResolveBrushes(Bounds.Size);
+            UpdateAcrylicClip(Bounds.Size);
+            InvalidateDisplay();
+        }
+    }
+
+    void ClearAcrylic() {
+        if (_window != null) {
+            _window.PropertyChanged -= OnWindowChanged;
+            _window = null;
+        }
+        RemoveAcrylicVisuals();
+    }
+
+    void RemoveAcrylicVisuals() {
+        if (_acrylic != null) {
+            VisualChildren.Remove(_acrylic);
+            _acrylic = null;
+        }
+        if (_strokeOverlay != null) {
+            _strokeOverlay.Stroke = null;
+            VisualChildren.Remove(_strokeOverlay);
+            _strokeOverlay = null;
+        }
+    }
+
+    void InvalidateDisplay() {
+        InvalidateVisual();
+        _strokeOverlay?.InvalidateVisual();
+    }
+
+    void UpdateAcrylicClip(Size size) {
+        if (_acrylic == null)
+            return;
+        if (_element is not { } element || size.Width <= 0 || size.Height <= 0) {
+            _acrylic.IsVisible = false;
+            return;
+        }
+        var clip = BuildFillGeometry(element, Preview ?? ShapePose.From(element), new Rect(size).Deflate(StrokeWidth / 2));
+        _acrylic.Clip = clip;
+        _acrylic.IsVisible = clip != null;
     }
 
     void UpdateCustomPathCache(string? pathData) {
@@ -122,7 +208,8 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
             if (field == value)
                 return;
             field = value;
-            InvalidateVisual();
+            UpdateAcrylicClip(Bounds.Size);
+            InvalidateDisplay();
         }
     }
 
@@ -130,6 +217,11 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     internal Rect DrawingRect => new Rect(Bounds.Size).Deflate(StrokeWidth / 2);
 
     public override void Render(DrawingContext context) {
+        if (_acrylic == null)
+            RenderShape(context, drawFill: true, drawStroke: true);
+    }
+
+    void RenderShape(DrawingContext context, bool drawFill, bool drawStroke) {
         if (_element is not { } element || Bounds.Width <= 0 || Bounds.Height <= 0)
             return;
 
@@ -138,8 +230,10 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         if (rect.Width <= 0 || rect.Height <= 0)
             return;
 
-        var pen = BuildPen(_strokeBrush, StrokeWidth, element.Dashed, element.DashLength, element.DashGap);
-        var fill = _fillBrush;
+        var pen = drawStroke ? BuildPen(_strokeBrush, StrokeWidth, element.Dashed, element.DashLength, element.DashGap) : null;
+        var fill = drawFill ? _fillBrush : null;
+        if (fill is null && pen is null)
+            return;
 
         switch (pose.Kind) {
             case ShapeKind.Rectangle: {
@@ -304,5 +398,54 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         var tx = dst.X + (dst.Width - scaledW) / 2.0 - src.X * sx;
         var ty = dst.Y + (dst.Height - scaledH) / 2.0 - src.Y * sy;
         return new Matrix(sx, 0, 0, sy, tx, ty);
+    }
+
+    Geometry? BuildFillGeometry(ShapeElement element, ShapePose pose, Rect rect) {
+        if (rect.Width <= 0 || rect.Height <= 0)
+            return null;
+        switch (pose.Kind) {
+            case ShapeKind.Rectangle: {
+                var radius = Math.Clamp(pose.CornerRadius, 0, Math.Min(rect.Width, rect.Height) / 2.0);
+                return new RectangleGeometry(rect, radius, radius);
+            }
+            case ShapeKind.Ellipse:
+                return new EllipseGeometry(rect);
+            case ShapeKind.Polygon:
+                return BuildPolygon(rect, pose.Sides, isFilled: true);
+            case ShapeKind.Star:
+                return BuildStar(rect, pose.Sides,
+                    Math.Clamp(pose.InnerRadiusRatio, ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio),
+                    isFilled: true);
+            case ShapeKind.Arc:
+                return Math.Abs(pose.SweepAngle) >= 359.999
+                    ? new EllipseGeometry(rect)
+                    : BuildArc(rect, pose.StartAngle, pose.SweepAngle, isFilled: true);
+            case ShapeKind.CustomPath: {
+                if (_cachedCustomGeometry is null)
+                    return null;
+                var src = _cachedCustomGeometry.Bounds;
+                if (src.Width <= 0 && src.Height <= 0)
+                    return null;
+                var cloned = _cachedCustomGeometry.Clone();
+                cloned.Transform = new MatrixTransform(ComputeStretchMatrix(src, rect, element.PathStretch));
+                return cloned;
+            }
+            default:
+                return null;
+        }
+    }
+
+    sealed class StrokeOverlay(ShapeView owner) : Control {
+        internal static readonly StyledProperty<IBrush?> StrokeProperty =
+            AvaloniaProperty.Register<StrokeOverlay, IBrush?>(nameof(Stroke));
+
+        static StrokeOverlay() => AffectsRender<StrokeOverlay>(StrokeProperty);
+
+        internal IBrush? Stroke {
+            get => GetValue(StrokeProperty);
+            set => SetValue(StrokeProperty, value);
+        }
+
+        public override void Render(DrawingContext context) => owner.RenderShape(context, drawFill: false, drawStroke: true);
     }
 }

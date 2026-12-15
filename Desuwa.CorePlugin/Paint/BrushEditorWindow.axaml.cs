@@ -51,7 +51,9 @@ public partial class BrushEditorWindow : Window {
     }
 
     void ConfigureColors() {
-        TypeChoice.ItemsSource = BrushEditor.Labels;
+        TypeChoice.ItemsSource = _editor.AllowAcrylic || _editor.CurrentKind == Kind.Acrylic
+            ? BrushEditor.Labels
+            : BrushEditor.LabelsWithoutAcrylic;
         TypeChoice.SelectionChanged += (_, _) => {
             if (CanEdit && TypeChoice.SelectedIndex >= 0)
                 ChangeKind((Kind)TypeChoice.SelectedIndex);
@@ -285,6 +287,8 @@ public partial class BrushEditorWindow : Window {
 
     void ShowKind(Kind kind) {
         _kind = kind;
+        if (kind == Kind.Acrylic && ReferenceEquals(TypeChoice.ItemsSource, BrushEditor.LabelsWithoutAcrylic))
+            TypeChoice.ItemsSource = BrushEditor.Labels;
         TypeChoice.SelectedIndex = (int)kind;
         PreviewFrame.Height = kind == Kind.Image ? 132 : 64;
         OpacityRow.IsVisible = kind != Kind.None;

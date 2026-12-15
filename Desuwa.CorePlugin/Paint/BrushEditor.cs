@@ -16,6 +16,7 @@ public sealed class BrushEditor : UserControl {
 
     internal enum Kind { None, Solid, Linear, Radial, Image, Acrylic }
     internal static readonly string[] Labels = ["无", "纯色", "线性渐变", "径向渐变", "图片", "亚克力"];
+    internal static readonly string[] LabelsWithoutAcrylic = Labels[..^1];
     internal static readonly DrawingBrush Checker = new() {
         Drawing = new GeometryDrawing { Brush = new SolidColorBrush(Color.FromArgb(40, 128, 128, 128)),
             Geometry = Geometry.Parse("M0 0H6V6H0Z M6 6H12V12H6Z") },
@@ -69,6 +70,7 @@ public sealed class BrushEditor : UserControl {
     }
 
     internal Func<Control, BrushResolver?>? ResolveSlot { get; init; }
+    public bool AllowAcrylic { get; init; }
 
     internal Kind CurrentKind => Value switch {
         null => Kind.None, SolidSpec => Kind.Solid, LinearSpec => Kind.Linear, RadialSpec => Kind.Radial,

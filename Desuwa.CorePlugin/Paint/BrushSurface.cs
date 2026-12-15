@@ -83,15 +83,20 @@ public class BrushSurface : Decorator {
         if (_acrylic == null) {
             // This is a visual underlay, not Decorator.Child. Blur only what's already been
             // painted inside the app, never punch through the window to the desktop.
-            _acrylic = new ExperimentalAcrylicBorder {
-                IsHitTestVisible = false, ZIndex = int.MinValue, ClipToBounds = true,
-                CornerRadius = CornerRadius, BackdropEffect = new BlurEffect { Radius = 12 }
-            };
+            _acrylic = CreateAcrylicLayer(CornerRadius);
             VisualChildren.Insert(0, _acrylic);
             InvalidateMeasure();
         }
+        ApplyAcrylic(_acrylic, spec);
+    }
 
-        var material = _acrylic.Material ??= new ExperimentalAcrylicMaterial { BackgroundSource = AcrylicBackgroundSource.None };
+    internal static ExperimentalAcrylicBorder CreateAcrylicLayer(CornerRadius cornerRadius = default) => new() {
+        IsHitTestVisible = false, ZIndex = int.MinValue, ClipToBounds = true,
+        CornerRadius = cornerRadius, BackdropEffect = new BlurEffect { Radius = 12 }
+    };
+
+    internal static void ApplyAcrylic(ExperimentalAcrylicBorder border, AcrylicSpec spec) {
+        var material = border.Material ??= new ExperimentalAcrylicMaterial { BackgroundSource = AcrylicBackgroundSource.None };
         material.PlatformTransparencyCompensationLevel = 0;
         material.TintColor = Color.FromRgb(spec.Tint.R, spec.Tint.G, spec.Tint.B);
         material.TintOpacity = spec.TintOpacity * spec.Tint.A / 255;
@@ -100,13 +105,13 @@ public class BrushSurface : Decorator {
 
         // Skia applies visual opacity to the backdrop, but its native acrylic shader
         // draws the material separately. Mask that pass on the underlay alone.
-        _acrylic.Opacity = spec.Opacity;
+        border.Opacity = spec.Opacity;
         if (spec.Opacity == 1)
-            _acrylic.OpacityMask = null;
-        else if (_acrylic.OpacityMask is SolidColorBrush mask)
+            border.OpacityMask = null;
+        else if (border.OpacityMask is SolidColorBrush mask)
             mask.Opacity = spec.Opacity;
         else
-            _acrylic.OpacityMask = new SolidColorBrush(Colors.White, spec.Opacity);
+            border.OpacityMask = new SolidColorBrush(Colors.White, spec.Opacity);
     }
 
     protected override Size MeasureOverride(Size availableSize) {
