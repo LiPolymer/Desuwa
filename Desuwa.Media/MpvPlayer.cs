@@ -110,7 +110,10 @@ public sealed class MpvPlayer : IDisposable {
         }
         if (_stopped || pool == null || !_software)
             return null;
-        return mpv.Ready ? mpv.CapturePosition(_wake) : 0;
+        if (!mpv.Ready)
+            return 0;
+        _changed(mpv.Info with { Decoder = null });
+        return mpv.CapturePosition(_wake);
     }
 
     void Play(MpvContext mpv, VideoOutput output) {

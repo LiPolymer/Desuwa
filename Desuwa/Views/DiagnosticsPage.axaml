@@ -70,6 +70,7 @@
                     <TextBlock Grid.Row="1" Grid.Column="3" Classes="metric" Text="{Binding SoftwareRate}" />
                 </Grid>
             </Border>
+            <TextBlock Classes="detail" Text="{Binding Decoders, StringFormat='实际解码器 / 最近输出 · {0}'}" />
             <TextBlock Classes="detail" Text="共享播放器只统计一次。GPU 输出表示使用共享纹理，不等于硬件解码。下方各屏分别统计收到的视频帧。切换播放器时速率显示为「—」。" />
             <TextBlock Classes="section" Text="壁纸运行状态" />
             <ItemsControl ItemsSource="{Binding Screens}">

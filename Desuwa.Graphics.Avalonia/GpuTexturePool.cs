@@ -42,7 +42,8 @@ public sealed class GpuTexturePool : IDisposable {
                     _textures[i] = null;
                     _textures[i] = slot = new GpuTexture(_bridge, _device, size);
                 }
-                return slot.Draw(draw);
+                if (slot.Draw(draw) is { } frame)
+                    return frame;
             }
             return null;
         } catch (SharpGenException ex) {
@@ -59,6 +60,8 @@ public sealed class GpuTexturePool : IDisposable {
 }
 
 internal sealed class GpuTexture {
+    const uint MutexWaitMs = 2;
+    const int WaitAbandoned = 0x80, WaitTimeout = 0x102;
     readonly ID3D11Texture2D _texture;
     readonly IDXGIKeyedMutex _mutex;
     readonly PlatformHandle _handle;
@@ -84,10 +87,27 @@ internal sealed class GpuTexture {
         }
     }
 
-    internal GpuFrame Draw(Action<nint> draw) {
+    static unsafe int AcquireSync(IDXGIKeyedMutex mutex) {
+        // Vortice 3.8.3 discards positive WAIT_* results. Call IDXGIKeyedMutex's
+        // first method after IUnknown/IDXGIObject/IDXGIDeviceSubObject (3 + 4 + 1).
+        const int acquireSyncSlot = 8;
+        nint instance = mutex.NativePointer;
+        var acquire = (delegate* unmanaged[Stdcall]<nint, ulong, uint, int>)(*(nint**)instance)[acquireSyncSlot];
+        int result = acquire(instance, 0, MutexWaitMs);
+        GC.KeepAlive(mutex);
+        return result;
+    }
+
+    internal GpuFrame? Draw(Action<nint> draw) {
         // The lease orders reader/writer access. Use the same key on both devices:
         // a coalesced frame may be discarded without ever acquiring a reader lock.
-        _mutex.AcquireSync(0, Timeout.Infinite);
+        int result = AcquireSync(_mutex);
+        if (result == WaitTimeout)
+            return null;
+        if (result == WaitAbandoned)
+            throw new GpuException("D3D11 共享纹理的互斥锁已失效。");
+        if (result != 0) // S_OK is the only status that owns the lock.
+            throw new GpuException($"无法锁定 D3D11 共享纹理（0x{result:X8}）。");
         try {
             draw(_texture.NativePointer);
         } finally {
