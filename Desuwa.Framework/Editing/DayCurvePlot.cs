@@ -13,7 +13,7 @@ namespace Desuwa.Framework.Editing;
 // There are two independent gestures: move the observation time, or reshape
 // the curve under a stationary observation line. Only the latter edits a key.
 internal sealed class DayCurvePlot : Control {
-    readonly NumberProperty _field;
+    readonly DayCurveTarget _target;
     readonly DayProgress _day;
     IPointer? _pointer;
     PropertyFrame? _previousTime;
@@ -21,28 +21,27 @@ internal sealed class DayCurvePlot : Control {
     int _index = -1;
     bool _moved;
 
-    internal DayCurvePlot(NumberProperty field, DayProgress day) {
-        _field = field;
+    internal DayCurvePlot(DayCurveTarget target, DayProgress day) {
+        _target = target;
         _day = day;
         Height = 168;
         Focusable = true;
-        AutomationProperties.SetName(this, $"{field.Label} · 一天进度曲线");
+        AutomationProperties.SetName(this, $"{target.Label} · 一天进度曲线");
     }
 
-    internal ImmutableArray<DayKey> Points => _day.Draft is { } draft && draft.Field == _field
-        ? draft.Keys : _field.Keys;
+    internal ImmutableArray<DayKey> Points => _target.Points;
     internal DayKey? Moving => _index >= 0 && _moved ? Points[_index] : null;
     Rect Plot => new(45, 18, Bounds.Width - 63, Bounds.Height - 52);
-    double Span => _field.Maximum - _field.Minimum;
+    double Span => _target.Maximum - _target.Minimum;
     double X(int minute) => Plot.X + Plot.Width * minute / PropertyFrame.MinutesPerDay;
-    double Y(double value) => Plot.Bottom - Plot.Height * ((value - _field.Minimum) / Span);
+    double Y(double value) => Plot.Bottom - Plot.Height * ((value - _target.Minimum) / Span);
     Point Position(DayKey key) => new(X(key.Time.Minute), Y(key.Value));
 
     int Hit(Point point) {
         int nearest = -1;
         double distance = 11;
-        for (int i = 0; i < _field.Keys.Length; i++) {
-            Vector offset = point - Position(_field.Keys[i]);
+        for (int i = 0; i < _target.Keys.Length; i++) {
+            Vector offset = point - Position(_target.Keys[i]);
             var d = offset.Length;
             if (d < distance) {
                 nearest = i;
@@ -93,7 +92,7 @@ internal sealed class DayCurvePlot : Control {
         if (!_moved && delta.Length < 3)
             return;
         _moved = true;
-        var keys = _field.Keys;
+        var keys = _target.Keys;
         var key = keys[_index];
         int minuteBefore = _index == 0 ? -1 : keys[_index - 1].Time.Minute;
         int minuteAfter = _index == keys.Length - 1 ? PropertyFrame.MinutesPerDay : keys[_index + 1].Time.Minute;
@@ -101,12 +100,12 @@ internal sealed class DayCurvePlot : Control {
             Math.Clamp(Snap(key.Time.Minute + delta.X * PropertyFrame.MinutesPerDay / Plot.Width), minuteBefore + 1, minuteAfter - 1);
         double value = key.Value;
         if (Math.Abs(delta.Y) >= 3) {
-            double steps = (key.Value - delta.Y * Span / Plot.Height - _field.Minimum) / _field.Step;
-            value = Math.Clamp(_field.Minimum + Math.Round(steps) * _field.Step, _field.Minimum, _field.Maximum);
+            double steps = (key.Value - delta.Y * Span / Plot.Height - _target.Minimum) / _target.Step;
+            value = Math.Clamp(_target.Minimum + Math.Round(steps) * _target.Step, _target.Minimum, _target.Maximum);
         }
         var proposed = key with { Time = new PropertyFrame(t), Value = value };
         if (proposed != Points[_index])
-            _day.Draft = new DayDraft(_field, keys.SetItem(_index, proposed));
+            _target.Preview(keys.SetItem(_index, proposed));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e) {
@@ -126,15 +125,15 @@ internal sealed class DayCurvePlot : Control {
         if (pointer.Captured == this)
             pointer.Capture(null);
 
-        if (index >= 0 && _day.Draft is { } draft) {
-            if (commit && draft.Keys[index] != _field.Keys[index])
-                _field.Replace(_field.Literal, draft.Keys);
-            _day.Draft = null;
+        if (index >= 0 && _target.Draft is { } draft) {
+            if (commit && draft[index] != _target.Keys[index])
+                _target.Commit(draft);
+            _target.Preview(null);
         }
         if (!commit)
             _day.Preview = _previousTime;
         else if (index >= 0 && !_moved)
-            _day.Preview = _field.Keys[index].Time;
+            _day.Preview = _target.Keys[index].Time;
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) {
@@ -193,7 +192,7 @@ internal sealed class DayCurvePlot : Control {
             double y = rect.Y + rect.Height * i / 4;
             context.DrawLine(Grid, new Point(rect.X, y), new Point(rect.Right, y));
             if (i % 2 == 0)
-                Label(((_field.Maximum - i * Span / 4) * _field.DisplayScale).ToString("0.##"), rect.X - 10, y, true);
+                Label(((_target.Maximum - i * Span / 4) * _target.DisplayScale).ToString("0.##"), rect.X - 10, y, true);
             double x = X(i * 360);
             context.DrawLine(Grid, new Point(x, rect.Top), new Point(x, rect.Bottom));
             Label($"{i * 6:00}", x, rect.Bottom + 21);
@@ -222,7 +221,7 @@ internal sealed class DayCurvePlot : Control {
             context.DrawGeometry(null, Stroke, path);
 
         var frame = _day.SampleFrame;
-        var marker = new Point(X(frame.Minute), Y(frame[_field]));
+        var marker = new Point(X(frame.Minute), Y(NumberProperty.Sample(points, frame.Minute)));
         context.DrawLine(Hairline, marker.WithY(rect.Top - 6), marker.WithY(rect.Bottom + 6));
         foreach (var key in points) {
             var p = Position(key);
