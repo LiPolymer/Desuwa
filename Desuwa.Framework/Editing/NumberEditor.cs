@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.Framework.Properties;
@@ -19,6 +21,9 @@ internal sealed class NumberEditor : StackPanel {
     readonly double _factor;
     readonly Flyout _options = new();
     readonly Action<PropertyFrame, double>? _afterEdit;
+    PropertyFrame? _draft;
+    string? _draftText;
+    bool _resumeLive;
     bool _refreshing;
 
     internal NumberEditor(NumberProperty number, DayProgress day, Action<PropertyFrame, double>? afterEdit) {
@@ -54,11 +59,18 @@ internal sealed class NumberEditor : StackPanel {
         _input.SizeChanged += (_, e) => _input.ShowButtonSpinner = e.NewSize.Width >= 160;
         AutomationProperties.SetName(_input, label);
         ToolTip.SetTip(_input, $"{label} · 上下方向键微调");
+        _input.AddHandler(TextBox.TextChangingEvent, OnTextChanging);
+        _input.AddHandler(KeyDownEvent, (_, e) => {
+            if (_draft != null && e.Key is Key.Enter or Key.Escape) {
+                FinishDraft(e.Key == Key.Enter);
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
+        _input.LostFocus += (_, _) => FinishDraft(true);
         _input.ValueChanged += (_, e) => {
-            if (e.NewValue is { } value)
-                Edit((double)value / _factor);
+            if (_draft == null && e.NewValue is { } value)
+                Edit(_day.Current, (double)value / _factor);
         };
-        _input.LostFocus += (_, _) => Refresh();
         if (number.Slider) {
             _slider = new Slider {
                 Minimum = number.Minimum * _factor, Maximum = number.Maximum * _factor,
@@ -66,28 +78,56 @@ internal sealed class NumberEditor : StackPanel {
                 SmallChange = number.Step * _factor, VerticalAlignment = VerticalAlignment.Center
             };
             AutomationProperties.SetName(_slider, label);
-            _slider.ValueChanged += (_, e) => Edit(e.NewValue / _factor);
+            _slider.ValueChanged += (_, e) => Edit(_day.Current, e.NewValue / _factor);
             Children.Add(new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _input, _slider } });
         } else {
             Children.Add(_input);
         }
     }
 
-    void Edit(double value) {
+    // A leading minus is already an edit even though it isn't a number yet.
+    // Spins and programmatic refreshes show a formatted value, not a text draft.
+    void OnTextChanging(object? sender, TextChangingEventArgs e) {
+        if (_refreshing || e.Source is not TextBox { IsFocused: true } box)
+            return;
+        // NumericUpDown reformats invalid text before its LostFocus event.
+        _draftText = box.Text;
+        if (_draft != null || box.Text == _input.Value?.ToString(_input.FormatString, _input.NumberFormat))
+            return;
+        _draft = _day.Current;
+        _resumeLive = _number.IsBound && _day.Preview == null;
+        if (_resumeLive)
+            _day.Preview = _draft;
+    }
+
+    void FinishDraft(bool commit) {
+        if (_draft is not { } frame)
+            return;
+        if (commit && decimal.TryParse(_draftText, _input.ParsingNumberStyle, _input.NumberFormat, out var value))
+            Edit(frame, (double)Math.Clamp(value, _input.Minimum, _input.Maximum) / _factor);
+        else if (_resumeLive)
+            _day.Preview = null;
+        _draft = null;
+        Refresh(restoreText: true);
+    }
+
+    void Edit(PropertyFrame frame, double value) {
         if (_refreshing)
             return;
-        var frame = _day.Current;
         if (_number.IsBound)
             _day.Preview = frame;
         _number.Edit(frame, value);
         _afterEdit?.Invoke(frame, value);
     }
 
-    internal void Refresh() {
+    internal void Refresh(bool restoreText = false) {
         _refreshing = true;
         var frame = _day.Current;
         var value = frame[_number] * _factor;
-        _input.Value = (decimal)value;
+        if (_draft == null)
+            _input.Value = (decimal)value;
+        if (restoreText)
+            _input.Text = _input.Value?.ToString(_input.FormatString, _input.NumberFormat);
         if (_slider != null)
             _slider.Value = value;
         _source.Content = !_number.IsBound ? "◇" : _number.HasKey(frame) ? "◆" : "◈";
@@ -96,7 +136,10 @@ internal sealed class NumberEditor : StackPanel {
         _refreshing = false;
     }
 
-    internal void Close() => _options.Hide();
+    internal void Close() {
+        FinishDraft(false);
+        _options.Hide();
+    }
 
     Control Options() {
         var panel = new StackPanel { Width = 225, Spacing = 6 };
