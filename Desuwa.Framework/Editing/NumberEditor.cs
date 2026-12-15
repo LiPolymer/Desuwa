@@ -134,7 +134,10 @@ internal sealed class NumberEditor : StackPanel {
             ActionButton(panel, $"解除绑定，恢复 {Format(_number.Literal)}", _number.Unbind);
         }
 
-        ActionButton(panel, _number.IsBound ? "清除关键点并重置" : "恢复默认值", _number.Reset);
+        ActionButton(panel, _number.IsBound ? "清除关键点并重置" : "恢复默认值", () => {
+            _number.Reset();
+            _afterEdit?.Invoke(_day.Current, _number.Literal);
+        });
         return panel;
     }
 }
