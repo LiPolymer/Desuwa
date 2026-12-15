@@ -176,6 +176,8 @@ internal sealed unsafe partial class MpvContext : IDisposable {
     void Changed(Property tag, EventProperty* property) {
         void* data = property->Data;
         if (property->Format == Format.None) {
+            if (tag == Property.Decoder)
+                _decoder = null;
             if (tag is Property.Width or Property.Height or Property.Image or Property.Rotation)
                 throw new InvalidDataException("文件中没有可播放的视频轨道。");
             return;
