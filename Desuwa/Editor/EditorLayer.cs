@@ -286,11 +286,10 @@ internal sealed class EditorLayer : IDisposable {
         return null;
     }
 
-    internal bool HandleKey(Element target, Key key, KeyModifiers modifiers) {
+    internal bool HandleKey(Key key, KeyModifiers modifiers) {
         if (_manipulable.Count == 0)
             return false;
-        if (target.IsEffectivelyLocked())
-            target = _manipulable[^1].Context.Element;
+        var target = _manipulable[^1].Context.Element;
         for (int i = _slots.Count - 1; i >= 0; i--) {
             var context = _slots[i].Context;
             if (context?.Element.Element == target && context.KeyPressed?.Invoke(key, modifiers) == true)
