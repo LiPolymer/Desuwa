@@ -29,6 +29,11 @@ public sealed class ElementContext {
     public bool IsPresenting => !_ended && !_isPaused && Surface.IsPresenting;
     public double PresentationRate => Surface.Pacer.PresentationRate;
 
+    public event Action? PurposeChanged {
+        add => Surface.Session.PurposeChanged += value;
+        remove => Surface.Session.PurposeChanged -= value;
+    }
+
     public event Action? PresentationChanged {
         add {
             if (_ended || value == null)
