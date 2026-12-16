@@ -16,7 +16,7 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
     readonly AutoResetEvent _wake = new(false);
     readonly Action<VideoFrame> _publish;
     readonly Action<VideoInfo> _changed;
-    readonly bool _preview;
+    readonly bool _preview, _disableAlpha;
     readonly VideoSyncClock? _syncClock;
     VideoSettings _settings;
     volatile bool _stopped, _softwareOutput;
@@ -27,11 +27,12 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
     public long Skipped => Interlocked.Read(ref _skipped);
 
     public FfmpegPlayer(string path, VideoSettings settings, GpuBridge? bridge, Action<VideoFrame> publish,
-        Action<VideoInfo> changed, bool preview = false, VideoSyncClock? syncClock = null) {
+        Action<VideoInfo> changed, bool preview = false, bool disableAlpha = false, VideoSyncClock? syncClock = null) {
         _settings = settings;
         _publish = publish;
         _changed = changed;
         _preview = preview;
+        _disableAlpha = disableAlpha;
         _syncClock = preview ? null : syncClock;
         Completion = Task.Factory.StartNew(() => Run(path, bridge), CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -110,7 +111,7 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
     }
 
     bool Play(string path, GpuTexturePool? pool, ref double position) {
-        using var input = new FfmpegInput(path, pool?.Device ?? 0, !_preview && OperatingSystem.IsWindows(), () => _stopped);
+        using var input = new FfmpegInput(path, pool?.Device ?? 0, !_preview && OperatingSystem.IsWindows(), _disableAlpha, () => _stopped);
         using var audio = input.HasAudio ? AudioQueue.TryOpen() : null;
         using var output = new FfmpegOutput(pool);
         var pictures = new Queue<PendingPicture>(LookAheadFrames);
@@ -236,7 +237,7 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                         if (published && now < nextDelivery) {
                             Interlocked.Increment(ref _skipped);
                         } else {
-                            var geometry = VideoPicture.Inspect(input, picture.Frame, picture.Mask);
+                            var geometry = VideoPicture.Inspect(input, picture.Frame, picture.Mask, _disableAlpha);
                             var info = new VideoInfo(geometry.Width, geometry.Height, input.Duration, false, null, geometry.Decoder);
                             var frame = output.Render(picture.Frame, picture.Mask, geometry, geometry.Size(settings.OutputDivisor, _preview), _softwareOutput);
                             if (frame == null) {

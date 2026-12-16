@@ -114,7 +114,7 @@ internal sealed class VideoPlayback : IDisposable {
         _divisor = divisor;
         if (_stream == null && rate > 0 && !string.IsNullOrWhiteSpace(_model.Path)) {
             _stream = new Stream(this);
-            _stream.Start(_model.Path, compositor ?? Compositor.TryGetDefaultCompositor(), _clock);
+            _stream.Start(_model.Path, _model.DisableAlpha, compositor ?? Compositor.TryGetDefaultCompositor(), _clock);
         } else if (changed)
             ApplySettings();
     }
@@ -138,6 +138,7 @@ internal sealed class VideoPlayback : IDisposable {
                 _clock = clock;
                 goto case nameof(VideoElement.Path);
             case nameof(VideoElement.Path):
+            case nameof(VideoElement.DisableAlpha):
                 Stop();
                 Failed = _ended = false;
                 _model.SetMetadata(0, 0, 0, null);
@@ -207,10 +208,10 @@ internal sealed class VideoPlayback : IDisposable {
         bool _disposed;
         internal VideoPlaybackMetrics Metrics { get; } = new();
 
-        internal async void Start(string path, Compositor? compositor, VideoSyncClock? clock) {
+        internal async void Start(string path, bool disableAlpha, Compositor? compositor, VideoSyncClock? clock) {
             var bridge = compositor == null ? null : await GpuBridge.TryCreateAsync(compositor);
             if (!_disposed)
-                Metrics.Player = new FfmpegPlayer(path, owner.Settings, bridge, Receive, Metadata, syncClock: clock);
+                Metrics.Player = new FfmpegPlayer(path, owner.Settings, bridge, Receive, Metadata, disableAlpha: disableAlpha, syncClock: clock);
         }
 
         void Metadata(VideoInfo info) => Dispatcher.UIThread.Post(() => {

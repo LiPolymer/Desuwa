@@ -38,7 +38,8 @@ public sealed class PreviewMedia : IDisposable {
             media._playingVideo = true;
             return new VideoView();
         }
-        return media.Add(MediaFiles.ProbeVideoAsync,
+        bool disableAlpha = video.DisableAlpha;
+        return media.Add((path, token) => MediaFiles.ProbeVideoAsync(path, token, disableAlpha),
             video.Path, video.Stretch, video.AlignmentX, video.AlignmentY, video.InterpolationMode);
     }
 

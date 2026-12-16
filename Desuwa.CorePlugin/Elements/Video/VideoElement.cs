@@ -23,6 +23,7 @@ public sealed partial class VideoElement : Element {
     [ObservableProperty] public partial BitmapInterpolationMode InterpolationMode { get; set; } = BitmapInterpolationMode.LowQuality;
     [ObservableProperty] public partial AlignmentX AlignmentX { get; set; } = AlignmentX.Center;
     [ObservableProperty] public partial AlignmentY AlignmentY { get; set; } = AlignmentY.Center;
+    [ObservableProperty] public partial bool DisableAlpha { get; set; }
     [ObservableProperty] public partial bool IsMuted { get; set; } = true;
     [ObservableProperty] public partial double Volume { get; set; } = 0.5;
     [ObservableProperty] public partial double PlaybackSpeed { get; set; } = 1.0;
@@ -57,6 +58,8 @@ internal static class VideoState {
         data["volume"] = ValidateRange(video.Volume, "volume", 0, 1);
         data["playbackSpeed"] = ValidateRange(video.PlaybackSpeed, "playbackSpeed", VideoElement.MinSpeed, VideoElement.MaxSpeed);
         data["isLooping"] = video.IsLooping;
+        if (video.DisableAlpha)
+            data["disableAlpha"] = true;
         if (video.SyncGroup.Trim() is { Length: > 0 } group)
             data["syncGroup"] = group;
     }
@@ -73,8 +76,10 @@ internal static class VideoState {
             VideoElement.MinSpeed, VideoElement.MaxSpeed);
         var loop = CorePlugin.Required<bool>(data, "isLooping");
 
+        bool disableAlpha = data.ContainsKey("disableAlpha") && CorePlugin.Required<bool>(data, "disableAlpha");
         var group = data.ContainsKey("syncGroup") ? CorePlugin.Required<string>(data, "syncGroup").Trim() : string.Empty;
         data.Remove("alphaMode");
+        data.Remove("disableAlpha");
         data.Remove("syncGroup");
         video.Path = path;
         video.Stretch = stretch;
@@ -85,6 +90,7 @@ internal static class VideoState {
         video.Volume = volume;
         video.PlaybackSpeed = speed;
         video.IsLooping = loop;
+        video.DisableAlpha = disableAlpha;
         video.SyncGroup = group;
     }
 

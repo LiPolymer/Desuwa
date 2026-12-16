@@ -47,17 +47,17 @@ internal sealed unsafe class FfmpegInput : IDisposable {
     internal bool HasAudio => _audio != null;
     internal bool HardwareRequested => _video->hw_device_ctx != null;
 
-    internal FfmpegInput(string path, nint device, bool audio, Func<bool> cancelled) {
+    internal FfmpegInput(string path, nint device, bool audio, bool disableAlpha, Func<bool> cancelled) {
         EnsureLoaded();
         try {
-            Open(path, device, audio, cancelled);
+            Open(path, device, audio, disableAlpha, cancelled);
         } catch {
             Dispose();
             throw;
         }
     }
 
-    void Open(string path, nint device, bool audio, Func<bool> cancelled) {
+    void Open(string path, nint device, bool audio, bool disableAlpha, Func<bool> cancelled) {
         path = Path.GetFullPath(path);
         if (path.StartsWith(@"\\", StringComparison.Ordinal) || !File.Exists(path))
             throw new FileNotFoundException("找不到本地视频文件。", path);
@@ -86,7 +86,7 @@ internal sealed unsafe class FfmpegInput : IDisposable {
         _videoTrack = _format->streams[selected];
         var videoParams = _videoTrack->codecpar;
         var tag = ffmpeg.av_dict_get(_videoTrack->metadata, "alpha_mode", null, 0);
-        WebAlpha = tag != null && Marshal.PtrToStringUTF8((nint)tag->value) == "1"
+        WebAlpha = !disableAlpha && tag != null && Marshal.PtrToStringUTF8((nint)tag->value) == "1"
             && videoParams->codec_id is AVCodecID.AV_CODEC_ID_VP8 or AVCodecID.AV_CODEC_ID_VP9;
         bool dualHardware = WebAlpha && device != 0 && videoParams->codec_id == AVCodecID.AV_CODEC_ID_VP9;
         if (WebAlpha && !dualHardware) {
