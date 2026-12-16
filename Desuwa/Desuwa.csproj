@@ -7,10 +7,14 @@
         <ApplicationIcon>Assets\Desuwa.ico</ApplicationIcon>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     </PropertyGroup>
+    <Import Project="..\Desuwa.WebView.props" />
 
     <ItemGroup>
         <AvaloniaResource Include="Assets\**"/>
         <None Include="../Desuwa.Media/ThirdParty/*.txt" Link="licenses/%(Filename)%(Extension)"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+        <None Include="../Desuwa.CorePlugin/ThirdParty/WebView2-*.txt"
+              Condition="'$(DesuwaWindowsWebView)' == 'true'" Link="licenses/%(Filename)%(Extension)"
               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
         <None Include="../docs/Desuwa-Ffmpeg.md" Link="licenses/Desuwa-Ffmpeg.md"
               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
@@ -20,7 +24,7 @@
         <ProjectReference Include="..\Desuwa.Coup\Desuwa.Coup.csproj"/>
         <ProjectReference Include="..\Desuwa.Coup.Avalonia\Desuwa.Coup.Avalonia.csproj"/>
         <ProjectReference Include="..\Desuwa.Framework\Desuwa.Framework.csproj"/>
-        <ProjectReference Include="..\Desuwa.CorePlugin\Desuwa.CorePlugin.csproj"/>
+        <ProjectReference Include="..\Desuwa.CorePlugin\Desuwa.CorePlugin.csproj" AdditionalProperties="DesuwaWindowsWebView=$(DesuwaWindowsWebView)"/>
     </ItemGroup>
 
     <ItemGroup>

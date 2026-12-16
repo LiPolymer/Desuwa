@@ -5,11 +5,15 @@
         <Nullable>enable</Nullable>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
+    <Import Project="..\Desuwa.WebView.props" />
 
     <ItemGroup>
         <ProjectReference Include="..\Desuwa.Framework\Desuwa.Framework.csproj" />
         <ProjectReference Include="..\Desuwa.Media\Desuwa.Media.csproj" />
         <PackageReference Include="SkiaSharp" Version="3.119.4" />
         <PackageReference Include="FluentAvaloniaUI" Version="3.1.0" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(DesuwaWindowsWebView)' == 'true'">
+        <PackageReference Include="WebView2.NativeAssets.Win32" Version="1.0.3240.44-d250526.1" />
     </ItemGroup>
 </Project>

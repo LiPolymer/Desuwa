@@ -1,0 +1,10 @@
+<Project>
+    <!-- Set explicitly when cross-publishing Windows from another OS. -->
+    <PropertyGroup>
+        <DesuwaWindowsWebView Condition="'$(DesuwaWindowsWebView)' == '' and $([System.OperatingSystem]::IsWindows())">true</DesuwaWindowsWebView>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(DesuwaWindowsWebView)' == 'true'">
+        <TargetFramework>net10.0-windows</TargetFramework>
+        <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    </PropertyGroup>
+</Project>
