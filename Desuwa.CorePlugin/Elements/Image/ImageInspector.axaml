@@ -27,7 +27,7 @@
     <StackPanel x:Name="AnimationSectionField" Spacing="8" IsVisible="False">
       <TextBlock x:Name="FrameInfoField" FontSize="12" Opacity=".8" TextWrapping="Wrap" />
       <CheckBox x:Name="PlayingField"><TextBlock Text="播放动图" TextWrapping="Wrap" /></CheckBox>
-      <ui:FANumberBox x:Name="SpeedField" Header="播放速度" AutomationProperties.Name="播放速度" MinWidth="0" SpinButtonPlacementMode="Compact" SmallChange="0.1" SimpleNumberFormat="0.##" />
+      <ui:FANumberBox x:Name="SpeedField" Header="播放速度" AutomationProperties.Name="播放速度" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" SmallChange="0.1" SimpleNumberFormat="0.##" />
     </StackPanel>
   </StackPanel>
 </UserControl>

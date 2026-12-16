@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
@@ -50,7 +51,8 @@ internal abstract class ValueInspector<T> : UserControl, IInspector<T> where T :
 
     protected FANumberBox ValueField(string label, double min, double max, Action<T, double> commit) {
         var field = new FANumberBox {
-            Header = label, Minimum = min, Maximum = max,
+            Header = label, Minimum = min, Maximum = max, MinWidth = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact
         };
         AutomationProperties.SetName(field, label);

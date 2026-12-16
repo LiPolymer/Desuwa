@@ -12,7 +12,7 @@
     <CheckBox x:Name="DisableAlphaField"><TextBlock Text="禁用透明通道" TextWrapping="Wrap" /></CheckBox>
     <CheckBox x:Name="MutedField"><TextBlock Text="静音" TextWrapping="Wrap" /></CheckBox>
     <CheckBox x:Name="LoopField"><TextBlock Text="循环播放" TextWrapping="Wrap" /></CheckBox>
-    <ui:FANumberBox x:Name="VolumeBoxField" Header="音量（%）" AutomationProperties.Name="音量（%）" MinWidth="0" SpinButtonPlacementMode="Compact" Minimum="0" Maximum="100" />
+    <ui:FANumberBox x:Name="VolumeBoxField" Header="音量（%）" AutomationProperties.Name="音量（%）" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" Minimum="0" Maximum="100" />
 
     <Slider x:Name="VolumeSliderField" AutomationProperties.Name="音量" MinWidth="0"
             Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
@@ -20,7 +20,7 @@
       <TextBlock Text="同步组" TextWrapping="Wrap" />
       <ContentControl x:Name="GroupSlot" HorizontalContentAlignment="Stretch" MinWidth="0" />
     </StackPanel>
-    <ui:FANumberBox x:Name="SpeedField" Header="播放速度" AutomationProperties.Name="播放速度" MinWidth="0" SpinButtonPlacementMode="Compact" SmallChange="0.1" SimpleNumberFormat="0.##" />
+    <ui:FANumberBox x:Name="SpeedField" Header="播放速度" AutomationProperties.Name="播放速度" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" SmallChange="0.1" SimpleNumberFormat="0.##" />
     <StackPanel Spacing="4">
       <TextBlock Text="缩放方式" TextWrapping="Wrap" />
       <ComboBox x:Name="StretchField" AutomationProperties.Name="缩放方式" HorizontalAlignment="Stretch" MinWidth="0" />
