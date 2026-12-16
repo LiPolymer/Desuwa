@@ -1,0 +1,28 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Desuwa.CorePlugin.Modifiers.Appearance.TransformInspector">
+    <StackPanel Spacing="10">
+        <StackPanel Spacing="4">
+            <Decorator x:Name="RotationHost" />
+            <Slider x:Name="_rotationSlider" TickFrequency="1" IsSnapToTickEnabled="True" />
+        </StackPanel>
+        <UniformGrid Columns="2" ColumnSpacing="8">
+            <Decorator x:Name="ScaleXHost" />
+            <Decorator x:Name="ScaleYHost" />
+        </UniformGrid>
+        <WrapPanel ItemSpacing="8" LineSpacing="2">
+            <CheckBox x:Name="_lockScale" Content="锁定比例" />
+            <CheckBox x:Name="_flipX" Content="水平翻转" />
+            <CheckBox x:Name="_flipY" Content="垂直翻转" />
+        </WrapPanel>
+        <UniformGrid Columns="2" ColumnSpacing="8">
+            <Decorator x:Name="OffsetXHost" />
+            <Decorator x:Name="OffsetYHost" />
+        </UniformGrid>
+        <UniformGrid Columns="2" ColumnSpacing="8">
+            <Decorator x:Name="OriginXHost" />
+            <Decorator x:Name="OriginYHost" />
+        </UniformGrid>
+        <Button x:Name="ResetButton" Content="重置" HorizontalAlignment="Right" />
+    </StackPanel>
+</UserControl>

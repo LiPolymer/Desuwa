@@ -111,18 +111,13 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
     public void Unmount() => RenderTransform = null;
 }
 
-internal sealed class TransformInspector : AppearanceInspector<TransformModifier> {
-    readonly Slider _rotationSlider = new() {
-        Minimum = -TransformModifier.MaxRotation, Maximum = TransformModifier.MaxRotation,
-        TickFrequency = 1, IsSnapToTickEnabled = true,
-        VerticalAlignment = VerticalAlignment.Bottom
-    };
+internal sealed partial class TransformInspector : AppearanceInspector<TransformModifier> {
     readonly FANumberBox _rotation, _scaleX, _scaleY, _offsetX, _offsetY, _originX, _originY;
-    readonly CheckBox _lockScale = new() { Content = "锁定比例", VerticalAlignment = VerticalAlignment.Center };
-    readonly CheckBox _flipX = new() { Content = "水平翻转" };
-    readonly CheckBox _flipY = new() { Content = "垂直翻转" };
 
     public TransformInspector() {
+        InitializeComponent();
+        _rotationSlider.Minimum = -TransformModifier.MaxRotation;
+        _rotationSlider.Maximum = TransformModifier.MaxRotation;
         const string rotationLabel = "旋转（°）";
         AutomationProperties.SetName(_rotationSlider, rotationLabel);
         _rotationSlider.ValueChanged += (_, e) => {
@@ -163,8 +158,7 @@ internal sealed class TransformInspector : AppearanceInspector<TransformModifier
         _originX = Number("中心 X（%）", static (m, v) => m.OriginX = v / 100, 100);
         _originY = Number("中心 Y（%）", static (m, v) => m.OriginY = v / 100, 100);
 
-        var reset = new Button { Content = "重置", HorizontalAlignment = HorizontalAlignment.Right };
-        reset.Click += (_, _) => {
+        ResetButton.Click += (_, _) => {
             if (Editing is not { } target)
                 return;
             target.Rotation = 0;
@@ -178,17 +172,13 @@ internal sealed class TransformInspector : AppearanceInspector<TransformModifier
             target.OriginY = 0.5;
         };
 
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _rotation, _rotationSlider } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _scaleX, _scaleY } },
-                new WrapPanel { ItemSpacing = 12, LineSpacing = 4, Children = { _lockScale, _flipX, _flipY } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _offsetX, _offsetY } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _originX, _originY } },
-                reset
-            }
-        };
+        RotationHost.Child = _rotation;
+        ScaleXHost.Child = _scaleX;
+        ScaleYHost.Child = _scaleY;
+        OffsetXHost.Child = _offsetX;
+        OffsetYHost.Child = _offsetY;
+        OriginXHost.Child = _originX;
+        OriginYHost.Child = _originY;
     }
 
     public override void Mount(TransformModifier target, InspectorContext context) {

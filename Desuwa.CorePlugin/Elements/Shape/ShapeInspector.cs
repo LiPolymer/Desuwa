@@ -1,9 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
@@ -11,7 +9,7 @@ using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Shape;
 
-public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
+public sealed partial class ShapeInspector : UserControl, IInspector<ShapeElement> {
     static readonly ShapeKind[] Kinds = [
         ShapeKind.Rectangle, ShapeKind.Ellipse, ShapeKind.Polygon,
         ShapeKind.Star, ShapeKind.Line, ShapeKind.Arc, ShapeKind.CustomPath
@@ -21,49 +19,21 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
     static readonly Stretch[] Stretches = [Stretch.None, Stretch.Fill, Stretch.Uniform, Stretch.UniformToFill];
     static readonly string[] StretchLabels = ["原始大小", "拉伸填满", "等比适应", "等比填满"];
 
-    readonly ComboBox _kind = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = KindLabels };
     readonly BrushEditor _fill = new() { AllowAcrylic = true, ResolveSlot = static view => (view as ShapeView)?.FillSlot };
     readonly BrushEditor _stroke = new() { ResolveSlot = static view => (view as ShapeView)?.StrokeSlot };
-    readonly FANumberBox _strokeThickness;
-    readonly ToggleSwitch _dashed = new() { OnContent = "开启", OffContent = "关闭" };
-    readonly FANumberBox _dashLength;
-    readonly FANumberBox _dashGap;
-    readonly Control _dashRow;
-
-    readonly FANumberBox _cornerRadius;
-    readonly FANumberBox _sides;
-    readonly FANumberBox _innerRadiusRatio;
-    readonly FANumberBox _startAngle;
-    readonly FANumberBox _sweepAngle;
-    readonly Control _arcRow;
-    readonly FANumberBox _lineAngle;
-    readonly TextBox _pathData = new() {
-        AcceptsReturn = true,
-        TextWrapping = TextWrapping.Wrap,
-        MinHeight = 64,
-        MaxHeight = 140,
-        PlaceholderText = "输入 SVG 路径数据 (如 M 0,0 L 100,100)…"
-    };
-    readonly ComboBox _pathStretch = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = StretchLabels };
-    readonly Control _pathSection;
-    readonly TextBlock _pathError = new() {
-        IsVisible = false, FontSize = 12, TextWrapping = TextWrapping.Wrap,
-        Text = "路径尚不可绘制，未保存。按 Esc 恢复上次有效路径。"
-    };
-    readonly TextBlock _hint = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = .75 };
-
     ShapeElement? _target;
     bool _refreshing;
 
     ShapeElement? Editing => _refreshing ? null : _target;
 
     public ShapeInspector() {
-        AutomationProperties.SetName(_kind, "图形类型");
+        InitializeComponent();
+        _kind.ItemsSource = KindLabels;
+        _pathStretch.ItemsSource = StretchLabels;
+        FillHost.Child = _fill;
+        StrokeHost.Child = _stroke;
         AutomationProperties.SetName(_fill, "填充画刷");
         AutomationProperties.SetName(_stroke, "描边画刷");
-        AutomationProperties.SetName(_dashed, "虚线描边");
-        AutomationProperties.SetName(_pathData, "路径数据");
-        AutomationProperties.SetName(_pathStretch, "路径缩放");
 
         _kind.SelectionChanged += (_, _) => {
             if (Editing is { } target && _kind.SelectedIndex >= 0)
@@ -79,39 +49,31 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
                 target.Stroke = _stroke.Value;
         };
 
-        _strokeThickness = Number("描边宽度（DIP）", ShapeElement.MinStrokeThickness, ShapeElement.MaxStrokeThickness,
+        ConfigureNumber(_strokeThickness, "描边宽度（DIP）", ShapeElement.MinStrokeThickness, ShapeElement.MaxStrokeThickness,
             static (t, v) => t.StrokeThickness = v);
         _dashed.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
                 target.Dashed = _dashed.IsChecked == true;
         };
-        _dashLength = Number("虚线长度", ShapeElement.MinDashLength, ShapeElement.MaxDashLength,
+        ConfigureNumber(_dashLength, "虚线长度", ShapeElement.MinDashLength, ShapeElement.MaxDashLength,
             static (t, v) => t.DashLength = v);
-        _dashGap = Number("虚线间隔", ShapeElement.MinDashGap, ShapeElement.MaxDashGap,
+        ConfigureNumber(_dashGap, "虚线间隔", ShapeElement.MinDashGap, ShapeElement.MaxDashGap,
             static (t, v) => t.DashGap = v);
-        _dashRow = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10,
-            Children = { _dashLength, _dashGap }
-        };
 
-        _cornerRadius = Number("圆角（DIP）", ShapeElement.MinCornerRadius, ShapeElement.MaxCornerRadius,
+        ConfigureNumber(_cornerRadius, "圆角（DIP）", ShapeElement.MinCornerRadius, ShapeElement.MaxCornerRadius,
             static (t, v) => t.CornerRadius = v);
-        _sides = Number("边数 / 角数", ShapeElement.MinSides, ShapeElement.MaxSides,
+        ConfigureNumber(_sides, "边数 / 角数", ShapeElement.MinSides, ShapeElement.MaxSides,
             static (t, v) => t.Sides = (int)Math.Round(v));
-        _innerRadiusRatio = Number("内径比例", ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio,
+        ConfigureNumber(_innerRadiusRatio, "内径比例", ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio,
             static (t, v) => t.InnerRadiusRatio = v);
         _innerRadiusRatio.SmallChange = 0.05;
 
-        _startAngle = Number("起始角（°）", ShapeElement.MinAngle, ShapeElement.MaxAngle,
+        ConfigureNumber(_startAngle, "起始角（°）", ShapeElement.MinAngle, ShapeElement.MaxAngle,
             static (t, v) => t.StartAngle = v);
-        _sweepAngle = Number("扫掠角（°）", ShapeElement.MinAngle, ShapeElement.MaxAngle,
+        ConfigureNumber(_sweepAngle, "扫掠角（°）", ShapeElement.MinAngle, ShapeElement.MaxAngle,
             static (t, v) => t.SweepAngle = v);
-        _arcRow = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10,
-            Children = { _startAngle, _sweepAngle }
-        };
 
-        _lineAngle = Number("角度（°）", ShapeElement.MinLineAngle, ShapeElement.MaxLineAngle,
+        ConfigureNumber(_lineAngle, "角度（°）", ShapeElement.MinLineAngle, ShapeElement.MaxLineAngle,
             static (t, v) => t.LineAngle = v);
 
         _pathData.TextChanging += (_, _) => {
@@ -133,46 +95,12 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
             if (Editing is { } target && _pathStretch.SelectedIndex >= 0)
                 target.PathStretch = Stretches[_pathStretch.SelectedIndex];
         };
-        _pathSection = new StackPanel {
-            Spacing = 8,
-            Children = {
-                Field("SVG 路径数据", _pathData), _pathError,
-                Field("路径缩放方式", _pathStretch)
-            }
-        };
-
-        Content = new StackPanel {
-            Spacing = 10,
-            Children = {
-                Field("图形类型", _kind),
-                _hint,
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = {
-                        Field("填充", _fill),
-                        Field("描边", _stroke)
-                    }
-                },
-                _strokeThickness,
-                Field("虚线描边", _dashed),
-                _dashRow,
-                _cornerRadius,
-                _sides,
-                _innerRadiusRatio,
-                _arcRow,
-                _lineAngle,
-                _pathSection
-            }
-        };
     }
 
-    FANumberBox Number(string label, double min, double max, Action<ShapeElement, double> commit) {
-        var box = new FANumberBox {
-            Header = label,
-            Minimum = min,
-            Maximum = max,
-            SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact
-        };
+    void ConfigureNumber(FANumberBox box, string label, double min, double max, Action<ShapeElement, double> commit) {
+        box.Header = label;
+        box.Minimum = min;
+        box.Maximum = max;
         AutomationProperties.SetName(box, label);
         box.ValueChanged += (_, e) => {
             if (Editing is not { } target)
@@ -182,13 +110,7 @@ public sealed class ShapeInspector : UserControl, IInspector<ShapeElement> {
             else
                 Refresh(target);
         };
-        return box;
     }
-
-    static StackPanel Field(string label, Control control) => new() {
-        Spacing = 4,
-        Children = { new TextBlock { Text = label }, control }
-    };
 
     public void Mount(ShapeElement target, InspectorContext context) {
         _target = target;
