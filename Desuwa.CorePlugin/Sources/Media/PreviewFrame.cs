@@ -11,9 +11,6 @@ internal static class PreviewFrame {
     internal static Task<Bitmap> ImageAsync(string path, CancellationToken token) =>
         Task.Run(() => MediaFiles.DecodeImage(path, token, preview: true)!, token);
 
-    internal static Task<Bitmap> VideoAsync(string path, CancellationToken token) =>
-        MediaFiles.ProbeVideoAsync(path, token);
-
     internal static Task<Bitmap> SlideshowAsync(string folder, CancellationToken token) => Task.Run(() => {
         foreach (var path in MediaFiles.ScanImages(folder)) {
             try {

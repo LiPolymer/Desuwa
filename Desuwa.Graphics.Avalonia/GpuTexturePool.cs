@@ -17,13 +17,18 @@ public sealed class GpuTexturePool : IDisposable {
 
     public GpuTexturePool(GpuBridge bridge) {
         _bridge = bridge;
+        ID3D11Device? device = null;
         try {
             using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory4>();
             using var adapter = factory.EnumAdapterByLuid<IDXGIAdapter>(bridge.Adapter);
-            D3D11.D3D11CreateDevice(adapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport,
-                [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0], out var device).CheckError();
-            _device = device!;
+            D3D11.D3D11CreateDevice(adapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport,
+                [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0], out device).CheckError();
+            using var context = device!.ImmediateContext;
+            using var multithread = context.QueryInterface<ID3D11Multithread>();
+            multithread.SetMultithreadProtected(true);
+            _device = device;
         } catch (SharpGenException ex) {
+            device?.Dispose();
             throw new GpuException("无法创建匹配显示适配器的 D3D11 设备。", ex);
         }
     }

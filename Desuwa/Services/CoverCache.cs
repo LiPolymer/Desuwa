@@ -27,6 +27,8 @@ internal sealed class CoverCache(string baseDirectory) {
         foreach (var reference in media) {
             token.ThrowIfCancellationRequested();
             AppendNumber((int)reference.Kind);
+            if (reference.Kind == MediaKind.Video)
+                hash.AppendData("FFmpeg.video.v1"u8);
             if (reference.Kind != MediaKind.Folder) {
                 AppendFile(reference.Path);
                 continue;
