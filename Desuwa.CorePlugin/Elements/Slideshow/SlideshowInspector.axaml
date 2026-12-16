@@ -2,15 +2,20 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              x:Class="Desuwa.CorePlugin.Elements.Slideshow.SlideshowInspector">
-  <StackPanel Spacing="8">
+    <UserControl.Styles>
+        <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
+    </UserControl.Styles>
+  <StackPanel Container.Name="inspectorForm" Container.Sizing="Width" Spacing="8">
     <StackPanel Spacing="4">
       <TextBlock x:Name="FolderField" AutomationProperties.Name="壁纸文件夹" MinWidth="0" TextTrimming="CharacterEllipsis" />
       <Button x:Name="BrowseField" Content="选择文件夹…" />
     </StackPanel>
     <TextBlock x:Name="CountField" FontSize="12" Opacity=".75" TextWrapping="Wrap" />
     <Button x:Name="NextField" Content="切换下一张" HorizontalAlignment="Stretch" />
-    <ui:FANumberBox x:Name="IntervalField" Header="切换间隔（秒）" AutomationProperties.Name="切换间隔（秒）" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" />
-    <ui:FANumberBox x:Name="TransitionField" Header="渐变时长（毫秒）" AutomationProperties.Name="渐变时长（毫秒）" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" Minimum="0" />
+    <UniformGrid Classes="inspectorPair">
+      <ui:FANumberBox x:Name="IntervalField" Header="切换间隔（秒）" AutomationProperties.Name="切换间隔（秒）" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" />
+      <ui:FANumberBox x:Name="TransitionField" Header="渐变时长（毫秒）" AutomationProperties.Name="渐变时长（毫秒）" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" Minimum="0" />
+    </UniformGrid>
     <CheckBox x:Name="ShuffleField"><TextBlock Text="随机顺序" TextWrapping="Wrap" /></CheckBox>
     <StackPanel Spacing="4">
       <TextBlock Text="缩放方式" TextWrapping="Wrap" />

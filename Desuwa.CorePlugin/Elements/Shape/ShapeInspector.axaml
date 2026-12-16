@@ -3,27 +3,30 @@
              xmlns:fa="using:FluentAvalonia.UI.Controls"
              x:Class="Desuwa.CorePlugin.Elements.Shape.ShapeInspector">
     <UserControl.Styles>
+        <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
         <Style Selector="fa|FANumberBox">
             <Setter Property="SpinButtonPlacementMode" Value="Compact" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="MinWidth" Value="0" />
         </Style>
     </UserControl.Styles>
-    <StackPanel Spacing="10">
+    <StackPanel Container.Name="inspectorForm" Container.Sizing="Width" Spacing="10">
         <StackPanel Spacing="4">
             <TextBlock Text="图形类型" />
             <ComboBox x:Name="_kind" AutomationProperties.Name="图形类型" HorizontalAlignment="Stretch" />
             <TextBlock x:Name="_hint" FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
         </StackPanel>
-        <StackPanel Spacing="4">
-            <TextBlock Text="填充" />
-            <Decorator x:Name="FillHost" />
-        </StackPanel>
-        <StackPanel Spacing="4">
-            <TextBlock Text="描边" />
-            <Decorator x:Name="StrokeHost" />
-        </StackPanel>
+        <UniformGrid Classes="inspectorPair">
+            <StackPanel Spacing="4">
+                <TextBlock Text="填充" />
+                <Decorator x:Name="FillHost" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="描边" />
+                <Decorator x:Name="StrokeHost" />
+            </StackPanel>
+        </UniformGrid>
         <fa:FANumberBox x:Name="_strokeThickness" />
         <StackPanel Spacing="4">
             <TextBlock Text="虚线描边" />

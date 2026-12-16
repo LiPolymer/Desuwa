@@ -1,11 +1,14 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Desuwa.CorePlugin.Modifiers.Appearance.TransformInspector">
-    <StackPanel Spacing="10">
-        <StackPanel Spacing="4">
+    <UserControl.Styles>
+        <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
+    </UserControl.Styles>
+    <StackPanel Container.Name="inspectorForm" Container.Sizing="Width" Spacing="10">
+        <UniformGrid Classes="inspectorPair">
             <Decorator x:Name="RotationHost" />
-            <Slider x:Name="_rotationSlider" TickFrequency="1" IsSnapToTickEnabled="True" />
-        </StackPanel>
+            <Slider x:Name="_rotationSlider" VerticalAlignment="Bottom" TickFrequency="1" IsSnapToTickEnabled="True" />
+        </UniformGrid>
         <UniformGrid Columns="2" ColumnSpacing="8">
             <Decorator x:Name="ScaleXHost" />
             <Decorator x:Name="ScaleYHost" />
