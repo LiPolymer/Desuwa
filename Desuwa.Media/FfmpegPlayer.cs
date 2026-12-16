@@ -17,7 +17,6 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
     readonly Action<VideoFrame> _publish;
     readonly Action<VideoInfo> _changed;
     readonly bool _preview;
-    readonly VideoAlphaMode _alphaMode;
     VideoSettings _settings;
     volatile bool _stopped, _softwareOutput;
     long _updates, _skipped;
@@ -27,12 +26,11 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
     public long Skipped => Interlocked.Read(ref _skipped);
 
     public FfmpegPlayer(string path, VideoSettings settings, GpuBridge? bridge, Action<VideoFrame> publish,
-        Action<VideoInfo> changed, bool preview = false, VideoAlphaMode alphaMode = VideoAlphaMode.Source) {
+        Action<VideoInfo> changed, bool preview = false) {
         _settings = settings;
         _publish = publish;
         _changed = changed;
         _preview = preview;
-        _alphaMode = alphaMode;
         Completion = Task.Factory.StartNew(() => Run(path, bridge), CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
@@ -174,9 +172,9 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                         if (published && now < nextDelivery) {
                             Interlocked.Increment(ref _skipped);
                         } else {
-                            var geometry = VideoPicture.Inspect(input, picture.Frame, _alphaMode);
+                            var geometry = VideoPicture.Inspect(input, picture.Frame, picture.Mask);
                             var info = new VideoInfo(geometry.Width, geometry.Height, input.Duration, false, null, geometry.Decoder);
-                            var frame = output.Render(picture.Frame, geometry, geometry.Size(settings.OutputDivisor, _preview), _softwareOutput);
+                            var frame = output.Render(picture.Frame, picture.Mask, geometry, geometry.Size(settings.OutputDivisor, _preview), _softwareOutput);
                             if (frame == null) {
                                 Interlocked.Increment(ref _skipped);
                             } else {
@@ -221,7 +219,7 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                         case MediaSample.Video:
                             Interlocked.Increment(ref _updates);
                             if (input.Time + .001 >= start)
-                                pictures.Enqueue(new PendingPicture(input.Frame, input.Time));
+                                pictures.Enqueue(new PendingPicture(input.Frame, input.Mask, input.Time));
                             else
                                 Interlocked.Increment(ref _skipped);
                             break;
@@ -267,13 +265,27 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
         }
     }
 
-    sealed class PendingPicture(AVFrame* frame, double time) : IDisposable {
-        AVFrame* _retained = ffmpeg.av_frame_clone(frame);
-        internal AVFrame* Frame => _retained == null ? throw new OutOfMemoryException() : _retained;
-        internal double Time { get; } = time;
+    sealed class PendingPicture : IDisposable {
+        AVFrame* _retained, _mask;
+        internal AVFrame* Frame => _retained;
+        internal AVFrame* Mask => _mask;
+        internal double Time { get; }
+
+        internal PendingPicture(AVFrame* frame, AVFrame* mask, double time) {
+            Time = time;
+            _retained = ffmpeg.av_frame_clone(frame);
+            _mask = mask == null ? null : ffmpeg.av_frame_clone(mask);
+            if (_retained != null && (mask == null || _mask != null))
+                return;
+            Dispose();
+            throw new OutOfMemoryException();
+        }
+
         public void Dispose() {
-            fixed (AVFrame** retained = &_retained)
+            fixed (AVFrame** retained = &_retained, mask = &_mask) {
                 ffmpeg.av_frame_free(retained);
+                ffmpeg.av_frame_free(mask);
+            }
         }
     }
 }

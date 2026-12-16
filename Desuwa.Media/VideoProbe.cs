@@ -3,7 +3,7 @@ using Avalonia.Media.Imaging;
 namespace Desuwa.Media;
 
 public static class VideoProbe {
-    public static async Task<Bitmap> FirstFrameAsync(string path, CancellationToken token, VideoAlphaMode alphaMode = VideoAlphaMode.Source) {
+    public static async Task<Bitmap> FirstFrameAsync(string path, CancellationToken token) {
         token.ThrowIfCancellationRequested();
         if (!File.Exists(path))
             throw new FileNotFoundException("找不到视频文件。", path);
@@ -15,7 +15,7 @@ public static class VideoProbe {
             }, info => {
                 if (info.Error != null || info.Ended)
                     result.TrySetException(new InvalidDataException(info.Error ?? "未能读取视频画面。"));
-            }, preview: true, alphaMode: alphaMode);
+            }, preview: true);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
         using var registration = timeout.Token.Register(() => result.TrySetCanceled(timeout.Token));

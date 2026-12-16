@@ -20,10 +20,19 @@ internal sealed unsafe class FfmpegInput : IDisposable {
         return ffmpeg.avcodec_default_get_format(context, formats);
     };
 
+    static readonly AVCodecContext_get_format RequireHardware = static (_, formats) => {
+        for (var p = formats; *p != AVPixelFormat.AV_PIX_FMT_NONE; p++)
+            if (*p == AVPixelFormat.AV_PIX_FMT_D3D11)
+                return *p;
+        return AVPixelFormat.AV_PIX_FMT_NONE;
+    };
+
     AVFormatContext* _format;
     AVStream* _videoTrack, _audioTrack;
     AVCodecContext* _video, _audio, _receiving;
     AVPacket* _packet;
+    Vp9AlphaDecoder? _alpha;
+    internal AVFrame* Mask => _alpha == null ? null : _alpha.Frame;
     AVFrame* _frame;
     GCHandle _interrupt;
     double _origin, _videoTime, _audioTime, _frameStep;
@@ -36,8 +45,6 @@ internal sealed unsafe class FfmpegInput : IDisposable {
     internal int Rotation { get; private set; }
     internal bool WebAlpha { get; private set; }
     internal bool HasAudio => _audio != null;
-    internal bool IsMp4Family => _format->iformat == ffmpeg.av_find_input_format("mov");
-    internal AVCodecID VideoCodec => _video->codec_id;
     internal bool HardwareRequested => _video->hw_device_ctx != null;
 
     internal FfmpegInput(string path, nint device, bool audio, Func<bool> cancelled) {
@@ -81,16 +88,19 @@ internal sealed unsafe class FfmpegInput : IDisposable {
         var tag = ffmpeg.av_dict_get(_videoTrack->metadata, "alpha_mode", null, 0);
         WebAlpha = tag != null && Marshal.PtrToStringUTF8((nint)tag->value) == "1"
             && videoParams->codec_id is AVCodecID.AV_CODEC_ID_VP8 or AVCodecID.AV_CODEC_ID_VP9;
-        if (WebAlpha) {
+        bool dualHardware = WebAlpha && device != 0 && videoParams->codec_id == AVCodecID.AV_CODEC_ID_VP9;
+        if (WebAlpha && !dualHardware) {
             decoder = ffmpeg.avcodec_find_decoder_by_name(videoParams->codec_id == AVCodecID.AV_CODEC_ID_VP9 ? "libvpx-vp9" : "libvpx");
             if (decoder == null)
                 throw new NotSupportedException("透明 WebM 需要启用 libvpx 的 FFmpeg 构建。");
             device = 0;
         }
-        if (videoParams->format >= 0 && ffmpeg.av_pix_fmt_desc_get((AVPixelFormat)videoParams->format) is var desc
+        if (!dualHardware && videoParams->format >= 0 && ffmpeg.av_pix_fmt_desc_get((AVPixelFormat)videoParams->format) is var desc
             && desc != null && (desc->flags & ffmpeg.AV_PIX_FMT_FLAG_ALPHA) != 0)
             device = 0;
-        _video = OpenCodec(_videoTrack, decoder, device);
+        _video = OpenCodec(_videoTrack, decoder, device, dualHardware);
+        if (dualHardware)
+            _alpha = new(OpenCodec(_videoTrack, decoder, device, true));
         if (audio) {
             var index = ffmpeg.av_find_best_stream(_format, AVMediaType.AVMEDIA_TYPE_AUDIO, -1, selected, &decoder, 0);
             if (index >= 0) {
@@ -118,7 +128,7 @@ internal sealed unsafe class FfmpegInput : IDisposable {
             throw new OutOfMemoryException();
     }
 
-    static AVCodecContext* OpenCodec(AVStream* track, AVCodec* decoder, nint device) {
+    static AVCodecContext* OpenCodec(AVStream* track, AVCodec* decoder, nint device, bool requireHardware = false) {
         var context = ffmpeg.avcodec_alloc_context3(decoder);
         if (context == null)
             throw new OutOfMemoryException();
@@ -130,10 +140,15 @@ internal sealed unsafe class FfmpegInput : IDisposable {
                 context->flags |= ffmpeg.AV_CODEC_FLAG_UNALIGNED;
             if (device != 0 && TryHardware(decoder, device) is var hardware && hardware != null) {
                 context->hw_device_ctx = hardware;
-                context->get_format = ChooseHardware;
+                context->get_format = requireHardware ? RequireHardware : ChooseHardware;
+                if (requireHardware)
+                    context->thread_count = 1;
                 context->extra_hw_frames = 6;
             }
-            Check(ffmpeg.avcodec_open2(context, decoder, null), "初始化解码器");
+            int status = ffmpeg.avcodec_open2(context, decoder, null);
+            if (requireHardware && (status < 0 || context->hw_device_ctx == null))
+                throw new GpuException("VP9 WebM 透明视频的 D3D11VA 解码器不可用。");
+            Check(status, "初始化解码器");
             return context;
         } catch {
             ffmpeg.avcodec_free_context(&context);
@@ -174,11 +189,14 @@ internal sealed unsafe class FfmpegInput : IDisposable {
 
     internal MediaSample Read() {
         ffmpeg.av_frame_unref(_frame);
+        _alpha?.ReleaseFrame();
         while (true) {
             if (_receiving != null) {
                 int status = ffmpeg.avcodec_receive_frame(_receiving, _frame);
                 if (status >= 0) {
                     bool video = _receiving == _video;
+                    if (video && _alpha != null)
+                        _alpha.Match(_frame);
                     var track = video ? _videoTrack : _audioTrack;
                     ref double next = ref (video ? ref _videoTime : ref _audioTime);
                     Time = _frame->best_effort_timestamp == ffmpeg.AV_NOPTS_VALUE
@@ -202,13 +220,17 @@ internal sealed unsafe class FfmpegInput : IDisposable {
                 try {
                     _receiving = _packet->stream_index == _videoTrack->index ? _video
                         : _audioTrack != null && _packet->stream_index == _audioTrack->index ? _audio : null;
-                    if (_receiving != null)
+                    if (_receiving != null) {
+                        if (_receiving == _video)
+                            _alpha?.Send(_packet);
                         CheckDecode(ffmpeg.avcodec_send_packet(_receiving, _packet), _receiving, "提交媒体数据");
+                    }
                 } finally {
                     ffmpeg.av_packet_unref(_packet);
                 }
             } else if (!_videoFlushed) {
                 _videoFlushed = true;
+                _alpha?.Flush();
                 Flush(_video);
             } else if (_audio != null && !_audioFlushed) {
                 _audioFlushed = true;
@@ -222,7 +244,7 @@ internal sealed unsafe class FfmpegInput : IDisposable {
     void CheckDecode(int status, AVCodecContext* context, string operation) {
         const int ioError = 5; // EIO
         if (context == _video && HardwareRequested &&
-            (status == ffmpeg.AVERROR_EXTERNAL || status == ffmpeg.AVERROR(ioError)))
+            (_alpha != null && status < 0 || status == ffmpeg.AVERROR_EXTERNAL || status == ffmpeg.AVERROR(ioError)))
             throw new GpuException($"{operation}：D3D11VA（{status}）。");
         Check(status, operation);
     }
@@ -239,6 +261,7 @@ internal sealed unsafe class FfmpegInput : IDisposable {
         if (ffmpeg.av_seek_frame(_format, -1, target, ffmpeg.AVSEEK_FLAG_BACKWARD) < 0)
             return false;
         ffmpeg.avcodec_flush_buffers(_video);
+        _alpha?.Reset();
         if (_audio != null)
             ffmpeg.avcodec_flush_buffers(_audio);
         ffmpeg.av_frame_unref(_frame);
@@ -249,6 +272,7 @@ internal sealed unsafe class FfmpegInput : IDisposable {
     }
 
     public void Dispose() {
+        _alpha?.Dispose();
         fixed (AVFrame** frame = &_frame) ffmpeg.av_frame_free(frame);
         fixed (AVPacket** packet = &_packet) ffmpeg.av_packet_free(packet);
         fixed (AVCodecContext** video = &_video, audio = &_audio) {

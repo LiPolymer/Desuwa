@@ -10,10 +10,8 @@ using static Desuwa.Media.FfmpegRuntime;
 
 namespace Desuwa.Media;
 
-public enum VideoAlphaMode { Source, SideBySide }
-
-internal readonly record struct VideoPicture(int Width, int Height, int Rotation, bool Packed, bool Premultiply, string Decoder) {
-    internal static unsafe VideoPicture Inspect(FfmpegInput input, AVFrame* frame, VideoAlphaMode mode) {
+internal readonly record struct VideoPicture(int Width, int Height, int Rotation, bool Premultiply, string Decoder) {
+    internal static unsafe VideoPicture Inspect(FfmpegInput input, AVFrame* frame, AVFrame* mask) {
         var format = (AVPixelFormat)frame->format;
         bool hardware = format == AVPixelFormat.AV_PIX_FMT_D3D11;
         if (hardware)
@@ -21,19 +19,14 @@ internal readonly record struct VideoPicture(int Width, int Height, int Rotation
         // Hardware frames can carry remaining left/top crop after decoding.
         int width = frame->width - checked((int)(frame->crop_left + frame->crop_right));
         int height = frame->height - checked((int)(frame->crop_top + frame->crop_bottom));
-        bool packed = mode == VideoAlphaMode.SideBySide;
-        if (packed && (!input.IsMp4Family || input.VideoCodec != AVCodecID.AV_CODEC_ID_H264 ||
-            (width & 3) != 0 || (height & 1) != 0 ||
-            format is not (AVPixelFormat.AV_PIX_FMT_YUV420P or AVPixelFormat.AV_PIX_FMT_YUVJ420P or AVPixelFormat.AV_PIX_FMT_NV12)))
-            throw new NotSupportedException("左右遮罩需要 MP4 或 MOV、H.264 8-bit 4:2:0，及两块等宽、偶数尺寸的画面。");
         var desc = ffmpeg.av_pix_fmt_desc_get(format);
-        bool alpha = packed || desc != null && (desc->flags & ffmpeg.AV_PIX_FMT_FLAG_ALPHA) != 0;
-        width = Math.Max(1, (int)Math.Round(width / (packed ? 2d : 1d) * input.SampleAspect(frame)));
+        bool alpha = mask != null || desc != null && (desc->flags & ffmpeg.AV_PIX_FMT_FLAG_ALPHA) != 0;
+        width = Math.Max(1, (int)Math.Round(width * input.SampleAspect(frame)));
         if (input.Rotation is 90 or 270)
             (width, height) = (height, width);
-        string decoder = hardware ? packed ? "FFmpeg D3D11VA · 色彩+遮罩" : "FFmpeg D3D11VA"
+        string decoder = hardware ? mask != null ? "FFmpeg D3D11VA · VP9 色彩+Alpha" : "FFmpeg D3D11VA"
             : input.WebAlpha ? "FFmpeg libvpx · WebM Alpha（软件）" : "FFmpeg 软件";
-        return new(width, height, input.Rotation, packed, alpha, decoder);
+        return new(width, height, input.Rotation, alpha, decoder);
     }
 
     internal PixelSize Size(int divisor, bool preview) {
@@ -46,24 +39,23 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
     VideoTextureRenderer? _renderer;
     bool _gpuUnavailable;
     SwsContext* _colorScale, _maskScale;
-    AVFrame* _readback;
+    AVFrame* _readback, _maskReadback;
     byte[]? _intermediate, _mask;
     readonly byte*[] _planes = new byte*[4], _destination = new byte*[4];
     readonly int[] _pitch = new int[4], _strides = new int[4];
 
-    internal VideoFrame? Render(AVFrame* decoded, VideoPicture picture, PixelSize size, bool softwareOutput) {
+    internal VideoFrame? Render(AVFrame* decoded, AVFrame* mask, VideoPicture picture, PixelSize size, bool softwareOutput) {
         AVFrame* source = decoded;
         if (decoded->format == (int)AVPixelFormat.AV_PIX_FMT_D3D11) {
             var format = ((AVHWFramesContext*)decoded->hw_frames_ctx->data)->sw_format;
             if (pool != null && !softwareOutput && !_gpuUnavailable
-                && decoded->crop_left == 0 && decoded->crop_top == 0
                 && format is AVPixelFormat.AV_PIX_FMT_NV12 or AVPixelFormat.AV_PIX_FMT_P010LE) {
                 try {
                     var color = ColorInfo.For(decoded, format);
                     _renderer ??= new VideoTextureRenderer(pool.Device);
-                    var texture = pool.Render(size, target => _renderer.Draw((nint)decoded->data[0], (int)(nint)decoded->data[1],
-                        target, decoded->width - (int)decoded->crop_right, decoded->height - (int)decoded->crop_bottom,
-                        picture.Rotation, picture.Packed, color.Black, color.White, color.Center, color.Span, color.Kr, color.Kb));
+                    var texture = pool.Render(size, target => _renderer.Draw(
+                        Region(decoded), mask == null ? null : Region(mask), target, picture.Rotation,
+                        color.Black, color.White, color.Center, color.Span, color.Kr, color.Kb));
                     return texture is null ? null : new VideoFrame(texture);
                 } catch (Exception ex) when (ex is GpuException or SharpGenException or ExternalException
                     or InvalidOperationException or NotSupportedException or DllNotFoundException) {
@@ -73,26 +65,16 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
                     _renderer = null;
                 }
             }
-            if (_readback == null) {
-                _readback = ffmpeg.av_frame_alloc();
-                if (_readback == null)
-                    throw new OutOfMemoryException();
-            }
-            ffmpeg.av_frame_unref(_readback);
-            int status = ffmpeg.av_hwframe_transfer_data(_readback, decoded, 0);
-            if (status < 0)
-                throw new GpuException($"无法读取 D3D11 解码帧（{status}）。");
-            Check(ffmpeg.av_frame_copy_props(_readback, decoded), "复制视频颜色信息");
-            const int unalignedCrop = 1; // AV_FRAME_CROP_UNALIGNED
-            Check(ffmpeg.av_frame_apply_cropping(_readback, unalignedCrop), "裁切视频帧");
-            source = _readback;
+            source = ReadBack(decoded, ref _readback);
+            if (mask != null)
+                mask = ReadBack(mask, ref _maskReadback);
         }
 
         var bitmap = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888,
             picture.Premultiply ? AlphaFormat.Premul : AlphaFormat.Opaque);
         try {
             using var pixels = bitmap.Lock();
-            RenderPixels(source, picture, (byte*)pixels.Address, pixels.RowBytes, size);
+            RenderPixels(source, mask, picture, (byte*)pixels.Address, pixels.RowBytes, size);
             return new VideoFrame(bitmap);
         } catch {
             bitmap.Dispose();
@@ -100,14 +82,35 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
         }
     }
 
-    void RenderPixels(AVFrame* frame, VideoPicture picture, byte* pixels, int stride, PixelSize size) {
-        int sourceWidth = frame->width / (picture.Packed ? 2 : 1);
+    static VideoTextureRenderer.Region Region(AVFrame* frame) => new(
+        (nint)frame->data[0], (int)(nint)frame->data[1],
+        checked((int)frame->crop_left), checked((int)frame->crop_top),
+        frame->width - checked((int)(frame->crop_left + frame->crop_right)),
+        frame->height - checked((int)(frame->crop_top + frame->crop_bottom)));
+
+    static AVFrame* ReadBack(AVFrame* decoded, ref AVFrame* storage) {
+        if (storage == null) {
+            storage = ffmpeg.av_frame_alloc();
+            if (storage == null)
+                throw new OutOfMemoryException();
+        }
+        ffmpeg.av_frame_unref(storage);
+        int status = ffmpeg.av_hwframe_transfer_data(storage, decoded, 0);
+        if (status < 0)
+            throw new GpuException($"无法读取 D3D11 解码帧（{status}）。");
+        Check(ffmpeg.av_frame_copy_props(storage, decoded), "复制视频颜色信息");
+        const int unalignedCrop = 1; // AV_FRAME_CROP_UNALIGNED
+        Check(ffmpeg.av_frame_apply_cropping(storage, unalignedCrop), "裁切视频帧");
+        return storage;
+    }
+
+    void RenderPixels(AVFrame* frame, AVFrame* alphaFrame, VideoPicture picture, byte* pixels, int stride, PixelSize size) {
         int w = size.Width, h = size.Height;
         int outW = picture.Rotation is 90 or 270 ? h : w;
         int outH = picture.Rotation is 90 or 270 ? w : h;
         var format = (AVPixelFormat)frame->format;
         var colors = ColorInfo.For(frame, format);
-        _colorScale = ffmpeg.sws_getCachedContext(_colorScale, sourceWidth, frame->height, format,
+        _colorScale = ffmpeg.sws_getCachedContext(_colorScale, frame->width, frame->height, format,
             outW, outH, AVPixelFormat.AV_PIX_FMT_BGRA, ffmpeg.SWS_BILINEAR, null, null, null);
         if (_colorScale == null)
             throw new NotSupportedException("不支持此视频像素格式。");
@@ -115,18 +118,18 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
         Check(ffmpeg.sws_setColorspaceDetails(_colorScale, coefficients, colors.Full ? 1 : 0,
             coefficients, 1, 0, 1 << 16, 1 << 16), "设置视频色彩");
         int maskPitch = (outW + 31) & ~31;
-        if (picture.Packed) {
-            _maskScale = ffmpeg.sws_getCachedContext(_maskScale, sourceWidth, frame->height, AVPixelFormat.AV_PIX_FMT_GRAY8,
+        if (alphaFrame != null) {
+            _maskScale = ffmpeg.sws_getCachedContext(_maskScale, alphaFrame->width, alphaFrame->height, AVPixelFormat.AV_PIX_FMT_GRAY8,
                 outW, outH, AVPixelFormat.AV_PIX_FMT_GRAY8, ffmpeg.SWS_BILINEAR, null, null, null);
             if (_maskScale == null)
                 throw new NotSupportedException("无法缩放视频遮罩。");
             var mask = Capacity(ref _mask, maskPitch * outH + 64);
             fixed (byte* alpha = mask) {
-                _planes[0] = frame->data[0] + sourceWidth;
-                _pitch[0] = frame->linesize[0];
+                _planes[0] = alphaFrame->data[0];
+                _pitch[0] = alphaFrame->linesize[0];
                 _destination[0] = alpha;
                 _strides[0] = maskPitch;
-                Check(ffmpeg.sws_scale(_maskScale, _planes, _pitch, 0, frame->height, _destination, _strides), "缩放视频遮罩");
+                Check(ffmpeg.sws_scale(_maskScale, _planes, _pitch, 0, alphaFrame->height, _destination, _strides), "缩放视频遮罩");
             }
         }
 
@@ -158,11 +161,8 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
                         row[x] = pixel | 0xff000000;
                         continue;
                     }
-                    uint alpha = pixel >> 24;
-                    if (picture.Packed) {
-                        int mask = _mask![sy * maskPitch + sx];
-                        alpha = (uint)(colors.Full ? mask : (Math.Clamp(mask - 16, 0, 219) * 255 + 109) / 219);
-                    }
+                    // VP9 alpha packets encode full-range opacity in their Y plane.
+                    uint alpha = alphaFrame != null ? _mask![sy * maskPitch + sx] : pixel >> 24;
                     row[x] = alpha << 24 |
                         (((pixel >> 16 & 255) * alpha + 127) / 255) << 16 |
                         (((pixel >> 8 & 255) * alpha + 127) / 255) << 8 |
@@ -200,5 +200,6 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
         ffmpeg.sws_freeContext(_colorScale);
         ffmpeg.sws_freeContext(_maskScale);
         fixed (AVFrame** frame = &_readback) ffmpeg.av_frame_free(frame);
+        fixed (AVFrame** mask = &_maskReadback) ffmpeg.av_frame_free(mask);
     }
 }
