@@ -256,9 +256,12 @@ internal sealed unsafe class FfmpegInput : IDisposable {
         _receiving = codec;
     }
 
-    internal bool TrySeek(double seconds) {
-        long target = (long)Math.Round((seconds + _origin) * ffmpeg.AV_TIME_BASE);
-        if (ffmpeg.av_seek_frame(_format, -1, target, ffmpeg.AVSEEK_FLAG_BACKWARD) < 0)
+    internal bool TrySeek(double seconds, bool videoKeyframe = false) {
+        double ticksPerSecond = videoKeyframe ? (double)_videoTrack->time_base.den / _videoTrack->time_base.num : ffmpeg.AV_TIME_BASE;
+        double ticks = (seconds + _origin) * ticksPerSecond;
+        long target = (long)(videoKeyframe ? Math.Floor(ticks) : Math.Round(ticks));
+        int stream = videoKeyframe ? _videoTrack->index : -1;
+        if (ffmpeg.av_seek_frame(_format, stream, target, ffmpeg.AVSEEK_FLAG_BACKWARD) < 0)
             return false;
         ffmpeg.avcodec_flush_buffers(_video);
         _alpha?.Reset();

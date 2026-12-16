@@ -17,6 +17,7 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
     readonly Action<VideoFrame> _publish;
     readonly Action<VideoInfo> _changed;
     readonly bool _preview;
+    readonly VideoSyncClock? _syncClock;
     VideoSettings _settings;
     volatile bool _stopped, _softwareOutput;
     long _updates, _skipped;
@@ -26,11 +27,12 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
     public long Skipped => Interlocked.Read(ref _skipped);
 
     public FfmpegPlayer(string path, VideoSettings settings, GpuBridge? bridge, Action<VideoFrame> publish,
-        Action<VideoInfo> changed, bool preview = false) {
+        Action<VideoInfo> changed, bool preview = false, VideoSyncClock? syncClock = null) {
         _settings = settings;
         _publish = publish;
         _changed = changed;
         _preview = preview;
+        _syncClock = preview ? null : syncClock;
         Completion = Task.Factory.StartNew(() => Run(path, bridge), CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
@@ -112,7 +114,12 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
         using var audio = input.HasAudio ? AudioQueue.TryOpen() : null;
         using var output = new FfmpegOutput(pool);
         var pictures = new Queue<PendingPicture>(LookAheadFrames);
-        double start = position > 0 && input.TrySeek(position) ? position : 0;
+        bool synced = _syncClock != null;
+        double start = !synced && position > 0 && input.TrySeek(position) ? position : 0;
+        double duration = input.Duration;
+        double? syncCycle = null;
+        bool catchingUp = false;
+        PendingPicture? catchUpPicture = null;
         var clock = new PlaybackClock(start);
         VideoInfo announced = default;
         VideoSettings? applied = null;
@@ -124,20 +131,62 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                 VideoSettings settings;
                 lock (_gate)
                     settings = _settings;
+                if (synced)
+                    settings = settings with { Speed = 1 };
                 double speed = Math.Clamp(settings.Speed, .1, 4);
                 bool paused = settings.Rate <= 0 && !_preview;
                 double volume = Math.Clamp(settings.Volume, 0, 1);
                 bool silent = settings.Muted || volume == 0;
-                double now = PlaybackClock.Now;
+                long timestamp = Stopwatch.GetTimestamp();
+                double now = (double)timestamp / Stopwatch.Frequency;
+                bool resumed = applied is { Rate: <= 0 } && !paused;
+                bool loopChanged = applied is { } prior && prior.Loop != settings.Loop;
                 if (settings != applied) {
                     if (settings.Rate != applied?.Rate)
                         nextDelivery = 0;
                     clock.Change(now, clockStarted && !paused ? speed : 0);
-                    audio?.Apply(settings, paused || !clockStarted);
+                    audio?.Apply(settings, paused || !clockStarted || catchingUp);
                     applied = settings;
                 }
 
-                if (ended) {
+                if (_syncClock is { } shared) {
+                    if (paused) {
+                        _wake.WaitOne();
+                        continue;
+                    }
+                    double elapsed = shared.ElapsedAt(timestamp);
+                    double cycle = settings.Loop && duration > 0 ? Math.Floor(elapsed / duration) : 0;
+                    position = elapsed - cycle * duration;
+                    if (syncCycle != cycle || loopChanged || resumed && !ended) {
+                        double target = duration > 0 ? Math.Min(position, Math.BitDecrement(duration)) : position;
+                        // This leaves the keyframe before target available; the catch-up pass
+                        // retains the most recent due frame, including sparse/VFR footage.
+                        bool first = syncCycle == null;
+                        bool seeked = (target > 0 || !first) && input.TrySeek(target, videoKeyframe: true);
+                        if (!seeked && !first && syncCycle != cycle)
+                            return true;
+                        if (seeked) {
+                            catchUpPicture?.Dispose();
+                            catchUpPicture = null;
+                            while (pictures.TryDequeue(out var stale))
+                                stale.Dispose();
+                            eof = false;
+                        }
+                        audio?.Clear();
+                        audio?.Apply(settings, paused: true);
+                        syncCycle = cycle;
+                        catchingUp = true;
+                        ended = false;
+                        nextDelivery = 0;
+                    }
+                    if (ended) {
+                        if (settings.Loop && duration > 0)
+                            _wake.WaitOne(ToWaitMilliseconds(duration - position));
+                        else
+                            _wake.WaitOne();
+                        continue;
+                    }
+                } else if (ended) {
                     if (!settings.Loop || paused) {
                         _wake.WaitOne();
                         continue;
@@ -152,15 +201,30 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                     _changed(announced = announced with { Ended = false });
                 }
 
-                position = clock.Position(now);
+                if (!synced)
+                    position = clock.Position(now);
                 if (paused && published) {
                     _wake.WaitOne();
                     continue;
                 }
-                audio?.Pump(position, speed, volume);
+                if (!catchingUp)
+                    audio?.Pump(position, speed, volume);
 
+                if (catchingUp) {
+                    while (pictures.TryPeek(out var dueDuringCatchUp) && dueDuringCatchUp.Time <= position + .001)
+                        RetainCatchUp(pictures.Dequeue());
+                    if (eof || pictures.Count > 0) {
+                        catchingUp = false;
+                        audio?.Apply(settings, paused: false);
+                    }
+                }
                 PendingPicture? picture = null;
-                while (pictures.TryPeek(out var next) && (!clockStarted || next.Time <= position + .001)) {
+                if (!catchingUp) {
+                    picture = catchUpPicture;
+                    catchUpPicture = null;
+                }
+                while (!catchingUp && (!synced || now >= nextDelivery) && pictures.TryPeek(out var next)
+                    && (!synced && !clockStarted || next.Time <= position + .001)) {
                     if (picture != null) {
                         picture.Dispose();
                         Interlocked.Increment(ref _skipped);
@@ -210,26 +274,30 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                     continue;
                 }
 
-                bool videoNeedsData = !clockStarted || pictures.Count == 0
+                bool videoNeedsData = catchingUp || !clockStarted || pictures.Count == 0
                     || pictures.Last().Time < position + LookAheadSeconds * speed;
                 // A future video frame does not satisfy the interleaved audio stream.
-                if (!eof && pictures.Count < LookAheadFrames && (audio == null || !audio.Full || !clockStarted)
+                if (!eof && pictures.Count < LookAheadFrames && (audio == null || !audio.Full || !clockStarted || catchingUp)
                     && (videoNeedsData || !silent && audio?.NeedsData() == true)) {
                     switch (input.Read()) {
                         case MediaSample.Video:
                             Interlocked.Increment(ref _updates);
-                            if (input.Time + .001 >= start)
+                            if (catchingUp && input.Time <= position + .001)
+                                RetainCatchUp(new PendingPicture(input.Frame, input.Mask, input.Time));
+                            else if (input.Time + .001 >= start)
                                 pictures.Enqueue(new PendingPicture(input.Frame, input.Mask, input.Time));
                             else
                                 Interlocked.Increment(ref _skipped);
                             break;
-                        case MediaSample.Audio when !silent && input.Time + LookAheadSeconds >= start:
+                        case MediaSample.Audio when !silent && input.Time + LookAheadSeconds >= (synced ? position : start):
                             audio?.Convert(input.Frame, input.Time, speed);
                             break;
                         case MediaSample.End:
                             eof = true;
                             audio?.Finish();
-                            if (!published && pictures.Count == 0)
+                            if (synced && duration <= 0)
+                                duration = input.VideoEnd;
+                            if (!published && pictures.Count == 0 && catchUpPicture == null)
                                 throw new InvalidDataException("未能读取视频画面。");
                             break;
                     }
@@ -238,16 +306,29 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
 
                 double wait = pictures.TryPeek(out var pending) ? (pending.Time - position) / speed
                     : eof ? (input.VideoEnd - position) / speed : .01;
+                if (synced && pictures.TryPeek(out var due) && due.Time <= position + .001)
+                    wait = Math.Max(wait, nextDelivery - now);
                 if (audio is { Drained: false })
                     wait = Math.Min(wait, .01);
-                _wake.WaitOne((int)Math.Clamp(Math.Ceiling(wait * 1000), 1, 250));
+                _wake.WaitOne(ToWaitMilliseconds(wait));
             }
             return false;
         } finally {
+            catchUpPicture?.Dispose();
             while (pictures.TryDequeue(out var picture))
                 picture.Dispose();
         }
+
+        void RetainCatchUp(PendingPicture picture) {
+            if (catchUpPicture != null) {
+                catchUpPicture.Dispose();
+                Interlocked.Increment(ref _skipped);
+            }
+            catchUpPicture = picture;
+        }
     }
+
+    static int ToWaitMilliseconds(double seconds) => (int)Math.Clamp(Math.Ceiling(seconds * 1000), 1, 250);
 
     // The wallpaper follows a monotonic clock; late PCM is trimmed, not used
     // as the master clock for long-form audio/video synchronization.
