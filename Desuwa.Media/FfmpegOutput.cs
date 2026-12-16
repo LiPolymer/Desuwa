@@ -83,7 +83,8 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
             if (status < 0)
                 throw new GpuException($"无法读取 D3D11 解码帧（{status}）。");
             Check(ffmpeg.av_frame_copy_props(_readback, decoded), "复制视频颜色信息");
-            Check(ffmpeg.av_frame_apply_cropping(_readback, ffmpeg.AV_FRAME_CROP_UNALIGNED), "裁切视频帧");
+            const int unalignedCrop = 1; // AV_FRAME_CROP_UNALIGNED
+            Check(ffmpeg.av_frame_apply_cropping(_readback, unalignedCrop), "裁切视频帧");
             source = _readback;
         }
 
