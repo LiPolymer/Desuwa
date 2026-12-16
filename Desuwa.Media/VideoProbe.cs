@@ -8,7 +8,7 @@ public static class VideoProbe {
         if (!File.Exists(path))
             throw new FileNotFoundException("找不到视频文件。", path);
         var result = new TaskCompletionSource<VideoFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var player = new MpvPlayer(path, new VideoSettings(true, 0, 1, false, 60), null,
+        using var player = new FfmpegPlayer(path, new VideoSettings(true, 0, 1, false, 60), null,
             frame => {
                 if (!result.TrySetResult(frame))
                     frame.Dispose();

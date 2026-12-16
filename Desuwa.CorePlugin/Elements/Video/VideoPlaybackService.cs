@@ -11,7 +11,7 @@ namespace Desuwa.CorePlugin.Elements.Video;
 
 // Identity is the decoder lifetime, not the file name, display or scene ID.
 public sealed class VideoPlaybackMetrics {
-    internal MpvPlayer? Player { get; set; }
+    internal FfmpegPlayer? Player { get; set; }
     public bool IsActive { get; internal set; }
     public string? Decoder { get; internal set; }
     public bool GpuOutput { get; internal set; }
@@ -203,7 +203,7 @@ internal sealed class VideoPlayback : IDisposable {
             }
             var bridge = compositor == null ? null : await GpuBridge.TryCreateAsync(compositor);
             if (!_disposed)
-                Metrics.Player = new MpvPlayer(path, owner.Settings, bridge, Receive, Metadata);
+                Metrics.Player = new FfmpegPlayer(path, owner.Settings, bridge, Receive, Metadata);
         }
 
         void Metadata(VideoInfo info) => Dispatcher.UIThread.Post(() => {
