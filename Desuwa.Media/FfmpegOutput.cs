@@ -131,7 +131,10 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
         }
 
         int stagingStride = (outW * 4 + 31) & ~31;
-        var staging = picture.Rotation == 0 ? null : Capacity(ref _intermediate, stagingStride * outH + 64);
+        // SIMD swscale needs whole aligned output rows even when the bitmap
+        // exposes a tight stride (e.g. 102 BGRA pixels = 408 bytes).
+        var staging = picture.Rotation != 0 || (stride & 31) != 0
+            ? Capacity(ref _intermediate, stagingStride * outH + 64) : null;
         fixed (byte* buffer = staging) {
             _destination[0] = buffer == null ? pixels : buffer;
             _strides[0] = buffer == null ? stride : stagingStride;
@@ -141,7 +144,7 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
             }
             Check(ffmpeg.sws_scale(_colorScale, _planes, _pitch, 0, frame->height, _destination, _strides), "转换视频颜色");
 
-            if (picture.Rotation == 0 && !picture.Premultiply)
+            if (buffer == null && !picture.Premultiply)
                 return;
             for (int y = 0; y < h; y++) {
                 var row = (uint*)(pixels + y * stride);
