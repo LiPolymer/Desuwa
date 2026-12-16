@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using Desuwa.CorePlugin.Elements.Video;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
@@ -73,6 +74,7 @@ internal sealed class SceneRuntimeInstance : IDisposable {
 
 internal sealed class SceneRuntimePool : IDisposable {
     readonly SceneLibrary _library;
+    readonly VideoSyncGroups _videoSyncGroups = new();
     readonly PluginRegistry _registry;
     readonly Action<string> _sceneSaved;
     readonly Action _stateChanged;
@@ -121,7 +123,7 @@ internal sealed class SceneRuntimePool : IDisposable {
             storage = loaded;
         }
 
-        var session = new SceneSession(storage.Document, _registry);
+        var session = new SceneSession(storage.Document, _registry, sharedServices: _videoSyncGroups);
         var instance = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged);
         instance.AttachEvents();
         _active.Add(sceneId, instance);
@@ -134,7 +136,7 @@ internal sealed class SceneRuntimePool : IDisposable {
         if (!TryLoadStorage(sceneId, out var storage, out error))
             return false;
 
-        var session = new SceneSession(storage.Document, _registry);
+        var session = new SceneSession(storage.Document, _registry, sharedServices: _videoSyncGroups);
         replacement = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged);
         return true;
     }

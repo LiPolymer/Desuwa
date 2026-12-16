@@ -16,6 +16,8 @@ public sealed partial class VideoElement : Element {
 
     public override PresentationActivity Activity => PresentationActivity.Animated;
 
+    [ObservableProperty] public partial string SyncGroup { get; set; } = string.Empty;
+
     [ObservableProperty] public partial string Path { get; set; } = string.Empty;
     [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.UniformToFill;
     [ObservableProperty] public partial BitmapInterpolationMode InterpolationMode { get; set; } = BitmapInterpolationMode.LowQuality;
@@ -58,6 +60,8 @@ internal static class VideoState {
         data["isLooping"] = video.IsLooping;
         if (video.DisableAlpha)
             data["disableAlpha"] = true;
+        if (video.SyncGroup.Trim() is { Length: > 0 } group)
+            data["syncGroup"] = group;
     }
 
     internal static void Read(VideoElement video, JsonObject data) {
@@ -73,8 +77,10 @@ internal static class VideoState {
         var loop = CorePlugin.Required<bool>(data, "isLooping");
 
         bool disableAlpha = data.ContainsKey("disableAlpha") && CorePlugin.Required<bool>(data, "disableAlpha");
+        var group = data.ContainsKey("syncGroup") ? CorePlugin.Required<string>(data, "syncGroup").Trim() : string.Empty;
         data.Remove("alphaMode");
         data.Remove("disableAlpha");
+        data.Remove("syncGroup");
         video.Path = path;
         video.Stretch = stretch;
         video.InterpolationMode = interpolation;
@@ -85,6 +91,7 @@ internal static class VideoState {
         video.PlaybackSpeed = speed;
         video.IsLooping = loop;
         video.DisableAlpha = disableAlpha;
+        video.SyncGroup = group;
     }
 
     static double ValidateRange(double value, string field, double min, double max) =>
