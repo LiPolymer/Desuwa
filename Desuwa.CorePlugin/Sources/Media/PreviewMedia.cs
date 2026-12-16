@@ -38,7 +38,9 @@ public sealed class PreviewMedia : IDisposable {
             media._playingVideo = true;
             return new VideoView();
         }
-        return media.Add(PreviewFrame.VideoAsync, video.Path, video.Stretch, video.AlignmentX, video.AlignmentY, video.InterpolationMode);
+        bool disableAlpha = video.DisableAlpha;
+        return media.Add((path, token) => MediaFiles.ProbeVideoAsync(path, token, disableAlpha),
+            video.Path, video.Stretch, video.AlignmentX, video.AlignmentY, video.InterpolationMode);
     }
 
     Control Add(Func<string, CancellationToken, Task<Bitmap>> load, string path, Stretch stretch, AlignmentX x, AlignmentY y,

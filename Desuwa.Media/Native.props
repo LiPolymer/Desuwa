@@ -1,44 +1,81 @@
 <Project>
-    <!-- Official LGPL build: https://github.com/mpv-player/mpv/releases/tag/v0.42.0
-         Treat the linked binary as LGPLv3. For local development only, not redistribution. -->
+    <!-- Pinned LGPL 7.1 shared build (win-x64):
+         https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-07-31-14-10
+         Keep DLLs as replaceable sidecars under ffmpeg/ (never bundled into a single-file binary). -->
     <PropertyGroup>
-        <DesuwaFetchLibMpv Condition="'$(DesuwaFetchLibMpv)' == ''">true</DesuwaFetchLibMpv>
+        <DesuwaFetchFfmpeg Condition="'$(DesuwaFetchFfmpeg)' == ''">true</DesuwaFetchFfmpeg>
+        <_FfmpegSkipForLocalEnv Condition="'$(_IsPublishing)' != 'true' and '$(DESUWA_FFMPEG_DIR)' != ''">true</_FfmpegSkipForLocalEnv>
     </PropertyGroup>
 
-    <PropertyGroup Condition="'$(DesuwaFetchLibMpv)' == 'true' and '$(DesignTimeBuild)' != 'true'">
-        <_MpvRid>$(RuntimeIdentifier)</_MpvRid>
-        <_MpvRid Condition="'$(_MpvRid)' == '' and '$(OS)' == 'Windows_NT' and '$(PlatformTarget)' != '' and '$(PlatformTarget)' != 'AnyCPU'">win-$(PlatformTarget)</_MpvRid>
-        <_MpvRid Condition="'$(_MpvRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_MpvRid>
-        <_MpvVersion>0.42.0</_MpvVersion>
-        <_MpvCache>$(MSBuildThisFileDirectory)obj/libmpv/$(_MpvVersion)/$(_MpvRid)</_MpvCache>
+    <PropertyGroup Condition="'$(DesuwaFetchFfmpeg)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(_FfmpegSkipForLocalEnv)' != 'true'">
+        <_FfmpegRid>$(RuntimeIdentifier)</_FfmpegRid>
+        <_FfmpegRid Condition="'$(_FfmpegRid)' == '' and '$(OS)' == 'Windows_NT' and '$(PlatformTarget)' != '' and '$(PlatformTarget)' != 'AnyCPU'">win-$(PlatformTarget)</_FfmpegRid>
+        <_FfmpegRid Condition="'$(_FfmpegRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_FfmpegRid>
+        <_FfmpegVersion>7.1.5-12-g1fdbca85aa</_FfmpegVersion>
+        <DesuwaFfmpegCacheDir Condition="'$(DesuwaFfmpegCacheDir)' == ''">$(MSBuildThisFileDirectory)obj/ffmpeg/$(_FfmpegVersion)/$(_FfmpegRid)</DesuwaFfmpegCacheDir>
+        <_FfmpegCache>$(DesuwaFfmpegCacheDir)</_FfmpegCache>
     </PropertyGroup>
 
-    <PropertyGroup Condition="'$(_MpvRid)' == 'win-x64'">
-        <_MpvArch>x86_64</_MpvArch>
-        <_MpvSha256>8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce</_MpvSha256>
-    </PropertyGroup>
-    <PropertyGroup Condition="'$(_MpvRid)' == 'win-arm64'">
-        <_MpvArch>aarch64</_MpvArch>
-        <_MpvSha256>e5092a8ec0878127fcac2c33d15c566c569bd9dcf13cee4829ae91a2770abbcb</_MpvSha256>
+    <PropertyGroup Condition="'$(_FfmpegRid)' == 'win-x64'">
+        <_FfmpegSupported>true</_FfmpegSupported>
+        <DesuwaFfmpegZipUrl Condition="'$(DesuwaFfmpegZipUrl)' == ''">https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/ffmpeg-n7.1.5-12-g1fdbca85aa-win64-lgpl-shared-7.1.zip</DesuwaFfmpegZipUrl>
+        <DesuwaFfmpegZipSha256 Condition="'$(DesuwaFfmpegZipSha256)' == ''">0f376f96fb38554ccefb1b2ae9c7c6a7b351f0e60a372b38262c320e8392c5d0</DesuwaFfmpegZipSha256>
     </PropertyGroup>
 
-    <!-- Keep an existing development sidecar in the build output manifest during publish.
-         Publishing from a cold cache must neither fetch it nor include it in the publish output. -->
-    <ItemGroup Condition="'$(_MpvArch)' != '' and ('$(_IsPublishing)' != 'true' or Exists('$(_MpvCache)/libmpv-2.dll'))">
-        <None Include="$(_MpvCache)/libmpv-2.dll" TargetPath="libmpv-2.dll" Visible="false"
-              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never"
+    <ItemGroup Condition="'$(_FfmpegSupported)' == 'true'">
+        <None Include="$(_FfmpegCache)/avutil-59.dll" TargetPath="ffmpeg/avutil-59.dll" Visible="false"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+              ExcludeFromSingleFile="true" Pack="false" />
+        <None Include="$(_FfmpegCache)/swresample-5.dll" TargetPath="ffmpeg/swresample-5.dll" Visible="false"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+              ExcludeFromSingleFile="true" Pack="false" />
+        <None Include="$(_FfmpegCache)/swscale-8.dll" TargetPath="ffmpeg/swscale-8.dll" Visible="false"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+              ExcludeFromSingleFile="true" Pack="false" />
+        <None Include="$(_FfmpegCache)/avcodec-61.dll" TargetPath="ffmpeg/avcodec-61.dll" Visible="false"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+              ExcludeFromSingleFile="true" Pack="false" />
+        <None Include="$(_FfmpegCache)/avformat-61.dll" TargetPath="ffmpeg/avformat-61.dll" Visible="false"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+              ExcludeFromSingleFile="true" Pack="false" />
+        <None Include="$(_FfmpegCache)/avfilter-10.dll" TargetPath="ffmpeg/avfilter-10.dll" Visible="false"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+              ExcludeFromSingleFile="true" Pack="false" />
+        <None Include="$(_FfmpegCache)/FFmpeg-LICENSE.txt" TargetPath="licenses/FFmpeg-LICENSE.txt" Visible="false"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
               ExcludeFromSingleFile="true" Pack="false" />
     </ItemGroup>
 
-    <Target Name="FetchLibMpv" BeforeTargets="GetCopyToOutputDirectoryItems"
-            Condition="'$(_MpvArch)' != '' and '$(_IsPublishing)' != 'true' and !Exists('$(_MpvCache)/libmpv-2.dll')">
-        <DownloadFile SourceUrl="https://github.com/mpv-player/mpv/releases/download/v$(_MpvVersion)/libmpv-v$(_MpvVersion)-$(_MpvArch)-w64-mingw32-lgpl.zip"
-                      DestinationFolder="$(_MpvCache)" DestinationFileName="libmpv.zip" SkipUnchangedFiles="false" />
-        <VerifyFileHash File="$(_MpvCache)/libmpv.zip" Algorithm="SHA256" Hash="$(_MpvSha256)" />
-        <!-- Never treat an interrupted extraction as a cache hit. -->
-        <Unzip SourceFiles="$(_MpvCache)/libmpv.zip" DestinationFolder="$(_MpvCache)/staging"
-               Include="libmpv-2.dll" SkipUnchangedFiles="false" />
-        <Move SourceFiles="$(_MpvCache)/staging/libmpv-2.dll" DestinationFolder="$(_MpvCache)" />
-        <Delete Files="$(_MpvCache)/libmpv.zip" />
+    <Target Name="FetchFfmpeg"
+            BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;ComputeFilesToPublish"
+            Condition="'$(_FfmpegSupported)' == 'true' and (!Exists('$(_FfmpegCache)/.ready') or !Exists('$(_FfmpegCache)/avutil-59.dll') or !Exists('$(_FfmpegCache)/swresample-5.dll') or !Exists('$(_FfmpegCache)/swscale-8.dll') or !Exists('$(_FfmpegCache)/avcodec-61.dll') or !Exists('$(_FfmpegCache)/avformat-61.dll') or !Exists('$(_FfmpegCache)/avfilter-10.dll') or !Exists('$(_FfmpegCache)/FFmpeg-LICENSE.txt'))">
+        <RemoveDir Directories="$(_FfmpegCache)/staging" />
+        <Delete Files="$(_FfmpegCache)/.ready" />
+        <DownloadFile SourceUrl="$(DesuwaFfmpegZipUrl)"
+                      DestinationFolder="$(_FfmpegCache)" DestinationFileName="ffmpeg.zip" SkipUnchangedFiles="false" />
+        <VerifyFileHash File="$(_FfmpegCache)/ffmpeg.zip" Algorithm="SHA256" Hash="$(DesuwaFfmpegZipSha256)" />
+        <!-- Extract into a clean staging folder so an interrupted extraction is never treated as a cache hit. -->
+        <Unzip SourceFiles="$(_FfmpegCache)/ffmpeg.zip" DestinationFolder="$(_FfmpegCache)/staging"
+               Include="**/bin/avutil-59.dll;**/bin/swresample-5.dll;**/bin/swscale-8.dll;**/bin/avcodec-61.dll;**/bin/avformat-61.dll;**/bin/avfilter-10.dll;**/LICENSE.txt"
+               SkipUnchangedFiles="false" />
+        <ItemGroup>
+            <_FfmpegExtractedDlls Include="$(_FfmpegCache)/staging/**/bin/*.dll" />
+            <_FfmpegExtractedLicense Include="$(_FfmpegCache)/staging/**/LICENSE.txt" />
+        </ItemGroup>
+        <Error Condition="'@(_FfmpegExtractedDlls->Count())' != '6'"
+               Text="Expected 6 FFmpeg LGPL DLLs in archive, found @(_FfmpegExtractedDlls->Count())." />
+        <Error Condition="'@(_FfmpegExtractedLicense->Count())' != '1'"
+               Text="Expected LICENSE.txt in FFmpeg archive, found @(_FfmpegExtractedLicense->Count())." />
+        <Move SourceFiles="@(_FfmpegExtractedDlls)" DestinationFolder="$(_FfmpegCache)" OverwriteReadOnlyFiles="true" />
+        <Move SourceFiles="@(_FfmpegExtractedLicense)" DestinationFiles="$(_FfmpegCache)/FFmpeg-LICENSE.txt" OverwriteReadOnlyFiles="true" />
+        <RemoveDir Directories="$(_FfmpegCache)/staging" />
+        <Delete Files="$(_FfmpegCache)/ffmpeg.zip" />
+        <Touch Files="$(_FfmpegCache)/.ready" AlwaysCreate="true" />
+    </Target>
+
+    <Target Name="WarnUnsupportedFfmpegRid"
+            BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;ComputeFilesToPublish"
+            Condition="'$(DesuwaFetchFfmpeg)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(_FfmpegSkipForLocalEnv)' != 'true' and '$(_FfmpegSupported)' != 'true'">
+        <Warning Text="Desuwa: automatic FFmpeg fetch is only configured for win-x64 (current target: '$(_FfmpegRid)'). Place matching FFmpeg 7.1 LGPL shared libraries under ffmpeg/ manually or set DESUWA_FFMPEG_DIR." />
     </Target>
 </Project>

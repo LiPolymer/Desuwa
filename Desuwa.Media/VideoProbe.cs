@@ -3,19 +3,19 @@ using Avalonia.Media.Imaging;
 namespace Desuwa.Media;
 
 public static class VideoProbe {
-    public static async Task<Bitmap> FirstFrameAsync(string path, CancellationToken token) {
+    public static async Task<Bitmap> FirstFrameAsync(string path, CancellationToken token, bool disableAlpha = false) {
         token.ThrowIfCancellationRequested();
         if (!File.Exists(path))
             throw new FileNotFoundException("找不到视频文件。", path);
         var result = new TaskCompletionSource<VideoFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var player = new MpvPlayer(path, new VideoSettings(true, 0, 1, false, 60), null,
+        using var player = new FfmpegPlayer(path, new VideoSettings(true, 0, 1, false, 60), null,
             frame => {
                 if (!result.TrySetResult(frame))
                     frame.Dispose();
             }, info => {
                 if (info.Error != null || info.Ended)
                     result.TrySetException(new InvalidDataException(info.Error ?? "未能读取视频画面。"));
-            }, preview: true);
+            }, preview: true, disableAlpha: disableAlpha);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
         using var registration = timeout.Token.Register(() => result.TrySetCanceled(timeout.Token));

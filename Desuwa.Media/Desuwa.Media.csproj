@@ -7,6 +7,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="FFmpeg.AutoGen" Version="7.1.1" />
         <ProjectReference Include="..\Desuwa.Graphics.Avalonia\Desuwa.Graphics.Avalonia.csproj" />
     </ItemGroup>
 </Project>

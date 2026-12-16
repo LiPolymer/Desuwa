@@ -2,7 +2,7 @@
 
 按 `SceneId → SceneSession → SceneSurface → ElementContext` 追踪一张壁纸。框内实线表示创建或调用，虚线表示通知、回调或读取；框间箭头标出跨阶段的入口。相同类名在不同阶段表示同一对象的不同职责，不代表额外实例。
 
-Windows 视频播放和封面需要与应用架构匹配的 `libmpv-2.dll`（[mpv 0.42.0 官方 Windows LGPL 版](https://github.com/mpv-player/mpv/releases/tag/v0.42.0)，x64 或 ARM64）。开发构建自动下载并验证，`-p:DesuwaFetchLibMpv=false` 可关闭。`dotnet publish` 不捆绑此库；将 DLL 放到应用程序旁即可启用，也可替换为接口兼容的版本。请勿把开发输出目录作为安装包分发。官方发布页将该二进制标为 LGPLv3；另行再分发前须核对库及依赖的对应源码、构建说明、版权声明与许可条款。
+视频播放和封面使用 FFmpeg 7.1 LGPL 共享库。`win-x64` 构建和发布默认自动获取并输出独立可替换的原生库（可用 `-p:DesuwaFetchFfmpeg=false` 关闭）；详见 [素材、依赖与验收](Desuwa-Ffmpeg.md)。
 
 视频与图片均可在「插值算法」选择邻近、双线性、中等或高质量，切换时不中断播放。未保存该选项的旧场景保持视频双线性、图片邻近。多屏共享播放时，按活动屏中最大的显示需求输出画面；明显缩小时可先缩小合成纹理，邻近采样和原尺寸显示不做这一步。
 
@@ -122,8 +122,8 @@ flowchart TB
         direction TB
         vv["VideoView × N"] -->|Acquire / Release| vs[VideoPlaybackService]
         vs -->|按 VideoElement 引用| vp["VideoPlayback<br/>UpdateDemand 取活跃屏最高需求"]
-        vp -->|Update| engine["Desuwa.Media · MpvPlayer<br/>单一音频源与播放时钟"]
-        engine -->|按需求渲染或跳过| output[VideoOutput]
+        vp -->|Update| engine["Desuwa.Media · FfmpegPlayer<br/>单一音频源与播放时钟"]
+        engine -->|按需求渲染或跳过| output[FfmpegOutput]
         output -->|D3D11| gpu["Desuwa.Graphics.Avalonia<br/>GpuTexturePool · GpuBridge"]
         gpu -->|合成线程快照| bitmap[Bitmap]
         output -->|软件输出| bitmap
