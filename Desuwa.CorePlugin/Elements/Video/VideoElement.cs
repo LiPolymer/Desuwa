@@ -6,6 +6,7 @@ using Desuwa.CorePlugin.Sources.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
+using Desuwa.Media;
 
 namespace Desuwa.CorePlugin.Elements.Video;
 
@@ -16,6 +17,7 @@ public sealed partial class VideoElement : Element {
     public override PresentationActivity Activity => PresentationActivity.Animated;
 
     [ObservableProperty] public partial string Path { get; set; } = string.Empty;
+    [ObservableProperty] public partial VideoAlphaMode AlphaMode { get; set; } = VideoAlphaMode.Source;
     [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.UniformToFill;
     [ObservableProperty] public partial BitmapInterpolationMode InterpolationMode { get; set; } = BitmapInterpolationMode.LowQuality;
     [ObservableProperty] public partial AlignmentX AlignmentX { get; set; } = AlignmentX.Center;
@@ -46,6 +48,10 @@ public sealed partial class VideoElement : Element {
 internal static class VideoState {
     internal static void Write(VideoElement video, JsonObject data) {
         data["path"] = video.Path ?? string.Empty;
+        if (video.AlphaMode != VideoAlphaMode.Source)
+            data["alphaMode"] = video.AlphaMode.ToString();
+        else
+            data.Remove("alphaMode");
         data["stretch"] = video.Stretch.ToString();
         data["interpolation"] = MediaInterpolation.Write(video.InterpolationMode);
         data["alignmentX"] = video.AlignmentX.ToString();
@@ -68,6 +74,7 @@ internal static class VideoState {
             VideoElement.MinSpeed, VideoElement.MaxSpeed);
         var loop = CorePlugin.Required<bool>(data, "isLooping");
 
+        video.AlphaMode = data.ContainsKey("alphaMode") ? Choice<VideoAlphaMode>(data, "alphaMode") : VideoAlphaMode.Source;
         video.Path = path;
         video.Stretch = stretch;
         video.InterpolationMode = interpolation;

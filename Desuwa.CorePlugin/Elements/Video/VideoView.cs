@@ -174,13 +174,8 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         }
 
         context.DrawRectangle(PlaceholderFill, PlaceholderBorder, new RoundedRect(bounds.Deflate(0.5), 8));
-        var label = !OperatingSystem.IsWindows()
-            ? "当前环境不支持视频播放"
-            : string.IsNullOrWhiteSpace(_element?.Path)
-                ? "尚未选择视频"
-                : HasError
-                    ? "无法播放该视频"
-                    : "正在加载视频…";
+        var label = string.IsNullOrWhiteSpace(_element?.Path)
+            ? "尚未选择视频" : HasError ? "无法播放该视频" : "正在加载视频…";
         var formatted = new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             Typeface.Default, 13, PlaceholderText);
         context.DrawText(formatted, new Point((bounds.Width - formatted.Width) / 2, (bounds.Height - formatted.Height) / 2));

@@ -109,7 +109,7 @@ internal sealed class VideoPlayback : IDisposable {
         _divisor = divisor;
         if (_stream == null && rate > 0 && !string.IsNullOrWhiteSpace(_model.Path)) {
             _stream = new Stream(this);
-            _stream.Start(_model.Path, compositor ?? Compositor.TryGetDefaultCompositor());
+            _stream.Start(_model.Path, _model.AlphaMode, compositor ?? Compositor.TryGetDefaultCompositor());
         } else if (changed)
             ApplySettings();
     }
@@ -127,6 +127,7 @@ internal sealed class VideoPlayback : IDisposable {
     void OnChanged(object? sender, PropertyChangedEventArgs e) {
         switch (e.PropertyName) {
             case nameof(VideoElement.Path):
+            case nameof(VideoElement.AlphaMode):
                 Stop();
                 Failed = _ended = false;
                 _model.SetMetadata(0, 0, 0, null);
@@ -196,14 +197,10 @@ internal sealed class VideoPlayback : IDisposable {
         bool _disposed;
         internal VideoPlaybackMetrics Metrics { get; } = new();
 
-        internal async void Start(string path, Compositor? compositor) {
-            if (!OperatingSystem.IsWindows()) {
-                owner.OnMetadata(new(0, 0, 0, false, "视频壁纸仅支持 Windows 平台。", null));
-                return;
-            }
+        internal async void Start(string path, VideoAlphaMode alphaMode, Compositor? compositor) {
             var bridge = compositor == null ? null : await GpuBridge.TryCreateAsync(compositor);
             if (!_disposed)
-                Metrics.Player = new FfmpegPlayer(path, owner.Settings, bridge, Receive, Metadata);
+                Metrics.Player = new FfmpegPlayer(path, owner.Settings, bridge, Receive, Metadata, alphaMode: alphaMode);
         }
 
         void Metadata(VideoInfo info) => Dispatcher.UIThread.Post(() => {

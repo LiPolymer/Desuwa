@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Editing;
+using Desuwa.Media;
 using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Video;
@@ -37,6 +38,11 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
         Header = "播放速度", Minimum = VideoElement.MinSpeed, Maximum = VideoElement.MaxSpeed, SmallChange = 0.1,
         SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact, SimpleNumberFormat = "0.##"
     };
+    static readonly VideoAlphaMode[] AlphaModes = [VideoAlphaMode.Source, VideoAlphaMode.SideBySide];
+    readonly ComboBox _alpha = new() {
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        ItemsSource = new[] { "跟随视频", "左彩图 / 右灰度遮罩" }
+    };
     readonly ComboBox _stretch = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = StretchLabels };
     readonly ComboBox _interpolation = MediaInterpolation.CreatePicker();
     readonly ComboBox _alignX = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = HorizontalLabels };
@@ -53,6 +59,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
         AutomationProperties.SetName(_volumeSlider, "音量");
         AutomationProperties.SetName(_volumeBox, "音量（%）");
         AutomationProperties.SetName(_speed, "播放速度");
+        AutomationProperties.SetName(_alpha, "透明度来源");
         AutomationProperties.SetName(_stretch, "缩放方式");
         AutomationProperties.SetName(_alignX, "水平对齐");
         AutomationProperties.SetName(_alignY, "垂直对齐");
@@ -105,6 +112,11 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
             else
                 Refresh(target);
         };
+        ToolTip.SetTip(_alpha, "左右遮罩：MP4 / MOV 的 H.264 8-bit 4:2:0 视频，左半颜色，右半灰度遮罩（黑透明、白不透明）。");
+        _alpha.SelectionChanged += (_, _) => {
+            if (Editing is { } target && _alpha.SelectedIndex >= 0)
+                target.AlphaMode = AlphaModes[_alpha.SelectedIndex];
+        };
         _stretch.SelectionChanged += (_, _) => {
             if (Editing is { } target && _stretch.SelectedIndex >= 0)
                 target.Stretch = Stretches[_stretch.SelectedIndex];
@@ -137,6 +149,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _muted, _loop } },
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _volumeBox, _volumeSlider } },
                 _speed,
+                Field("透明度来源", _alpha),
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,
                     Children = { Field("缩放方式", _stretch), Field("插值算法", _interpolation) }
@@ -210,6 +223,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
             _volumeSlider.Value = _volumeBox.Value = Math.Round(target.Volume * 100);
             _volumeSlider.IsEnabled = _volumeBox.IsEnabled = !target.IsMuted;
             _speed.Value = target.PlaybackSpeed;
+            _alpha.SelectedIndex = Array.IndexOf(AlphaModes, target.AlphaMode);
             _stretch.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
             _interpolation.SelectedIndex = Array.IndexOf(MediaInterpolation.Modes, target.InterpolationMode);
             _alignX.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
