@@ -422,8 +422,11 @@ internal sealed class DragFeedbackLayer : Canvas, IDisposable {
     }
 
     sealed class GuideLinesControl(DragFeedbackLayer layer, IBrush accent) : Control {
-        static readonly Pen PinContrast = new(new SolidColorBrush(Colors.White, 0.75), 3, new DashStyle([2, 1.5], 0));
-        readonly Pen _pin = new(accent, 1.5, new DashStyle([4, 3], 0));
+        static readonly IBrush PinContrastBrush = new SolidColorBrush(Colors.White, 0.75);
+        static readonly Pen DashedPinContrast = new(PinContrastBrush, 3, new DashStyle([2, 1.5], 0));
+        static readonly Pen SolidPinContrast = new(PinContrastBrush, 3);
+        readonly Pen _dashedPin = new(accent, 1.5, new DashStyle([4, 3], 0));
+        readonly Pen _solidPin = new(accent, 1.5);
         readonly Pen _snap = new(accent, 1);
         IReadOnlyList<(Point Start, Point End)> _snapLines = [];
 
@@ -448,22 +451,24 @@ internal sealed class DragFeedbackLayer : Canvas, IDisposable {
             var matrix = layer._context.ParentToOverlay;
             var center = child.Center;
             using var clip = context.PushClip(layer.VisibleArea());
+            bool solidX = placement.HorizontalPin == HorizontalPin.Center;
+            bool solidY = placement.VerticalPin == VerticalPin.Center;
             if (placement.HorizontalPin is HorizontalPin.Left or HorizontalPin.Center or HorizontalPin.Relative)
-                Line(new Point(child.Left, center.Y), new Point(0, center.Y));
+                Line(new Point(child.Left, center.Y), new Point(0, center.Y), solidX);
             if (placement.HorizontalPin is HorizontalPin.Right or HorizontalPin.Center or HorizontalPin.Relative)
-                Line(new Point(child.Right, center.Y), new Point(parent.Width, center.Y));
+                Line(new Point(child.Right, center.Y), new Point(parent.Width, center.Y), solidX);
             if (placement.VerticalPin is VerticalPin.Top or VerticalPin.Center or VerticalPin.Relative)
-                Line(new Point(center.X, child.Top), new Point(center.X, 0));
+                Line(new Point(center.X, child.Top), new Point(center.X, 0), solidY);
             if (placement.VerticalPin is VerticalPin.Bottom or VerticalPin.Center or VerticalPin.Relative)
-                Line(new Point(center.X, child.Bottom), new Point(center.X, parent.Height));
+                Line(new Point(center.X, child.Bottom), new Point(center.X, parent.Height), solidY);
 
-            void Line(Point from, Point to) {
+            void Line(Point from, Point to, bool solid) {
                 if (from == to)
                     return;
                 var a = from.Transform(matrix);
                 var b = to.Transform(matrix);
-                context.DrawLine(PinContrast, a, b);
-                context.DrawLine(_pin, a, b);
+                context.DrawLine(solid ? SolidPinContrast : DashedPinContrast, a, b);
+                context.DrawLine(solid ? _solidPin : _dashedPin, a, b);
             }
         }
     }
