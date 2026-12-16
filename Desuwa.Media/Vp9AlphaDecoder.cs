@@ -69,6 +69,7 @@ internal sealed unsafe class Vp9AlphaDecoder : IDisposable {
             _frame->best_effort_timestamp != color->best_effort_timestamp ||
             _frame->format != (int)AVPixelFormat.AV_PIX_FMT_D3D11 ||
             color->format != (int)AVPixelFormat.AV_PIX_FMT_D3D11 ||
+            ((AVHWFramesContext*)_frame->hw_frames_ctx->data)->sw_format != AVPixelFormat.AV_PIX_FMT_NV12 ||
             VisibleWidth(_frame) != VisibleWidth(color) || VisibleHeight(_frame) != VisibleHeight(color))
             throw new GpuException("VP9 色彩和透明帧无法在 D3D11VA 中配对。");
     }

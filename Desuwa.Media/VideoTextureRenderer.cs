@@ -21,14 +21,12 @@ internal sealed class VideoTextureRenderer : IDisposable {
     ID3D11ShaderResourceView? _luma, _chroma, _mask;
     ID3D11ShaderResourceView? _unused;
 
-    internal readonly record struct Region(nint Texture, int Slice, int X, int Y, int Width, int Height);
+    internal readonly record struct Region(nint Texture, int Slice, int Width, int Height);
 
     [StructLayout(LayoutKind.Sequential)]
     struct Constants {
         public Vector4 Extent;
-        public Vector4 Crop;
         public Vector4 MaskExtent;
-        public Vector4 MaskCrop;
         public Vector4 Ranges;
         public Vector4 Options;
     }
@@ -42,7 +40,7 @@ internal sealed class VideoTextureRenderer : IDisposable {
             _pixel = _device.CreatePixelShader(Compile("Pixel", "ps_5_0"));
             _sampler = _device.CreateSamplerState(new SamplerDescription(Filter.MinMagLinearMipPoint,
                 TextureAddressMode.Clamp, TextureAddressMode.Clamp, TextureAddressMode.Clamp));
-            _constants = _device.CreateBuffer(96, BindFlags.ConstantBuffer);
+            _constants = _device.CreateBuffer(64, BindFlags.ConstantBuffer);
         } catch {
             Dispose();
             throw;
@@ -60,9 +58,7 @@ internal sealed class VideoTextureRenderer : IDisposable {
         var size = target.Description;
         var args = new Constants {
             Extent = colorExtent,
-            Crop = new Vector4(color.X, color.Y, 0, 0),
             MaskExtent = maskExtent,
-            MaskCrop = alpha is { } region ? new Vector4(region.X, region.Y, 0, 0) : default,
             Ranges = new Vector4(black, 1f / (white - black), chromaCenter, 1f / chromaSpan),
             Options = new Vector4(kr, kb, rotation, alpha.HasValue ? 1 : 0)
         };
@@ -93,8 +89,8 @@ internal sealed class VideoTextureRenderer : IDisposable {
         var desc = decoded.Description;
         if (desc.Format != Format.NV12 && (mask || desc.Format != Format.P010))
             throw new NotSupportedException($"unsupported D3D11 video texture format: {desc.Format}");
-        if (region.Width <= 0 || region.Height <= 0 || region.X < 0 || region.Y < 0 ||
-            region.X + region.Width > desc.Width || region.Y + region.Height > desc.Height ||
+        if (region.Width <= 0 || region.Height <= 0 ||
+            region.Width > desc.Width || region.Height > desc.Height ||
             (uint)region.Slice >= desc.ArraySize)
             throw new ArgumentException("Invalid decoded video crop or slice.");
         if (copy == null || copy.Description is var current && (current.Width != desc.Width ||
@@ -164,9 +160,7 @@ internal sealed class VideoTextureRenderer : IDisposable {
         SamplerState LinearClamp : register(s0);
         cbuffer Parameters : register(b0) {
             float4 Extent; // padded texture xy, picture width/height in luma texels
-            float4 Crop;
             float4 MaskExtent;
-            float4 MaskCrop;
             float4 Range;  // luma black/scale, chroma center/scale
             float4 Opt;    // Kr/Kb, clockwise degrees, alpha flag
         };
@@ -187,21 +181,19 @@ internal sealed class VideoTextureRenderer : IDisposable {
             if (Opt.z == 270) return float2(1 - p.y, p.x);
             return p;
         }
-        float2 PlaneUV(float2 pictureUV, float4 extent, float2 origin, float inset) {
-            // Align sample bounds to luma (.5) or 4:2:0 chroma (1) texel centers.
-            float2 first = ceil((origin - inset) / (2 * inset)) * (2 * inset) + inset;
-            float2 last = floor((origin + extent.zw - inset) / (2 * inset)) * (2 * inset) + inset;
-            return clamp(origin + pictureUV * extent.zw, min(first, last), last) / extent.xy;
+        float2 PlaneUV(float2 p, float4 extent, float inset) {
+            float2 edge = min(float2(inset, inset), extent.zw * 0.5);
+            return clamp(p * extent.zw, edge, extent.zw - edge) / extent.xy;
         }
         float4 Pixel(Fragment f) : SV_Target {
             float2 p = PictureUV(f.UV);
-            float y = (Luma.Sample(LinearClamp, PlaneUV(p, Extent, Crop.xy, 0.5)) - Range.x) * Range.y;
-            float2 uv = (Chroma.Sample(LinearClamp, PlaneUV(p, Extent, Crop.xy, 1)) - Range.z) * Range.w;
+            float y = (Luma.Sample(LinearClamp, PlaneUV(p, Extent, 0.5)) - Range.x) * Range.y;
+            float2 uv = (Chroma.Sample(LinearClamp, PlaneUV(p, Extent, 1)) - Range.z) * Range.w;
             float r = y + 2 * (1 - Opt.x) * uv.y;
             float b = y + 2 * (1 - Opt.y) * uv.x;
             float g = (y - Opt.x * r - Opt.y * b) / (1 - Opt.x - Opt.y);
             float a = Opt.w == 0 ? 1 :
-                Alpha.Sample(LinearClamp, PlaneUV(p, MaskExtent, MaskCrop.xy, 0.5));
+                Alpha.Sample(LinearClamp, PlaneUV(p, MaskExtent, 0.5));
             return float4(saturate(float3(r, g, b)) * a, a);
         }
         """;

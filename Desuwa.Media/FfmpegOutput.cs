@@ -49,6 +49,8 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
         if (decoded->format == (int)AVPixelFormat.AV_PIX_FMT_D3D11) {
             var format = ((AVHWFramesContext*)decoded->hw_frames_ctx->data)->sw_format;
             if (pool != null && !softwareOutput && !_gpuUnavailable
+                && decoded->crop_left == 0 && decoded->crop_top == 0
+                && (mask == null || mask->crop_left == 0 && mask->crop_top == 0)
                 && format is AVPixelFormat.AV_PIX_FMT_NV12 or AVPixelFormat.AV_PIX_FMT_P010LE) {
                 try {
                     var color = ColorInfo.For(decoded, format);
@@ -84,7 +86,6 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
 
     static VideoTextureRenderer.Region Region(AVFrame* frame) => new(
         (nint)frame->data[0], (int)(nint)frame->data[1],
-        checked((int)frame->crop_left), checked((int)frame->crop_top),
         frame->width - checked((int)(frame->crop_left + frame->crop_right)),
         frame->height - checked((int)(frame->crop_top + frame->crop_bottom)));
 
