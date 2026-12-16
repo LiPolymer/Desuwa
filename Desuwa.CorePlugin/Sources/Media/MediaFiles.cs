@@ -108,10 +108,10 @@ public static class MediaFiles {
         using var frame = await ProbeVideoAsync(path, cancellationToken);
     }
 
-    internal static Task<Bitmap> ProbeVideoAsync(string path, CancellationToken cancellationToken) {
+    internal static Task<Bitmap> ProbeVideoAsync(string path, CancellationToken cancellationToken, bool disableAlpha = false) {
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsVideo(path))
             throw new InvalidDataException("不支持此视频格式。");
-        return VideoProbe.FirstFrameAsync(path, cancellationToken);
+        return VideoProbe.FirstFrameAsync(path, cancellationToken, disableAlpha);
     }
 }

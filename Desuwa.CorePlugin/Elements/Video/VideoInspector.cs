@@ -25,6 +25,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
     readonly TextBlock _info = new() { FontSize = 12, Opacity = 0.78, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock _notice = new() { IsVisible = false, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.OrangeRed };
     readonly CheckBox _muted = new() { Content = "静音" };
+    readonly CheckBox _disableAlpha = new() { Content = "禁用透明通道" };
     readonly CheckBox _loop = new() { Content = "循环播放" };
     readonly Slider _volumeSlider = new() {
         Minimum = 0, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true,
@@ -82,6 +83,10 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
             if (Editing is { } target)
                 target.IsMuted = _muted.IsChecked == true;
         };
+        _disableAlpha.IsCheckedChanged += (_, _) => {
+            if (Editing is { } target)
+                target.DisableAlpha = _disableAlpha.IsChecked == true;
+        };
         _loop.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
                 target.IsLooping = _loop.IsChecked == true;
@@ -135,6 +140,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
                 pathRow,
                 _info,
                 _notice,
+                _disableAlpha,
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _muted, _loop } },
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _volumeBox, _volumeSlider } },
                 _speed,
@@ -208,6 +214,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
 
             _muted.IsChecked = target.IsMuted;
             _loop.IsChecked = target.IsLooping;
+            _disableAlpha.IsChecked = target.DisableAlpha;
             _volumeSlider.Value = _volumeBox.Value = Math.Round(target.Volume * 100);
             _volumeSlider.IsEnabled = _volumeBox.IsEnabled = !target.IsMuted;
             _speed.Value = target.PlaybackSpeed;

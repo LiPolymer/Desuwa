@@ -10,8 +10,8 @@ using static Desuwa.Media.FfmpegRuntime;
 
 namespace Desuwa.Media;
 
-internal readonly record struct VideoPicture(int Width, int Height, int Rotation, bool Premultiply, string Decoder) {
-    internal static unsafe VideoPicture Inspect(FfmpegInput input, AVFrame* frame, AVFrame* mask) {
+internal readonly record struct VideoPicture(int Width, int Height, int Rotation, bool Premultiply, bool OverwriteAlpha, string Decoder) {
+    internal static unsafe VideoPicture Inspect(FfmpegInput input, AVFrame* frame, AVFrame* mask, bool disableAlpha) {
         var format = (AVPixelFormat)frame->format;
         bool hardware = format == AVPixelFormat.AV_PIX_FMT_D3D11;
         if (hardware)
@@ -26,7 +26,7 @@ internal readonly record struct VideoPicture(int Width, int Height, int Rotation
             (width, height) = (height, width);
         string decoder = hardware ? mask != null ? "FFmpeg D3D11VA · VP9 色彩+Alpha" : "FFmpeg D3D11VA"
             : input.WebAlpha ? "FFmpeg libvpx · WebM Alpha（软件）" : "FFmpeg 软件";
-        return new(width, height, input.Rotation, alpha, decoder);
+        return new(width, height, input.Rotation, alpha && !disableAlpha, alpha && disableAlpha, decoder);
     }
 
     internal PixelSize Size(int divisor, bool preview) {
@@ -148,7 +148,7 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
             }
             Check(ffmpeg.sws_scale(_colorScale, _planes, _pitch, 0, frame->height, _destination, _strides), "转换视频颜色");
 
-            if (buffer == null && !picture.Premultiply)
+            if (buffer == null && !picture.Premultiply && !picture.OverwriteAlpha)
                 return;
             for (int y = 0; y < h; y++) {
                 var row = (uint*)(pixels + y * stride);
