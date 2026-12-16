@@ -212,8 +212,11 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                     continue;
                 }
 
-                if (!eof && pictures.Count < LookAheadFrames && (!clockStarted || pictures.Count == 0
-                    || pictures.Last().Time < position + LookAheadSeconds * speed) && (audio == null || !audio.Full || !clockStarted)) {
+                bool videoNeedsData = !clockStarted || pictures.Count == 0
+                    || pictures.Last().Time < position + LookAheadSeconds * speed;
+                // A future video frame does not satisfy the interleaved audio stream.
+                if (!eof && pictures.Count < LookAheadFrames && (audio == null || !audio.Full || !clockStarted)
+                    && (videoNeedsData || !silent && audio?.NeedsData() == true)) {
                     switch (input.Read()) {
                         case MediaSample.Video:
                             Interlocked.Increment(ref _updates);
@@ -248,6 +251,8 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
         }
     }
 
+    // The wallpaper follows a monotonic clock; late PCM is trimmed, not used
+    // as the master clock for long-form audio/video synchronization.
     sealed class PlaybackClock(double start) {
         double _position = start, _at, _speed;
 

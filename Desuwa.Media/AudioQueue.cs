@@ -32,6 +32,16 @@ internal sealed unsafe class AudioQueue(VideoAudio device) : IDisposable {
     internal bool Full => _pending.Count >= PendingLimit;
     internal bool Drained => _disabled || _pending.Count == 0 && device.PendingFrames == 0;
 
+    internal bool NeedsData() {
+        if (_disabled || Full)
+            return false;
+
+        int bufferedFrames = device.PendingFrames;
+        foreach (var block in _pending)
+            bufferedFrames += block.Frames - block.Offset;
+        return bufferedFrames < MaxLead * VideoAudio.SampleRate;
+    }
+
     internal void Apply(VideoSettings settings, bool paused) {
         if (_disabled)
             return;
