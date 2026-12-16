@@ -4,10 +4,10 @@
 
 ## 透明素材
 
-- 默认「跟随视频」保留源透明度：ProRes 4444 等直接解出 alpha；WebM VP8/VP9 alpha 交给 libvpx 软件解码。普通视频无需迁移。
-- 「左彩图 / 右灰度遮罩」显式选择 MP4/MOV 中单轨 H.264 SDR 8-bit 4:2:0。经过视频裁切后的左右两幅各自宽高均为偶数；左半为颜色，右半为遮罩，黑透明、白不透明。范围使用视频声明，默认 limited range。不会按宽高比猜模式。
-- 同一码流的颜色和遮罩可一并由 D3D11VA 解码。正常路径将解码纹理切片复制到可采样 NV12 纹理，再合成预乘 RGBA，不经 CPU 回读。左/上存在需要物理应用的裁切、或导入失败时可回读；启动无共享纹理桥/无硬解设备则使用软件。普通 SDR 的 P010 支持输出；不承诺 HDR 色调映射或 HEVC 辅助 alpha。
-- 看「诊断 → 实际解码器 / 最近输出」。要验证真正的打包硬解，应见 **FFmpeg D3D11VA · 色彩+遮罩 / GPU**，而不是软件解码或仅 GPU 合成。
+- 视频元素直接识别源文件的透明度。透明 VP9 WebM 可以在支持此码流的 Windows GPU 上用 D3D11VA 分别解码彩色帧与 Matroska BlockAdditional 中的遮罩帧。播放器按时间戳与可见尺寸配对；GPU 分别采样彩色纹理与完整范围的遮罩亮度，再输出预乘透明图像。
+- 两路无法硬解或不能可靠配对时，从当前播放位置重新打开为 libvpx 软件解码，不把无 Alpha 的原生 VP9 解码结果显示为不透明。只有呈现路径失败而硬解纹理仍可读取时，可保留两路硬解并回读合成。透明 VP8 WebM、ProRes 4444 等保留原生软件透明；不承诺 HEVC Alpha、HDR 或特定 GPU 的 VP9 支持。
+- 已移除实验性的左右拼接遮罩。旧场景仍可打开；旧选项不再保存，原视频如不带原生透明度，就按完整画幅不透明播放。要恢复原有透明外观，请替换为真正带 Alpha 的视频素材。
+- 「诊断 → 实际解码器 / 最近输出」中的 **FFmpeg D3D11VA · VP9 色彩+Alpha / GPU** 分别说明两路确实收到硬解帧、输出确实走 GPU。CPU 输出不等同于软解；看到 libvpx 则是软件解码。
 
 ## 原生依赖与构建获取
 
@@ -17,10 +17,13 @@
 
 ## 来源与分发
 
-[OhMyLockScreen add5130](https://github.com/HelloWRC/OhMyLockScreen/commit/add5130) 仅作架构参考，透明 WebM 在该版本的软件解码不等于本项目的打包硬解。Desuwa 的接线、解码与着色器独立编写。托管绑定 [FFmpeg.AutoGen 7.1.1](https://www.nuget.org/packages/FFmpeg.AutoGen/7.1.1) 的[对应源码](https://github.com/Ruslan-B/FFmpeg.AutoGen/tree/d90d69ba6287e040ea09e68e0fc66c641ec77a34)和 LGPL 3／其引用的 GPL 3 文本是第三方声明，不更改本项目许可证；发布时保持独立可替换的 DLL。
+[Matroska Block Addition 映射](https://www.matroska.org/technical/block_additional_mappings.html)与 [FFmpeg 7.1 的 libvpx 实现](https://ffmpeg.org/doxygen/7.1/libvpxdec_8c_source.html)说明 VP9 遮罩的数据来源。[OhMyLockScreen](https://github.com/HelloWRC/OhMyLockScreen/commit/8752a03)仅作能力参考，Desuwa 的解码配对与着色器独立编写。托管绑定 [FFmpeg.AutoGen 7.1.1](https://www.nuget.org/packages/FFmpeg.AutoGen/7.1.1) 的[对应源码](https://github.com/Ruslan-B/FFmpeg.AutoGen/tree/d90d69ba6287e040ea09e68e0fc66c641ec77a34)和 LGPL 3／其引用的 GPL 3 文本是第三方声明，不更改本项目许可证；发布时保持独立可替换的 DLL。
 
 `win-x64` 默认在构建与发布时自动拉取并随 `ffmpeg/` 输出上述固定 LGPL 共享库（独立可替换，不打入单文件），运行时只接受明确的 LGPL 构建。参考 [FFmpeg 原始 7.1.6 源码](https://ffmpeg.org/releases/ffmpeg-7.1.6.tar.xz)、[Windows 候选源码](https://github.com/FFmpeg/FFmpeg/tree/1fdbca85aaea513c9cc6c14d347f76543346d3da)和[构建定义](https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/a99e8230eae00d1cee38f23076a7a1f55cd984e2)。对外正式分发前须核对实际构建配置、精确对应源码及构建材料、所有依赖及版权和许可通知、可替换性；参见 [FFmpeg 官方清单](https://ffmpeg.org/legal.html)。不默认接受 GPL/nonfree 构建。
 
 ## Windows 验收
 
-在真实 D3D11 GPU 上播放有三段 0/50/100% 遮罩的 H.264，把视频放在纯色图层上检查输出。诊断必须同时显示真正的 D3D11VA 打包解码与 GPU 输出，并用系统 Video Decode 引擎交叉验证。测试双屏只共享一个播放器，检查禁用 GPU 后软件呈现、暂停恢复、音量、静音、变速与循环。Linux 像素和交叉发布不能替代这一步。
+1. 在实际 D3D11 GPU 上导入带 0/50/100% 透明区域的 VP9 WebM，并叠在纯色元素上。检查完全透明、半透明和不透明区域、移动渐变边缘；记录诊断中的 **FFmpeg D3D11VA · VP9 色彩+Alpha / GPU**，与系统「Video Decode」利用率对照。
+2. 暂停恢复、切换素材后恢复，并观察至少两个循环接缝；两路不得错位或残留上一轮内容。壁纸视频没有手动跳转控件；能触发的话，另检查硬件恢复后按当前进度重新定位。
+3. 使用没有 VP9 硬解能力的适配器启动，确认诊断切换到 libvpx 且透明像素保持一致。再分别测普通不透明视频、透明 VP8/ProRes 与同元素双屏共享；有音轨时也验证音量、静音和循环。
+4. Linux 像素验证或 Windows 交叉发布都不能替代真实 Windows 显卡测试。
