@@ -152,6 +152,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Catalog("网页", "壁纸", static () => new FASymbolIcon { Symbol = FASymbol.Globe, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<WebViewElement?>(new()))
             .View<WebViewView>()
+            .Preview()
             .State(WebViewState.Write, WebViewState.Read)
             .Inspector<WebViewInspector>("网页设置");
         builder.Service(static () => new SystemStatsService());
