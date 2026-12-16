@@ -1,0 +1,59 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             x:Class="Desuwa.CorePlugin.Elements.Countdown.CountdownInspector">
+    <StackPanel Spacing="10">
+        <StackPanel Spacing="4">
+            <TextBlock Text="标题" TextWrapping="Wrap" />
+            <TextBox x:Name="TitleBox" MinWidth="0" PlaceholderText="例如：新年倒计时" />
+        </StackPanel>
+        <StackPanel Spacing="4">
+            <TextBlock Text="模式" TextWrapping="Wrap" />
+            <ComboBox x:Name="ModeBox" MinWidth="0" HorizontalAlignment="Stretch" />
+        </StackPanel>
+        <StackPanel Spacing="4">
+            <TextBlock Text="样式" TextWrapping="Wrap" />
+            <ContentControl x:Name="StyleHost" HorizontalContentAlignment="Stretch" MinWidth="0" />
+        </StackPanel>
+        <StackPanel x:Name="DateSection" Spacing="4">
+            <TextBlock Text="目标日期" TextWrapping="Wrap" />
+            <CalendarDatePicker x:Name="DatePicker" MinWidth="0" HorizontalAlignment="Stretch" />
+        </StackPanel>
+        <StackPanel x:Name="TimeSection" Spacing="4">
+            <TextBlock Text="目标时间（HH:mm）" TextWrapping="Wrap" />
+            <TextBox x:Name="TimeBox" MinWidth="0" PlaceholderText="18:00" />
+        </StackPanel>
+        <Grid x:Name="RepeatRow" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Text="每年重复" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <ToggleSwitch x:Name="RepeatSwitch" AutomationProperties.Name="每年重复" Grid.Column="1" OnContent="开" OffContent="关" />
+        </Grid>
+        <Grid x:Name="SecondsRow" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Text="显示秒数" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <ToggleSwitch x:Name="SecondsSwitch" AutomationProperties.Name="显示秒数" Grid.Column="1" OnContent="开" OffContent="关" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Text="显示百分比" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <ToggleSwitch x:Name="PercentSwitch" AutomationProperties.Name="显示百分比" Grid.Column="1" OnContent="开" OffContent="关" />
+        </Grid>
+        <StackPanel x:Name="VisualSection" Spacing="10">
+            <StackPanel Spacing="4">
+                <TextBlock Text="线条粗细（DIP）" TextWrapping="Wrap" />
+                <ui:FANumberBox x:Name="ThicknessBox" MinWidth="0" SpinButtonPlacementMode="Compact" SimpleNumberFormat="0.#" HorizontalAlignment="Stretch" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="强调色" TextWrapping="Wrap" />
+                <ColorPicker x:Name="AccentColor" MinWidth="0" HorizontalAlignment="Stretch" IsAlphaEnabled="False" IsAlphaVisible="False" IsHexInputVisible="True" />
+            </StackPanel>
+        </StackPanel>
+        <StackPanel Spacing="4">
+            <TextBlock Text="时区" TextWrapping="Wrap" />
+            <ComboBox x:Name="Zone" AutomationProperties.Name="时区" MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </StackPanel>
+    </StackPanel>
+</UserControl>
