@@ -2,6 +2,10 @@ using System.ComponentModel;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -38,6 +42,15 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
         Header = "播放速度", Minimum = VideoElement.MinSpeed, Maximum = VideoElement.MaxSpeed, SmallChange = 0.1,
         SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact, SimpleNumberFormat = "0.##"
     };
+    readonly SyncGroupBox _group = new() {
+        MinimumPrefixLength = 1, IsTextCompletionEnabled = false,
+        FilterMode = AutoCompleteFilterMode.StartsWith,
+        HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 160,
+        PlaceholderText = "留空独立播放"
+    };
+    readonly TextBlock _groupHint = new() { FontSize = 12, Opacity = 0.78, TextWrapping = TextWrapping.Wrap };
+    VideoSyncGroups? _groups;
+
     readonly ComboBox _stretch = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = StretchLabels };
     readonly ComboBox _interpolation = MediaInterpolation.CreatePicker();
     readonly ComboBox _alignX = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = HorizontalLabels };
@@ -54,6 +67,16 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
         AutomationProperties.SetName(_volumeSlider, "音量");
         AutomationProperties.SetName(_volumeBox, "音量（%）");
         AutomationProperties.SetName(_speed, "播放速度");
+        AutomationProperties.SetName(_group, "同步组");
+        _group.Populating += (_, _) => RefreshGroupChoices();
+        _group.Accepted += name => {
+            if (Editing is { } target) {
+                target.SyncGroup = name.Trim();
+                _group.Text = target.SyncGroup;
+            }
+        };
+        _group.Canceled += () => _group.Text = _target?.SyncGroup ?? "";
+
         AutomationProperties.SetName(_stretch, "缩放方式");
         AutomationProperties.SetName(_alignX, "水平对齐");
         AutomationProperties.SetName(_alignY, "垂直对齐");
@@ -99,7 +122,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
                 Refresh(target);
         };
         _speed.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
+            if (Editing is not { } target || target.SyncGroup.Length != 0)
                 return;
             if (e.NewValue is >= VideoElement.MinSpeed and <= VideoElement.MaxSpeed)
                 target.PlaybackSpeed = e.NewValue;
@@ -137,6 +160,8 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
                 _notice,
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _muted, _loop } },
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _volumeBox, _volumeSlider } },
+                Field("同步组", _group),
+                _groupHint,
                 _speed,
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,
@@ -165,6 +190,9 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
 
     public void Mount(VideoElement target, InspectorContext context) {
         _target = target;
+        _groups = context.Services.GetService(typeof(VideoSyncGroups)) as VideoSyncGroups;
+        RefreshGroupChoices();
+        _group.Text = target.SyncGroup;
         _lifetime = context.Lifetime;
         target.PropertyChanged += OnChanged;
         target.MetadataChanged += OnMetadataChanged;
@@ -177,6 +205,15 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
             _target.MetadataChanged -= OnMetadataChanged;
         }
         _target = null;
+        _groups = null;
+        _group.IsDropDownOpen = false;
+        _group.Text = "";
+    }
+
+    void RefreshGroupChoices() {
+        var names = _groups?.Names ?? Array.Empty<string>();
+        if (_group.ItemsSource is not string[] current || !current.SequenceEqual(names, StringComparer.Ordinal))
+            _group.ItemsSource = names.ToArray();
     }
 
     void OnChanged(object? sender, PropertyChangedEventArgs e) => Refresh((VideoElement)sender!);
@@ -210,13 +247,75 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
             _loop.IsChecked = target.IsLooping;
             _volumeSlider.Value = _volumeBox.Value = Math.Round(target.Volume * 100);
             _volumeSlider.IsEnabled = _volumeBox.IsEnabled = !target.IsMuted;
-            _speed.Value = target.PlaybackSpeed;
+            bool grouped = target.SyncGroup.Length != 0;
+            if (!_group.IsKeyboardFocusWithin && !_group.IsDropDownOpen && _group.Text != target.SyncGroup)
+                _group.Text = target.SyncGroup;
+            _speed.Value = grouped ? 1 : target.PlaybackSpeed;
+            _speed.IsEnabled = !grouped;
+            _groupHint.Text = grouped
+                ? "组内统一 1× 播放，各视频按自身时长及循环设置播放。"
+                : "可选已有同步组，或输入新名称后按 Enter；留空独立播放。";
             _stretch.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
             _interpolation.SelectedIndex = Array.IndexOf(MediaInterpolation.Modes, target.InterpolationMode);
             _alignX.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
             _alignY.SelectedIndex = Array.IndexOf(Vertical, target.AlignmentY);
         } finally {
             _refreshing = false;
+        }
+    }
+
+    sealed class SyncGroupBox : AutoCompleteBox {
+        protected override Type StyleKeyOverride => typeof(AutoCompleteBox);
+
+        Popup? _popup;
+        TextBox? _input;
+
+        internal event Action<string>? Accepted;
+        internal event Action? Canceled;
+
+        internal SyncGroupBox() => AddHandler(KeyDownEvent, OnDraftKey, RoutingStrategies.Tunnel);
+
+        protected override void OnApplyTemplate(TemplateAppliedEventArgs e) {
+            if (_popup?.Child is { } previous)
+                previous.RemoveHandler(PointerPressedEvent, OnSuggestionClick);
+            base.OnApplyTemplate(e);
+            _input = e.NameScope.Find<TextBox>("PART_TextBox");
+            _popup = e.NameScope.Find<Popup>("PART_Popup");
+            if (_popup?.Child is { } suggestions)
+                suggestions.AddHandler(PointerPressedEvent, OnSuggestionClick, RoutingStrategies.Tunnel);
+        }
+
+        void OnSuggestionClick(object? sender, PointerPressedEventArgs e) {
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.Source is not Control source)
+                return;
+            var item = source as ListBoxItem ?? source.FindAncestorOfType<ListBoxItem>();
+            if (item?.Content is not string name)
+                return;
+            Accepted?.Invoke(name);
+            IsDropDownOpen = false;
+            _input?.Focus();
+            e.Handled = true;
+        }
+
+        void OnDraftKey(object? sender, KeyEventArgs e) {
+            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Enter or Key.Escape))
+                return;
+            if (_input?.GetVisualDescendants().OfType<TextPresenter>()
+                .Any(p => !string.IsNullOrEmpty(p.PreeditText)) == true)
+                return;
+            if (e.Key == Key.Enter)
+                Accepted?.Invoke(Text ?? "");
+            else
+                Canceled?.Invoke();
+            IsDropDownOpen = false;
+            e.Handled = true;
+        }
+
+        protected override void OnLostFocus(FocusChangedEventArgs e) {
+            base.OnLostFocus(e);
+            if (!IsKeyboardFocusWithin && !(e.NewFocusedElement is Avalonia.Visual next &&
+                _popup?.Child is { } content && (content == next || content.IsVisualAncestorOf(next))))
+                Canceled?.Invoke();
         }
     }
 }
