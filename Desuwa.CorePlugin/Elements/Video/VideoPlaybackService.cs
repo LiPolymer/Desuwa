@@ -26,7 +26,8 @@ internal sealed class VideoPlaybackService : IDisposable {
 
     internal VideoPlayback Acquire(VideoElement element, ElementContext context, VideoView view) {
         if (!_players.TryGetValue(element, out var playback)) {
-            playback = new VideoPlayback(element, context.Purpose == ScenePurpose.Preview);
+            playback = new VideoPlayback(element, context.Purpose == ScenePurpose.Preview,
+                (VideoSyncGroups)context.Services.GetService(typeof(VideoSyncGroups))!);
             _players.Add(element, playback);
         }
         playback.Attach(view);
@@ -63,15 +64,19 @@ internal sealed class VideoImage(Bitmap bitmap) {
 internal sealed class VideoPlayback : IDisposable {
     readonly VideoElement _model;
     readonly bool _preview;
+    readonly VideoSyncGroups _groups;
+    VideoSyncClock? _clock;
     readonly List<VideoView> _views = [];
     Stream? _stream;
     double _rate;
     int _divisor = 1;
     bool _ended;
 
-    internal VideoPlayback(VideoElement model, bool preview) {
+    internal VideoPlayback(VideoElement model, bool preview, VideoSyncGroups groups) {
         _model = model;
         _preview = preview;
+        _groups = groups;
+        _clock = groups.Join(model.SyncGroup.Trim());
         model.PropertyChanged += OnChanged;
     }
 
@@ -79,7 +84,7 @@ internal sealed class VideoPlayback : IDisposable {
     internal VideoImage? Frame { get; private set; }
     internal bool Ready => Frame != null;
     internal bool Failed { get; private set; }
-    VideoSettings Settings => new(_preview || _model.IsMuted, _model.Volume, _model.PlaybackSpeed, _model.IsLooping, _rate, _divisor);
+    VideoSettings Settings => new(_preview || _model.IsMuted, _model.Volume, _clock == null ? _model.PlaybackSpeed : 1, _model.IsLooping, _rate, _divisor);
 
     internal void Attach(VideoView view) => _views.Add(view);
 
@@ -109,7 +114,7 @@ internal sealed class VideoPlayback : IDisposable {
         _divisor = divisor;
         if (_stream == null && rate > 0 && !string.IsNullOrWhiteSpace(_model.Path)) {
             _stream = new Stream(this);
-            _stream.Start(_model.Path, _model.DisableAlpha, compositor ?? Compositor.TryGetDefaultCompositor());
+            _stream.Start(_model.Path, _model.DisableAlpha, compositor ?? Compositor.TryGetDefaultCompositor(), _clock);
         } else if (changed)
             ApplySettings();
     }
@@ -126,6 +131,12 @@ internal sealed class VideoPlayback : IDisposable {
 
     void OnChanged(object? sender, PropertyChangedEventArgs e) {
         switch (e.PropertyName) {
+            case nameof(VideoElement.SyncGroup):
+                var clock = _groups.Join(_model.SyncGroup.Trim());
+                if (clock == _clock)
+                    break;
+                _clock = clock;
+                goto case nameof(VideoElement.Path);
             case nameof(VideoElement.Path):
             case nameof(VideoElement.DisableAlpha):
                 Stop();
@@ -197,10 +208,10 @@ internal sealed class VideoPlayback : IDisposable {
         bool _disposed;
         internal VideoPlaybackMetrics Metrics { get; } = new();
 
-        internal async void Start(string path, bool disableAlpha, Compositor? compositor) {
+        internal async void Start(string path, bool disableAlpha, Compositor? compositor, VideoSyncClock? clock) {
             var bridge = compositor == null ? null : await GpuBridge.TryCreateAsync(compositor);
             if (!_disposed)
-                Metrics.Player = new FfmpegPlayer(path, owner.Settings, bridge, Receive, Metadata, disableAlpha: disableAlpha);
+                Metrics.Player = new FfmpegPlayer(path, owner.Settings, bridge, Receive, Metadata, disableAlpha: disableAlpha, syncClock: clock);
         }
 
         void Metadata(VideoInfo info) => Dispatcher.UIThread.Post(() => {

@@ -20,12 +20,13 @@ public sealed class SceneSession : IDisposable {
     public ScenePurpose Purpose { get; private set; }
     internal bool IsPreview => Purpose is ScenePurpose.Preview or ScenePurpose.Thumbnail;
 
-    public SceneSession(SceneDocument document, PluginRegistry registry, ScenePurpose purpose = ScenePurpose.Runtime) {
+    public SceneSession(SceneDocument document, PluginRegistry registry, ScenePurpose purpose = ScenePurpose.Runtime,
+        IServiceProvider? sharedServices = null) {
         Purpose = purpose;
         Document = document;
         Registry = registry;
         Scheduler = new SceneScheduler(_surfaces);
-        _services = new SessionServices(registry);
+        _services = new SessionServices(registry, sharedServices);
     }
 
     // The editor operates on the mounted desktop, not a second copy of the document.
@@ -60,12 +61,15 @@ public sealed class SceneSession : IDisposable {
         Scheduler.Close();
     }
 
-    sealed class SessionServices(PluginRegistry registry) : IServiceProvider, IDisposable {
+    sealed class SessionServices(PluginRegistry registry, IServiceProvider? sharedServices) : IServiceProvider, IDisposable {
         readonly Dictionary<Type, object> _instances = [];
         bool _disposed;
 
         public object? GetService(Type serviceType) {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            // The host owns shared services; a scene does not dispose them.
+            if (sharedServices?.GetService(serviceType) is { } shared)
+                return shared;
             if (_instances.TryGetValue(serviceType, out var instance))
                 return instance;
             instance = registry.CreateService(serviceType);

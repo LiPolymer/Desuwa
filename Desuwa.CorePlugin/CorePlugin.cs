@@ -107,6 +107,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .State(NoteState.Write, NoteState.Read)
             .Inspector<NoteInspector>("便签设置");
         builder.Service(static () => new PreviewMedia());
+        builder.Service(static () => new VideoSyncGroups());
         builder.Service(static () => new VideoPlaybackService());
         builder.Service(static () => new ImagePlaybackService());
         builder.Element<ImageElement>("image")
