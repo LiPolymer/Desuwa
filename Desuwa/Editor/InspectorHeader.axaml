@@ -5,11 +5,12 @@
     <StackPanel Spacing="6">
         <TextBlock x:Name="PathLabel" TextTrimming="CharacterEllipsis" FontSize="12"
                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-            <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="组件名称" AutomationProperties.Name="组件名称" />
-            <CheckBox Grid.Column="1" Content="锁定" IsChecked="{Binding IsLocked, Mode=TwoWay}"
+        <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="组件名称"
+                 AutomationProperties.Name="组件名称" />
+        <WrapPanel ItemSpacing="12" LineSpacing="2">
+            <CheckBox Content="锁定" IsChecked="{Binding IsLocked, Mode=TwoWay}"
                       ToolTip.Tip="锁定后在画布上不可点击或拖动，仍可在组件树中选中" />
-            <CheckBox Grid.Column="2" Content="启用" IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
-        </Grid>
+            <CheckBox Content="启用" IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
+        </WrapPanel>
     </StackPanel>
 </UserControl>

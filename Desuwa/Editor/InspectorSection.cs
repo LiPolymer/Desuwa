@@ -3,10 +3,8 @@ using System.Collections.Generic;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Automation;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Arrangements;
@@ -14,7 +12,6 @@ using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.Editor;
 
@@ -56,11 +53,8 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
 
     internal InspectorSection(EditorWorkspace workspace, IReadOnlyList<Element> selection,
         InspectorRegistration registration, IReadOnlyList<object> targets, Arrangement? parentLayout, string title)
-        : this(workspace, selection, registration, targets, parentLayout, new StackPanel { Spacing = 8 }) {
-        var children = ((StackPanel)Panel).Children;
-        var caption = registration.Title ?? title;
-        children.Add(new TextBlock { Text = caption, FontWeight = FontWeight.SemiBold });
-        children.Add(View!);
+        : this(workspace, selection, registration, targets, parentLayout, new InspectorSectionView()) {
+        ((InspectorSectionView)Panel).SetContent(registration.Title ?? title, View!);
     }
 
     // A modifier's focus scope includes its header, even if it has no inspector.
@@ -86,36 +80,8 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         workspace.PreviewChanged += OnPreviewChanged;
     }
 
-    internal static Button Disclosure(string title, Control body, Control? icon = null) {
-        var chevron = new FASymbolIcon { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-        var caption = new TextBlock {
-            Text = title, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
-        var prefix = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { chevron } };
-        if (icon != null)
-            prefix.Children.Add(new Decorator { Width = 16, Height = 16, Child = icon, VerticalAlignment = VerticalAlignment.Center });
-        Grid.SetColumn(caption, 1);
-        row.Children.Add(prefix);
-        row.Children.Add(caption);
-        var button = new Button {
-            Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Background = Brushes.Transparent, BorderThickness = default, Padding = new Thickness(4, 0), Height = 32
-        };
-        void Refresh() {
-            chevron.Symbol = body.IsVisible ? FASymbol.ChevronDown : FASymbol.ChevronRight;
-            var label = $"{(body.IsVisible ? "折叠" : "展开")}{title}";
-            AutomationProperties.SetName(button, label);
-            ToolTip.SetTip(button, label);
-        }
-        button.Click += (_, _) => {
-            body.IsVisible = !body.IsVisible;
-            Refresh();
-        };
-        Refresh();
-        return button;
-    }
+    internal static Button Disclosure(string title, Control body, Control? icon = null) =>
+        new InspectorDisclosure(title, body, icon);
 
     internal bool Matches(InspectorRegistration registration, IReadOnlyList<object> targets, Arrangement? parentLayout) {
         if (_registration != registration || _parentLayout != parentLayout || _targets.Count != targets.Count)
