@@ -92,7 +92,7 @@ public sealed partial class SlideshowInspector : UserControl, IInspector<Slidesh
     void Refresh(SlideshowElement target) {
         _refreshing = true;
         try {
-            FolderField.Text = string.IsNullOrWhiteSpace(target.FolderPath) ? "尚未选择文件夹" : target.FolderPath;
+            FolderField.Text = string.IsNullOrWhiteSpace(target.FolderPath) ? "尚未选择文件夹" : MediaFiles.DisplayName(target.FolderPath);
             ToolTip.SetTip(FolderField, string.IsNullOrWhiteSpace(target.FolderPath) ? null : target.FolderPath);
             var images = MediaFiles.ScanImages(target.FolderPath);
             CountField.Text = string.IsNullOrWhiteSpace(target.FolderPath)

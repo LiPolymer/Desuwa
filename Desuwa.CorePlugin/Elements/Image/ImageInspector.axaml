@@ -16,14 +16,16 @@
       <TextBlock Text="插值算法" TextWrapping="Wrap" />
       <ContentControl x:Name="InterpolationSlot" HorizontalContentAlignment="Stretch" MinWidth="0" />
     </StackPanel>
-    <StackPanel Spacing="4">
-      <TextBlock Text="水平对齐" TextWrapping="Wrap" />
-      <ComboBox x:Name="AlignXField" AutomationProperties.Name="水平对齐" HorizontalAlignment="Stretch" MinWidth="0" />
-    </StackPanel>
-    <StackPanel Spacing="4">
-      <TextBlock Text="垂直对齐" TextWrapping="Wrap" />
-      <ComboBox x:Name="AlignYField" AutomationProperties.Name="垂直对齐" HorizontalAlignment="Stretch" MinWidth="0" />
-    </StackPanel>
+    <UniformGrid Columns="2" ColumnSpacing="8">
+      <StackPanel Spacing="4">
+        <TextBlock Text="水平对齐" TextWrapping="Wrap" />
+        <ComboBox x:Name="AlignXField" AutomationProperties.Name="水平对齐" HorizontalAlignment="Stretch" MinWidth="0" />
+      </StackPanel>
+      <StackPanel Spacing="4">
+        <TextBlock Text="垂直对齐" TextWrapping="Wrap" />
+        <ComboBox x:Name="AlignYField" AutomationProperties.Name="垂直对齐" HorizontalAlignment="Stretch" MinWidth="0" />
+      </StackPanel>
+    </UniformGrid>
     <StackPanel x:Name="AnimationSectionField" Spacing="8" IsVisible="False">
       <TextBlock x:Name="FrameInfoField" FontSize="12" Opacity=".8" TextWrapping="Wrap" />
       <CheckBox x:Name="PlayingField"><TextBlock Text="播放动图" TextWrapping="Wrap" /></CheckBox>

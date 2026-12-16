@@ -116,7 +116,7 @@ public sealed partial class ImageInspector : UserControl, IInspector<ImageElemen
     void Refresh(ImageElement target) {
         _refreshing = true;
         try {
-            PathField.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择图片" : target.Path;
+            PathField.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择图片" : MediaFiles.DisplayName(target.Path);
             ToolTip.SetTip(PathField, string.IsNullOrWhiteSpace(target.Path) ? null : target.Path);
             StretchField.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
             _interpolation.SelectedIndex = Array.IndexOf(MediaInterpolation.Modes, target.InterpolationMode);

@@ -175,7 +175,7 @@ public sealed partial class VideoInspector : UserControl, IInspector<VideoElemen
     void Refresh(VideoElement target) {
         _refreshing = true;
         try {
-            PathField.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择视频" : target.Path;
+            PathField.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择视频" : MediaFiles.DisplayName(target.Path);
             ToolTip.SetTip(PathField, string.IsNullOrWhiteSpace(target.Path) ? null : target.Path);
             if (!string.IsNullOrWhiteSpace(target.StatusError)) {
                 InfoField.IsVisible = false;

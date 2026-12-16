@@ -16,13 +16,15 @@
       <TextBlock Text="缩放方式" TextWrapping="Wrap" />
       <ComboBox x:Name="StretchField" AutomationProperties.Name="缩放方式" HorizontalAlignment="Stretch" MinWidth="0" />
     </StackPanel>
-    <StackPanel Spacing="4">
-      <TextBlock Text="水平对齐" TextWrapping="Wrap" />
-      <ComboBox x:Name="AlignXField" AutomationProperties.Name="水平对齐" HorizontalAlignment="Stretch" MinWidth="0" />
-    </StackPanel>
-    <StackPanel Spacing="4">
-      <TextBlock Text="垂直对齐" TextWrapping="Wrap" />
-      <ComboBox x:Name="AlignYField" AutomationProperties.Name="垂直对齐" HorizontalAlignment="Stretch" MinWidth="0" />
-    </StackPanel>
+    <UniformGrid Columns="2" ColumnSpacing="8">
+      <StackPanel Spacing="4">
+        <TextBlock Text="水平对齐" TextWrapping="Wrap" />
+        <ComboBox x:Name="AlignXField" AutomationProperties.Name="水平对齐" HorizontalAlignment="Stretch" MinWidth="0" />
+      </StackPanel>
+      <StackPanel Spacing="4">
+        <TextBlock Text="垂直对齐" TextWrapping="Wrap" />
+        <ComboBox x:Name="AlignYField" AutomationProperties.Name="垂直对齐" HorizontalAlignment="Stretch" MinWidth="0" />
+      </StackPanel>
+    </UniformGrid>
   </StackPanel>
 </UserControl>
