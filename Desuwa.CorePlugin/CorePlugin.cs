@@ -18,6 +18,7 @@ using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.CorePlugin.Elements.SystemStats;
 using Desuwa.CorePlugin.Elements.Typography;
 using Desuwa.CorePlugin.Elements.Video;
+using Desuwa.CorePlugin.Elements.WebViewExperiment;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Hover;
 using Desuwa.CorePlugin.Modifiers.Motion;
@@ -148,6 +149,11 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Preview(PreviewMedia.Video)
             .State(VideoState.Write, VideoState.Read)
             .Inspector<VideoInspector>("视频壁纸设置");
+        builder.Element<WebViewExperimentElement>("ava-webview-experiment")
+            .Catalog("网页合成实验", "壁纸", static () => new FASymbolIcon { Symbol = FASymbol.Globe, FontSize = 16 },
+                creator: static _ => ValueTask.FromResult<WebViewExperimentElement?>(new()))
+            .View<WebViewExperimentView>()
+            .Preview();
         builder.Service(static () => new SystemStatsService());
         builder.Element<SystemStatsElement>("system-stats")
             .Catalog("系统状态", "信息", static () => new FASymbolIcon { Symbol = FluentGlyphs.Diagnostic, FontSize = 16 },
