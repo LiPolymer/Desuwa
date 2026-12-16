@@ -33,7 +33,7 @@
         </Grid>
         <StackPanel Spacing="4">
             <TextBlock Text="强调色" TextWrapping="Wrap" />
-            <ColorPicker x:Name="AccentColor" MinWidth="0" HorizontalAlignment="Stretch" IsAlphaEnabled="False" IsAlphaVisible="False" IsHexInputVisible="True" />
+            <ColorPicker x:Name="AccentColor" MinWidth="0" HorizontalAlignment="Left" IsAlphaEnabled="False" IsAlphaVisible="False" IsHexInputVisible="True" />
         </StackPanel>
         <StackPanel Spacing="4">
             <TextBlock Text="时区" TextWrapping="Wrap" />
