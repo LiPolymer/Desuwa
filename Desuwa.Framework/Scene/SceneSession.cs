@@ -18,6 +18,7 @@ public sealed class SceneSession : IDisposable {
     public int SurfaceCount => _surfaces.Count;
 
     public ScenePurpose Purpose { get; private set; }
+    internal event Action? PurposeChanged;
     internal bool IsPreview => Purpose is ScenePurpose.Preview or ScenePurpose.Thumbnail;
 
     public SceneSession(SceneDocument document, PluginRegistry registry, ScenePurpose purpose = ScenePurpose.Runtime) {
@@ -32,7 +33,11 @@ public sealed class SceneSession : IDisposable {
     public void SetEditing(bool editing) {
         if (IsPreview)
             throw new InvalidOperationException("A preview cannot be edited.");
-        Purpose = editing ? ScenePurpose.Editor : ScenePurpose.Runtime;
+        var purpose = editing ? ScenePurpose.Editor : ScenePurpose.Runtime;
+        if (Purpose != purpose) {
+            Purpose = purpose;
+            PurposeChanged?.Invoke();
+        }
     }
 
     public SceneSurface CreateSurface(string? displayName = null) {
