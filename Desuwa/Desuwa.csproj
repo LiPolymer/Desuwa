@@ -10,6 +10,10 @@
 
     <ItemGroup>
         <AvaloniaResource Include="Assets\**"/>
+        <None Include="../Desuwa.Media/ThirdParty/*.txt" Link="licenses/%(Filename)%(Extension)"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+        <None Include="../docs/Desuwa-Ffmpeg.md" Link="licenses/Desuwa-Ffmpeg.md"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
     </ItemGroup>
 
     <ItemGroup>
