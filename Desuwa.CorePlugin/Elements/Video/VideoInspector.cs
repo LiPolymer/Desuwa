@@ -49,7 +49,6 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
         HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 160,
         PlaceholderText = "留空独立播放"
     };
-    readonly TextBlock _groupHint = new() { FontSize = 12, Opacity = 0.78, TextWrapping = TextWrapping.Wrap };
     VideoSyncGroups? _groups;
 
     readonly ComboBox _stretch = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = StretchLabels };
@@ -167,7 +166,6 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _muted, _loop } },
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _volumeBox, _volumeSlider } },
                 Field("同步组", _group),
-                _groupHint,
                 _speed,
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,
@@ -259,9 +257,6 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
                 _group.Text = target.SyncGroup;
             _speed.Value = grouped ? 1 : target.PlaybackSpeed;
             _speed.IsEnabled = !grouped;
-            _groupHint.Text = grouped
-                ? "组内统一 1× 播放，各视频按自身时长及循环设置播放。"
-                : "可选已有同步组，或输入新名称后按 Enter；留空独立播放。";
             _stretch.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
             _interpolation.SelectedIndex = Array.IndexOf(MediaInterpolation.Modes, target.InterpolationMode);
             _alignX.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
