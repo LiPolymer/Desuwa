@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             x:Class="Desuwa.CorePlugin.Elements.Video.VideoInspector">
+  <StackPanel Spacing="8">
+    <StackPanel Spacing="4">
+      <TextBlock x:Name="PathField" AutomationProperties.Name="视频路径" MinWidth="0" TextTrimming="CharacterEllipsis" />
+      <Button x:Name="BrowseField" Content="选择视频…" />
+    </StackPanel>
+    <TextBlock x:Name="InfoField" FontSize="12" Opacity=".78" TextWrapping="Wrap" />
+    <TextBlock x:Name="NoticeField" IsVisible="False" FontSize="12" TextWrapping="Wrap" Foreground="OrangeRed" />
+    <CheckBox x:Name="DisableAlphaField"><TextBlock Text="禁用透明通道" TextWrapping="Wrap" /></CheckBox>
+    <CheckBox x:Name="MutedField"><TextBlock Text="静音" TextWrapping="Wrap" /></CheckBox>
+    <CheckBox x:Name="LoopField"><TextBlock Text="循环播放" TextWrapping="Wrap" /></CheckBox>
+    <ui:FANumberBox x:Name="VolumeBoxField" Header="音量（%）" AutomationProperties.Name="音量（%）" MinWidth="0" SpinButtonPlacementMode="Compact" Minimum="0" Maximum="100" />
+
+    <Slider x:Name="VolumeSliderField" AutomationProperties.Name="音量" MinWidth="0"
+            Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
+    <StackPanel Spacing="4">
+      <TextBlock Text="同步组" TextWrapping="Wrap" />
+      <ContentControl x:Name="GroupSlot" HorizontalContentAlignment="Stretch" MinWidth="0" />
+    </StackPanel>
+    <ui:FANumberBox x:Name="SpeedField" Header="播放速度" AutomationProperties.Name="播放速度" MinWidth="0" SpinButtonPlacementMode="Compact" SmallChange="0.1" SimpleNumberFormat="0.##" />
+    <StackPanel Spacing="4">
+      <TextBlock Text="缩放方式" TextWrapping="Wrap" />
+      <ComboBox x:Name="StretchField" AutomationProperties.Name="缩放方式" HorizontalAlignment="Stretch" MinWidth="0" />
+    </StackPanel>
+    <StackPanel Spacing="4">
+      <TextBlock Text="插值算法" TextWrapping="Wrap" />
+      <ContentControl x:Name="InterpolationSlot" HorizontalContentAlignment="Stretch" MinWidth="0" />
+    </StackPanel>
+    <StackPanel Spacing="4">
+      <TextBlock Text="水平对齐" TextWrapping="Wrap" />
+      <ComboBox x:Name="AlignXField" AutomationProperties.Name="水平对齐" HorizontalAlignment="Stretch" MinWidth="0" />
+    </StackPanel>
+    <StackPanel Spacing="4">
+      <TextBlock Text="垂直对齐" TextWrapping="Wrap" />
+      <ComboBox x:Name="AlignYField" AutomationProperties.Name="垂直对齐" HorizontalAlignment="Stretch" MinWidth="0" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>

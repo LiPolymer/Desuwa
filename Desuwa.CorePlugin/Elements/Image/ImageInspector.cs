@@ -1,17 +1,13 @@
 using System.ComponentModel;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Editing;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Image;
 
-public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
+public sealed partial class ImageInspector : UserControl, IInspector<ImageElement> {
     static readonly Stretch[] Stretches = [Stretch.None, Stretch.Fill, Stretch.Uniform, Stretch.UniformToFill];
     static readonly string[] StretchLabels = ["原始大小", "拉伸填满", "等比适应", "等比填满"];
     static readonly AlignmentX[] Horizontal = [AlignmentX.Left, AlignmentX.Center, AlignmentX.Right];
@@ -19,21 +15,7 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
     static readonly AlignmentY[] Vertical = [AlignmentY.Top, AlignmentY.Center, AlignmentY.Bottom];
     static readonly string[] VerticalLabels = ["顶部对齐", "居中", "底部对齐"];
 
-    readonly TextBlock _path = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-    readonly Button _browse = new() { Content = "选择图片…" };
-    readonly ComboBox _stretch = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = StretchLabels };
     readonly ComboBox _interpolation = MediaInterpolation.CreatePicker();
-    readonly ComboBox _alignX = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = HorizontalLabels };
-    readonly ComboBox _alignY = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = VerticalLabels };
-    readonly TextBlock _notice = new() { IsVisible = false, FontSize = 12, TextWrapping = TextWrapping.Wrap };
-
-    readonly StackPanel _animationSection = new() { Spacing = 8, IsVisible = false };
-    readonly TextBlock _frameInfo = new() { FontSize = 12, Opacity = 0.8 };
-    readonly CheckBox _playing = new() { Content = "播放动图" };
-    readonly FANumberBox _speed = new() {
-        Header = "播放速度", Minimum = ImageElement.MinSpeed, Maximum = ImageElement.MaxSpeed, SmallChange = 0.1,
-        SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact, SimpleNumberFormat = "0.##"
-    };
 
     ImageElement? _target;
     CancellationToken _lifetime;
@@ -42,17 +24,19 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
     ImageElement? Editing => _refreshing ? null : _target;
 
     public ImageInspector() {
-        AutomationProperties.SetName(_path, "图片路径");
-        AutomationProperties.SetName(_stretch, "缩放方式");
-        AutomationProperties.SetName(_alignX, "水平对齐");
-        AutomationProperties.SetName(_alignY, "垂直对齐");
-        AutomationProperties.SetName(_speed, "播放速度");
+        InitializeComponent();
+        StretchField.ItemsSource = StretchLabels;
+        AlignXField.ItemsSource = HorizontalLabels;
+        AlignYField.ItemsSource = VerticalLabels;
+        InterpolationSlot.Content = _interpolation;
+        SpeedField.Minimum = ImageElement.MinSpeed;
+        SpeedField.Maximum = ImageElement.MaxSpeed;
 
-        _browse.Click += async (_, _) => {
+        BrowseField.Click += async (_, _) => {
             if (_target is not { } target || TopLevel.GetTopLevel(this) is not { } owner)
                 return;
-            _browse.IsEnabled = false;
-            _notice.IsVisible = false;
+            BrowseField.IsEnabled = false;
+            NoticeField.IsVisible = false;
             var lifetime = _lifetime;
             try {
                 var path = await PickImage(owner);
@@ -60,35 +44,35 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
                     target.Path = path;
             } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException) {
                 if (target == _target) {
-                    _notice.Text = $"无法选择图片：{ex.Message}";
-                    _notice.IsVisible = true;
+                    NoticeField.Text = $"无法选择图片：{ex.Message}";
+                    NoticeField.IsVisible = true;
                 }
             } finally {
-                _browse.IsEnabled = true;
+                BrowseField.IsEnabled = true;
             }
         };
 
-        _stretch.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _stretch.SelectedIndex >= 0)
-                target.Stretch = Stretches[_stretch.SelectedIndex];
+        StretchField.SelectionChanged += (_, _) => {
+            if (Editing is { } target && StretchField.SelectedIndex >= 0)
+                target.Stretch = Stretches[StretchField.SelectedIndex];
         };
         _interpolation.SelectionChanged += (_, _) => {
             if (Editing is { } target && _interpolation.SelectedIndex >= 0)
                 target.InterpolationMode = MediaInterpolation.Modes[_interpolation.SelectedIndex];
         };
-        _alignX.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _alignX.SelectedIndex >= 0)
-                target.AlignmentX = Horizontal[_alignX.SelectedIndex];
+        AlignXField.SelectionChanged += (_, _) => {
+            if (Editing is { } target && AlignXField.SelectedIndex >= 0)
+                target.AlignmentX = Horizontal[AlignXField.SelectedIndex];
         };
-        _alignY.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _alignY.SelectedIndex >= 0)
-                target.AlignmentY = Vertical[_alignY.SelectedIndex];
+        AlignYField.SelectionChanged += (_, _) => {
+            if (Editing is { } target && AlignYField.SelectedIndex >= 0)
+                target.AlignmentY = Vertical[AlignYField.SelectedIndex];
         };
-        _playing.IsCheckedChanged += (_, _) => {
+        PlayingField.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
-                target.IsPlaying = _playing.IsChecked == true;
+                target.IsPlaying = PlayingField.IsChecked == true;
         };
-        _speed.ValueChanged += (_, e) => {
+        SpeedField.ValueChanged += (_, e) => {
             if (Editing is not { } target)
                 return;
             if (e.NewValue is >= ImageElement.MinSpeed and <= ImageElement.MaxSpeed)
@@ -96,40 +80,7 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
             else
                 Refresh(target);
         };
-
-        var pathRow = new Avalonia.Controls.Grid {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8,
-            Children = { _path, _browse }
-        };
-        Avalonia.Controls.Grid.SetColumn(_browse, 1);
-
-        _animationSection.Children.Add(_frameInfo);
-        _animationSection.Children.Add(new UniformGrid {
-            Columns = 2, ColumnSpacing = 10,
-            Children = { _playing, _speed }
-        });
-
-        Content = new StackPanel {
-            Spacing = 10,
-            Children = {
-                pathRow,
-                _notice,
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = { Field("缩放方式", _stretch), Field("插值算法", _interpolation) }
-                },
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = { Field("水平对齐", _alignX), Field("垂直对齐", _alignY) }
-                },
-                _animationSection
-            }
-        };
     }
-
-    static StackPanel Field(string label, Control control) => new() {
-        Spacing = 4, Children = { new TextBlock { Text = label }, control }
-    };
 
     internal static async Task<string?> PickImage(TopLevel owner) {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
@@ -165,16 +116,16 @@ public sealed class ImageInspector : UserControl, IInspector<ImageElement> {
     void Refresh(ImageElement target) {
         _refreshing = true;
         try {
-            _path.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择图片" : target.Path;
-            ToolTip.SetTip(_path, string.IsNullOrWhiteSpace(target.Path) ? null : target.Path);
-            _stretch.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
+            PathField.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择图片" : target.Path;
+            ToolTip.SetTip(PathField, string.IsNullOrWhiteSpace(target.Path) ? null : target.Path);
+            StretchField.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
             _interpolation.SelectedIndex = Array.IndexOf(MediaInterpolation.Modes, target.InterpolationMode);
-            _alignX.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
-            _alignY.SelectedIndex = Array.IndexOf(Vertical, target.AlignmentY);
-            _animationSection.IsVisible = target.FrameCount > 1;
-            _frameInfo.Text = $"动图播放 · 共 {target.FrameCount} 帧";
-            _playing.IsChecked = target.IsPlaying;
-            _speed.Value = target.PlaybackSpeed;
+            AlignXField.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
+            AlignYField.SelectedIndex = Array.IndexOf(Vertical, target.AlignmentY);
+            AnimationSectionField.IsVisible = target.FrameCount > 1;
+            FrameInfoField.Text = $"动图播放 · 共 {target.FrameCount} 帧";
+            PlayingField.IsChecked = target.IsPlaying;
+            SpeedField.Value = target.PlaybackSpeed;
         } finally {
             _refreshing = false;
         }

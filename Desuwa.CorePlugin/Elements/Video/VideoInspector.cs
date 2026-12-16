@@ -1,22 +1,21 @@
 using System.ComponentModel;
-using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.Layout;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Editing;
 using Desuwa.Media;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Video;
 
-public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
+public sealed partial class VideoInspector : UserControl, IInspector<VideoElement> {
     static readonly Stretch[] Stretches = [Stretch.None, Stretch.Fill, Stretch.Uniform, Stretch.UniformToFill];
     static readonly string[] StretchLabels = ["原始大小", "拉伸填满", "等比适应", "等比填满"];
     static readonly AlignmentX[] Horizontal = [AlignmentX.Left, AlignmentX.Center, AlignmentX.Right];
@@ -24,25 +23,6 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
     static readonly AlignmentY[] Vertical = [AlignmentY.Top, AlignmentY.Center, AlignmentY.Bottom];
     static readonly string[] VerticalLabels = ["顶部对齐", "居中", "底部对齐"];
 
-    readonly TextBlock _path = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-    readonly Button _browse = new() { Content = "选择视频…" };
-    readonly TextBlock _info = new() { FontSize = 12, Opacity = 0.78, TextWrapping = TextWrapping.Wrap };
-    readonly TextBlock _notice = new() { IsVisible = false, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.OrangeRed };
-    readonly CheckBox _muted = new() { Content = "静音" };
-    readonly CheckBox _disableAlpha = new() { Content = "禁用透明通道" };
-    readonly CheckBox _loop = new() { Content = "循环播放" };
-    readonly Slider _volumeSlider = new() {
-        Minimum = 0, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true,
-        VerticalAlignment = VerticalAlignment.Center
-    };
-    readonly FANumberBox _volumeBox = new() {
-        Header = "音量（%）", Minimum = 0, Maximum = 100,
-        SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact
-    };
-    readonly FANumberBox _speed = new() {
-        Header = "播放速度", Minimum = VideoElement.MinSpeed, Maximum = VideoElement.MaxSpeed, SmallChange = 0.1,
-        SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact, SimpleNumberFormat = "0.##"
-    };
     readonly SyncGroupBox _group = new() {
         MinimumPrefixLength = 1, IsTextCompletionEnabled = false,
         FilterMode = AutoCompleteFilterMode.StartsWith,
@@ -51,10 +31,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
     };
     VideoSyncGroups? _groups;
 
-    readonly ComboBox _stretch = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = StretchLabels };
     readonly ComboBox _interpolation = MediaInterpolation.CreatePicker();
-    readonly ComboBox _alignX = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = HorizontalLabels };
-    readonly ComboBox _alignY = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = VerticalLabels };
 
     VideoElement? _target;
     CancellationToken _lifetime;
@@ -63,10 +40,14 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
     VideoElement? Editing => _refreshing ? null : _target;
 
     public VideoInspector() {
-        AutomationProperties.SetName(_path, "视频路径");
-        AutomationProperties.SetName(_volumeSlider, "音量");
-        AutomationProperties.SetName(_volumeBox, "音量（%）");
-        AutomationProperties.SetName(_speed, "播放速度");
+        InitializeComponent();
+        StretchField.ItemsSource = StretchLabels;
+        AlignXField.ItemsSource = HorizontalLabels;
+        AlignYField.ItemsSource = VerticalLabels;
+        InterpolationSlot.Content = _interpolation;
+        SpeedField.Minimum = VideoElement.MinSpeed;
+        SpeedField.Maximum = VideoElement.MaxSpeed;
+        GroupSlot.Content = _group;
         AutomationProperties.SetName(_group, "同步组");
         _group.Populating += (_, _) => RefreshGroupChoices();
         _group.Accepted += name => {
@@ -77,15 +58,12 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
         };
         _group.Canceled += () => _group.Text = _target?.SyncGroup ?? "";
 
-        AutomationProperties.SetName(_stretch, "缩放方式");
-        AutomationProperties.SetName(_alignX, "水平对齐");
-        AutomationProperties.SetName(_alignY, "垂直对齐");
 
-        _browse.Click += async (_, _) => {
+        BrowseField.Click += async (_, _) => {
             if (_target is not { } target || TopLevel.GetTopLevel(this) is not { } owner)
                 return;
-            _browse.IsEnabled = false;
-            _notice.IsVisible = false;
+            BrowseField.IsEnabled = false;
+            NoticeField.IsVisible = false;
             var lifetime = _lifetime;
             try {
                 var path = await PickVideo(owner);
@@ -93,31 +71,31 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
                     target.Path = path;
             } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException) {
                 if (target == _target) {
-                    _notice.Text = $"无法选择视频：{ex.Message}";
-                    _notice.IsVisible = true;
+                    NoticeField.Text = $"无法选择视频：{ex.Message}";
+                    NoticeField.IsVisible = true;
                 }
             } finally {
-                _browse.IsEnabled = true;
+                BrowseField.IsEnabled = true;
             }
         };
 
-        _muted.IsCheckedChanged += (_, _) => {
+        MutedField.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
-                target.IsMuted = _muted.IsChecked == true;
+                target.IsMuted = MutedField.IsChecked == true;
         };
-        _disableAlpha.IsCheckedChanged += (_, _) => {
+        DisableAlphaField.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
-                target.DisableAlpha = _disableAlpha.IsChecked == true;
+                target.DisableAlpha = DisableAlphaField.IsChecked == true;
         };
-        _loop.IsCheckedChanged += (_, _) => {
+        LoopField.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
-                target.IsLooping = _loop.IsChecked == true;
+                target.IsLooping = LoopField.IsChecked == true;
         };
-        _volumeSlider.ValueChanged += (_, e) => {
+        VolumeSliderField.ValueChanged += (_, e) => {
             if (Editing is { } target)
                 target.Volume = e.NewValue / 100.0;
         };
-        _volumeBox.ValueChanged += (_, e) => {
+        VolumeBoxField.ValueChanged += (_, e) => {
             if (Editing is not { } target)
                 return;
             if (e.NewValue is >= 0 and <= 100)
@@ -125,7 +103,7 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
             else
                 Refresh(target);
         };
-        _speed.ValueChanged += (_, e) => {
+        SpeedField.ValueChanged += (_, e) => {
             if (Editing is not { } target || target.SyncGroup.Length != 0)
                 return;
             if (e.NewValue is >= VideoElement.MinSpeed and <= VideoElement.MaxSpeed)
@@ -133,55 +111,23 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
             else
                 Refresh(target);
         };
-        _stretch.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _stretch.SelectedIndex >= 0)
-                target.Stretch = Stretches[_stretch.SelectedIndex];
+        StretchField.SelectionChanged += (_, _) => {
+            if (Editing is { } target && StretchField.SelectedIndex >= 0)
+                target.Stretch = Stretches[StretchField.SelectedIndex];
         };
         _interpolation.SelectionChanged += (_, _) => {
             if (Editing is { } target && _interpolation.SelectedIndex >= 0)
                 target.InterpolationMode = MediaInterpolation.Modes[_interpolation.SelectedIndex];
         };
-        _alignX.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _alignX.SelectedIndex >= 0)
-                target.AlignmentX = Horizontal[_alignX.SelectedIndex];
+        AlignXField.SelectionChanged += (_, _) => {
+            if (Editing is { } target && AlignXField.SelectedIndex >= 0)
+                target.AlignmentX = Horizontal[AlignXField.SelectedIndex];
         };
-        _alignY.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _alignY.SelectedIndex >= 0)
-                target.AlignmentY = Vertical[_alignY.SelectedIndex];
-        };
-
-        var pathRow = new Avalonia.Controls.Grid {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8,
-            Children = { _path, _browse }
-        };
-        Avalonia.Controls.Grid.SetColumn(_browse, 1);
-
-        Content = new StackPanel {
-            Spacing = 10,
-            Children = {
-                pathRow,
-                _info,
-                _notice,
-                _disableAlpha,
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _muted, _loop } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _volumeBox, _volumeSlider } },
-                Field("同步组", _group),
-                _speed,
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = { Field("缩放方式", _stretch), Field("插值算法", _interpolation) }
-                },
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = { Field("水平对齐", _alignX), Field("垂直对齐", _alignY) }
-                }
-            }
+        AlignYField.SelectionChanged += (_, _) => {
+            if (Editing is { } target && AlignYField.SelectedIndex >= 0)
+                target.AlignmentY = Vertical[AlignYField.SelectedIndex];
         };
     }
-
-    static StackPanel Field(string label, Control control) => new() {
-        Spacing = 4, Children = { new TextBlock { Text = label }, control }
-    };
 
     internal static async Task<string?> PickVideo(TopLevel owner) {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
@@ -229,38 +175,38 @@ public sealed class VideoInspector : UserControl, IInspector<VideoElement> {
     void Refresh(VideoElement target) {
         _refreshing = true;
         try {
-            _path.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择视频" : target.Path;
-            ToolTip.SetTip(_path, string.IsNullOrWhiteSpace(target.Path) ? null : target.Path);
+            PathField.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择视频" : target.Path;
+            ToolTip.SetTip(PathField, string.IsNullOrWhiteSpace(target.Path) ? null : target.Path);
             if (!string.IsNullOrWhiteSpace(target.StatusError)) {
-                _info.IsVisible = false;
-                _notice.Text = target.StatusError;
-                _notice.IsVisible = true;
+                InfoField.IsVisible = false;
+                NoticeField.Text = target.StatusError;
+                NoticeField.IsVisible = true;
             } else {
-                _notice.IsVisible = false;
-                _info.IsVisible = target.VideoWidth > 0 && target.VideoHeight > 0;
-                if (_info.IsVisible) {
+                NoticeField.IsVisible = false;
+                InfoField.IsVisible = target.VideoWidth > 0 && target.VideoHeight > 0;
+                if (InfoField.IsVisible) {
                     var duration = TimeSpan.FromSeconds(target.DurationSeconds);
                     var durationText = duration.TotalHours >= 1
                         ? duration.ToString(@"hh\:mm\:ss")
                         : duration.ToString(@"mm\:ss");
-                    _info.Text = $"分辨率 {target.VideoWidth} × {target.VideoHeight} · 时长 {durationText}";
+                    InfoField.Text = $"分辨率 {target.VideoWidth} × {target.VideoHeight} · 时长 {durationText}";
                 }
             }
 
-            _muted.IsChecked = target.IsMuted;
-            _loop.IsChecked = target.IsLooping;
-            _disableAlpha.IsChecked = target.DisableAlpha;
-            _volumeSlider.Value = _volumeBox.Value = Math.Round(target.Volume * 100);
-            _volumeSlider.IsEnabled = _volumeBox.IsEnabled = !target.IsMuted;
+            MutedField.IsChecked = target.IsMuted;
+            LoopField.IsChecked = target.IsLooping;
+            DisableAlphaField.IsChecked = target.DisableAlpha;
+            VolumeSliderField.Value = VolumeBoxField.Value = Math.Round(target.Volume * 100);
+            VolumeSliderField.IsEnabled = VolumeBoxField.IsEnabled = !target.IsMuted;
             bool grouped = target.SyncGroup.Length != 0;
             if (!_group.IsKeyboardFocusWithin && !_group.IsDropDownOpen && _group.Text != target.SyncGroup)
                 _group.Text = target.SyncGroup;
-            _speed.Value = grouped ? 1 : target.PlaybackSpeed;
-            _speed.IsEnabled = !grouped;
-            _stretch.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
+            SpeedField.Value = grouped ? 1 : target.PlaybackSpeed;
+            SpeedField.IsEnabled = !grouped;
+            StretchField.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
             _interpolation.SelectedIndex = Array.IndexOf(MediaInterpolation.Modes, target.InterpolationMode);
-            _alignX.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
-            _alignY.SelectedIndex = Array.IndexOf(Vertical, target.AlignmentY);
+            AlignXField.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
+            AlignYField.SelectedIndex = Array.IndexOf(Vertical, target.AlignmentY);
         } finally {
             _refreshing = false;
         }
