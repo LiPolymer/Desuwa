@@ -2,9 +2,9 @@ using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -53,8 +53,7 @@ internal sealed class BlurRuntime : Decorator, IModifierRuntime<BlurModifier> {
 
 internal sealed class BlurInspector : AppearanceInspector<BlurModifier> {
     readonly Slider _slider = new() {
-        Minimum = 0, Maximum = BlurModifier.MaxRadius, TickFrequency = 1, IsSnapToTickEnabled = true,
-        VerticalAlignment = VerticalAlignment.Bottom
+        Minimum = 0, Maximum = BlurModifier.MaxRadius, TickFrequency = 1, IsSnapToTickEnabled = true
     };
     readonly FANumberBox _radius;
 
@@ -66,7 +65,7 @@ internal sealed class BlurInspector : AppearanceInspector<BlurModifier> {
                 model.Radius = e.NewValue;
         };
         _radius = Number(label, static (model, value) => model.Radius = value, BlurModifier.MaxRadius);
-        Content = new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _radius, _slider } };
+        Content = new SliderNumberRow(_radius, _slider);
     }
 
     protected override void ShowValues(BlurModifier target) => _slider.Value = _radius.Value = target.Radius;

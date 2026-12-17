@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Paint;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -192,13 +193,11 @@ internal sealed class VignetteInspector : AppearanceInspector<VignetteModifier> 
         HorizontalAlignment = HorizontalAlignment.Stretch
     };
     readonly Slider _intensitySlider = new() {
-        Minimum = 0, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true,
-        VerticalAlignment = VerticalAlignment.Bottom
+        Minimum = 0, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true
     };
     readonly FANumberBox _intensityNumber;
     readonly Slider _softnessSlider = new() {
-        Minimum = 5, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true,
-        VerticalAlignment = VerticalAlignment.Bottom
+        Minimum = 5, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true
     };
     readonly FANumberBox _softnessNumber;
     readonly Control _softnessRow;
@@ -232,10 +231,7 @@ internal sealed class VignetteInspector : AppearanceInspector<VignetteModifier> 
         };
         _softnessNumber = Number(softnessLabel, static (model, value) => model.Softness = value / 100, 100, 5);
 
-        _softnessRow = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10,
-            Children = { _softnessNumber, _softnessSlider }
-        };
+        _softnessRow = new SliderNumberRow(_softnessNumber, _softnessSlider);
 
         Content = new StackPanel {
             Spacing = 8,
@@ -247,7 +243,7 @@ internal sealed class VignetteInspector : AppearanceInspector<VignetteModifier> 
                         new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "颜色" }, _color } }
                     }
                 },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _intensityNumber, _intensitySlider } },
+                new SliderNumberRow(_intensityNumber, _intensitySlider),
                 _softnessRow
             }
         };
