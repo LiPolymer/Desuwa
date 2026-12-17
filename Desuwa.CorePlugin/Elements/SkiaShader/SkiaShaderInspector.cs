@@ -45,8 +45,7 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
         HorizontalAlignment = HorizontalAlignment.Right
     };
 
-    readonly Slider _speedSlider, _scaleSlider, _intensitySlider, _complexitySlider;
-    readonly FANumberBox _speedNumber, _scaleNumber, _intensityNumber, _complexityNumber;
+    readonly ScrubNumber _speedNumber, _scaleNumber, _intensityNumber, _complexityNumber;
 
     readonly ToggleSwitch _playing = new() {
         OnContent = "播放",
@@ -116,16 +115,16 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
                 target.ApplyPresetColors(target.Preset);
         };
 
-        (_speedNumber, _speedSlider) = MakeSliderControl(
+        _speedNumber = MakeSliderControl(
             "速度", SkiaShaderElement.MinSpeed, SkiaShaderElement.MaxSpeed, 0.05, 0.1, "0.##",
             static (m, v) => m.Speed = v);
-        (_scaleNumber, _scaleSlider) = MakeSliderControl(
+        _scaleNumber = MakeSliderControl(
             "缩放", SkiaShaderElement.MinScale, SkiaShaderElement.MaxScale, 0.05, 0.1, "0.##",
             static (m, v) => m.Scale = v);
-        (_intensityNumber, _intensitySlider) = MakeSliderControl(
+        _intensityNumber = MakeSliderControl(
             "强度（%）", 0, 100, 1, 5, "0",
             static (m, v) => m.Intensity = v / 100.0);
-        (_complexityNumber, _complexitySlider) = MakeSliderControl(
+        _complexityNumber = MakeSliderControl(
             "复杂度（%）", 0, 100, 1, 5, "0",
             static (m, v) => m.Complexity = v / 100.0);
 
@@ -209,10 +208,10 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
                     }
                 },
                 _resetColors,
-                new SliderNumberRow(_speedNumber, _speedSlider),
-                new SliderNumberRow(_scaleNumber, _scaleSlider),
-                new SliderNumberRow(_intensityNumber, _intensitySlider),
-                new SliderNumberRow(_complexityNumber, _complexitySlider),
+                _speedNumber,
+                _scaleNumber,
+                _intensityNumber,
+                _complexityNumber,
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { Field("播放动画", _playing), Field("鼠标交互", _pointerReactive) } },
                 _customSection
             }
@@ -235,7 +234,7 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
         Children = { new TextBlock { Text = label }, control }
     };
 
-    (FANumberBox Box, Slider Slider) MakeSliderControl(
+    ScrubNumber MakeSliderControl(
         string label,
         double min,
         double max,
@@ -243,37 +242,23 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
         double smallChange,
         string numberFormat,
         Action<SkiaShaderElement, double> commit) {
-        var slider = new Slider {
+        var slider = new ScrubNumber {
+            Label = label,
             Minimum = min,
             Maximum = max,
-            TickFrequency = sliderStep,
-            IsSnapToTickEnabled = true
-        };
-        AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, e) => {
-            if (Editing is { } target)
-                commit(target, Math.Round(e.NewValue, 2));
-        };
-
-        var box = new FANumberBox {
-            Header = label,
-            Minimum = min,
-            Maximum = max,
+            DragStep = sliderStep,
             SmallChange = smallChange,
-            SimpleNumberFormat = numberFormat,
-            SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact
+            LargeChange = smallChange * 10,
+            InputDigits = 2,
+            Format = numberFormat
         };
-        AutomationProperties.SetName(box, label);
-        box.ValueChanged += (_, e) => {
+        slider.ValueChanged += (_, e) => {
             if (Editing is not { } target)
                 return;
-            if (double.IsFinite(e.NewValue) && e.NewValue >= min && e.NewValue <= max)
-                commit(target, e.NewValue);
-            else
-                Refresh(target);
+            commit(target, e.NewValue);
         };
 
-        return (box, slider);
+        return slider;
     }
 
     public void Mount(SkiaShaderElement target, InspectorContext context) {
@@ -308,10 +293,10 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
             _color4.Color = target.Color4;
             _resetColors.IsVisible = target.Preset != ShaderPreset.Custom;
 
-            _speedSlider.Value = _speedNumber.Value = target.Speed;
-            _scaleSlider.Value = _scaleNumber.Value = target.Scale;
-            _intensitySlider.Value = _intensityNumber.Value = Math.Round(target.Intensity * 100.0);
-            _complexitySlider.Value = _complexityNumber.Value = Math.Round(target.Complexity * 100.0);
+            _speedNumber.Value = target.Speed;
+            _scaleNumber.Value = target.Scale;
+            _intensityNumber.Value = Math.Round(target.Intensity * 100.0);
+            _complexityNumber.Value = Math.Round(target.Complexity * 100.0);
 
             _playing.IsChecked = target.IsPlaying;
             _pointerReactive.IsChecked = target.PointerReactive;

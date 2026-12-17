@@ -6,7 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
-using FluentAvalonia.UI.Controls;
+using Desuwa.CorePlugin.Controls;
 using Kind = Desuwa.CorePlugin.Paint.BrushEditor.Kind;
 
 namespace Desuwa.CorePlugin.Paint;
@@ -58,11 +58,10 @@ public partial class BrushEditorWindow : Window {
             if (CanEdit && TypeChoice.SelectedIndex >= 0)
                 ChangeKind((Kind)TypeChoice.SelectedIndex);
         };
-        AlphaSlider.ValueChanged += (_, e) => {
+        Alpha.ValueChanged += (_, e) => {
             if (Editing is { } value)
                 _editor.Value = value with { Opacity = e.NewValue / 100 };
         };
-        Percent<BrushSpec>(Alpha, (b, n) => b with { Opacity = n });
         Picker.ColorChanged += (_, e) => {
             var color = e.NewColor;
             switch (Editing) {
@@ -92,12 +91,9 @@ public partial class BrushEditorWindow : Window {
         AddStop.Click += (_, _) => _stops.Add();
         RemoveStop.Click += (_, _) => _stops.Remove();
         ReverseStops.Click += (_, _) => _stops.Reverse();
-        StopOffset.Minimum = 0;
-        StopOffset.Maximum = 100;
         StopOffset.ValueChanged += (_, e) => {
-            if (Editing is not GradientSpec) return;
-            if (e.NewValue is >= 0 and <= 100) _stops.Move(e.NewValue / 100);
-            else Refresh();
+            if (Editing is GradientSpec)
+                _stops.Move(e.NewValue / 100);
         };
         Coordinate(FirstX, true, true);
         Coordinate(FirstY, true, false);
@@ -107,7 +103,7 @@ public partial class BrushEditorWindow : Window {
         Percent<RadialSpec>(RadiusY, (b, n) => b with { RadiusY = n }, .001, 10);
     }
 
-    void Coordinate(FANumberBox box, bool first, bool horizontal) {
+    void Coordinate(ScrubNumber box, bool first, bool horizontal) {
         Point Replace(Point p, double n) => horizontal ? p.WithX(n) : p.WithY(n);
         Percent<GradientSpec>(box, (gradient, n) => gradient switch {
             LinearSpec l when first => l with { Start = Replace(l.Start, n) },
@@ -155,14 +151,13 @@ public partial class BrushEditorWindow : Window {
             e.Handled = true;
     }
 
-    void Percent<T>(FANumberBox box, Func<T, double, BrushSpec> update, double min = 0, double max = 1) where T : BrushSpec {
+    void Percent<T>(ScrubNumber box, Func<T, double, BrushSpec> update, double min = 0, double max = 1) where T : BrushSpec {
         box.Minimum = min * 100;
         box.Maximum = max * 100;
+        box.ShowFill = min == 0 && max == 1;
         box.ValueChanged += (_, e) => {
-            if (Editing is not T value) return;
-            if (e.NewValue >= box.Minimum && e.NewValue <= box.Maximum)
+            if (Editing is T value)
                 _editor.Value = update(value, e.NewValue / 100);
-            else Refresh();
         };
     }
 
@@ -235,7 +230,7 @@ public partial class BrushEditorWindow : Window {
             Preview.Value = value;
             RefreshPreviewHint();
             if (value == null) return;
-            AlphaSlider.Value = Alpha.Value = value.Opacity * 100;
+            Alpha.Value = value.Opacity * 100;
             switch (value) {
                 case SolidSpec solid:
                     Picker.Color = solid.Color;
@@ -291,7 +286,7 @@ public partial class BrushEditorWindow : Window {
             TypeChoice.ItemsSource = BrushEditor.Labels;
         TypeChoice.SelectedIndex = (int)kind;
         PreviewFrame.Height = kind == Kind.Image ? 132 : 64;
-        OpacityRow.IsVisible = kind != Kind.None;
+        Alpha.IsVisible = kind != Kind.None;
         StopFields.IsVisible = StopOffset.IsVisible = GeometryFields.IsVisible = kind is Kind.Linear or Kind.Radial;
         RadiusLabel.IsVisible = RadiusX.IsVisible = RadiusY.IsVisible = kind == Kind.Radial;
         ImageFields.IsVisible = kind == Kind.Image;

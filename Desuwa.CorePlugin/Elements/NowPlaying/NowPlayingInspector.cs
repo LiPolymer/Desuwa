@@ -6,7 +6,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
 
@@ -33,15 +32,15 @@ public sealed class NowPlayingInspector : UserControl, IInspector<NowPlayingElem
     readonly ToggleSwitch _showStatusBadge = CreateSwitch("显示状态徽章");
     readonly ToggleSwitch _useCoverAccent = CreateSwitch("提取封面主题色");
     readonly ToggleSwitch _hideWhenIdle = CreateSwitch("空闲时自动隐藏");
-    readonly FANumberBox _cornerRadius = new() {
+    readonly ScrubNumber _cornerRadius = new() {
+        Label = "封面圆角（DIP）",
         Minimum = NowPlayingElement.MinCornerRadius,
         Maximum = NowPlayingElement.MaxCornerRadius,
-        SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact,
+        ShowFill = false,
         HorizontalAlignment = HorizontalAlignment.Stretch
     };
 
     readonly Control _albumRow;
-    readonly Control _cornerRadiusField;
 
     NowPlayingElement? _target;
     bool _refreshing;
@@ -50,8 +49,6 @@ public sealed class NowPlayingInspector : UserControl, IInspector<NowPlayingElem
 
     public NowPlayingInspector() {
         AutomationProperties.SetName(_layout, "布局样式");
-        AutomationProperties.SetName(_cornerRadius, "封面圆角（DIP）");
-
         _layout.SelectionChanged += index => {
             if (Editing is { } target && index >= 0 && index < Layouts.Length)
                 target.Layout = Layouts[index];
@@ -80,23 +77,18 @@ public sealed class NowPlayingInspector : UserControl, IInspector<NowPlayingElem
         };
 
         _cornerRadius.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
-                return;
-            if (e.NewValue is >= NowPlayingElement.MinCornerRadius and <= NowPlayingElement.MaxCornerRadius)
+            if (Editing is { } target)
                 target.CoverCornerRadius = e.NewValue;
-            else
-                Refresh(target);
         };
 
         _albumRow = ToggleRow("显示专辑", _showAlbum);
-        _cornerRadiusField = Field("封面圆角（DIP）", _cornerRadius);
 
         Content = new StackPanel {
             Spacing = 10,
             Children = {
                 Field("布局样式", _layout),
                 ToggleRow("显示封面", _showCover),
-                _cornerRadiusField,
+                _cornerRadius,
                 ToggleRow("显示艺人", _showArtist),
                 _albumRow,
                 ToggleRow("显示进度条", _showProgress),
@@ -170,7 +162,7 @@ public sealed class NowPlayingInspector : UserControl, IInspector<NowPlayingElem
             _cornerRadius.Value = target.CoverCornerRadius;
 
             _albumRow.IsVisible = target.Layout != NowPlayingLayout.Compact;
-            _cornerRadiusField.IsVisible = target.ShowCover && target.Layout != NowPlayingLayout.Vinyl;
+            _cornerRadius.IsVisible = target.ShowCover && target.Layout != NowPlayingLayout.Vinyl;
         } finally {
             _refreshing = false;
         }

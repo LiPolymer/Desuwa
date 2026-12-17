@@ -2,7 +2,6 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -13,7 +12,6 @@ using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -206,7 +204,7 @@ internal sealed class CursorSpotlightInspector : AppearanceInspector<CursorSpotl
         IsAlphaEnabled = true, IsAlphaVisible = true, IsHexInputVisible = true,
         HorizontalAlignment = HorizontalAlignment.Stretch
     };
-    readonly FANumberBox _radius, _cornerRadius, _opacity;
+    readonly ScrubNumber _radius, _cornerRadius, _opacity;
 
     public CursorSpotlightInspector() {
         AutomationProperties.SetName(_color, "光晕颜色");
@@ -216,15 +214,12 @@ internal sealed class CursorSpotlightInspector : AppearanceInspector<CursorSpotl
         };
         _radius = Number("光晕半径（DIP）", static (m, v) => m.Radius = v, CursorSpotlightModifier.MaxRadius, CursorSpotlightModifier.MinRadius);
         _cornerRadius = Number("裁切圆角（DIP）", static (m, v) => m.CornerRadius = v);
-        _opacity = Number("不透明度（%）", static (m, v) => m.Opacity = v / 100, 100);
+        _opacity = ScrubField("不透明度（%）", 0, 100, static (m, v) => m.Opacity = v / 100);
         Content = new StackPanel {
             Spacing = 8,
             Children = {
                 InspectorFieldPair.Create(_color, _radius, firstLabel: "光晕颜色"),
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = { _cornerRadius, _opacity }
-                }
+                InspectorFieldPair.Create(_cornerRadius, _opacity)
             }
         };
     }

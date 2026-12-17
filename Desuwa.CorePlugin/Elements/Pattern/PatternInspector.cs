@@ -1,4 +1,3 @@
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Desuwa.CorePlugin.Controls;
 using FluentAvalonia.UI.Controls;
@@ -7,8 +6,7 @@ namespace Desuwa.CorePlugin.Elements.Pattern;
 
 internal sealed partial class PatternInspector : ValueInspector<PatternElement> {
     static readonly PatternKind[] Kinds = [PatternKind.Dots, PatternKind.Crosses, PatternKind.Grid, PatternKind.Rules];
-    readonly FANumberBox _pitch, _weight;
-    readonly Slider _pitchSlider, _weightSlider;
+    readonly ScrubNumber _pitch, _weight;
 
     public PatternInspector() {
         InitializeComponent();
@@ -22,31 +20,18 @@ internal sealed partial class PatternInspector : ValueInspector<PatternElement> 
                 target.Color = e.NewColor;
         };
 
-        (_pitch, _pitchSlider, var pitchRow) = Range("间距（DIP）", PatternElement.MinPitch, PatternElement.MaxPitch,
+        _pitch = ScrubField("间距（DIP）", PatternElement.MinPitch, PatternElement.MaxPitch,
             static (target, value) => target.Pitch = value);
-        (_weight, _weightSlider, var weightRow) = Range("粗细（间距的 %）", PatternElement.MinWeight, PatternElement.MaxWeight,
+        _weight = ScrubField("粗细（间距的 %）", PatternElement.MinWeight, PatternElement.MaxWeight,
             static (target, value) => target.WeightPercent = value);
-        PitchHost.Child = pitchRow;
-        WeightHost.Child = weightRow;
-    }
-
-    (FANumberBox, Slider, SliderNumberRow) Range(string label, int min, int max, Action<PatternElement, double> apply) {
-        var slider = new Slider {
-            Minimum = min, Maximum = max, IsSnapToTickEnabled = true, TickFrequency = 1
-        };
-        AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, e) => {
-            if (Editing is { } target)
-                apply(target, e.NewValue);
-        };
-        var box = ValueField(label, min, max, apply);
-        return (box, slider, new SliderNumberRow(box, slider));
+        PitchHost.Child = _pitch;
+        WeightHost.Child = _weight;
     }
 
     protected override void ShowValues(PatternElement target) {
         KindField.SelectedIndex = Array.IndexOf(Kinds, target.Kind);
         ColorField.Color = target.Color;
-        _pitch.Value = _pitchSlider.Value = target.Pitch;
-        _weight.Value = _weightSlider.Value = target.WeightPercent;
+        _pitch.Value = target.Pitch;
+        _weight.Value = target.WeightPercent;
     }
 }

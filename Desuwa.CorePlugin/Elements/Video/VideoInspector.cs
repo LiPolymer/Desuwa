@@ -91,11 +91,7 @@ public sealed partial class VideoInspector : UserControl, IInspector<VideoElemen
             if (Editing is { } target)
                 target.IsLooping = LoopField.IsChecked == true;
         };
-        VolumeSliderField.ValueChanged += (_, e) => {
-            if (Editing is { } target)
-                target.Volume = e.NewValue / 100.0;
-        };
-        VolumeBoxField.ValueChanged += (_, e) => {
+        VolumeField.ValueChanged += (_, e) => {
             if (Editing is not { } target)
                 return;
             if (e.NewValue is >= 0 and <= 100)
@@ -196,8 +192,8 @@ public sealed partial class VideoInspector : UserControl, IInspector<VideoElemen
             MutedField.IsChecked = target.IsMuted;
             LoopField.IsChecked = target.IsLooping;
             DisableAlphaField.IsChecked = target.DisableAlpha;
-            VolumeSliderField.Value = VolumeBoxField.Value = Math.Round(target.Volume * 100);
-            VolumeSliderField.IsEnabled = VolumeBoxField.IsEnabled = !target.IsMuted;
+            VolumeField.Value = Math.Round(target.Volume * 100);
+            VolumeField.IsEnabled = !target.IsMuted;
             bool grouped = target.SyncGroup.Length != 0;
             if (!_group.IsKeyboardFocusWithin && !_group.IsDropDownOpen && _group.Text != target.SyncGroup)
                 _group.Text = target.SyncGroup;

@@ -1,16 +1,13 @@
 using System.Text.Json;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -114,33 +111,31 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
 }
 
 internal sealed partial class TransformInspector : AppearanceInspector<TransformModifier> {
-    readonly FANumberBox _rotation, _scaleX, _scaleY, _offsetX, _offsetY, _originX, _originY;
+    readonly ScrubNumber _scaleX, _scaleY, _offsetX, _offsetY, _originX, _originY;
 
     public TransformInspector() {
         InitializeComponent();
-        _rotationSlider.Minimum = -TransformModifier.MaxRotation;
-        _rotationSlider.Maximum = TransformModifier.MaxRotation;
-        const string rotationLabel = "旋转（°）";
-        AutomationProperties.SetName(_rotationSlider, rotationLabel);
-        _rotationSlider.ValueChanged += (_, e) => {
+        _rotation.Minimum = -TransformModifier.MaxRotation;
+        _rotation.Maximum = TransformModifier.MaxRotation;
+        _rotation.ValueChanged += (_, e) => {
             if (Editing is { } model)
                 model.Rotation = e.NewValue;
         };
-        _rotation = Number(rotationLabel, static (m, v) => m.Rotation = v, TransformModifier.MaxRotation, -TransformModifier.MaxRotation);
 
-        _scaleX = Number("水平缩放", (m, v) => {
+        _scaleX = AxisField("水平缩放", TransformModifier.MinScale, TransformModifier.MaxScale, (m, v) => {
             m.ScaleX = v;
             if (_lockScale.IsChecked == true)
                 m.ScaleY = v;
-        }, TransformModifier.MaxScale, TransformModifier.MinScale);
-        _scaleX.SmallChange = 0.1;
+        });
 
-        _scaleY = Number("垂直缩放", (m, v) => {
+        _scaleY = AxisField("垂直缩放", TransformModifier.MinScale, TransformModifier.MaxScale, (m, v) => {
             m.ScaleY = v;
             if (_lockScale.IsChecked == true)
                 m.ScaleX = v;
-        }, TransformModifier.MaxScale, TransformModifier.MinScale);
-        _scaleY.SmallChange = 0.1;
+        });
+        _scaleX.SmallChange = _scaleY.SmallChange = 0.1;
+        _scaleX.LargeChange = _scaleY.LargeChange = 1;
+        _scaleX.DragStep = _scaleY.DragStep = 0.01;
 
         _lockScale.IsCheckedChanged += (_, _) => {
             if (Editing is { } target && _lockScale.IsChecked == true)
@@ -155,10 +150,11 @@ internal sealed partial class TransformInspector : AppearanceInspector<Transform
                 target.FlipY = _flipY.IsChecked == true;
         };
 
-        _offsetX = Number("水平偏移（DIP）", static (m, v) => m.OffsetX = v, TransformModifier.MaxOffset, -TransformModifier.MaxOffset);
-        _offsetY = Number("垂直偏移（DIP）", static (m, v) => m.OffsetY = v, TransformModifier.MaxOffset, -TransformModifier.MaxOffset);
-        _originX = Number("中心 X（%）", static (m, v) => m.OriginX = v / 100, 100);
-        _originY = Number("中心 Y（%）", static (m, v) => m.OriginY = v / 100, 100);
+        _offsetX = AxisField("水平偏移（DIP）", -TransformModifier.MaxOffset, TransformModifier.MaxOffset, static (m, v) => m.OffsetX = v);
+        _offsetY = AxisField("垂直偏移（DIP）", -TransformModifier.MaxOffset, TransformModifier.MaxOffset, static (m, v) => m.OffsetY = v);
+        _offsetX.ShowFill = _offsetY.ShowFill = false;
+        _originX = AxisField("中心 X（%）", 0, 100, static (m, v) => m.OriginX = v / 100);
+        _originY = AxisField("中心 Y（%）", 0, 100, static (m, v) => m.OriginY = v / 100);
 
         ResetButton.Click += (_, _) => {
             if (Editing is not { } target)
@@ -174,7 +170,6 @@ internal sealed partial class TransformInspector : AppearanceInspector<Transform
             target.OriginY = 0.5;
         };
 
-        RotationHost.SetNumber(_rotation);
         ScaleXHost.Child = _scaleX;
         ScaleYHost.Child = _scaleY;
         OffsetXHost.Child = _offsetX;
@@ -183,13 +178,16 @@ internal sealed partial class TransformInspector : AppearanceInspector<Transform
         OriginYHost.Child = _originY;
     }
 
+    ScrubNumber AxisField(string label, double min, double max, Action<TransformModifier, double> commit) =>
+        ScrubField(label, min, max, commit, inlineLabel: false);
+
     public override void Mount(TransformModifier target, InspectorContext context) {
         _lockScale.IsChecked = target.ScaleX == target.ScaleY;
         base.Mount(target, context);
     }
 
     protected override void ShowValues(TransformModifier target) {
-        _rotationSlider.Value = _rotation.Value = target.Rotation;
+        _rotation.Value = target.Rotation;
         _scaleX.Value = target.ScaleX;
         _scaleY.Value = target.ScaleY;
         _flipX.IsChecked = target.FlipX;

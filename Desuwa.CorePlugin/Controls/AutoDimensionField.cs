@@ -2,12 +2,11 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Controls;
 
 internal sealed class AutoDimensionField : Grid {
-    readonly FANumberBox _number;
+    readonly ScrubNumber _number;
     readonly CheckBox _auto;
     readonly double _min;
     readonly double _max;
@@ -20,33 +19,28 @@ internal sealed class AutoDimensionField : Grid {
     internal AutoDimensionField(string label, double min, double max) {
         _min = min;
         _max = max;
-        ColumnDefinitions = new ColumnDefinitions("56,*,Auto");
-        ColumnSpacing = 10;
+        ColumnDefinitions = new ColumnDefinitions("*,Auto");
+        RowDefinitions = new RowDefinitions("Auto,Auto");
+        RowSpacing = 4;
 
         var caption = new TextBlock {
             Text = label,
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        _number = new FANumberBox {
-            Minimum = min,
-            Maximum = max,
-            SmallChange = 1,
-            LargeChange = 10,
-            SimpleNumberFormat = "0.##",
-            SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
+        _number = new ScrubNumber { Minimum = min, Maximum = max, ShowFill = false };
         AutomationProperties.SetName(_number, $"{label}（DIP）");
 
         _auto = new CheckBox {
             Content = "自动",
+            MinHeight = 24,
             VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetName(_auto, $"{label}自动");
 
-        SetColumn(_number, 1);
-        SetColumn(_auto, 2);
+        SetRow(_number, 1);
+        SetColumnSpan(_number, 2);
+        SetColumn(_auto, 1);
         Children.Add(caption);
         Children.Add(_number);
         Children.Add(_auto);

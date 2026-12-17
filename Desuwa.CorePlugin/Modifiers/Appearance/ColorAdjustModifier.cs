@@ -2,7 +2,6 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Rendering.SceneGraph;
@@ -12,7 +11,6 @@ using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 using SkiaSharp;
@@ -186,21 +184,16 @@ internal sealed class ColorAdjustRuntime : FilterLayer, IModifierRuntime<ColorAd
 }
 
 internal sealed class ColorAdjustInspector : AppearanceInspector<ColorAdjustModifier> {
-    readonly Slider _brightnessSlider, _contrastSlider, _saturationSlider, _hueSlider;
-    readonly FANumberBox _brightnessNumber, _contrastNumber, _saturationNumber, _hueNumber;
+    readonly ScrubNumber _brightnessNumber, _contrastNumber, _saturationNumber, _hueNumber;
 
     public ColorAdjustInspector() {
-        (_brightnessNumber, _brightnessSlider) = MakeControl(
-            "亮度", -100, 100,
+        _brightnessNumber = ScrubField("亮度（%）", -100, 100,
             static (m, v) => m.Brightness = v / 100);
-        (_contrastNumber, _contrastSlider) = MakeControl(
-            "对比度（%）", 0, 200,
+        _contrastNumber = ScrubField("对比度（%）", 0, 200,
             static (m, v) => m.Contrast = v / 100);
-        (_saturationNumber, _saturationSlider) = MakeControl(
-            "饱和度（%）", 0, 200,
+        _saturationNumber = ScrubField("饱和度（%）", 0, 200,
             static (m, v) => m.Saturation = v / 100);
-        (_hueNumber, _hueSlider) = MakeControl(
-            "色相（°）", -180, 180,
+        _hueNumber = ScrubField("色相（°）", -180, 180,
             static (m, v) => m.Hue = v);
 
         var reset = new Button {
@@ -220,32 +213,19 @@ internal sealed class ColorAdjustInspector : AppearanceInspector<ColorAdjustModi
         Content = new StackPanel {
             Spacing = 8,
             Children = {
-                new SliderNumberRow(_brightnessNumber, _brightnessSlider),
-                new SliderNumberRow(_contrastNumber, _contrastSlider),
-                new SliderNumberRow(_saturationNumber, _saturationSlider),
-                new SliderNumberRow(_hueNumber, _hueSlider),
+                _brightnessNumber,
+                _contrastNumber,
+                _saturationNumber,
+                _hueNumber,
                 reset
             }
         };
     }
 
-    (FANumberBox Box, Slider Slider) MakeControl(string label, double min, double max, Action<ColorAdjustModifier, double> commit) {
-        var slider = new Slider {
-            Minimum = min, Maximum = max, TickFrequency = 1, IsSnapToTickEnabled = true
-        };
-        AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, e) => {
-            if (Editing is { } target)
-                commit(target, e.NewValue);
-        };
-        var box = Number(label, commit, max, min);
-        return (box, slider);
-    }
-
     protected override void ShowValues(ColorAdjustModifier target) {
-        _brightnessSlider.Value = _brightnessNumber.Value = Math.Round(target.Brightness * 100, 4);
-        _contrastSlider.Value = _contrastNumber.Value = Math.Round(target.Contrast * 100, 4);
-        _saturationSlider.Value = _saturationNumber.Value = Math.Round(target.Saturation * 100, 4);
-        _hueSlider.Value = _hueNumber.Value = Math.Round(target.Hue, 4);
+        _brightnessNumber.Value = Math.Round(target.Brightness * 100, 4);
+        _contrastNumber.Value = Math.Round(target.Contrast * 100, 4);
+        _saturationNumber.Value = Math.Round(target.Saturation * 100, 4);
+        _hueNumber.Value = Math.Round(target.Hue, 4);
     }
 }

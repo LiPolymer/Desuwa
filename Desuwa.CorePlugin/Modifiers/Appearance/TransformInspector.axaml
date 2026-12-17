@@ -3,28 +3,25 @@
              xmlns:controls="using:Desuwa.CorePlugin.Controls"
              x:Class="Desuwa.CorePlugin.Modifiers.Appearance.TransformInspector">
     <StackPanel Spacing="10">
-        <controls:SliderNumberRow x:Name="RotationHost">
-            <controls:SliderNumberRow.Slider>
-                <Slider x:Name="_rotationSlider" TickFrequency="1" IsSnapToTickEnabled="True" />
-            </controls:SliderNumberRow.Slider>
-        </controls:SliderNumberRow>
-        <UniformGrid Columns="2" ColumnSpacing="8">
-            <Decorator x:Name="ScaleXHost" />
-            <Decorator x:Name="ScaleYHost" />
-        </UniformGrid>
+        <controls:ScrubNumber x:Name="_rotation" Label="旋转（°）" />
+        <Grid ColumnDefinitions="Auto,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+            <TextBlock Grid.Column="1" Text="水平 X" HorizontalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="竖直 Y" HorizontalAlignment="Center" />
+            <TextBlock Grid.Row="1" Text="缩放" VerticalAlignment="Center" />
+            <Decorator x:Name="ScaleXHost" Grid.Row="1" Grid.Column="1" />
+            <Decorator x:Name="ScaleYHost" Grid.Row="1" Grid.Column="2" />
+            <TextBlock Grid.Row="2" Text="偏移" VerticalAlignment="Center" />
+            <Decorator x:Name="OffsetXHost" Grid.Row="2" Grid.Column="1" />
+            <Decorator x:Name="OffsetYHost" Grid.Row="2" Grid.Column="2" />
+            <TextBlock Grid.Row="3" Text="中心 %" VerticalAlignment="Center" />
+            <Decorator x:Name="OriginXHost" Grid.Row="3" Grid.Column="1" />
+            <Decorator x:Name="OriginYHost" Grid.Row="3" Grid.Column="2" />
+        </Grid>
         <WrapPanel ItemSpacing="8" LineSpacing="2">
             <CheckBox x:Name="_lockScale" Content="锁定比例" />
             <CheckBox x:Name="_flipX" Content="水平翻转" />
             <CheckBox x:Name="_flipY" Content="垂直翻转" />
         </WrapPanel>
-        <UniformGrid Columns="2" ColumnSpacing="8">
-            <Decorator x:Name="OffsetXHost" />
-            <Decorator x:Name="OffsetYHost" />
-        </UniformGrid>
-        <UniformGrid Columns="2" ColumnSpacing="8">
-            <Decorator x:Name="OriginXHost" />
-            <Decorator x:Name="OriginYHost" />
-        </UniformGrid>
         <Button x:Name="ResetButton" Content="重置" HorizontalAlignment="Right" />
     </StackPanel>
 </UserControl>

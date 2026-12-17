@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:controls="using:Desuwa.CorePlugin.Controls"
              x:Class="Desuwa.CorePlugin.Elements.Image.ImageInspector">
     <UserControl.Styles>
         <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
@@ -34,7 +34,8 @@
     <StackPanel x:Name="AnimationSectionField" Spacing="8" IsVisible="False">
       <TextBlock x:Name="FrameInfoField" FontSize="12" Opacity=".8" TextWrapping="Wrap" />
       <CheckBox x:Name="PlayingField"><TextBlock Text="播放动图" TextWrapping="Wrap" /></CheckBox>
-      <ui:FANumberBox x:Name="SpeedField" Header="播放速度" AutomationProperties.Name="播放速度" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" SmallChange="0.1" SimpleNumberFormat="0.##" />
+      <controls:ScrubNumber x:Name="SpeedField" Label="播放速度" MinWidth="0" HorizontalAlignment="Stretch"
+                            SmallChange="0.1" LargeChange="0.5" InputDigits="2" />
     </StackPanel>
   </StackPanel>
 </UserControl>

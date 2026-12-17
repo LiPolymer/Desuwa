@@ -4,7 +4,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Controls;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Arrangements.Grid;
 
@@ -13,7 +12,7 @@ internal sealed class GridInspector : LayoutInspector<GridArrangement> {
         GridColumnSizing.UniformAuto, GridColumnSizing.EqualStretch
     ];
 
-    readonly FANumberBox _columns, _columnSpacing, _rowSpacing;
+    readonly ScrubNumber _columns, _columnSpacing, _rowSpacing;
     readonly ComboBox _sizing = new() {
         HorizontalAlignment = HorizontalAlignment.Stretch,
         ItemsSource = new[] { "自适应子项", "等分容器宽度" }
@@ -21,8 +20,8 @@ internal sealed class GridInspector : LayoutInspector<GridArrangement> {
 
     public GridInspector() {
         _columns = Integer("自动列数", GridArrangement.MaxColumns, static (layout, value) => layout.Columns = value);
-        _columnSpacing = Number("列距（DIP）", 0, Layouts.MaxSpacing, static (layout, value) => layout.ColumnSpacing = value);
-        _rowSpacing = Number("行距（DIP）", 0, Layouts.MaxSpacing, static (layout, value) => layout.RowSpacing = value);
+        _columnSpacing = SpacingField("列距（DIP）", static (layout, value) => layout.ColumnSpacing = value);
+        _rowSpacing = SpacingField("行距（DIP）", static (layout, value) => layout.RowSpacing = value);
         AutomationProperties.SetName(_sizing, "列宽模式");
         _sizing.SelectionChanged += (_, _) => {
             if (Editing is { } target && _sizing.SelectedIndex >= 0)
@@ -32,7 +31,7 @@ internal sealed class GridInspector : LayoutInspector<GridArrangement> {
             Spacing = 8,
             Children = {
                 InspectorFieldPair.Create(_columns, _sizing, secondLabel: "列宽模式"),
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _columnSpacing, _rowSpacing } }
+                InspectorFieldPair.Create(_columnSpacing, _rowSpacing)
             }
         };
     }
@@ -46,7 +45,7 @@ internal sealed class GridInspector : LayoutInspector<GridArrangement> {
 }
 
 internal sealed class GridPlacementInspector : LayoutInspector<GridPlacement> {
-    readonly FANumberBox _row, _column;
+    readonly ScrubNumber _row, _column;
     readonly Button _reset = new() { Content = "恢复自动排列" };
     readonly TextBlock _hint = new() { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
     GridPanel.Slot? _slot;
@@ -112,5 +111,8 @@ internal sealed class GridPlacementInspector : LayoutInspector<GridPlacement> {
             _problem = "该单元格已有固定项目，请选择其他位置";
         else if (cell != current)
             target.Cell = cell;
+        // A rejected edit raises no model notification to restore the field.
+        if (_problem != null)
+            Refresh();
     }
 }

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:folder="using:Desuwa.CorePlugin.Elements.Folder"
+             xmlns:controls="using:Desuwa.CorePlugin.Controls"
              x:Class="Desuwa.CorePlugin.Elements.Folder.FolderInspector"
              x:DataType="folder:FolderViewElement">
     <StackPanel Spacing="10">
@@ -36,13 +37,9 @@
                       SelectedItem="{Binding Descending, Mode=TwoWay}" />
         </Grid>
         <StackPanel x:Name="DesktopSettings" Spacing="6">
-            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
-                <TextBlock Text="桌面图标大小" />
-                <TextBlock Grid.Column="1" Text="{Binding IconSize, StringFormat='{}{0} DIP'}"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <Slider Grid.Row="1" Grid.ColumnSpan="2" Minimum="16" Maximum="256" TickFrequency="1" IsSnapToTickEnabled="True"
-                        SmallChange="1" LargeChange="8" Value="{Binding IconSize, Mode=TwoWay}" AutomationProperties.Name="桌面图标大小" />
-            </Grid>
+            <controls:ScrubNumber Label="桌面图标大小（DIP）" Minimum="16" Maximum="256"
+                                  ShowFill="False" LargeChange="8" InputDigits="0"
+                                  Value="{Binding IconSize, Mode=TwoWay}" />
             <StackPanel x:Name="ManualSettings" Spacing="4">
                 <CheckBox Content="自动排列图标" IsChecked="{Binding AutoArrange, Mode=TwoWay}" />
                 <CheckBox Content="将图标与网格对齐" IsChecked="{Binding SnapToGrid, Mode=TwoWay}" IsEnabled="{Binding !AutoArrange}" />

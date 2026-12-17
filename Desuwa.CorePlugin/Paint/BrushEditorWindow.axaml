@@ -1,8 +1,8 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:ui="using:FluentAvalonia.UI.Controls"
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         xmlns:paint="using:Desuwa.CorePlugin.Paint"
+        xmlns:controls="using:Desuwa.CorePlugin.Controls"
         x:Class="Desuwa.CorePlugin.Paint.BrushEditorWindow"
         Title="Desuwa · 画刷" Width="380" MaxHeight="620" SizeToContent="Height"
         WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
@@ -13,10 +13,6 @@
         <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
     </Window.Background>
     <Window.Styles>
-        <Style Selector="ui|FANumberBox">
-            <Setter Property="SpinButtonPlacementMode" Value="Compact" />
-            <Setter Property="SimpleNumberFormat" Value="0.###" />
-        </Style>
         <Style Selector="ComboBox">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
         </Style>
@@ -61,12 +57,7 @@
                             <TextBlock x:Name="PreviewHint" Classes="caption" HorizontalAlignment="Center" />
                         </Grid>
                     </Border>
-                    <Grid x:Name="OpacityRow" ColumnDefinitions="78,*,90" ColumnSpacing="8">
-                        <TextBlock Classes="caption" Text="不透明度 %" />
-                        <Slider x:Name="AlphaSlider" Grid.Column="1" VerticalAlignment="Center" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
-                                AutomationProperties.Name="不透明度" />
-                        <ui:FANumberBox x:Name="Alpha" Grid.Column="2" VerticalAlignment="Center" AutomationProperties.Name="不透明度（%）" />
-                    </Grid>
+                    <controls:ScrubNumber x:Name="Alpha" Label="不透明度（%）" Format="0.###" />
                     <StackPanel x:Name="StopFields" Spacing="6">
                         <Grid ColumnDefinitions="32,*,32,Auto,Auto,Auto" ColumnSpacing="6">
                             <Button x:Name="PreviousStop" Width="32" Padding="0" HorizontalContentAlignment="Center"
@@ -90,8 +81,8 @@
                             <TextBlock x:Name="ColorLabel" />
                             <ColorPicker x:Name="Picker" />
                         </StackPanel>
-                        <ui:FANumberBox x:Name="StopOffset" Grid.Column="1" Width="152" Margin="10,0,0,0"
-                                        Header="色标位置 %" AutomationProperties.Name="色标位置（%）" />
+                        <controls:ScrubNumber x:Name="StopOffset" Grid.Column="1" Width="164" Margin="8,0,0,0"
+                                              VerticalAlignment="Bottom" Label="位置 %" Format="0.###" AutomationProperties.Name="色标位置（%）" />
                         <StackPanel x:Name="FallbackFields" Grid.Column="2" Width="164" Margin="10,0,0,0" Spacing="4">
                             <TextBlock Text="回退颜色" />
                             <ColorPicker x:Name="FallbackPicker" AutomationProperties.Name="回退颜色" />
@@ -102,14 +93,14 @@
                         <TextBlock Classes="hint" Grid.Column="1" Text="X · 宽度 %" />
                         <TextBlock Classes="hint" Grid.Column="2" Text="Y · 高度 %" />
                         <TextBlock x:Name="FirstLabel" Grid.Row="1" Classes="caption" />
-                        <ui:FANumberBox x:Name="FirstX" Grid.Row="1" Grid.Column="1" />
-                        <ui:FANumberBox x:Name="FirstY" Grid.Row="1" Grid.Column="2" />
+                        <controls:ScrubNumber x:Name="FirstX" Grid.Row="1" Grid.Column="1" Format="0.###" />
+                        <controls:ScrubNumber x:Name="FirstY" Grid.Row="1" Grid.Column="2" Format="0.###" />
                         <TextBlock x:Name="SecondLabel" Grid.Row="2" Classes="caption" />
-                        <ui:FANumberBox x:Name="SecondX" Grid.Row="2" Grid.Column="1" />
-                        <ui:FANumberBox x:Name="SecondY" Grid.Row="2" Grid.Column="2" />
+                        <controls:ScrubNumber x:Name="SecondX" Grid.Row="2" Grid.Column="1" Format="0.###" />
+                        <controls:ScrubNumber x:Name="SecondY" Grid.Row="2" Grid.Column="2" Format="0.###" />
                         <TextBlock x:Name="RadiusLabel" Grid.Row="3" Classes="caption" Text="半径" />
-                        <ui:FANumberBox x:Name="RadiusX" Grid.Row="3" Grid.Column="1" AutomationProperties.Name="水平半径（%）" />
-                        <ui:FANumberBox x:Name="RadiusY" Grid.Row="3" Grid.Column="2" AutomationProperties.Name="垂直半径（%）" />
+                        <controls:ScrubNumber x:Name="RadiusX" Grid.Row="3" Grid.Column="1" Format="0.###" AutomationProperties.Name="水平半径（%）" />
+                        <controls:ScrubNumber x:Name="RadiusY" Grid.Row="3" Grid.Column="2" Format="0.###" AutomationProperties.Name="垂直半径（%）" />
                     </Grid>
                     <StackPanel x:Name="ImageFields" Spacing="10">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -122,7 +113,7 @@
                                 <TextBlock Text="拉伸方式" />
                                 <ComboBox x:Name="Fit" AutomationProperties.Name="拉伸方式" />
                             </StackPanel>
-                            <ui:FANumberBox x:Name="Zoom" Grid.Column="1" Header="缩放 %" AutomationProperties.Name="缩放（%）" />
+                            <controls:ScrubNumber x:Name="Zoom" Grid.Column="1" VerticalAlignment="Bottom" Label="缩放 %" Format="0.###" AutomationProperties.Name="缩放（%）" />
                             <StackPanel Grid.Row="1" Spacing="4">
                                 <TextBlock Text="水平对齐" />
                                 <ComboBox x:Name="AlignX" AutomationProperties.Name="水平对齐" />
@@ -131,14 +122,14 @@
                                 <TextBlock Text="垂直对齐" />
                                 <ComboBox x:Name="AlignY" AutomationProperties.Name="垂直对齐" />
                             </StackPanel>
-                            <ui:FANumberBox x:Name="ShiftX" Grid.Row="2" Header="水平偏移 · 宽度 %" AutomationProperties.Name="水平偏移（%）" />
-                            <ui:FANumberBox x:Name="ShiftY" Grid.Row="2" Grid.Column="1" Header="垂直偏移 · 高度 %" AutomationProperties.Name="垂直偏移（%）" />
+                            <controls:ScrubNumber x:Name="ShiftX" Grid.Row="2" Label="X 偏移 %" Format="0.###" AutomationProperties.Name="水平偏移（宽度 %）" />
+                            <controls:ScrubNumber x:Name="ShiftY" Grid.Row="2" Grid.Column="1" Label="Y 偏移 %" Format="0.###" AutomationProperties.Name="垂直偏移（高度 %）" />
                         </Grid>
                     </StackPanel>
-                    <Grid x:Name="AcrylicFields" ColumnDefinitions="*,*" ColumnSpacing="10">
-                        <ui:FANumberBox x:Name="TintAlpha" Header="着色不透明度 %" AutomationProperties.Name="着色不透明度（%）" />
-                        <ui:FANumberBox x:Name="MaterialAlpha" Grid.Column="1" Header="材质不透明度 %" AutomationProperties.Name="材质不透明度（%）" />
-                    </Grid>
+                    <StackPanel x:Name="AcrylicFields" Spacing="8">
+                        <controls:ScrubNumber x:Name="TintAlpha" Label="着色不透明度（%）" Format="0.###" />
+                        <controls:ScrubNumber x:Name="MaterialAlpha" Label="材质不透明度（%）" Format="0.###" />
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

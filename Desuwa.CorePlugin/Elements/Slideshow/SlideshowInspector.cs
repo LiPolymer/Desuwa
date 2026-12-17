@@ -41,20 +41,12 @@ public sealed partial class SlideshowInspector : UserControl, IInspector<Slidesh
         NextField.Click += (_, _) => _target?.RequestNext();
 
         IntervalField.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
-                return;
-            if (e.NewValue is >= SlideshowElement.MinIntervalSeconds and <= SlideshowElement.MaxIntervalSeconds)
-                target.IntervalSeconds = (int)Math.Round(e.NewValue);
-            else
-                Refresh(target);
+            if (Editing is { } target)
+                target.IntervalSeconds = (int)e.NewValue;
         };
         TransitionField.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
-                return;
-            if (e.NewValue is >= 0 and <= SlideshowElement.MaxTransitionMs)
-                target.TransitionMs = (int)Math.Round(e.NewValue);
-            else
-                Refresh(target);
+            if (Editing is { } target)
+                target.TransitionMs = (int)e.NewValue;
         };
         ShuffleField.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)

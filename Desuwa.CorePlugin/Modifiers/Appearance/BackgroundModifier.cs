@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -10,7 +9,6 @@ using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -30,7 +28,7 @@ internal sealed class BackgroundRuntime : BrushSurface, IModifierRuntime<Backgro
 
 internal sealed class BackgroundInspector : AppearanceInspector<BackgroundModifier> {
     readonly BrushEditor _brush = new() { AllowAcrylic = true };
-    readonly FANumberBox _radius;
+    readonly ScrubNumber _radius;
 
     public BackgroundInspector() {
         AutomationProperties.SetName(_brush, "背景画刷");

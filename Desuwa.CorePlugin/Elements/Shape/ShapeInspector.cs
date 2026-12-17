@@ -3,9 +3,9 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Shape;
 
@@ -51,30 +51,34 @@ public sealed partial class ShapeInspector : UserControl, IInspector<ShapeElemen
 
         ConfigureNumber(_strokeThickness, "描边宽度（DIP）", ShapeElement.MinStrokeThickness, ShapeElement.MaxStrokeThickness,
             static (t, v) => t.StrokeThickness = v);
+        _strokeThickness.SmallChange = 0.1;
+        _strokeThickness.LargeChange = 1;
         _dashed.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
                 target.Dashed = _dashed.IsChecked == true;
         };
-        ConfigureNumber(_dashLength, "虚线长度", ShapeElement.MinDashLength, ShapeElement.MaxDashLength,
+        ConfigureNumber(_dashLength, "长度", ShapeElement.MinDashLength, ShapeElement.MaxDashLength,
             static (t, v) => t.DashLength = v);
-        ConfigureNumber(_dashGap, "虚线间隔", ShapeElement.MinDashGap, ShapeElement.MaxDashGap,
+        ConfigureNumber(_dashGap, "间隔", ShapeElement.MinDashGap, ShapeElement.MaxDashGap,
             static (t, v) => t.DashGap = v);
 
         ConfigureNumber(_cornerRadius, "圆角（DIP）", ShapeElement.MinCornerRadius, ShapeElement.MaxCornerRadius,
             static (t, v) => t.CornerRadius = v);
         ConfigureNumber(_sides, "边数 / 角数", ShapeElement.MinSides, ShapeElement.MaxSides,
-            static (t, v) => t.Sides = (int)Math.Round(v));
+            static (t, v) => t.Sides = (int)Math.Round(v), inputDigits: 0);
         ConfigureNumber(_innerRadiusRatio, "内径比例", ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio,
-            static (t, v) => t.InnerRadiusRatio = v);
+            static (t, v) => t.InnerRadiusRatio = v, showFill: true);
         _innerRadiusRatio.SmallChange = 0.05;
+        _innerRadiusRatio.DragStep = 0.01;
+        _innerRadiusRatio.LargeChange = 0.1;
 
-        ConfigureNumber(_startAngle, "起始角（°）", ShapeElement.MinAngle, ShapeElement.MaxAngle,
-            static (t, v) => t.StartAngle = v);
-        ConfigureNumber(_sweepAngle, "扫掠角（°）", ShapeElement.MinAngle, ShapeElement.MaxAngle,
-            static (t, v) => t.SweepAngle = v);
+        ConfigureNumber(_startAngle, "起始角°", ShapeElement.MinAngle, ShapeElement.MaxAngle,
+            static (t, v) => t.StartAngle = v, showFill: true);
+        ConfigureNumber(_sweepAngle, "扫掠角°", ShapeElement.MinAngle, ShapeElement.MaxAngle,
+            static (t, v) => t.SweepAngle = v, showFill: true);
 
         ConfigureNumber(_lineAngle, "角度（°）", ShapeElement.MinLineAngle, ShapeElement.MaxLineAngle,
-            static (t, v) => t.LineAngle = v);
+            static (t, v) => t.LineAngle = v, showFill: true);
 
         _pathData.TextChanging += (_, _) => {
             if (Editing is not { } target)
@@ -97,18 +101,16 @@ public sealed partial class ShapeInspector : UserControl, IInspector<ShapeElemen
         };
     }
 
-    void ConfigureNumber(FANumberBox box, string label, double min, double max, Action<ShapeElement, double> commit) {
-        box.Header = label;
+    void ConfigureNumber(ScrubNumber box, string label, double min, double max, Action<ShapeElement, double> commit,
+        bool showFill = false, int? inputDigits = null) {
+        box.Label = label;
         box.Minimum = min;
         box.Maximum = max;
-        AutomationProperties.SetName(box, label);
+        box.ShowFill = showFill;
+        box.InputDigits = inputDigits;
         box.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
-                return;
-            if (double.IsFinite(e.NewValue) && e.NewValue >= min && e.NewValue <= max)
+            if (Editing is { } target)
                 commit(target, e.NewValue);
-            else
-                Refresh(target);
         };
     }
 

@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Controls;
 
@@ -17,9 +16,9 @@ internal static class InspectorFieldPair {
         return grid;
 
         void Add(Control editor, string? label, int column) {
-            if (editor is FANumberBox number) {
-                label ??= (string?)number.Header;
-                number.Header = null;
+            if (editor is ScrubNumber number) {
+                label ??= number.Label;
+                number.Label = null;
             }
             var title = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap };
             Grid.SetColumn(title, column);

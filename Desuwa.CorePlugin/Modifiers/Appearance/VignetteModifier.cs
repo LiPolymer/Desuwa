@@ -11,7 +11,6 @@ using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -194,15 +193,7 @@ internal sealed class VignetteInspector : AppearanceInspector<VignetteModifier> 
         IsAlphaEnabled = true, IsAlphaVisible = true, IsHexInputVisible = true,
         HorizontalAlignment = HorizontalAlignment.Stretch
     };
-    readonly Slider _intensitySlider = new() {
-        Minimum = 0, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true
-    };
-    readonly FANumberBox _intensityNumber;
-    readonly Slider _softnessSlider = new() {
-        Minimum = 5, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true
-    };
-    readonly FANumberBox _softnessNumber;
-    readonly Control _softnessRow;
+    readonly ScrubNumber _intensityNumber, _softnessNumber;
 
     public VignetteInspector() {
         AutomationProperties.SetName(_mode, "压暗模式");
@@ -217,23 +208,11 @@ internal sealed class VignetteInspector : AppearanceInspector<VignetteModifier> 
                 target.Color = e.NewColor;
         };
 
-        const string intensityLabel = "强度（%）";
-        AutomationProperties.SetName(_intensitySlider, intensityLabel);
-        _intensitySlider.ValueChanged += (_, e) => {
-            if (Editing is { } target)
-                target.Intensity = e.NewValue / 100;
-        };
-        _intensityNumber = Number(intensityLabel, static (model, value) => model.Intensity = value / 100, 100);
+        _intensityNumber = ScrubField("强度（%）", 0, 100,
+            static (model, value) => model.Intensity = value / 100);
 
-        const string softnessLabel = "柔和度（%）";
-        AutomationProperties.SetName(_softnessSlider, softnessLabel);
-        _softnessSlider.ValueChanged += (_, e) => {
-            if (Editing is { } target)
-                target.Softness = e.NewValue / 100;
-        };
-        _softnessNumber = Number(softnessLabel, static (model, value) => model.Softness = value / 100, 100, 5);
-
-        _softnessRow = new SliderNumberRow(_softnessNumber, _softnessSlider);
+        _softnessNumber = ScrubField("柔和度（%）", 5, 100,
+            static (model, value) => model.Softness = value / 100);
 
         Content = new StackPanel {
             Spacing = 8,
@@ -245,8 +224,8 @@ internal sealed class VignetteInspector : AppearanceInspector<VignetteModifier> 
                         new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "颜色" }, _color } }
                     }
                 },
-                new SliderNumberRow(_intensityNumber, _intensitySlider),
-                _softnessRow
+                _intensityNumber,
+                _softnessNumber
             }
         };
     }
@@ -254,8 +233,8 @@ internal sealed class VignetteInspector : AppearanceInspector<VignetteModifier> 
     protected override void ShowValues(VignetteModifier target) {
         _mode.SelectedIndex = Array.FindIndex(Modes, m => m.Mode == target.Mode);
         _color.Color = target.Color;
-        _intensitySlider.Value = _intensityNumber.Value = target.Intensity * 100;
-        _softnessSlider.Value = _softnessNumber.Value = target.Softness * 100;
-        _softnessRow.IsVisible = target.Mode != VignetteMode.Tint;
+        _intensityNumber.Value = target.Intensity * 100;
+        _softnessNumber.Value = target.Softness * 100;
+        _softnessNumber.IsVisible = target.Mode != VignetteMode.Tint;
     }
 }

@@ -7,7 +7,6 @@ using Avalonia.Layout;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
 
@@ -33,21 +32,10 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
     readonly BrushEditor _peakFill = new() { ResolveSlot = static view => (view as AudioVisualizerView)?.PeakSlot };
     readonly StackPanel _peakFillField;
 
-    readonly FANumberBox _barCountBox;
-    readonly Slider _barCountSlider;
-    readonly FANumberBox _sensitivityBox;
-    readonly Slider _sensitivitySlider;
-    readonly FANumberBox _smoothingBox;
-    readonly Slider _smoothingSlider;
-    readonly FANumberBox _barSpacingBox;
-    readonly Slider _barSpacingSlider;
-    readonly SliderNumberRow _barSpacingRow;
-    readonly FANumberBox _cornerRadiusBox;
-    readonly Slider _cornerRadiusSlider;
-    readonly SliderNumberRow _cornerRadiusRow;
-    readonly FANumberBox _ringInnerBox;
-    readonly Slider _ringInnerSlider;
-    readonly SliderNumberRow _ringInnerRow;
+    readonly ScrubNumber _barCountBox;
+    readonly ScrubNumber _sensitivityBox;
+    readonly ScrubNumber _smoothingBox;
+    readonly ScrubNumber _barSpacingBox, _cornerRadiusBox, _ringInnerBox;
 
     readonly ToggleSwitch _showPeaks = new() { OnContent = "开", OffContent = "关", MinWidth = 0 };
     readonly Grid _showPeaksRow;
@@ -82,47 +70,47 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
                 target.PeakFill = _peakFill.Value;
         };
 
-        (_barCountBox, _barCountSlider, var barCountRow) = MakeNumberSlider(
+        _barCountBox = MakeNumberSlider(
             "频段数量",
             AudioVisualizerElement.MinBarCount,
             AudioVisualizerElement.MaxBarCount,
             1,
-            static (t, v) => t.BarCount = (int)Math.Round(v));
+            static (t, v) => t.BarCount = (int)v, digits: 0);
 
-        (_sensitivityBox, _sensitivitySlider, var sensitivityRow) = MakeNumberSlider(
+        _sensitivityBox = MakeNumberSlider(
             "灵敏度",
             AudioVisualizerElement.MinSensitivity,
             AudioVisualizerElement.MaxSensitivity,
             0.05,
-            static (t, v) => t.Sensitivity = Math.Round(v, 2));
+            static (t, v) => t.Sensitivity = v);
 
-        (_smoothingBox, _smoothingSlider, var smoothingRow) = MakeNumberSlider(
+        _smoothingBox = MakeNumberSlider(
             "平滑阻尼",
             AudioVisualizerElement.MinSmoothing,
             AudioVisualizerElement.MaxSmoothing,
             0.01,
-            static (t, v) => t.Smoothing = Math.Round(v, 2));
+            static (t, v) => t.Smoothing = v);
 
-        (_barSpacingBox, _barSpacingSlider, _barSpacingRow) = MakeNumberSlider(
+        _barSpacingBox = MakeNumberSlider(
             "条柱间距（DIP）",
             AudioVisualizerElement.MinBarSpacing,
             AudioVisualizerElement.MaxBarSpacing,
             0.5,
-            static (t, v) => t.BarSpacing = Math.Round(v, 1));
+            static (t, v) => t.BarSpacing = v, digits: 1);
 
-        (_cornerRadiusBox, _cornerRadiusSlider, _cornerRadiusRow) = MakeNumberSlider(
+        _cornerRadiusBox = MakeNumberSlider(
             "圆角半径（DIP）",
             AudioVisualizerElement.MinCornerRadius,
             AudioVisualizerElement.MaxCornerRadius,
             0.5,
-            static (t, v) => t.CornerRadius = Math.Round(v, 1));
+            static (t, v) => t.CornerRadius = v, digits: 1);
 
-        (_ringInnerBox, _ringInnerSlider, _ringInnerRow) = MakeNumberSlider(
+        _ringInnerBox = MakeNumberSlider(
             "内环比例",
             AudioVisualizerElement.MinRingInnerRadius,
             AudioVisualizerElement.MaxRingInnerRadius,
             0.01,
-            static (t, v) => t.RingInnerRadius = Math.Round(v, 2));
+            static (t, v) => t.RingInnerRadius = v);
 
         _showPeaks.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
@@ -153,12 +141,12 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
                         _peakFillField
                     }
                 },
-                barCountRow,
-                sensitivityRow,
-                smoothingRow,
-                _barSpacingRow,
-                _cornerRadiusRow,
-                _ringInnerRow,
+                _barCountBox,
+                _sensitivityBox,
+                _smoothingBox,
+                _barSpacingBox,
+                _cornerRadiusBox,
+                _ringInnerBox,
                 _showPeaksRow,
                 _mirrorRow,
                 ToggleRow("静音时淡出隐藏", _hideWhenSilent)
@@ -195,12 +183,12 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
             _fill.Value = target.Fill;
             _peakFill.Value = target.PeakFill;
 
-            _barCountSlider.Value = _barCountBox.Value = target.BarCount;
-            _sensitivitySlider.Value = _sensitivityBox.Value = target.Sensitivity;
-            _smoothingSlider.Value = _smoothingBox.Value = target.Smoothing;
-            _barSpacingSlider.Value = _barSpacingBox.Value = target.BarSpacing;
-            _cornerRadiusSlider.Value = _cornerRadiusBox.Value = target.CornerRadius;
-            _ringInnerSlider.Value = _ringInnerBox.Value = target.RingInnerRadius;
+            _barCountBox.Value = target.BarCount;
+            _sensitivityBox.Value = target.Sensitivity;
+            _smoothingBox.Value = target.Smoothing;
+            _barSpacingBox.Value = target.BarSpacing;
+            _cornerRadiusBox.Value = target.CornerRadius;
+            _ringInnerBox.Value = target.RingInnerRadius;
 
             _showPeaks.IsChecked = target.ShowPeaks;
             _mirror.IsChecked = target.Mirror;
@@ -210,9 +198,9 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
             bool isRing = target.Style == VisualizerStyle.Ring;
             bool hasPeaks = target.Style is VisualizerStyle.Bars or VisualizerStyle.Dots;
 
-            _barSpacingRow.IsVisible = !isWave;
-            _cornerRadiusRow.IsVisible = !isWave;
-            _ringInnerRow.IsVisible = isRing;
+            _barSpacingBox.IsVisible = !isWave;
+            _cornerRadiusBox.IsVisible = !isWave;
+            _ringInnerBox.IsVisible = isRing;
             _showPeaksRow.IsVisible = hasPeaks;
             _peakFillField.IsVisible = !isRing;
             _mirrorRow.IsVisible = !isRing;
@@ -221,45 +209,26 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
         }
     }
 
-    (FANumberBox Box, Slider Slider, SliderNumberRow Row) MakeNumberSlider(
+    ScrubNumber MakeNumberSlider(
         string label,
         double min,
         double max,
         double step,
-        Action<AudioVisualizerElement, double> commit) {
-        var box = new FANumberBox {
-            Header = label,
+        Action<AudioVisualizerElement, double> commit, int digits = 2) {
+        var box = new ScrubNumber {
+            Label = label,
             Minimum = min,
             Maximum = max,
             SmallChange = step,
             LargeChange = step * 5,
-            SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact
+            InputDigits = digits
         };
-        var slider = new Slider {
-            Minimum = min,
-            Maximum = max,
-            SmallChange = step,
-            LargeChange = step * 5,
-            TickFrequency = step,
-            IsSnapToTickEnabled = true
-        };
-        AutomationProperties.SetName(box, label);
-        AutomationProperties.SetName(slider, label);
-
         box.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
-                return;
-            if (e.NewValue >= min && e.NewValue <= max)
-                commit(target, e.NewValue);
-            else
-                Refresh(target);
-        };
-        slider.ValueChanged += (_, e) => {
             if (Editing is { } target)
                 commit(target, e.NewValue);
         };
 
-        return (box, slider, new SliderNumberRow(box, slider));
+        return box;
     }
 
     static StackPanel Field(string label, Control control) => new() {

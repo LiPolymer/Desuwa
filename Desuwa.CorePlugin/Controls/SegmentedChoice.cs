@@ -57,7 +57,7 @@ internal sealed class SegmentedChoice : Decorator {
                     Content = icon,
                     MinHeight = 32,
                     Height = 32,
-                    Padding = new Thickness(8, 0),
+                    Padding = new Thickness(6, 0),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Center,
                     VerticalContentAlignment = VerticalAlignment.Center

@@ -11,7 +11,6 @@ using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -110,8 +109,8 @@ internal sealed class ShadowInspector : AppearanceInspector<ShadowModifier> {
         IsAlphaEnabled = true, IsAlphaVisible = true, IsHexInputVisible = true,
         HorizontalAlignment = HorizontalAlignment.Stretch
     };
-    readonly ToggleSwitch _boxShadow = new() { OnContent = "开启", OffContent = "关闭" };
-    readonly FANumberBox _blur, _offsetX, _offsetY, _cornerRadius;
+    readonly ToggleSwitch _boxShadow = new() { OnContent = "盒阴影", OffContent = "盒阴影", MinWidth = 0 };
+    readonly ScrubNumber _blur, _offsetX, _offsetY, _cornerRadius;
 
     public ShadowInspector() {
         AutomationProperties.SetName(_color, "阴影颜色");
@@ -127,22 +126,13 @@ internal sealed class ShadowInspector : AppearanceInspector<ShadowModifier> {
         _blur = Number("模糊半径（DIP）", static (model, value) => model.BlurRadius = value, ShadowModifier.MaxBlur);
         _offsetX = Number("水平偏移（DIP）", static (model, value) => model.OffsetX = value, ShadowModifier.MaxOffset, -ShadowModifier.MaxOffset);
         _offsetY = Number("垂直偏移（DIP）", static (model, value) => model.OffsetY = value, ShadowModifier.MaxOffset, -ShadowModifier.MaxOffset);
-        _cornerRadius = Number("圆角（DIP）", static (model, value) => model.CornerRadius = value);
+        _cornerRadius = Number("圆角", static (model, value) => model.CornerRadius = value);
         Content = new StackPanel {
             Spacing = 8,
             Children = {
                 InspectorFieldPair.Create(_color, _blur, firstLabel: "颜色"),
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = { _offsetX, _offsetY }
-                },
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = {
-                        new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "盒阴影" }, _boxShadow } },
-                        _cornerRadius
-                    }
-                },
+                InspectorFieldPair.Create(_offsetX, _offsetY),
+                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _boxShadow, _cornerRadius } },
                 new TextBlock {
                     Text = "盒阴影按圆角矩形绘制外投影，不开启离屏层，可避免破坏内层亚克力模糊。",
                     FontSize = 12,

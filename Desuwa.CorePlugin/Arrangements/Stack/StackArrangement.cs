@@ -7,7 +7,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Arrangements.Stack;
 
@@ -105,7 +104,7 @@ internal sealed class StackInspector : LayoutInspector<StackArrangement> {
         ItemsSource = new[] { "垂直", "水平" }
     };
     readonly SegmentedChoice _cross = new(HorizontalCrossOptions);
-    readonly FANumberBox _spacing;
+    readonly ScrubNumber _spacing;
     Orientation _lastOrientation = Orientation.Vertical;
 
     public StackInspector() {
@@ -118,7 +117,7 @@ internal sealed class StackInspector : LayoutInspector<StackArrangement> {
             if (Editing is { } target && index >= 0 && index < CrossAlignments.Length)
                 target.CrossAlignment = CrossAlignments[index];
         };
-        _spacing = SpacingField(static (layout, value) => layout.Spacing = value);
+        _spacing = SpacingField("间距（DIP）", static (layout, value) => layout.Spacing = value);
 
         var crossRow = new Avalonia.Controls.Grid {
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),

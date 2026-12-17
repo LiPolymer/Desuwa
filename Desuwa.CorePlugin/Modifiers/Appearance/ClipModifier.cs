@@ -2,7 +2,6 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -10,7 +9,6 @@ using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -98,7 +96,7 @@ internal sealed class ClipRuntime : Decorator, IModifierRuntime<ClipModifier> {
 internal sealed class ClipInspector : AppearanceInspector<ClipModifier> {
     static readonly IReadOnlyList<string> ShapeLabels = ["圆角矩形", "椭圆", "胶囊"];
     readonly ComboBox _shape = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = ShapeLabels };
-    readonly FANumberBox _radius;
+    readonly ScrubNumber _radius;
 
     public ClipInspector() {
         AutomationProperties.SetName(_shape, "裁切形状");

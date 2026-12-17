@@ -1,4 +1,3 @@
-using Avalonia.Automation;
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Modifiers;
@@ -17,19 +16,13 @@ internal sealed class OpacityRuntime : Decorator, IModifierRuntime<OpacityModifi
 }
 
 internal sealed partial class OpacityInspector : AppearanceInspector<OpacityModifier> {
-    readonly FANumberBox _percent;
-
     public OpacityInspector() {
         InitializeComponent();
-        const string label = "不透明度（%）";
-        AutomationProperties.SetName(_slider, label);
-        _slider.ValueChanged += (_, e) => {
+        _percent.ValueChanged += (_, e) => {
             if (Editing is { } model)
                 model.Opacity = e.NewValue / 100;
         };
-        _percent = Number(label, static (model, value) => model.Opacity = value / 100, 100);
-        PercentHost.SetNumber(_percent);
     }
 
-    protected override void ShowValues(OpacityModifier target) => _slider.Value = _percent.Value = target.Opacity * 100;
+    protected override void ShowValues(OpacityModifier target) => _percent.Value = target.Opacity * 100;
 }

@@ -1,14 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:fa="using:FluentAvalonia.UI.Controls"
+             xmlns:controls="using:Desuwa.CorePlugin.Controls"
              x:Class="Desuwa.CorePlugin.Elements.Shape.ShapeInspector">
     <UserControl.Styles>
         <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
-        <Style Selector="fa|FANumberBox">
-            <Setter Property="SpinButtonPlacementMode" Value="Compact" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="MinWidth" Value="0" />
-        </Style>
     </UserControl.Styles>
     <StackPanel Container.Name="inspectorForm" Container.Sizing="Width" Spacing="10">
         <StackPanel Spacing="4">
@@ -27,23 +22,23 @@
                 <Decorator x:Name="StrokeHost" />
             </StackPanel>
         </UniformGrid>
-        <fa:FANumberBox x:Name="_strokeThickness" />
+        <controls:ScrubNumber x:Name="_strokeThickness" />
         <StackPanel Spacing="4">
             <TextBlock Text="虚线描边" />
             <ToggleSwitch x:Name="_dashed" OnContent="开启" OffContent="关闭" AutomationProperties.Name="虚线描边" />
         </StackPanel>
         <UniformGrid x:Name="_dashRow" Columns="2" ColumnSpacing="8">
-            <fa:FANumberBox x:Name="_dashLength" />
-            <fa:FANumberBox x:Name="_dashGap" />
+            <controls:ScrubNumber x:Name="_dashLength" />
+            <controls:ScrubNumber x:Name="_dashGap" />
         </UniformGrid>
-        <fa:FANumberBox x:Name="_cornerRadius" />
-        <fa:FANumberBox x:Name="_sides" />
-        <fa:FANumberBox x:Name="_innerRadiusRatio" />
+        <controls:ScrubNumber x:Name="_cornerRadius" />
+        <controls:ScrubNumber x:Name="_sides" />
+        <controls:ScrubNumber x:Name="_innerRadiusRatio" />
         <UniformGrid x:Name="_arcRow" Columns="2" ColumnSpacing="8">
-            <fa:FANumberBox x:Name="_startAngle" />
-            <fa:FANumberBox x:Name="_sweepAngle" />
+            <controls:ScrubNumber x:Name="_startAngle" />
+            <controls:ScrubNumber x:Name="_sweepAngle" />
         </UniformGrid>
-        <fa:FANumberBox x:Name="_lineAngle" />
+        <controls:ScrubNumber x:Name="_lineAngle" />
         <StackPanel x:Name="_pathSection" Spacing="6">
             <TextBlock Text="SVG 路径数据" />
             <TextBox x:Name="_pathData" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="140"

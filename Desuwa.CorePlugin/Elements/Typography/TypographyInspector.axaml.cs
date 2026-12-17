@@ -2,13 +2,11 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
 
@@ -34,11 +32,11 @@ public sealed partial class TypographyInspector : UserControl, IInspector<Typogr
     ];
 
     readonly SegmentedChoice _alignment = new(AlignmentOptions);
-    readonly FANumberBox _letterSpacing;
-    readonly FANumberBox _lineHeight;
+    readonly ScrubNumber _letterSpacing;
+    readonly ScrubNumber _lineHeight;
     readonly BrushEditor _fill = new() { ResolveSlot = static view => (view as TypographyView)?.FillSlot };
     readonly BrushEditor _stroke = new() { ResolveSlot = static view => (view as TypographyView)?.StrokeSlot };
-    readonly FANumberBox _strokeThickness;
+    readonly ScrubNumber _strokeThickness;
 
     TypographyElement? _target;
     bool _refreshing;
@@ -91,11 +89,13 @@ public sealed partial class TypographyInspector : UserControl, IInspector<Typogr
 
         _letterSpacing = Number("字距（DIP）", TypographyElement.MinLetterSpacing, TypographyElement.MaxLetterSpacing,
             static (t, v) => t.LetterSpacing = v);
-        _lineHeight = Number("行距（0=自动）", 0, TypographyElement.MaxLineHeight,
-            static (t, v) => {
-                if (v == 0 || v >= TypographyElement.MinLineHeight)
-                    t.LineHeight = v;
-            });
+        _lineHeight = Number("行距（0=自动）", 0, TypographyElement.MaxLineHeight, (t, v) => {
+            if (v is > 0 and < TypographyElement.MinLineHeight && t.LineHeight == 0)
+                Refresh(t);
+            else
+                t.LineHeight = v < TypographyElement.MinLineHeight ? 0 : v;
+        });
+        _lineHeight.DragStep = 1;
 
         _fill.PropertyChanged += (_, e) => {
             if (e.Property == BrushEditor.ValueProperty && Editing is { } target)
@@ -107,10 +107,11 @@ public sealed partial class TypographyInspector : UserControl, IInspector<Typogr
         };
         _strokeThickness = Number("描边宽度（DIP）", TypographyElement.MinStrokeThickness, TypographyElement.MaxStrokeThickness,
             static (t, v) => t.StrokeThickness = v);
+        _strokeThickness.SmallChange = 0.1;
+        _strokeThickness.LargeChange = 1;
 
         AlignmentHost.Content = _alignment;
-        LetterSpacingHost.Content = _letterSpacing;
-        LineHeightHost.Content = _lineHeight;
+        SpacingHost.Child = InspectorFieldPair.Create(_letterSpacing, _lineHeight);
         FillHost.Content = _fill;
         StrokeHost.Content = _stroke;
         StrokeThicknessHost.Content = _strokeThickness;
@@ -127,20 +128,16 @@ public sealed partial class TypographyInspector : UserControl, IInspector<Typogr
         BodyBox.Focus();
     }
 
-    FANumberBox Number(string label, double min, double max, Action<TypographyElement, double> commit) {
-        var box = new FANumberBox {
-            Header = label,
+    ScrubNumber Number(string label, double min, double max, Action<TypographyElement, double> commit) {
+        var box = new ScrubNumber {
+            Label = label,
             Minimum = min,
             Maximum = max,
-            SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact
+            ShowFill = false
         };
-        AutomationProperties.SetName(box, label);
         box.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
-                return;
-            if (double.IsFinite(e.NewValue) && e.NewValue >= min && e.NewValue <= max)
+            if (Editing is { } target)
                 commit(target, e.NewValue);
-            Refresh(target);
         };
         return box;
     }
@@ -177,6 +174,8 @@ public sealed partial class TypographyInspector : UserControl, IInspector<Typogr
             UppercaseMode.IsChecked = target.Uppercase;
             WrapMode.IsChecked = target.WrapText;
             _letterSpacing.Value = target.LetterSpacing;
+            // The first step out of automatic (0) must reach a valid line height.
+            _lineHeight.SmallChange = target.LineHeight == 0 ? TypographyElement.MinLineHeight : 1;
             _lineHeight.Value = target.LineHeight;
             if (_fill.Value != target.Fill)
                 _fill.Value = target.Fill;

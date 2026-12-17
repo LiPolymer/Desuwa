@@ -1,7 +1,5 @@
 using System.Text.Json;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
@@ -54,21 +52,15 @@ internal sealed class BlurRuntime : Decorator, IModifierRuntime<BlurModifier> {
 }
 
 internal sealed class BlurInspector : AppearanceInspector<BlurModifier> {
-    readonly Slider _slider = new() {
-        Minimum = 0, Maximum = BlurModifier.MaxRadius, TickFrequency = 1, IsSnapToTickEnabled = true
-    };
-    readonly FANumberBox _radius;
+    readonly ScrubNumber _radius;
 
     public BlurInspector() {
-        const string label = "模糊半径（px）";
-        AutomationProperties.SetName(_slider, label);
-        _slider.ValueChanged += (_, e) => {
-            if (Editing is { } model)
-                model.Radius = e.NewValue;
-        };
-        _radius = Number(label, static (model, value) => model.Radius = value, BlurModifier.MaxRadius);
-        Content = new SliderNumberRow(_radius, _slider);
+        _radius = ScrubField("模糊半径（px）", 0, BlurModifier.MaxRadius,
+            static (model, value) => model.Radius = value);
+        _radius.SmallChange = 1;
+        _radius.LargeChange = 5;
+        Content = _radius;
     }
 
-    protected override void ShowValues(BlurModifier target) => _slider.Value = _radius.Value = target.Radius;
+    protected override void ShowValues(BlurModifier target) => _radius.Value = target.Radius;
 }

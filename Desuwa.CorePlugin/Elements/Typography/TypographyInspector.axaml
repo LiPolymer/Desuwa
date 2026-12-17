@@ -1,6 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="using:FluentAvalonia.UI.Controls"
              x:Class="Desuwa.CorePlugin.Elements.Typography.TypographyInspector">
     <StackPanel Spacing="10">
         <StackPanel Spacing="4">
@@ -12,10 +11,7 @@
             <TextBlock Text="对齐方式" TextWrapping="Wrap" />
             <ContentControl x:Name="AlignmentHost" HorizontalContentAlignment="Stretch" MinWidth="0" />
         </StackPanel>
-        <UniformGrid Columns="2" ColumnSpacing="10">
-            <ContentControl x:Name="LetterSpacingHost" HorizontalContentAlignment="Stretch" MinWidth="0" />
-            <ContentControl x:Name="LineHeightHost" HorizontalContentAlignment="Stretch" MinWidth="0" />
-        </UniformGrid>
+        <Decorator x:Name="SpacingHost" />
         <UniformGrid Columns="2" ColumnSpacing="10">
             <StackPanel Spacing="4">
                 <TextBlock Text="竖排" TextWrapping="Wrap" />

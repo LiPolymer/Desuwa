@@ -1,7 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:Desuwa.CorePlugin.Controls"
-             xmlns:ui="using:FluentAvalonia.UI.Controls"
              x:Class="Desuwa.CorePlugin.Elements.Video.VideoInspector">
     <UserControl.Styles>
         <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
@@ -18,20 +17,13 @@
       <CheckBox x:Name="MutedField"><TextBlock Text="静音" TextWrapping="Wrap" /></CheckBox>
       <CheckBox x:Name="LoopField"><TextBlock Text="循环播放" TextWrapping="Wrap" /></CheckBox>
     </UniformGrid>
-    <controls:SliderNumberRow Label="音量（%）">
-      <controls:SliderNumberRow.Number>
-        <ui:FANumberBox x:Name="VolumeBoxField" AutomationProperties.Name="音量（%）" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" Minimum="0" Maximum="100" />
-      </controls:SliderNumberRow.Number>
-      <controls:SliderNumberRow.Slider>
-        <Slider x:Name="VolumeSliderField" AutomationProperties.Name="音量" MinWidth="0"
-                Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
-      </controls:SliderNumberRow.Slider>
-    </controls:SliderNumberRow>
+    <controls:ScrubNumber x:Name="VolumeField" Label="音量（%）" Minimum="0" Maximum="100" />
     <StackPanel Spacing="4">
       <TextBlock Text="同步组" TextWrapping="Wrap" />
       <ContentControl x:Name="GroupSlot" HorizontalContentAlignment="Stretch" MinWidth="0" />
     </StackPanel>
-    <ui:FANumberBox x:Name="SpeedField" Header="播放速度" AutomationProperties.Name="播放速度" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" SmallChange="0.1" SimpleNumberFormat="0.##" />
+    <controls:ScrubNumber x:Name="SpeedField" Label="播放速度" MinWidth="0" HorizontalAlignment="Stretch"
+                          SmallChange="0.1" LargeChange="0.5" InputDigits="2" />
     <UniformGrid Classes="inspectorPair">
       <StackPanel Spacing="4">
         <TextBlock Text="缩放方式" TextWrapping="Wrap" />

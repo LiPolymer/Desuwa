@@ -1,14 +1,13 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -91,15 +90,15 @@ internal sealed class RotateRuntime : Decorator, IModifierRuntime<RotateModifier
 }
 
 internal sealed class RotateInspector : AppearanceInspector<RotateModifier> {
-    readonly FANumberBox _angle, _speed;
+    readonly ScrubNumber _angle, _speed;
 
     public RotateInspector() {
-        _angle = Number("初始角度（°）", static (m, v) => m.Angle = v, RotateModifier.MaxAngle, -RotateModifier.MaxAngle);
+        _angle = ScrubField("初始角度（°）", -RotateModifier.MaxAngle, RotateModifier.MaxAngle, static (m, v) => m.Angle = v);
         _speed = Number("旋转速度（°/秒）", static (m, v) => m.SpeedDegPerSec = v, RotateModifier.MaxSpeed, -RotateModifier.MaxSpeed);
         Content = new StackPanel {
             Spacing = 6,
             Children = {
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _angle, _speed } },
+                InspectorFieldPair.Create(_angle, _speed),
                 new TextBlock { Text = "设为 0 表示静态角度。", FontSize = 12, Opacity = 0.75 }
             }
         };
