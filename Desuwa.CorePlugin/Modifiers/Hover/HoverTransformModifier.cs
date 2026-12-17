@@ -12,6 +12,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Hover;
 
@@ -42,7 +44,7 @@ public sealed partial class HoverTransformModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<HoverTransformModifier>("hover-transform")
-            .Catalog("悬浮微动与 3D 倾角", "交互", static () => new FASymbolIcon { Symbol = FASymbol.Target, FontSize = 16 })
+            .Catalog("悬浮微动与 3D 倾角", "交互", static () => new FluentIcon { Icon = FluentGlyph.CubeRotate, FontSize = 16 })
             .SingleInstance()
             .Runtime<HoverTransformRuntime>()
             .Inspector<HoverTransformInspector>("悬浮微动与 3D 倾角")

@@ -2,7 +2,8 @@ using System.Text.Json;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -11,7 +12,7 @@ internal static class AppearanceModifiers {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<PaddingModifier>("padding")
-            .Catalog("内边距", "外观", static () => Icon(FASymbol.FullScreenMinimize))
+            .Catalog("内边距", "外观", static () => Icon(FluentGlyph.ArrowMoveInward))
             .Runtime<PaddingRuntime>()
             .Gizmo<PaddingGizmo>(GizmoActivation.Focused)
             .Inspector<PaddingInspector>("内边距")
@@ -36,7 +37,7 @@ internal static class AppearanceModifiers {
         ClipModifier.Register(builder);
         ShadowModifier.Register(builder);
         builder.Modifier<BackgroundModifier>("background")
-            .Catalog("背景", "外观", static () => Icon(FASymbol.ColorBackground))
+            .Catalog("背景", "外观", static () => Icon(FluentGlyph.ColorBackground))
             .Runtime<BackgroundRuntime>()
             .Inspector<BackgroundInspector>("背景")
             .State(write: static (model, data) => {
@@ -49,7 +50,7 @@ internal static class AppearanceModifiers {
                 model.CornerRadius = Validate(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius");
             });
         builder.Modifier<OpacityModifier>("opacity")
-            .Catalog("不透明度", "外观", static () => Icon(FASymbol.View))
+            .Catalog("不透明度", "外观", static () => Icon(FluentGlyph.TransparencySquare))
             .Runtime<OpacityRuntime>()
             .Inspector<OpacityInspector>("不透明度")
             .State(write: static (model, data) => data["opacity"] = Validate(model.Opacity, "opacity", 1),
@@ -61,7 +62,7 @@ internal static class AppearanceModifiers {
         ColorAdjustModifier.Register(builder);
     }
 
-    static FASymbolIcon Icon(FASymbol symbol) => new() { Symbol = symbol, FontSize = 16 };
+    static FluentIcon Icon(FluentGlyph symbol) => new() { Icon = symbol, FontSize = 16 };
 
     static double Validate(double value, string field, double maximum = MaxDip) =>
         value >= 0 && value <= maximum ? value : throw new JsonException($"Expected '{field}' between 0 and {maximum}.");

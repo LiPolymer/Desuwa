@@ -9,6 +9,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -19,7 +21,7 @@ public sealed partial class BlurModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<BlurModifier>("blur")
-            .Catalog("高斯模糊", "外观", static () => new FASymbolIcon { Symbol = FASymbol.ImageEdit, FontSize = 16 })
+            .Catalog("高斯模糊", "外观", static () => new FluentIcon { Icon = FluentGlyph.Blur, FontSize = 16 })
             .Runtime<BlurRuntime>()
             .Inspector<BlurInspector>("高斯模糊")
             .State(write: static (model, data) => data["radius"] = ValidateRadius(model.Radius),

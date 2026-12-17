@@ -8,6 +8,8 @@ using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.Editor;
 
@@ -280,9 +282,10 @@ internal sealed class InspectorSession : IDisposable {
 
     FAIconSource ResolveElementIcon(Element element) =>
         _registry[element.GetType()].Catalog?.IconFactory?.Invoke() switch {
+            FluentIcon icon => new FluentIconSource { Icon = icon.Icon, IconSize = icon.IconSize },
             FASymbolIcon symbol => new FASymbolIconSource { Symbol = symbol.Symbol },
             FAFontIcon font => new FAFontIconSource { Glyph = font.Glyph, FontFamily = font.FontFamily },
-            _ => new FASymbolIconSource { Symbol = FASymbol.Settings }
+            _ => new FluentIconSource { Icon = Icon.Settings }
         };
 
     void OnNavSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
@@ -300,8 +303,11 @@ internal sealed class InspectorSession : IDisposable {
             _window.SectionScroll.Offset = default;
         }
         _activeTab = tab;
-        foreach (var (key, page) in _tabPages)
+        foreach (var (key, page) in _tabPages) {
             page.IsVisible = key == tab;
+            if (_tabItems[key].IconSource is FluentIconSource icon)
+                icon.IconVariant = key == tab ? IconVariant.Filled : IconVariant.Regular;
+        }
     }
 
     void Clear() {

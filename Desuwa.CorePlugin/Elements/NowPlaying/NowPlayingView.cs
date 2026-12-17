@@ -10,6 +10,8 @@ using Desuwa.CorePlugin.Sources.MediaSession;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Elements.NowPlaying;
 
@@ -651,8 +653,8 @@ public sealed class NowPlayingView : UserControl, IElementView<NowPlayingElement
     }
 
     sealed class FallbackArt : Border {
-        readonly FASymbolIcon _icon = new() {
-            Symbol = FASymbol.Audio,
+        readonly FluentIcon _icon = new() {
+            Icon = Icon.MusicNote2,
             FontSize = 20,
             Foreground = new SolidColorBrush(Color.FromArgb(225, 255, 255, 255)),
             HorizontalAlignment = HorizontalAlignment.Center,

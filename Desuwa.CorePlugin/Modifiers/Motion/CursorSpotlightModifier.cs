@@ -14,6 +14,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Motion;
 
@@ -31,7 +33,7 @@ public sealed partial class CursorSpotlightModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<CursorSpotlightModifier>("spotlight")
-            .Catalog("鼠标光晕", "动效", static () => new FASymbolIcon { Symbol = FASymbol.Highlight, FontSize = 16 })
+            .Catalog("鼠标光晕", "动效", static () => new FluentIcon { Icon = FluentGlyph.CircleHintCursor, FontSize = 16 })
             .Runtime<CursorSpotlightRuntime>()
             .Inspector<CursorSpotlightInspector>("鼠标光晕")
             .State(write: static (model, data) => {

@@ -11,6 +11,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -33,7 +35,7 @@ public sealed partial class TransformModifier : Modifier {
     internal static void Register(PluginBuilder builder) {
         builder.Service(static () => new TransformGizmo.Previews());
         builder.Modifier<TransformModifier>("transform")
-            .Catalog("变换", "外观", static () => new FASymbolIcon { Symbol = FASymbol.Rotate, FontSize = 16 })
+            .Catalog("变换", "外观", static () => new FluentIcon { Icon = FluentGlyph.SelectObjectSkew, FontSize = 16 })
             .Runtime<TransformRuntime>()
             .Gizmo<TransformGizmo>(GizmoActivation.Focused)
             .Inspector<TransformInspector>("变换")

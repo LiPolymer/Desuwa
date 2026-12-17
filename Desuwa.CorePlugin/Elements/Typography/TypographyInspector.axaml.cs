@@ -9,6 +9,8 @@ using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Elements.Typography;
 
@@ -18,10 +20,10 @@ public sealed partial class TypographyInspector : UserControl, IInspector<Typogr
     ];
 
     static readonly SegmentedOption[] AlignmentOptions = [
-        new("左对齐", static () => new FASymbolIcon { Symbol = FASymbol.AlignLeft, FontSize = 16 }),
-        new("居中", static () => new FASymbolIcon { Symbol = FASymbol.AlignCenter, FontSize = 16 }),
-        new("右对齐", static () => new FASymbolIcon { Symbol = FASymbol.AlignRight, FontSize = 16 }),
-        new("两端对齐", static () => new FASymbolIcon { Symbol = FASymbol.AlignJustified, FontSize = 16 })
+        new("左对齐", static () => new FluentIcon { Icon = Icon.TextAlignLeft, FontSize = 16 }),
+        new("居中", static () => new FluentIcon { Icon = Icon.TextAlignCenter, FontSize = 16 }),
+        new("右对齐", static () => new FluentIcon { Icon = Icon.TextAlignRight, FontSize = 16 }),
+        new("两端对齐", static () => new FluentIcon { Icon = Icon.TextAlignJustify, FontSize = 16 })
     ];
 
     static readonly (string Label, string Token)[] Placeholders = [

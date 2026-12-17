@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
-             xmlns:icons="using:Desuwa.CorePlugin.Controls"
+             xmlns:fluenticons="using:FluentIcons.Avalonia.Fluent"
              xmlns:vm="using:Desuwa.ViewModels"
              xmlns:services="using:Desuwa.Services"
              xmlns:views="using:Desuwa.Views"
@@ -48,7 +48,7 @@
                                       Command="{Binding ToggleDetailCommand}"
                                       ToolTip.Tip="{Binding DetailToggleTooltip}"
                                       AutomationProperties.Name="切换详情面板">
-                            <ui:FASymbolIcon Symbol="DockRight" FontSize="15" />
+                            <fluenticons:FluentIcon Icon="PanelRight" FontSize="15" />
                         </ToggleButton>
                         <Button Grid.Column="2" VerticalAlignment="Center" Content="从模板新建">
                             <Button.Flyout>
@@ -84,7 +84,7 @@
                                  PlaceholderText="搜索壁纸名称或素材路径…"
                                  AutomationProperties.Name="搜索壁纸">
                             <TextBox.InnerLeftContent>
-                                <ui:FASymbolIcon Symbol="Find" FontSize="14" Margin="10,0,0,0" Opacity="0.65" />
+                                <fluenticons:FluentIcon Icon="Search" FontSize="14" Margin="10,0,0,0" Opacity="0.65" />
                             </TextBox.InnerLeftContent>
                         </TextBox>
                         <ComboBox Grid.Column="1" SelectedIndex="{Binding FilterIndex, Mode=TwoWay}"
@@ -192,8 +192,8 @@
                                                         ToolTip.Tip="{Binding FavoriteTooltip}"
                                                         AutomationProperties.Name="{Binding FavoriteTooltip}">
                                                     <Panel>
-                                                        <ui:FASymbolIcon Symbol="Star" FontSize="14" IsVisible="{Binding !IsFavorite}" />
-                                                        <ui:FASymbolIcon Symbol="StarFilled" FontSize="14" IsVisible="{Binding IsFavorite}"
+                                                        <fluenticons:FluentIcon Icon="Star" FontSize="14" IsVisible="{Binding !IsFavorite}" />
+                                                        <fluenticons:FluentIcon Icon="Star" IconVariant="Filled" FontSize="14" IsVisible="{Binding IsFavorite}"
                                                                          Foreground="#F5C518" />
                                                     </Panel>
                                                 </Button>
@@ -215,12 +215,12 @@
                                                                 Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyToDisplaysCommand}"
                                                                 CommandParameter="{Binding}"
                                                                 ToolTip.Tip="应用到其他显示器…" AutomationProperties.Name="应用到其他显示器">
-                                                            <ui:FASymbolIcon Symbol="{x:Static icons:FluentGlyphs.Display}" FontSize="14" />
+                                                            <fluenticons:FluentIcon Icon="Desktop" FontSize="14" />
                                                         </Button>
                                                         <Button Width="32" Height="32" Padding="0"
                                                                 HorizontalContentAlignment="Center"
                                                                 ToolTip.Tip="更多操作" AutomationProperties.Name="更多操作">
-                                                            <ui:FASymbolIcon Symbol="More" FontSize="15" />
+                                                            <fluenticons:FluentIcon Icon="MoreHorizontal" FontSize="15" />
                                                             <Button.Flyout>
                                                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
                                                                     <MenuItem Header="查看详情"
@@ -289,8 +289,8 @@
                                     ToolTip.Tip="{Binding FavoriteTooltip}"
                                     AutomationProperties.Name="{Binding FavoriteTooltip}">
                                 <Panel>
-                                    <ui:FASymbolIcon Symbol="Star" FontSize="15" IsVisible="{Binding !IsFavorite}" />
-                                    <ui:FASymbolIcon Symbol="StarFilled" FontSize="15" IsVisible="{Binding IsFavorite}"
+                                    <fluenticons:FluentIcon Icon="Star" FontSize="15" IsVisible="{Binding !IsFavorite}" />
+                                    <fluenticons:FluentIcon Icon="Star" IconVariant="Filled" FontSize="15" IsVisible="{Binding IsFavorite}"
                                                      Foreground="#F5C518" />
                                 </Panel>
                             </Button>
@@ -298,7 +298,7 @@
                                     Background="Transparent" BorderThickness="0"
                                     Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ToggleDetailCommand}"
                                     ToolTip.Tip="收起详情面板" AutomationProperties.Name="收起详情面板">
-                                <ui:FASymbolIcon Symbol="Dismiss" FontSize="14" />
+                                <fluenticons:FluentIcon Icon="Dismiss" FontSize="14" />
                             </Button>
                         </Grid>
 
@@ -412,7 +412,7 @@
                 BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
                 BorderThickness="2">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                <ui:FASymbolIcon Symbol="Pictures" FontSize="32"
+                <fluenticons:FluentIcon Icon="ImageMultiple" FontSize="32"
                                  Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                 <TextBlock Text="松开以添加壁纸" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
                 <TextBlock Text="支持图片、GIF、视频、图片文件夹或场景 JSON（多张图片将制作为幻灯片）"

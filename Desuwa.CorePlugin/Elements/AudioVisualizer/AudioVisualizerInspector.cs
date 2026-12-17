@@ -8,6 +8,8 @@ using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Elements.AudioVisualizer;
 
@@ -20,10 +22,10 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
     ];
 
     static readonly SegmentedOption[] StyleOptions = [
-        new("柱状频谱", static () => StyleIcon(FASymbol.FourBars)),
-        new("对称波形", static () => StyleIcon(FluentGlyphs.AreaChart)),
-        new("环形频谱", static () => StyleIcon(FluentGlyphs.CircleRing)),
-        new("点阵矩阵", static () => StyleIcon(FluentGlyphs.GridView))
+        new("柱状频谱", static () => StyleIcon(Icon.DataBarVertical)),
+        new("对称波形", static () => StyleIcon(Icon.DataArea)),
+        new("环形频谱", static () => StyleIcon(Icon.CircleMultipleConcentric)),
+        new("点阵矩阵", static () => StyleIcon(Icon.GridDots))
     ];
 
     readonly SegmentedChoice _style = new(StyleOptions);
@@ -279,7 +281,7 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
         };
     }
 
-    static FASymbolIcon StyleIcon(FASymbol symbol) => new() {
-        Symbol = symbol, FontSize = 16, Width = 16, Height = 16, IsHitTestVisible = false
+    static FluentIcon StyleIcon(Icon symbol) => new() {
+        Icon = symbol, FontSize = 16, Width = 16, Height = 16, IsHitTestVisible = false
     };
 }

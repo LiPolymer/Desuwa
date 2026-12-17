@@ -1,6 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Common;
 
 namespace Desuwa.Editor;
 
@@ -19,7 +19,7 @@ internal sealed partial class InspectorDisclosure : Button {
         Refresh();
 
         void Refresh() {
-            Chevron.Symbol = body.IsVisible ? FASymbol.ChevronDown : FASymbol.ChevronRight;
+            Chevron.Icon = body.IsVisible ? Icon.ChevronDown : Icon.ChevronRight;
             var label = $"{(body.IsVisible ? "折叠" : "展开")}{title}";
             AutomationProperties.SetName(this, label);
             ToolTip.SetTip(this, label);

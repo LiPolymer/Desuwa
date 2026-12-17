@@ -7,6 +7,8 @@ using Avalonia.Platform.Storage;
 using Desuwa.ViewModels;
 using FluentAvalonia.UI.Controls;
 using FluentAvalonia.UI.Windowing;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.Views;
 
@@ -61,6 +63,16 @@ public partial class MainWindow : FAAppWindow {
     }
 
     void OnSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
+        UpdateIcon(HomeItem);
+        UpdateIcon(GalleryItem);
+        UpdateIcon(DiagnosticsItem);
+        UpdateIcon(SettingsItem);
+
+        void UpdateIcon(FANavigationViewItem item) {
+            if (item.IconSource is FluentIconSource icon)
+                icon.IconVariant = item == e.SelectedItem ? IconVariant.Filled : IconVariant.Regular;
+        }
+
         if (DataContext is MainViewModel model) {
             model.CurrentPage = e.SelectedItem == SettingsItem ? model.Settings
                 : e.SelectedItem == GalleryItem ? model.Gallery

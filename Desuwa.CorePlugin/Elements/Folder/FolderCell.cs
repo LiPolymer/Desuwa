@@ -9,7 +9,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media.TextFormatting;
 using Desuwa.CorePlugin.Sources.Directory;
 using Desuwa.CorePlugin.Sources.Files;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Elements.Folder;
 
@@ -21,12 +22,10 @@ internal sealed class FolderCell : Control {
     static readonly Pen DesktopFocus = new(Brushes.White, 1, DashStyle.Dash);
     static readonly string[] SizeUnits = ["KB", "MB", "GB", "TB", "PB", "EB"];
     static readonly Pen BadgeEdge = new(Brushes.SlateGray, .8);
-    // Cells paint directly to keep the virtualization tree small. These three
-    // layouts use the exact bundled font and FASymbols used by FASymbolIcon.
-    static readonly Typeface SymbolTypeface = new(new FontFamily("avares://FluentAvalonia/Fonts#Symbols"));
-    static readonly Lazy<TextLayout> FileGlyph = new(() => Symbol(FASymbol.Document, Brushes.SlateGray));
-    static readonly Lazy<TextLayout> FolderGlyph = new(() => Symbol(FASymbol.FolderFilled, Brushes.Goldenrod));
-    static readonly Lazy<TextLayout> ShortcutGlyph = new(() => Symbol(FASymbol.Forward, Brushes.RoyalBlue, 12));
+    static readonly Lazy<TextLayout> FileGlyph = new(() => new CellIcon { Icon = Icon.Document }.Layout(Brushes.SlateGray));
+    static readonly Lazy<TextLayout> FolderGlyph = new(() =>
+        new CellIcon { Icon = Icon.Folder, IconVariant = IconVariant.Filled }.Layout(Brushes.Goldenrod));
+    static readonly Lazy<TextLayout> ShortcutGlyph = new(() => new CellIcon { Icon = Icon.ArrowUpRight }.Layout(Brushes.RoyalBlue, 12));
 
     readonly FileIcons _icons;
     readonly Action _iconReady;
@@ -243,8 +242,10 @@ internal sealed class FolderCell : Control {
         }
     }
 
-    static TextLayout Symbol(FASymbol symbol, IBrush brush, double size = 16) =>
-        new(char.ConvertFromUtf32((int)symbol), SymbolTypeface, size, brush);
+    // Share three glyph layouts without adding controls to each virtualized cell.
+    sealed class CellIcon : FluentIconSource {
+        internal TextLayout Layout(IBrush brush, double size = 16) => new(IconText, IconFont, size, brush);
+    }
 
     static void DrawSymbol(DrawingContext context, TextLayout glyph) =>
         glyph.Draw(context, new Point((16 - glyph.Width) / 2, (16 - glyph.Height) / 2));

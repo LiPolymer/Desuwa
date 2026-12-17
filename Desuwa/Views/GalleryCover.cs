@@ -11,12 +11,13 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Desuwa.Services;
 using Desuwa.ViewModels;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.Views;
 
 public sealed class GalleryCover : Grid {
-    readonly FASymbolIcon _fallback = new() { Symbol = FASymbol.Pictures, FontSize = 22, Opacity = 0.65 };
+    readonly FluentIcon _fallback = new() { Icon = Icon.ImageMultiple, FontSize = 22, Opacity = 0.65 };
     readonly Image _image = new() { Stretch = Stretch.UniformToFill };
     readonly Decorator _stage = new() { Opacity = 0, IsHitTestVisible = false };
     readonly Decorator _motion = new() { IsHitTestVisible = false };

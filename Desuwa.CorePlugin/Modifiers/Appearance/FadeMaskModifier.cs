@@ -12,6 +12,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -30,7 +32,7 @@ public sealed partial class FadeMaskModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<FadeMaskModifier>("fade-mask")
-            .Catalog("渐隐蒙版", "外观", static () => new FASymbolIcon { Symbol = FASymbol.Preview, FontSize = 16 })
+            .Catalog("渐隐蒙版", "外观", static () => new FluentIcon { Icon = FluentGlyph.CircleHalfFill, FontSize = 16 })
             .Runtime<FadeMaskRuntime>()
             .Inspector<FadeMaskInspector>("渐隐蒙版")
             .State(write: static (model, data) => data["mask"] = BrushState.Write(model.Mask),

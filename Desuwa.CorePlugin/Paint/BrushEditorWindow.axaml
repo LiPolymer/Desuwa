@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="using:FluentAvalonia.UI.Controls"
-        xmlns:icons="using:Desuwa.CorePlugin.Controls"
+        xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         xmlns:paint="using:Desuwa.CorePlugin.Paint"
         x:Class="Desuwa.CorePlugin.Paint.BrushEditorWindow"
         Title="Desuwa · 画刷" Width="380" MaxHeight="620" SizeToContent="Height"
@@ -40,13 +40,13 @@
         <Grid RowDefinitions="48,*">
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
-                    <ui:FASymbolIcon Classes="dragGrip" Symbol="{x:Static icons:FluentGlyphs.DragGrip}" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Classes="caption" Text="画刷" FontSize="16" FontWeight="SemiBold" />
                 </StackPanel>
                 <Button x:Name="Dismiss" Grid.Column="1" Margin="0,8,8,8" Width="32" Height="32" Padding="0"
                         Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center"
                         AutomationProperties.Name="关闭画刷编辑器" ToolTip.Tip="关闭画刷编辑器 (Esc)">
-                    <ui:FASymbolIcon Symbol="Dismiss" FontSize="16" />
+                    <icons:FluentIcon Icon="Dismiss" FontSize="16" />
                 </Button>
             </Grid>
             <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
@@ -71,12 +71,12 @@
                         <Grid ColumnDefinitions="32,*,32,Auto,Auto,Auto" ColumnSpacing="6">
                             <Button x:Name="PreviousStop" Width="32" Padding="0" HorizontalContentAlignment="Center"
                                     ToolTip.Tip="上一个色标" AutomationProperties.Name="上一个色标">
-                                <ui:FASymbolIcon Symbol="ChevronLeft" FontSize="12" />
+                                <icons:FluentIcon Icon="ChevronLeft" FontSize="12" />
                             </Button>
                             <TextBlock x:Name="StopIndex" Grid.Column="1" Classes="caption" HorizontalAlignment="Center" />
                             <Button x:Name="NextStop" Grid.Column="2" Width="32" Padding="0" HorizontalContentAlignment="Center"
                                     ToolTip.Tip="下一个色标" AutomationProperties.Name="下一个色标">
-                                <ui:FASymbolIcon Symbol="ChevronRight" FontSize="12" />
+                                <icons:FluentIcon Icon="ChevronRight" FontSize="12" />
                             </Button>
                             <Button x:Name="AddStop" Grid.Column="3" Content="添加" AutomationProperties.Name="添加色标" />
                             <Button x:Name="RemoveStop" Grid.Column="4" Content="删除" AutomationProperties.Name="删除色标" />

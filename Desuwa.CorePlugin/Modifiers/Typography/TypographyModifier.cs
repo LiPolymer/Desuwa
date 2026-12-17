@@ -18,6 +18,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Typography;
 
@@ -33,7 +35,7 @@ public sealed partial class TypographyModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<TypographyModifier>("typography")
-            .Catalog("字体与排版", "文本", static () => new FASymbolIcon { Symbol = FASymbol.Font, FontSize = 16 })
+            .Catalog("字体与排版", "文本", static () => new FluentIcon { Icon = FluentGlyph.TextFont, FontSize = 16 })
             .Requires<ITextElement>("仅适用于支持文本样式的组件。")
             .Runtime<TypographyRuntime>()
             .Inspector<TypographyInspector>("字体与排版")

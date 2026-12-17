@@ -2,7 +2,7 @@
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                xmlns:w="using:FluentAvalonia.UI.Windowing"
                xmlns:ui="using:FluentAvalonia.UI.Controls"
-               xmlns:icons="using:Desuwa.CorePlugin.Controls"
+               xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
                xmlns:vm="using:Desuwa.ViewModels"
                xmlns:views="using:Desuwa.Views"
                x:Class="Desuwa.Views.MainWindow" x:DataType="vm:MainViewModel"
@@ -53,16 +53,12 @@
                              IsBackButtonVisible="False" IsSettingsVisible="False"
                              SelectionChanged="OnSelectionChanged" Content="{Binding CurrentPage}">
             <ui:FANavigationView.MenuItems>
-                <ui:FANavigationViewItem x:Name="HomeItem" Content="主页" IconSource="Home" />
-                <ui:FANavigationViewItem x:Name="GalleryItem" Content="壁纸库" IconSource="Pictures" />
+                <ui:FANavigationViewItem x:Name="HomeItem" Content="主页" IconSource="{icx:FluentIconSource Icon=Home}" />
+                <ui:FANavigationViewItem x:Name="GalleryItem" Content="壁纸库" IconSource="{icx:FluentIconSource Icon=ImageMultiple}" />
             </ui:FANavigationView.MenuItems>
             <ui:FANavigationView.FooterMenuItems>
-                <ui:FANavigationViewItem x:Name="DiagnosticsItem" Content="运行诊断">
-                    <ui:FANavigationViewItem.IconSource>
-                        <ui:FASymbolIconSource Symbol="{x:Static icons:FluentGlyphs.Diagnostic}" />
-                    </ui:FANavigationViewItem.IconSource>
-                </ui:FANavigationViewItem>
-                <ui:FANavigationViewItem x:Name="SettingsItem" Content="设置" IconSource="Settings" />
+                <ui:FANavigationViewItem x:Name="DiagnosticsItem" Content="运行诊断" IconSource="{icx:FluentIconSource Icon=DesktopPulse}" />
+                <ui:FANavigationViewItem x:Name="SettingsItem" Content="设置" IconSource="{icx:FluentIconSource Icon=Settings}" />
             </ui:FANavigationView.FooterMenuItems>
         </ui:FANavigationView>
     </Grid>

@@ -6,6 +6,8 @@ using Avalonia.Layout;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Elements.Countdown;
 
@@ -33,9 +35,9 @@ public sealed partial class CountdownInspector : UserControl, IInspector<Countdo
         CountdownDisplayStyle.Ring
     ];
     static readonly SegmentedOption[] StyleOptions = [
-        new("数字", static () => new FASymbolIcon { Symbol = FASymbol.Calculator, FontSize = 15 }),
-        new("进度条", static () => new FASymbolIcon { Symbol = FASymbol.DockBottom, FontSize = 15 }),
-        new("圆环", static () => new FASymbolIcon { Symbol = FluentGlyphs.CircleRing, FontSize = 15 })
+        new("数字", static () => new FluentIcon { Icon = Icon.NumberRow, FontSize = 15 }),
+        new("进度条", static () => new FluentIcon { Icon = Icon.LineHorizontal1, FontSize = 15 }),
+        new("圆环", static () => new FluentIcon { Icon = Icon.Circle, FontSize = 15 })
     ];
 
     readonly SegmentedChoice _styleChoice = new(StyleOptions);

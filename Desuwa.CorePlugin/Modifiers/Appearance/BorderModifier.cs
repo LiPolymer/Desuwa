@@ -12,6 +12,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -24,7 +26,7 @@ public sealed partial class BorderModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<BorderModifier>("border")
-            .Catalog("边框", "外观", static () => new FASymbolIcon { Symbol = FASymbol.Stop, FontSize = 16 })
+            .Catalog("边框", "外观", static () => new FluentIcon { Icon = FluentGlyph.BorderOutside, FontSize = 16 })
             .Runtime<BorderRuntime>()
             .Inspector<BorderInspector>("边框")
             .State(write: static (model, data) => {

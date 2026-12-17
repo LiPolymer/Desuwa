@@ -4,7 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Elements.Calendar;
 
@@ -16,8 +17,8 @@ public sealed partial class CalendarInspector : UserControl, IInspector<Calendar
 
     static readonly CalendarLayout[] LayoutValues = [CalendarLayout.MonthGrid, CalendarLayout.WeekStrip];
     static readonly SegmentedOption[] LayoutOptions = [
-        new("月历网格", static () => new FASymbolIcon { Symbol = FASymbol.Calendar, FontSize = 15 }),
-        new("周历条", static () => new FASymbolIcon { Symbol = FASymbol.CalendarWeek, FontSize = 15 })
+        new("月历网格", static () => new FluentIcon { Icon = Icon.CalendarMonth, FontSize = 15 }),
+        new("周历条", static () => new FluentIcon { Icon = Icon.CalendarWeekStart, FontSize = 15 })
     ];
 
     static readonly DayOfWeek[] FirstDayValues = [DayOfWeek.Monday, DayOfWeek.Sunday];

@@ -7,6 +7,8 @@ using Avalonia.Media;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Elements.NowPlaying;
 
@@ -18,9 +20,9 @@ public sealed class NowPlayingInspector : UserControl, IInspector<NowPlayingElem
     ];
 
     static readonly SegmentedOption[] LayoutOptions = [
-        new("卡片布局", static () => new FASymbolIcon { Symbol = FASymbol.DockLeft, FontSize = 15 }),
-        new("紧凑条", static () => new FASymbolIcon { Symbol = FASymbol.DockBottom, FontSize = 15, IsHitTestVisible = false }),
-        new("黑胶唱片", static () => new FASymbolIcon { Symbol = FASymbol.RadioButtonFilled, FontSize = 15, IsHitTestVisible = false })
+        new("卡片布局", static () => new FluentIcon { Icon = Icon.CardUi, FontSize = 15 }),
+        new("紧凑条", static () => new FluentIcon { Icon = Icon.DockRow, FontSize = 15, IsHitTestVisible = false }),
+        new("黑胶唱片", static () => new FluentIcon { Icon = Icon.Record, FontSize = 15, IsHitTestVisible = false })
     ];
 
     readonly SegmentedChoice _layout = new(LayoutOptions);

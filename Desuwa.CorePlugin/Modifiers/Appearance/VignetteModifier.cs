@@ -12,6 +12,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -27,7 +29,7 @@ public sealed partial class VignetteModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<VignetteModifier>("vignette")
-            .Catalog("压暗与暗角", "外观", static () => new FASymbolIcon { Symbol = FASymbol.DarkTheme, FontSize = 16 })
+            .Catalog("压暗与暗角", "外观", static () => new FluentIcon { Icon = FluentGlyph.BrightnessLow, FontSize = 16 })
             .Runtime<VignetteRuntime>()
             .Inspector<VignetteInspector>("压暗与暗角")
             .State(write: static (model, data) => {

@@ -8,6 +8,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Motion;
 
@@ -25,7 +27,7 @@ public sealed partial class ParallaxModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<ParallaxModifier>("parallax")
-            .Catalog("鼠标视差", "动效", static () => new FASymbolIcon { Symbol = FASymbol.Camera, FontSize = 16 })
+            .Catalog("鼠标视差", "动效", static () => new FluentIcon { Icon = FluentGlyph.LayerDiagonal, FontSize = 16 })
             .Runtime<ParallaxRuntime>()
             .Inspector<ParallaxInspector>("鼠标视差")
             .State(write: static (model, data) => {
