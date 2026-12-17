@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -104,13 +105,7 @@ internal sealed class ClipInspector : AppearanceInspector<ClipModifier> {
                 target.Shape = (ClipShape)_shape.SelectedIndex;
         };
         _radius = Number("圆角（DIP）", static (model, value) => model.CornerRadius = value);
-        Content = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10,
-            Children = {
-                new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "形状" }, _shape } },
-                _radius
-            }
-        };
+        Content = InspectorFieldPair.Create(_shape, _radius, firstLabel: "形状");
     }
 
     protected override void ShowValues(ClipModifier target) {

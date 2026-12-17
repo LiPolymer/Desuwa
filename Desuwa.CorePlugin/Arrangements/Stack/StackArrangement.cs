@@ -131,13 +131,7 @@ internal sealed class StackInspector : LayoutInspector<StackArrangement> {
         Content = new StackPanel {
             Spacing = 10,
             Children = {
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = {
-                        new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "排列方向" }, _direction } },
-                        _spacing
-                    }
-                },
+                InspectorFieldPair.Create(_direction, _spacing, firstLabel: "排列方向"),
                 crossRow
             }
         };

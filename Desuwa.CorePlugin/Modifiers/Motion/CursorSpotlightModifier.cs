@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Modifiers;
@@ -214,13 +215,14 @@ internal sealed class CursorSpotlightInspector : AppearanceInspector<CursorSpotl
         _radius = Number("光晕半径（DIP）", static (m, v) => m.Radius = v, CursorSpotlightModifier.MaxRadius, CursorSpotlightModifier.MinRadius);
         _cornerRadius = Number("裁切圆角（DIP）", static (m, v) => m.CornerRadius = v);
         _opacity = Number("不透明度（%）", static (m, v) => m.Opacity = v / 100, 100);
-        Content = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
+        Content = new StackPanel {
+            Spacing = 8,
             Children = {
-                new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "光晕颜色" }, _color } },
-                _radius,
-                _cornerRadius,
-                _opacity
+                InspectorFieldPair.Create(_color, _radius, firstLabel: "光晕颜色"),
+                new UniformGrid {
+                    Columns = 2, ColumnSpacing = 10,
+                    Children = { _cornerRadius, _opacity }
+                }
             }
         };
     }

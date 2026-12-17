@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
@@ -35,13 +36,7 @@ internal sealed class BackgroundInspector : AppearanceInspector<BackgroundModifi
         AutomationProperties.SetName(_brush, "背景画刷");
         _brush.Bind(BrushEditor.ValueProperty, new Binding(nameof(BackgroundModifier.Brush)) { Mode = BindingMode.TwoWay });
         _radius = Number("圆角（DIP）", static (model, value) => model.CornerRadius = value);
-        Content = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10,
-            Children = {
-                new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "画刷" }, _brush } },
-                _radius
-            }
-        };
+        Content = InspectorFieldPair.Create(_brush, _radius, firstLabel: "画刷");
     }
 
     public override void Mount(BackgroundModifier target, InspectorContext context) {

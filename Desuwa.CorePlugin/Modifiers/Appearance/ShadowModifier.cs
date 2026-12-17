@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
@@ -128,14 +129,10 @@ internal sealed class ShadowInspector : AppearanceInspector<ShadowModifier> {
         Content = new StackPanel {
             Spacing = 8,
             Children = {
+                InspectorFieldPair.Create(_color, _blur, firstLabel: "颜色"),
                 new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
-                    Children = {
-                        new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "颜色" }, _color } },
-                        _blur,
-                        _offsetX,
-                        _offsetY
-                    }
+                    Columns = 2, ColumnSpacing = 10,
+                    Children = { _offsetX, _offsetY }
                 },
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10,

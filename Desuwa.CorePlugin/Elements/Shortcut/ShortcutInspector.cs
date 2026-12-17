@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Desuwa.CorePlugin.Elements.Folder;
 using Desuwa.Framework.Editing;
+using Desuwa.CorePlugin.Controls;
 using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Shortcut;
@@ -20,7 +21,8 @@ public sealed class ShortcutInspector : UserControl, IInspector<ShortcutElement>
     readonly TextBox _labelBox = new() { PlaceholderText = "留空则自动读取名称" };
     readonly FANumberBox _iconSize = new() {
         Header = "图标大小（DIP）", Minimum = ShortcutElement.MinIconSize, Maximum = ShortcutElement.MaxIconSize,
-        SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact
+        SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact,
+        MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch
     };
     readonly ComboBox _layout = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = LayoutLabels };
     ShortcutElement? _target;
@@ -82,10 +84,7 @@ public sealed class ShortcutInspector : UserControl, IInspector<ShortcutElement>
                 Field("目标路径或网址", _targetBox),
                 new UniformGrid { Columns = 2, ColumnSpacing = 8, Children = { _pickFile, _pickFolder } },
                 Field("显示名称", _labelBox),
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = { _iconSize, Field("排列方式", _layout) }
-                }
+                InspectorFieldPair.Create(_iconSize, _layout, secondLabel: "排列方式")
             }
         };
     }

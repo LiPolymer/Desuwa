@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
@@ -247,15 +248,8 @@ internal sealed class TypographyInspector : AppearanceInspector<TypographyModifi
             Spacing = 8,
             Children = {
                 Field("字体", _font),
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
-                    Children = {
-                        Field("字号（DIP）", _size),
-                        Field("字重", _weight),
-                        Field("字形", _italic),
-                        Field("文字颜色", _foreground)
-                    }
-                }
+                InspectorFieldPair.Create(_size, _weight, "字号（DIP）", "字重"),
+                InspectorFieldPair.Create(_italic, _foreground, "字形", "文字颜色")
             }
         };
     }

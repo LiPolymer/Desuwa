@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Controls;
 using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Arrangements.Grid;
@@ -27,13 +28,11 @@ internal sealed class GridInspector : LayoutInspector<GridArrangement> {
             if (Editing is { } target && _sizing.SelectedIndex >= 0)
                 target.ColumnSizing = SizingModes[_sizing.SelectedIndex];
         };
-        Content = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
+        Content = new StackPanel {
+            Spacing = 8,
             Children = {
-                _columns,
-                new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "列宽模式" }, _sizing } },
-                _columnSpacing,
-                _rowSpacing
+                InspectorFieldPair.Create(_columns, _sizing, secondLabel: "列宽模式"),
+                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _columnSpacing, _rowSpacing } }
             }
         };
     }
