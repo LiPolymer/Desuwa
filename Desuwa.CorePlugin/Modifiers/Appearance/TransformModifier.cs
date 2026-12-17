@@ -172,7 +172,7 @@ internal sealed partial class TransformInspector : AppearanceInspector<Transform
             target.OriginY = 0.5;
         };
 
-        RotationHost.Child = _rotation;
+        RotationHost.SetNumber(_rotation);
         ScaleXHost.Child = _scaleX;
         ScaleYHost.Child = _scaleY;
         OffsetXHost.Child = _offsetX;

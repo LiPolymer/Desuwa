@@ -28,7 +28,7 @@ internal sealed partial class OpacityInspector : AppearanceInspector<OpacityModi
                 model.Opacity = e.NewValue / 100;
         };
         _percent = Number(label, static (model, value) => model.Opacity = value / 100, 100);
-        PercentHost.Child = _percent;
+        PercentHost.SetNumber(_percent);
     }
 
     protected override void ShowValues(OpacityModifier target) => _slider.Value = _percent.Value = target.Opacity * 100;

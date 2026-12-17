@@ -1,11 +1,13 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Desuwa.CorePlugin.Controls"
              x:Class="Desuwa.CorePlugin.Modifiers.Appearance.TransformInspector">
     <StackPanel Spacing="10">
-        <Grid ColumnDefinitions="112,*" ColumnSpacing="8">
-            <Decorator x:Name="RotationHost" />
-            <Slider Grid.Column="1" x:Name="_rotationSlider" VerticalAlignment="Bottom" TickFrequency="1" IsSnapToTickEnabled="True" />
-        </Grid>
+        <controls:SliderNumberRow x:Name="RotationHost">
+            <controls:SliderNumberRow.Slider>
+                <Slider x:Name="_rotationSlider" TickFrequency="1" IsSnapToTickEnabled="True" />
+            </controls:SliderNumberRow.Slider>
+        </controls:SliderNumberRow>
         <UniformGrid Columns="2" ColumnSpacing="8">
             <Decorator x:Name="ScaleXHost" />
             <Decorator x:Name="ScaleYHost" />

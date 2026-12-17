@@ -218,10 +218,10 @@ internal sealed class ColorAdjustInspector : AppearanceInspector<ColorAdjustModi
         Content = new StackPanel {
             Spacing = 8,
             Children = {
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _brightnessNumber, _brightnessSlider } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _contrastNumber, _contrastSlider } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _saturationNumber, _saturationSlider } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _hueNumber, _hueSlider } },
+                new SliderNumberRow(_brightnessNumber, _brightnessSlider),
+                new SliderNumberRow(_contrastNumber, _contrastSlider),
+                new SliderNumberRow(_saturationNumber, _saturationSlider),
+                new SliderNumberRow(_hueNumber, _hueSlider),
                 reset
             }
         };
@@ -229,8 +229,7 @@ internal sealed class ColorAdjustInspector : AppearanceInspector<ColorAdjustModi
 
     (FANumberBox Box, Slider Slider) MakeControl(string label, double min, double max, Action<ColorAdjustModifier, double> commit) {
         var slider = new Slider {
-            Minimum = min, Maximum = max, TickFrequency = 1, IsSnapToTickEnabled = true,
-            VerticalAlignment = VerticalAlignment.Bottom
+            Minimum = min, Maximum = max, TickFrequency = 1, IsSnapToTickEnabled = true
         };
         AutomationProperties.SetName(slider, label);
         slider.ValueChanged += (_, e) => {

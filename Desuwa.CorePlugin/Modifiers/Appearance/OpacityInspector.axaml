@@ -1,8 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Desuwa.CorePlugin.Controls"
              x:Class="Desuwa.CorePlugin.Modifiers.Appearance.OpacityInspector">
-    <Grid ColumnDefinitions="112,*" ColumnSpacing="8">
-        <Decorator x:Name="PercentHost" />
-        <Slider Grid.Column="1" x:Name="_slider" VerticalAlignment="Bottom" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
-    </Grid>
+    <controls:SliderNumberRow x:Name="PercentHost">
+        <controls:SliderNumberRow.Slider>
+            <Slider x:Name="_slider" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
+        </controls:SliderNumberRow.Slider>
+    </controls:SliderNumberRow>
 </UserControl>

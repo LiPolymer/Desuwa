@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:Desuwa.CorePlugin.Controls"
+             x:Class="Desuwa.CorePlugin.Controls.SliderNumberRow" x:Name="Row"
+             x:DataType="local:SliderNumberRow">
+    <StackPanel Spacing="4">
+        <TextBlock Text="{Binding #Row.Label}" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="112,*" ColumnSpacing="8">
+            <Decorator Child="{Binding #Row.Number}" VerticalAlignment="Center" />
+            <Decorator Grid.Column="1" Child="{Binding #Row.Slider}" VerticalAlignment="Center" />
+        </Grid>
+    </StackPanel>
+</UserControl>

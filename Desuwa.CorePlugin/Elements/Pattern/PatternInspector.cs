@@ -49,10 +49,9 @@ internal sealed class PatternInspector : ValueInspector<PatternElement> {
         };
     }
 
-    (FANumberBox, Slider, Grid) Range(string label, int min, int max, Action<PatternElement, double> apply) {
+    (FANumberBox, Slider, SliderNumberRow) Range(string label, int min, int max, Action<PatternElement, double> apply) {
         var slider = new Slider {
-            Minimum = min, Maximum = max, IsSnapToTickEnabled = true, TickFrequency = 1,
-            VerticalAlignment = VerticalAlignment.Bottom
+            Minimum = min, Maximum = max, IsSnapToTickEnabled = true, TickFrequency = 1
         };
         AutomationProperties.SetName(slider, label);
         slider.ValueChanged += (_, e) => {
@@ -60,12 +59,7 @@ internal sealed class PatternInspector : ValueInspector<PatternElement> {
                 apply(target, e.NewValue);
         };
         var box = ValueField(label, min, max, apply);
-        Grid.SetColumn(slider, 1);
-        var row = new Grid {
-            ColumnDefinitions = new ColumnDefinitions("112,*"), ColumnSpacing = 8,
-            Children = { box, slider }
-        };
-        return (box, slider, row);
+        return (box, slider, new SliderNumberRow(box, slider));
     }
 
     protected override void ShowValues(PatternElement target) {

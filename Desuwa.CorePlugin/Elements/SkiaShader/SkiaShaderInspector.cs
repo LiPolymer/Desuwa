@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
 
@@ -208,10 +209,10 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
                     }
                 },
                 _resetColors,
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _speedNumber, _speedSlider } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _scaleNumber, _scaleSlider } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _intensityNumber, _intensitySlider } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _complexityNumber, _complexitySlider } },
+                new SliderNumberRow(_speedNumber, _speedSlider),
+                new SliderNumberRow(_scaleNumber, _scaleSlider),
+                new SliderNumberRow(_intensityNumber, _intensitySlider),
+                new SliderNumberRow(_complexityNumber, _complexitySlider),
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { Field("播放动画", _playing), Field("鼠标交互", _pointerReactive) } },
                 _customSection
             }
@@ -246,8 +247,7 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
             Minimum = min,
             Maximum = max,
             TickFrequency = sliderStep,
-            IsSnapToTickEnabled = true,
-            VerticalAlignment = VerticalAlignment.Bottom
+            IsSnapToTickEnabled = true
         };
         AutomationProperties.SetName(slider, label);
         slider.ValueChanged += (_, e) => {

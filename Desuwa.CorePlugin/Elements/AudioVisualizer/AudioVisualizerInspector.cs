@@ -39,13 +39,13 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
     readonly Slider _smoothingSlider;
     readonly FANumberBox _barSpacingBox;
     readonly Slider _barSpacingSlider;
-    readonly UniformGrid _barSpacingRow;
+    readonly SliderNumberRow _barSpacingRow;
     readonly FANumberBox _cornerRadiusBox;
     readonly Slider _cornerRadiusSlider;
-    readonly UniformGrid _cornerRadiusRow;
+    readonly SliderNumberRow _cornerRadiusRow;
     readonly FANumberBox _ringInnerBox;
     readonly Slider _ringInnerSlider;
-    readonly UniformGrid _ringInnerRow;
+    readonly SliderNumberRow _ringInnerRow;
 
     readonly ToggleSwitch _showPeaks = new() { OnContent = "开", OffContent = "关", MinWidth = 0 };
     readonly Grid _showPeaksRow;
@@ -219,7 +219,7 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
         }
     }
 
-    (FANumberBox Box, Slider Slider, UniformGrid Row) MakeNumberSlider(
+    (FANumberBox Box, Slider Slider, SliderNumberRow Row) MakeNumberSlider(
         string label,
         double min,
         double max,
@@ -239,8 +239,7 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
             SmallChange = step,
             LargeChange = step * 5,
             TickFrequency = step,
-            IsSnapToTickEnabled = true,
-            VerticalAlignment = VerticalAlignment.Bottom
+            IsSnapToTickEnabled = true
         };
         AutomationProperties.SetName(box, label);
         AutomationProperties.SetName(slider, label);
@@ -258,12 +257,7 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
                 commit(target, e.NewValue);
         };
 
-        var row = new UniformGrid {
-            Columns = 2,
-            ColumnSpacing = 10,
-            Children = { box, slider }
-        };
-        return (box, slider, row);
+        return (box, slider, new SliderNumberRow(box, slider));
     }
 
     static StackPanel Field(string label, Control control) => new() {
