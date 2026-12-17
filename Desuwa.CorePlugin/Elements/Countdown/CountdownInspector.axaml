@@ -35,16 +35,14 @@
             <TextBlock Text="显示百分比" TextWrapping="Wrap" VerticalAlignment="Center" />
             <ToggleSwitch x:Name="PercentSwitch" AutomationProperties.Name="显示百分比" Grid.Column="1" OnContent="开" OffContent="关" />
         </Grid>
-        <StackPanel x:Name="VisualSection" Spacing="10">
-            <StackPanel Spacing="4">
-                <TextBlock Text="线条粗细（DIP）" TextWrapping="Wrap" />
-                <ui:FANumberBox x:Name="ThicknessBox" MinWidth="0" SpinButtonPlacementMode="Compact" SimpleNumberFormat="0.#" HorizontalAlignment="Stretch" />
-            </StackPanel>
-            <StackPanel Spacing="4">
-                <TextBlock Text="强调色" TextWrapping="Wrap" />
-                <ColorPicker x:Name="AccentColor" MinWidth="0" HorizontalAlignment="Left" IsAlphaEnabled="False" IsAlphaVisible="False" IsHexInputVisible="True" />
-            </StackPanel>
-        </StackPanel>
+        <Grid x:Name="VisualSection" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+            <TextBlock Text="线条粗细（DIP）" TextWrapping="Wrap" />
+            <TextBlock Grid.Column="1" Text="强调色" TextWrapping="Wrap" />
+            <ui:FANumberBox x:Name="ThicknessBox" Grid.Row="1" MinWidth="0" SpinButtonPlacementMode="Compact"
+                            SimpleNumberFormat="0.#" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+            <ColorPicker x:Name="AccentColor" Grid.Row="1" Grid.Column="1" MinWidth="0" HorizontalAlignment="Left"
+                         VerticalAlignment="Center" IsAlphaEnabled="False" IsAlphaVisible="False" IsHexInputVisible="True" />
+        </Grid>
         <StackPanel Spacing="4">
             <TextBlock Text="时区" TextWrapping="Wrap" />
             <ComboBox x:Name="Zone" AutomationProperties.Name="时区" MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
