@@ -1,13 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Desuwa.CorePlugin.Modifiers.Appearance.OpacityInspector">
-    <UserControl.Styles>
-        <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
-    </UserControl.Styles>
-    <StackPanel Container.Name="inspectorForm" Container.Sizing="Width" Spacing="4">
-        <UniformGrid Classes="inspectorPair">
-            <Decorator x:Name="PercentHost" />
-            <Slider x:Name="_slider" VerticalAlignment="Bottom" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
-        </UniformGrid>
-    </StackPanel>
+    <Grid ColumnDefinitions="112,*" ColumnSpacing="8">
+        <Decorator x:Name="PercentHost" />
+        <Slider Grid.Column="1" x:Name="_slider" VerticalAlignment="Bottom" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
+    </Grid>
 </UserControl>

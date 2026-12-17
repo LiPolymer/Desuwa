@@ -31,16 +31,16 @@ internal sealed class PatternInspector : ValueInspector<PatternElement> {
                 target.Color = e.NewColor;
         };
 
-        (_pitch, _pitchSlider) = Range("间距（DIP）", PatternElement.MinPitch, PatternElement.MaxPitch,
+        (_pitch, _pitchSlider, var pitchRow) = Range("间距（DIP）", PatternElement.MinPitch, PatternElement.MaxPitch,
             static (target, value) => target.Pitch = value);
-        (_weight, _weightSlider) = Range("粗细（间距的 %）", PatternElement.MinWeight, PatternElement.MaxWeight,
+        (_weight, _weightSlider, var weightRow) = Range("粗细（间距的 %）", PatternElement.MinWeight, PatternElement.MaxWeight,
             static (target, value) => target.WeightPercent = value);
         Content = new StackPanel {
             Spacing = 8,
             Children = {
                 new TextBlock { Text = "图案类型" }, _kind,
                 new TextBlock { Text = "颜色" }, _color,
-                _pitch, _pitchSlider, _weight, _weightSlider,
+                pitchRow, weightRow,
                 new TextBlock {
                     FontSize = 12, Opacity = .75, TextWrapping = TextWrapping.Wrap,
                     Text = "水平拖动画布内的圆点调间距，按 Shift 每 4 DIP 吸附。搭配「渐隐蒙版」可让纹理在边缘消失。"
@@ -49,14 +49,23 @@ internal sealed class PatternInspector : ValueInspector<PatternElement> {
         };
     }
 
-    (FANumberBox, Slider) Range(string label, int min, int max, Action<PatternElement, double> apply) {
-        var slider = new Slider { Minimum = min, Maximum = max, IsSnapToTickEnabled = true, TickFrequency = 1 };
+    (FANumberBox, Slider, Grid) Range(string label, int min, int max, Action<PatternElement, double> apply) {
+        var slider = new Slider {
+            Minimum = min, Maximum = max, IsSnapToTickEnabled = true, TickFrequency = 1,
+            VerticalAlignment = VerticalAlignment.Bottom
+        };
         AutomationProperties.SetName(slider, label);
         slider.ValueChanged += (_, e) => {
             if (Editing is { } target)
                 apply(target, e.NewValue);
         };
-        return (ValueField(label, min, max, apply), slider);
+        var box = ValueField(label, min, max, apply);
+        Grid.SetColumn(slider, 1);
+        var row = new Grid {
+            ColumnDefinitions = new ColumnDefinitions("112,*"), ColumnSpacing = 8,
+            Children = { box, slider }
+        };
+        return (box, slider, row);
     }
 
     protected override void ShowValues(PatternElement target) {

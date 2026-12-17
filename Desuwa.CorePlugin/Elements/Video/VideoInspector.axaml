@@ -17,11 +17,11 @@
       <CheckBox x:Name="MutedField"><TextBlock Text="静音" TextWrapping="Wrap" /></CheckBox>
       <CheckBox x:Name="LoopField"><TextBlock Text="循环播放" TextWrapping="Wrap" /></CheckBox>
     </UniformGrid>
-    <UniformGrid Classes="inspectorPair">
+    <Grid ColumnDefinitions="112,*" ColumnSpacing="8">
       <ui:FANumberBox x:Name="VolumeBoxField" Header="音量（%）" AutomationProperties.Name="音量（%）" MinWidth="0" HorizontalAlignment="Stretch" SpinButtonPlacementMode="Compact" Minimum="0" Maximum="100" />
-      <Slider x:Name="VolumeSliderField" VerticalAlignment="Bottom" AutomationProperties.Name="音量" MinWidth="0"
+      <Slider Grid.Column="1" x:Name="VolumeSliderField" VerticalAlignment="Bottom" AutomationProperties.Name="音量" MinWidth="0"
               Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
-    </UniformGrid>
+    </Grid>
     <StackPanel Spacing="4">
       <TextBlock Text="同步组" TextWrapping="Wrap" />
       <ContentControl x:Name="GroupSlot" HorizontalContentAlignment="Stretch" MinWidth="0" />
