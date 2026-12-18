@@ -118,6 +118,7 @@ public sealed class PluginRegistry {
         if (previous.GetType() == entry.ModelType)
             return;
         var children = container.Children;
+        children.PrepareChange();
         children.Remember(previous);
         var next = children.Placements.Keys.FirstOrDefault(layout => layout.GetType() == entry.ModelType)
             ?? entry.Create<Arrangement>();

@@ -21,7 +21,7 @@ internal sealed class MountedMonitor(MonitorInfo monitor, SceneRuntimeInstance i
 // A window owns exactly one surface. Keep the old one until every target and the
 // persistent assignment have succeeded, including when reloading the same scene ID.
 internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerChanged, Action<string> finishEditing,
-    Action<string> closed) {
+    Action<string, Action> closed) {
     readonly Dictionary<nint, MountedMonitor> _entries = [];
     internal IReadOnlyDictionary<nint, MountedMonitor> Entries => _entries;
 
@@ -47,8 +47,10 @@ internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerC
             window.Closed += (_, _) => {
                 if (IsCurrent(entry))
                     _entries.Remove(entry.MonitorId);
-                Release(entry.Instance, entry.Surface);
-                closed(entry.SceneId);
+                var closingInstance = entry.Instance;
+                var closingSurface = entry.Surface;
+                closingSurface.PointerPreviewRequirementChanged -= pointerChanged;
+                closed(closingInstance.SceneId, () => pool.ReleaseSurface(closingInstance, closingSurface));
             };
             return window;
         } catch (Exception ex) when (ex is COMException or InvalidOperationException or IOException or UnauthorizedAccessException) {

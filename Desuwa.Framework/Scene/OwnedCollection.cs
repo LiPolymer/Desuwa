@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 
 namespace Desuwa.Framework.Scene;
 
@@ -6,12 +7,17 @@ namespace Desuwa.Framework.Scene;
 public abstract class OwnedCollection<T> : ObservableCollection<T> where T : class {
     private protected OwnedCollection() { }
 
+    // Once CollectionChanged fires, a removed child's placements are already gone.
+    internal event Action<INotifyCollectionChanged>? Changing;
+    internal void PrepareChange() => Changing?.Invoke(this);
+
     private protected abstract void Attach(T item);
     private protected abstract void Detach(T item);
 
     protected sealed override void InsertItem(int index, T item) {
         ArgumentNullException.ThrowIfNull(item);
         CheckReentrancy();
+        PrepareChange();
         Attach(item);
         base.InsertItem(index, item);
     }
@@ -23,6 +29,7 @@ public abstract class OwnedCollection<T> : ObservableCollection<T> where T : cla
             return;
 
         CheckReentrancy();
+        PrepareChange();
         Attach(item);
         Detach(previous);
         base.SetItem(index, item);
@@ -30,12 +37,14 @@ public abstract class OwnedCollection<T> : ObservableCollection<T> where T : cla
 
     protected sealed override void RemoveItem(int index) {
         CheckReentrancy();
+        PrepareChange();
         Detach(this[index]);
         base.RemoveItem(index);
     }
 
     protected sealed override void ClearItems() {
         CheckReentrancy();
+        PrepareChange();
         for (int i = 0; i < Count; i++)
             Detach(this[i]);
         base.ClearItems();
@@ -45,6 +54,7 @@ public abstract class OwnedCollection<T> : ObservableCollection<T> where T : cla
         // ObservableCollection removes the source before checking the destination.
         ArgumentOutOfRangeException.ThrowIfNegative(newIndex);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(newIndex, Count);
+        PrepareChange();
         base.MoveItem(oldIndex, newIndex);
     }
 }
