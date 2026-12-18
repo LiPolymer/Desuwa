@@ -36,7 +36,7 @@ public sealed class PatternView : Control, IElementView<PatternElement> {
 
     void OnChanged(object? sender, PropertyChangedEventArgs e) {
         if (e.PropertyName is nameof(PatternElement.Pitch) or nameof(PatternElement.WeightPercent)
-            or nameof(PatternElement.Kind) or nameof(PatternElement.Color))
+            or nameof(PatternElement.Kind) or nameof(PatternElement.Color) or nameof(PatternElement.MotifAngle))
             Rebuild();
     }
 
@@ -47,12 +47,13 @@ public sealed class PatternView : Control, IElementView<PatternElement> {
         var pitch = PreviewPitch ?? _element.Pitch;
         var weight = pitch * _element.WeightPercent / 100;
         var bounds = new Rect(0, 0, pitch, pitch);
+        var angle = _element.Kind == PatternKind.Dots ? 0 : _element.MotifAngle;
         var drawing = new DrawingGroup {
             Children = {
                 // The transparent margin participates in the tile bounds.
                 new GeometryDrawing { Geometry = new RectangleGeometry(bounds), Brush = Brushes.Transparent },
                 new GeometryDrawing {
-                    Geometry = Mark(_element.Kind, pitch, weight),
+                    Geometry = TileMark(_element.Kind, bounds, weight, angle),
                     Brush = new SolidColorBrush(_element.Color)
                 }
             }
@@ -60,12 +61,42 @@ public sealed class PatternView : Control, IElementView<PatternElement> {
         _tile = new DrawingBrush(drawing) {
             TileMode = TileMode.Tile,
             Stretch = Stretch.Fill,
+            // Sample the same cell even when the rotated geometry spills outside it.
+            SourceRect = angle == 0 ? RelativeRect.Fill : new RelativeRect(bounds, RelativeUnit.Absolute),
             DestinationRect = new RelativeRect(bounds, RelativeUnit.Absolute)
         };
         InvalidateVisual();
     }
 
-    static Geometry Mark(PatternKind kind, double pitch, double weight) {
+    static Geometry TileMark(PatternKind kind, Rect tile, double weight, double angle) {
+        var pitch = tile.Width;
+        var mark = Mark(kind, pitch, weight, mergeArms: angle != 0);
+        if (angle == 0)
+            return mark;
+
+        var rotation = new RotateTransform(angle, tile.Center.X, tile.Center.Y);
+        mark.Transform = rotation;
+        var extent = mark.Bounds;
+        if (tile.Contains(extent))
+            return mark;
+
+        // Include spill from adjacent cells so marks crossing a tile edge remain intact.
+        // Fill the combined path once so overlapping marks don't darken.
+        var repeated = mark;
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                var offset = new Vector(x * pitch, y * pitch);
+                if ((x == 0 && y == 0) || !tile.Intersects(extent.Translate(offset)))
+                    continue;
+                var neighbor = Mark(kind, pitch, weight, mergeArms: true);
+                neighbor.Transform = new MatrixTransform(rotation.Value * Matrix.CreateTranslation(offset));
+                repeated = new CombinedGeometry(GeometryCombineMode.Union, repeated, neighbor);
+            }
+        }
+        return repeated;
+    }
+
+    static Geometry Mark(PatternKind kind, double pitch, double weight, bool mergeArms) {
         var edge = (pitch - weight) / 2;
         if (kind == PatternKind.Dots)
             return new EllipseGeometry(new Rect(edge, edge, weight, weight));
@@ -74,14 +105,12 @@ public sealed class PatternView : Control, IElementView<PatternElement> {
 
         var margin = kind == PatternKind.Crosses ? pitch / 5 : 0;
         var length = pitch - 2 * margin;
-        // Combine once so the intersection is no darker than either stroke.
-        return new GeometryGroup {
-            FillRule = FillRule.NonZero,
-            Children = {
-                new RectangleGeometry(new Rect(margin, edge, length, weight)),
-                new RectangleGeometry(new Rect(edge, margin, weight, length))
-            }
-        };
+        var horizontal = new RectangleGeometry(new Rect(margin, edge, length, weight));
+        var vertical = new RectangleGeometry(new Rect(edge, margin, weight, length));
+        // Rotated paths share one outline, avoiding antialiased internal edges.
+        return mergeArms
+            ? new CombinedGeometry(GeometryCombineMode.Union, horizontal, vertical)
+            : new GeometryGroup { FillRule = FillRule.NonZero, Children = { horizontal, vertical } };
     }
 
     protected override Size MeasureOverride(Size availableSize) => new(

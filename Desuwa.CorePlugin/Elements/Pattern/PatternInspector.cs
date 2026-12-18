@@ -6,7 +6,7 @@ namespace Desuwa.CorePlugin.Elements.Pattern;
 
 internal sealed partial class PatternInspector : ValueInspector<PatternElement> {
     static readonly PatternKind[] Kinds = [PatternKind.Dots, PatternKind.Crosses, PatternKind.Grid, PatternKind.Rules];
-    readonly ScrubNumber _pitch, _weight;
+    readonly ScrubNumber _pitch, _weight, _motifAngle;
 
     public PatternInspector() {
         InitializeComponent();
@@ -24,8 +24,11 @@ internal sealed partial class PatternInspector : ValueInspector<PatternElement> 
             static (target, value) => target.Pitch = value);
         _weight = ScrubField("粗细（间距的 %）", PatternElement.MinWeight, PatternElement.MaxWeight,
             static (target, value) => target.WeightPercent = value);
+        _motifAngle = ScrubField("单元角度（°）", -PatternElement.MaxMotifAngle, PatternElement.MaxMotifAngle,
+            static (target, value) => target.MotifAngle = value);
         PitchHost.Child = _pitch;
         WeightHost.Child = _weight;
+        MotifAngleHost.Child = _motifAngle;
     }
 
     protected override void ShowValues(PatternElement target) {
@@ -33,5 +36,7 @@ internal sealed partial class PatternInspector : ValueInspector<PatternElement> 
         ColorField.Color = target.Color;
         _pitch.Value = target.Pitch;
         _weight.Value = target.WeightPercent;
+        _motifAngle.Value = target.MotifAngle;
+        MotifAngleEditor.IsVisible = target.Kind != PatternKind.Dots;
     }
 }

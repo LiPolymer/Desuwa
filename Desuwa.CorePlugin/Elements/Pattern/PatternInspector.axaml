@@ -13,6 +13,11 @@
         </Grid>
         <Decorator x:Name="PitchHost" />
         <Decorator x:Name="WeightHost" />
+        <StackPanel x:Name="MotifAngleEditor" Spacing="4">
+            <Decorator x:Name="MotifAngleHost" />
+            <TextBlock FontSize="12" Opacity=".75" TextWrapping="Wrap"
+                       Text="只旋转单元，不改变排列。方格、横线转动后可形成独立线段。" />
+        </StackPanel>
         <TextBlock FontSize="12" Opacity=".75" TextWrapping="Wrap"
                    Text="水平拖动画布内的圆点调间距，按 Shift 每 4 DIP 吸附。搭配「渐隐蒙版」可让纹理在边缘消失。" />
     </StackPanel>
