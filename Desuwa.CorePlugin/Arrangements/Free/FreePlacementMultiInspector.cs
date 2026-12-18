@@ -21,6 +21,10 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
     }
 
     readonly TextBox _x = new(), _y = new();
+    readonly ComboBox _reference = new() {
+        ItemsSource = new[] { "选区", "父容器" }, SelectedIndex = 0,
+        HorizontalAlignment = HorizontalAlignment.Stretch
+    };
     readonly StackPanel _actions = new() { Spacing = 6 };
     readonly UniformGrid _spacing = new() { Columns = 2 };
     readonly TextBlock _hint = new() { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
@@ -44,6 +48,13 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
         align.Children.Add(Command("底部对齐", AlignmentIcons.VerticalBottom(), () => Arrange(false, 1)));
         _spacing.Children.Add(Command("水平等间距", "水平等间距", () => Arrange(true, null)));
         _spacing.Children.Add(Command("竖直等间距", "竖直等间距", () => Arrange(false, null)));
+        var reference = new LayoutGrid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+        reference.Children.Add(new TextBlock { Text = "对齐基准", VerticalAlignment = VerticalAlignment.Center });
+        LayoutGrid.SetColumn(_reference, 1);
+        AutomationProperties.SetName(_reference, "对齐基准");
+        _reference.SelectionChanged += (_, _) => Refresh();
+        reference.Children.Add(_reference);
+        _actions.Children.Add(reference);
         _actions.Children.Add(align);
         _actions.Children.Add(_spacing);
         Content = new StackPanel { Spacing = 10, Children = { offsets, _actions, _hint } };
@@ -131,7 +142,7 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
         _x.IsReadOnly = _y.IsReadOnly = context.IsPreviewing || items.Count == 0;
         _actions.IsEnabled = !context.IsPreviewing && items.Count >= 2;
         _spacing.IsEnabled = items.Count >= 3;
-        _hint.Text = "以选区边界对齐，保留各自锚点。等间距需要至少三项。" +
+        _hint.Text = "对齐保留各自锚点。父容器以当前显示器为准；等间距只按选区，需至少三项。" +
             (items.Count < context.Selection.Count ? " 已略过锁定、隐藏或铺满的元素。" : "");
         Vector delta = default;
         if (context.IsPreviewing && items.Count > 0 && items[0].Host.Parent is FreeCanvas canvas &&
@@ -165,8 +176,33 @@ public sealed class FreePlacementMultiInspector : UserControl, IInspector<IReadO
             return;
         double Start(Item item) => horizontal ? item.Rect.Left : item.Rect.Top;
         double Length(Item item) => horizontal ? item.Rect.Width : item.Rect.Height;
-        double start = items.Min(Start);
-        double span = items.Max(item => Start(item) + Length(item)) - start;
+        double start, span;
+        if (anchor.HasValue && _reference.SelectedIndex == 1) {
+            // The selection shares a parent; use its local layout extent on
+            // the active display, not the transformed canvas on the overlay.
+            var parent = items[0].ParentSize;
+            start = 0;
+            span = horizontal ? parent.Width : parent.Height;
+            if (!double.IsFinite(span) || span <= 0) {
+                _hint.Text = "父容器尚未完成布局。";
+                return;
+            }
+            if (items[0].Host.Parent is FreeCanvas { Viewport: { } viewport }) {
+                var measure = horizontal ? viewport.MeasureConstraint.Width : viewport.MeasureConstraint.Height;
+                var visible = horizontal ? viewport.ViewportSize.Width : viewport.ViewportSize.Height;
+                // Auto and overflowing scroll axes can be resized by moving
+                // these very children, changing the edge just used to align them.
+                const double rounding = 0.5;
+                if (!double.IsFinite(measure) || viewport.CanScroll &&
+                    (span > visible + rounding || items.Any(item => Length(item) > span + rounding))) {
+                    _hint.Text = "父容器此方向的尺寸可能随内容变化，请改用选区对齐。";
+                    return;
+                }
+            }
+        } else {
+            start = items.Min(Start);
+            span = items.Max(item => Start(item) + Length(item)) - start;
+        }
         double gap = (span - items.Sum(Length)) / (items.Count - 1);
         if (!anchor.HasValue && gap < -1e-6) {
             _hint.Text = "选区空间不足，请先拉开最外侧的元素。";
