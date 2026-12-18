@@ -1,11 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using FluentIcons.Avalonia.Fluent;
@@ -16,21 +20,25 @@ namespace Desuwa.Editor;
 public partial class HierarchyTreeItem : TreeViewItem {
     readonly HierarchyTree _owner = null!;
     readonly PluginRegistration _entry = null!;
+    readonly double _indent;
     bool? _expandedBeforeSearch;
+    string _path = string.Empty;
+    bool _enabled, _locked;
 
     internal Element Model { get; } = null!;
+    internal HierarchyTreeItem? ParentRow { get; }
     protected override Type StyleKeyOverride => typeof(TreeViewItem);
 
     public HierarchyTreeItem() => InitializeComponent();
 
-    internal HierarchyTreeItem(HierarchyTree owner, Element model, PluginRegistration entry) : this() {
+    internal HierarchyTreeItem(HierarchyTree owner, HierarchyTreeItem? parent, Element model, PluginRegistration entry) : this() {
         _owner = owner;
+        ParentRow = parent;
+        _indent = parent == null ? 0 : Math.Min(48, parent._indent + 12);
         Model = model;
         _entry = entry;
         Icon.Child = entry.Catalog?.IconFactory?.Invoke() ?? new FluentIcon { Icon = FluentIcons.Common.Icon.Apps, FontSize = 16 };
-        RefreshCaption();
-        RefreshEnabled();
-        RefreshLocked();
+        RefreshPresentation();
         model.PropertyChanged += OnModelChanged;
         if (model is IContainer container)
             container.Children.CollectionChanged += OnChildrenChanged;
@@ -42,41 +50,49 @@ public partial class HierarchyTreeItem : TreeViewItem {
             container.Children.CollectionChanged -= OnChildrenChanged;
     }
 
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e) {
+        base.OnApplyTemplate(e);
+        // FluentAvalonia's unbounded indentation can push deep headers beyond
+        // the viewport. Keep its chevron, focus, and selection template intact.
+        if (e.NameScope.Find<Grid>("PART_Header") is { } header)
+            header.Margin = new Thickness(_indent, 0, 0, 0);
+    }
+
     void OnChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e) => _owner.UpdateChildren(this, e);
 
     void OnModelChanged(object? sender, PropertyChangedEventArgs e) {
-        if (e.PropertyName == nameof(Element.Name)) {
-            RefreshCaption();
-            _owner.RefreshFilter();
-        } else if (e.PropertyName == nameof(Element.IsEnabled)) {
-            RefreshEnabled();
-        } else if (e.PropertyName == nameof(Element.IsLocked)) {
-            RefreshLocked();
-        }
+        if (e.PropertyName is not (nameof(Element.Name) or nameof(Element.IsEnabled) or nameof(Element.IsLocked)))
+            return;
+        RefreshPresentation();
+        _owner.RefreshFilter();
     }
 
-    void RefreshCaption() {
+    void RefreshPresentation() {
         string type = _entry.Catalog?.Name ?? _entry.Id;
-        Caption.Text = string.IsNullOrWhiteSpace(Model.Name) ? type : Model.Name;
-        AutomationProperties.SetName(this, Caption.Text);
-        ToolTip.SetTip(Display, Caption.Text == type ? type : $"{Caption.Text} · {type}");
-        RefreshToggleAccessibility();
-    }
+        string caption = string.IsNullOrWhiteSpace(Model.Name) ? type : Model.Name;
+        Caption.Text = caption;
+        _path = ParentRow == null ? caption : $"{ParentRow._path} › {caption}";
+        bool inheritedDisabled = ParentRow?._enabled == false;
+        _enabled = Model.IsEnabled && !inheritedDisabled;
+        _locked = Model.IsLocked || ParentRow?._locked == true;
+        string? disabled = _enabled ? null : Model.IsEnabled ? "上级已停用" : "已停用";
+        string? locked = !_locked ? null : Model.IsLocked ? "已锁定" : "上级已锁定";
 
-    void RefreshEnabled() {
-        // The row stays interactive even when the scene element is disabled.
-        Caption.Opacity = Icon.Opacity = Model.IsEnabled ? 1 : 0.55;
+        // Even an unavailable-on-the-desktop element stays selectable in the tree.
+        Caption.Opacity = Icon.Opacity = _enabled ? 1 : 0.55;
+        var action = Model.IsEnabled ? "停用" : "启用";
         ToggleEnabledIcon.Icon = Model.IsEnabled ? FluentIcons.Common.Icon.Eye : FluentIcons.Common.Icon.EyeOff;
         ToggleEnabledButton.Classes.Set("off", !Model.IsEnabled);
-        ToolTip.SetTip(ToggleEnabledButton, Model.IsEnabled ? "停用" : "启用");
-        RefreshToggleAccessibility();
-    }
-
-    void RefreshToggleAccessibility() {
-        if (Model == null)
-            return;
-        var action = Model.IsEnabled ? "停用" : "启用";
-        AutomationProperties.SetName(ToggleEnabledButton, $"{action} {Caption.Text}");
+        ToolTip.SetTip(ToggleEnabledButton, inheritedDisabled ? $"{action}（上级已停用）" : action);
+        AutomationProperties.SetName(ToggleEnabledButton, $"{action} {caption}");
+        LockIcon.IsVisible = locked != null;
+        ToolTip.SetTip(LockIcon, locked);
+        string details = $"{_path}\n{type}" + (disabled == null ? "" : $" · {disabled}") + (locked == null ? "" : $" · {locked}");
+        Details.Text = details;
+        AutomationProperties.SetName(this, caption);
+        AutomationProperties.SetHelpText(this, details);
+        foreach (var child in Items)
+            ((HierarchyTreeItem)child!).RefreshPresentation();
     }
 
     void OnToggleEnabledClick(object? sender, RoutedEventArgs e) {
@@ -85,27 +101,37 @@ public partial class HierarchyTreeItem : TreeViewItem {
         e.Handled = true;
     }
 
-    void RefreshLocked() => LockIcon.IsVisible = Model.IsLocked;
+    bool Matches(string term) =>
+        Model.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+        || _entry.Id.Contains(term, StringComparison.OrdinalIgnoreCase)
+        || _entry.Catalog?.Name.Contains(term, StringComparison.OrdinalIgnoreCase) == true
+        || (!_enabled && (term is "停用" or "已停用" || term.Equals("disabled", StringComparison.OrdinalIgnoreCase)))
+        || (_locked && (term is "锁定" or "已锁定" || term.Equals("locked", StringComparison.OrdinalIgnoreCase)));
 
-    internal bool ApplyFilter(string query) {
-        bool childMatch = false;
+    internal bool ApplyFilter(string[] terms, List<HierarchyTreeItem> matches, HashSet<Element> selection, bool expand) {
+        _expandedBeforeSearch ??= IsExpanded;
+        bool matched = terms.All(Matches);
+        if (matched)
+            matches.Add(this);
+        Caption.FontWeight = matched ? FontWeight.SemiBold : FontWeight.Normal;
+        bool childVisible = false;
         foreach (var child in Items)
-            childMatch |= ((HierarchyTreeItem)child!).ApplyFilter(query);
-
-        if (query.Length == 0) {
-            if (_expandedBeforeSearch is { } expanded)
-                IsExpanded = expanded;
-            _expandedBeforeSearch = null;
-            IsVisible = true;
-        } else {
-            _expandedBeforeSearch ??= IsExpanded;
-            if (childMatch)
-                IsExpanded = true;
-            IsVisible = childMatch || Model.Parent == null || Model.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || _entry.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || _entry.Catalog?.Name.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
-        }
+            childVisible |= ((HierarchyTreeItem)child!).ApplyFilter(terms, matches, selection, expand);
+        if (expand && childVisible)
+            IsExpanded = true;
+        // Keep the actual selection and its ancestors as context, not as hits.
+        IsVisible = ParentRow == null || matched || childVisible || selection.Contains(Model);
         return IsVisible;
+    }
+
+    internal void ClearFilter() {
+        if (_expandedBeforeSearch is { } expanded)
+            IsExpanded = expanded;
+        _expandedBeforeSearch = null;
+        IsVisible = true;
+        Caption.FontWeight = FontWeight.Normal;
+        foreach (var child in Items)
+            ((HierarchyTreeItem)child!).ClearFilter();
     }
 
     // Double-click edits the name; the chevron still expands the branch.
@@ -122,5 +148,6 @@ public partial class HierarchyTreeItem : TreeViewItem {
     }
 
     internal double HeaderFraction(PointerEventArgs e) => e.GetPosition(Row).Y / Row.Bounds.Height;
+    internal void BringHeaderIntoView() => Row.BringIntoView();
     internal void MarkDrop(Thickness thickness) => DropMark.BorderThickness = thickness;
 }

@@ -1,7 +1,9 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Modifiers;
 using IContainer = Desuwa.Framework.Elements.IContainer;
 
 namespace Desuwa.Framework.Scene;
@@ -9,7 +11,10 @@ namespace Desuwa.Framework.Scene;
 // Watch committed model values only. A burst of changes needs one notification;
 // after a structural edit the next snapshot arms the new tree, not the old owners.
 public sealed class SceneObserver(SceneDocument document, Action changed) : IDisposable {
-    readonly List<INotifyPropertyChanged> _models = [];
+    internal PropertyChangingEventHandler? BeforePropertyChange { get; init; }
+    internal Action<INotifyCollectionChanged>? BeforeCollectionChange { get; init; }
+
+    readonly List<ObservableObject> _models = [];
     readonly List<INotifyCollectionChanged> _collections = [];
     bool _dirty;
     bool _rebuild = true;
@@ -23,12 +28,16 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
         _rebuild = false;
     }
 
-    void Watch(INotifyPropertyChanged model) {
+    void Watch(ObservableObject model) {
+        if (BeforePropertyChange != null)
+            model.PropertyChanging += BeforePropertyChange;
         model.PropertyChanged += OnPropertyChanged;
         _models.Add(model);
     }
 
-    void WatchCollection(INotifyCollectionChanged collection) {
+    void WatchCollection<T>(OwnedCollection<T> collection) where T : class {
+        if (BeforeCollectionChange != null)
+            collection.Changing += BeforeCollectionChange;
         collection.CollectionChanged += OnCollectionChanged;
         _collections.Add(collection);
     }
@@ -76,12 +85,19 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
     }
 
     void Unsubscribe() {
-        foreach (var model in _models)
+        foreach (var model in _models) {
+            if (BeforePropertyChange != null)
+                model.PropertyChanging -= BeforePropertyChange;
             model.PropertyChanged -= OnPropertyChanged;
+        }
         foreach (var collection in _collections) {
             collection.CollectionChanged -= OnCollectionChanged;
-            if (collection is ElementCollection children)
+            if (collection is ElementCollection children) {
                 children.PlacementCreated -= WatchPlacement;
+                children.Changing -= BeforeCollectionChange;
+            } else if (collection is ModifierCollection modifiers) {
+                modifiers.Changing -= BeforeCollectionChange;
+            }
         }
         _models.Clear();
         _collections.Clear();

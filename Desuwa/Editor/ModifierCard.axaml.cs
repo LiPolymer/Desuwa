@@ -72,7 +72,7 @@ public partial class ModifierCard : UserControl, IDisposable {
         var up = Add("上移", index => _stack.Move(index, index - 1));
         var down = Add("下移", index => _stack.Move(index, index + 1));
         menu.Items.Add(new FAMenuFlyoutSeparator());
-        Add("删除", index => _stack.Element.Modifiers.RemoveAt(index));
+        Add("删除", index => _stack.Workspace.EditStructure(() => _stack.Element.Modifiers.RemoveAt(index)));
         menu.Opening += (_, _) => {
             int index = _stack.Element.Modifiers.IndexOf(Model);
             var issue = _stack.Registry.ModifierIssue(_stack.Element, _entry);

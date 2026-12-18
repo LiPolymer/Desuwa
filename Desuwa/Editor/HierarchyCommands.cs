@@ -13,6 +13,7 @@ using Desuwa.Framework.Scene;
 namespace Desuwa.Editor;
 
 internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace workspace, Action openCatalog) {
+    readonly SceneSerializer _serializer = new(scene.Registry);
     internal Element Root => scene.Document.Root;
     internal PluginRegistry Registry => scene.Registry;
     internal IReadOnlyList<Element> Selection => workspace.Selection;
@@ -20,6 +21,7 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
     internal bool CanEdit => Selection.Count != 0 && BelongsToDocument(Selection[0]);
     internal bool CanRename => Selection.Count == 1 && CanEdit;
     internal bool CanDelete => CanEdit && Selection[0].Parent != null;
+    internal bool CanDuplicate => CanDelete;
 
     internal IContainer? AddTarget => Selection switch {
         [] => (IContainer)Root,
@@ -34,8 +36,10 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
     internal void SetEnabled(bool value) {
         if (!CanEdit)
             return;
-        foreach (var element in Selection)
-            element.IsEnabled = value;
+        workspace.EditStructure(() => {
+            foreach (var element in Selection)
+                element.IsEnabled = value;
+        });
     }
 
     internal void Delete() {
@@ -46,6 +50,20 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
             foreach (var element in Selection)
                 parent.Children.Remove(element);
         }, []);
+    }
+
+    internal void Duplicate() {
+        if (!CanDuplicate)
+            return;
+        var parent = Selection[0].Parent!;
+        var copies = new List<Element>(Selection.Count);
+        workspace.EditStructure(() => {
+            copies.AddRange(_serializer.DuplicateSiblings(scene.Document, Selection));
+            foreach (var copy in copies) {
+                var name = string.IsNullOrWhiteSpace(copy.Name) ? Registry[copy.GetType()].Catalog?.Name ?? "组件" : copy.Name;
+                copy.Name = NextName(parent, $"{name} 副本");
+            }
+        }, copies);
     }
 
     internal async ValueTask<bool> CreateAsync(ElementCatalogEntry entry, Window owner, CancellationToken cancellationToken) {

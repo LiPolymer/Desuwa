@@ -18,12 +18,18 @@ namespace Desuwa.Editor;
 
 internal sealed class HierarchyTree : TreeView, IDisposable {
     readonly Dictionary<Element, HierarchyTreeItem> _rows = [];
+    readonly List<HierarchyTreeItem> _matches = [];
     readonly TextBox _editor = new() { PlaceholderText = "组件名称" };
     PluginRegistry _registry = null!;
     HierarchyCommands _commands = null!;
     HierarchyTreeItem _root = null!;
     HierarchyTreeItem? _editing;
-    string _query = string.Empty;
+    string[] _terms = [];
+
+    internal event Action? SearchChanged;
+    internal bool IsSearching => _terms.Length != 0;
+    internal int MatchCount => _matches.Count;
+    internal int MatchNumber => SelectionRow is { } row ? _matches.IndexOf(row) + 1 : 0;
 
     IPointer? _pointer;
     HierarchyTreeItem? _pressed;
@@ -34,7 +40,8 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
 
     protected override Type StyleKeyOverride => typeof(TreeView);
 
-    internal void Initialize(Element root, PluginRegistry registry, HierarchyCommands commands) {
+    internal void Initialize(Element root, PluginRegistry registry, HierarchyCommands commands,
+        Func<bool> canDuplicate, Action duplicateSelection) {
         _commands = commands;
         _registry = registry;
         ScrollViewer.SetHorizontalScrollBarVisibility(this, ScrollBarVisibility.Disabled);
@@ -43,18 +50,18 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         AutomationProperties.SetName(_editor, "组件名称");
         _editor.LostFocus += (_, _) => FinishRename(true);
         _editor.KeyDown += OnEditorKeyDown;
-        ContextFlyout = CreateMenu();
+        ContextFlyout = CreateMenu(canDuplicate, duplicateSelection);
         _root = CreateRow(root);
         Items.Add(_root);
         SyncSelection(commands.Selection);
     }
 
-    HierarchyTreeItem CreateRow(Element element) {
-        var row = new HierarchyTreeItem(this, element, _registry[element.GetType()]);
+    HierarchyTreeItem CreateRow(Element element, HierarchyTreeItem? parent = null) {
+        var row = new HierarchyTreeItem(this, parent, element, _registry[element.GetType()]);
         _rows.Add(element, row);
         if (element is IContainer container) {
             foreach (var child in container.Children)
-                row.Items.Add(CreateRow(child));
+                row.Items.Add(CreateRow(child, row));
         }
         return row;
     }
@@ -85,29 +92,85 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
                 items.RemoveAt(e.OldStartingIndex);
             }
             if (e.NewItems != null)
-                items.Insert(e.NewStartingIndex, CreateRow((Element)e.NewItems[0]!));
+                items.Insert(e.NewStartingIndex, CreateRow((Element)e.NewItems[0]!, parent));
         }
         RefreshFilter();
     }
 
     internal void Filter(string query) {
+        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (_terms.SequenceEqual(terms, StringComparer.OrdinalIgnoreCase))
+            return;
         EndInput();
-        _query = query.Trim();
-        _root.ApplyFilter(_query);
+        _terms = terms;
+        if (IsSearching) {
+            RefreshFilter();
+        } else {
+            _matches.Clear();
+            _root.ClearFilter();
+            // Restore the user's tree, but keep the item they just located in view.
+            if (SelectionRow is { } row)
+                BringToRow(row);
+            SearchChanged?.Invoke();
+        }
     }
 
-    internal void RefreshFilter() {
-        if (_query.Length != 0)
-            _root.ApplyFilter(_query);
+    internal void RefreshFilter(bool expand = true) {
+        if (!IsSearching)
+            return;
+        _matches.Clear();
+        var selection = _commands.Selection.ToHashSet();
+        _root.ApplyFilter(_terms, _matches, selection, expand);
+        SearchChanged?.Invoke();
+    }
+
+    HierarchyTreeItem? SelectionRow =>
+        _commands.Selection.Count == 0 ? null : _rows.GetValueOrDefault(_commands.Selection[^1]);
+
+    internal void StepSearch(bool backwards) {
+        if (_matches.Count == 0)
+            return;
+        int current = MatchNumber - 1;
+        int next = current < 0 ? (backwards ? _matches.Count - 1 : 0)
+            : (current + (backwards ? -1 : 1) + _matches.Count) % _matches.Count;
+        var row = _matches[next];
+        _commands.Select(row.Model, false);
+        BringToRow(row);
+    }
+
+    internal void FocusSearchResult(bool backwards) {
+        var selected = SelectionRow;
+        if (IsSearching && _matches.Count == 0)
+            return;
+        int number = MatchNumber;
+        var row = !IsSearching ? selected ?? _root :
+            number != 0 ? _matches[number - 1] : (backwards ? _matches[^1] : _matches[0]);
+        if (row != selected)
+            _commands.Select(row.Model, false);
+        BringToRow(row, focus: true);
+    }
+
+    internal void FocusSelection() {
+        if (SelectionRow is { } row)
+            BringToRow(row, focus: true);
+        else
+            Focus();
     }
 
     // Only user input calls Select. Native selection changes during a move or a
     // remove/add pair must not publish a transient selection to the workspace.
     internal void SyncSelection(IReadOnlyList<Element> selection) {
-        ClearDrag();
+        // Selecting the pressed row must not remove the previous search context
+        // from under the pointer before we know whether the user is dragging.
+        bool pressingRow = _pressed != null && _pointer == null;
+        if (!pressingRow)
+            ClearDrag();
         if (_editing != null && (selection.Count != 1 || selection[0] != _editing.Model))
             FinishRename(true);
-        RefreshFilter();
+        if (pressingRow && IsSearching)
+            SearchChanged?.Invoke();
+        else
+            RefreshFilter(expand: false);
         for (int i = SelectedItems.Count - 1; i >= 0; i--) {
             var row = (HierarchyTreeItem)SelectedItems[i]!;
             if (!selection.Contains(row.Model) || _rows.GetValueOrDefault(row.Model) != row)
@@ -116,24 +179,37 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         foreach (var element in selection) {
             if (!_rows.TryGetValue(element, out var row))
                 continue;
-            Reveal(row);
             if (!SelectedItems.Contains(row))
                 SelectedItems.Add(row);
-            if (element == selection[^1])
-                Dispatcher.UIThread.Post(() => row.BringIntoView(), DispatcherPriority.Loaded);
+            if (element == selection[^1] && !pressingRow)
+                BringToRow(row);
         }
+    }
+
+    void BringToRow(HierarchyTreeItem row, bool focus = false) {
+        Reveal(row);
+        var focusManager = focus ? TopLevel.GetTopLevel(this)?.FocusManager : null;
+        var previousFocus = focusManager?.GetFocusedElement();
+        if (focus && row.Focus(NavigationMethod.Tab))
+            focus = false;
+        Dispatcher.UIThread.Post(() => {
+            if (_rows.GetValueOrDefault(row.Model) != row || !row.IsEffectivelyVisible)
+                return;
+            row.BringHeaderIntoView();
+            if (focus && focusManager?.GetFocusedElement() == previousFocus)
+                row.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
     }
 
     void Reveal(HierarchyTreeItem row) {
         row.IsVisible = true;
-        for (var parent = row.Model.Parent as Element; parent != null; parent = parent.Parent as Element) {
-            var ancestor = _rows[parent];
+        for (var ancestor = row.ParentRow; ancestor != null; ancestor = ancestor.ParentRow) {
             ancestor.IsVisible = true;
             ancestor.IsExpanded = true;
         }
     }
 
-    FAMenuFlyout CreateMenu() {
+    FAMenuFlyout CreateMenu(Func<bool> canDuplicate, Action duplicateSelection) {
         var menu = new FAMenuFlyout();
         FAMenuFlyoutItem Add(string title, Action action) {
             var item = new FAMenuFlyoutItem { Text = title };
@@ -146,6 +222,7 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         }
         var add = Add("添加组件", _commands.OpenCatalog);
         var rename = Add("重命名", BeginRename);
+        var duplicate = Add("创建副本", duplicateSelection);
         var enable = Add("启用", () => _commands.SetEnabled(true));
         var disable = Add("停用", () => _commands.SetEnabled(false));
         menu.Items.Add(new FAMenuFlyoutSeparator());
@@ -154,6 +231,7 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
             var selection = _commands.Selection;
             add.IsEnabled = _commands.AddTarget != null;
             rename.IsEnabled = _commands.CanRename;
+            duplicate.IsEnabled = canDuplicate();
             enable.IsVisible = _commands.CanEdit && selection.Any(element => !element.IsEnabled);
             disable.IsVisible = _commands.CanEdit && selection.Any(element => element.IsEnabled);
             delete.IsEnabled = _commands.CanDelete;
@@ -241,19 +319,23 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
             } else if (e is PointerPressedEventArgs { ClickCount: 2 }) {
                 _commands.Select(row.Model, false);
                 BeginRename();
-            } else {
+            } else if (e is PointerPressedEventArgs && row != _root) {
                 // A press on an already selected sibling may start a group drag.
                 // Defer reducing that selection to a single row until release.
-                if (!selected || e is not PointerPressedEventArgs || !_commands.CanDelete)
+                _pressed = row;
+                _origin = e.GetPosition(this);
+                if (!selected)
                     _commands.Select(row.Model, false);
-                if (e is PointerPressedEventArgs && _commands.CanDelete) {
-                    _pressed = row;
-                    _origin = e.GetPosition(this);
+                if (_pressed == row && _commands.CanDelete) {
                     _pointer = e.Pointer;
                     _pointer.Capture(this);
                     if (_pointer?.Captured != this)
                         ClearDrag();
+                } else {
+                    ClearDrag();
                 }
+            } else {
+                _commands.Select(row.Model, false);
             }
         } else {
             return false;
@@ -277,8 +359,12 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
             e.Handled = true;
         } else if (_editing == null) {
             if (SelectedItem == null && e.Key is Key.Up or Key.Down or Key.Left or Key.Right) {
-                _commands.Select(_root.Model, false);
-                _root.Focus();
+                if (IsSearching && e.Key is Key.Up or Key.Down)
+                    FocusSearchResult(e.Key == Key.Up);
+                else {
+                    _commands.Select(_root.Model, false);
+                    _root.Focus();
+                }
                 e.Handled = true;
             } else {
                 base.OnKeyDown(e);
@@ -342,6 +428,7 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
 
     void ClearDrag() {
         var pointer = _pointer;
+        bool wasPressed = _pressed != null;
         _pointer = null;
         _pressed = null;
         _dragging = false;
@@ -349,6 +436,8 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         _drop = null;
         if (pointer?.Captured == this)
             pointer.Capture(null);
+        if (wasPressed)
+            RefreshFilter(expand: false);
     }
 
     public void Dispose() {

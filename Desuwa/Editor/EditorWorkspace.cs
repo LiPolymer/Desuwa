@@ -8,11 +8,12 @@ using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Editor;
 
 // All displays share document selection, but only one overlay can own a gesture.
-internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
+internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? history = null) : IDisposable {
     readonly List<EditorLayer> _layers = [];
     readonly List<Element> _selection = [];
     EditorLayer? _active;
@@ -69,6 +70,18 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
     internal bool IsDragging => _gesture != null;
     internal bool EditingStructure { get; private set; }
 
+    internal void Checkpoint() {
+        if (!EditingStructure && !IsDragging)
+            history?.Checkpoint(_selection);
+    }
+
+    internal void Replay(bool redo) {
+        Checkpoint();
+        if (history == null || IsDragging || !(redo ? history.CanRedo : history.CanUndo))
+            return;
+        history.Replay(redo, EditStructure);
+    }
+
     internal void RefreshInspectors(EditorLayer layer) {
         if (!EditingStructure && layer == _active && _selection.Count > 0)
             StructureChanged?.Invoke();
@@ -111,6 +124,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
             return;
         if (!extend && _selection.Count == 1 && _selection[0] == element)
             return;
+        Checkpoint();
         // Group edits share a single layout coordinate space.
         if (!extend || element == null || (_selection.Count > 0 && _selection[0].Parent != element.Parent))
             _selection.Clear();
@@ -123,6 +137,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
     // only after a group move has completed on every display, never mid-reparent.
     internal void EditStructure(Action edit, IReadOnlyList<Element>? selectAfter = null) {
         CancelGesture();
+        Checkpoint();
         EditingStructure = true;
         try {
             edit();
@@ -137,6 +152,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
                 layer.Rebuild();
             EditingStructure = false;
         }
+        Checkpoint();
         if (selectAfter != null)
             SelectionChanged?.Invoke();
         else
@@ -149,6 +165,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
     }
 
     void PublishSelection() {
+        Checkpoint();
         Property = null;
         _focus = null;
         foreach (var layer in _layers)
@@ -159,6 +176,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
     internal void Press(EditorLayer layer, PointerPressedEventArgs e) {
         if (_gesture != null || !e.GetCurrentPoint(layer.Overlay).Properties.IsLeftButtonPressed)
             return;
+        Checkpoint();
         if (_active != layer) {
             _active = layer;
             PreviewChanged?.Invoke();
@@ -205,6 +223,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
         var gesture = _gesture;
         ClearCapture();
         gesture.Complete(pointer);
+        Checkpoint();
         PreviewChanged?.Invoke();
         e.Handled = true;
     }
@@ -243,8 +262,14 @@ internal sealed class EditorWorkspace(PluginRegistry registry) : IDisposable {
         return true;
     }
 
-    public bool HandleKey(KeyEventArgs e) => _gesture != null ||
-        _active?.HandleKey(e.Key, e.KeyModifiers) == true;
+    public bool HandleKey(KeyEventArgs e) {
+        if (_gesture != null)
+            return true;
+        if (_active?.HandleKey(e.Key, e.KeyModifiers) != true)
+            return false;
+        Checkpoint();
+        return true;
+    }
 
     public void Dispose() {
         CancelGesture();

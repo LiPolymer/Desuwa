@@ -124,14 +124,14 @@ public partial class ModifierStack : UserControl, IDisposable {
         if (Registry.ModifierIssue(Element, entry) != null)
             return;
         var model = source == null ? entry.Create<Modifier>() : Registry.Duplicate(source);
-        Element.Modifiers.Insert(index, model);
+        Workspace.EditStructure(() => Element.Modifiers.Insert(index, model));
         Reveal(index);
     }
 
     internal void Move(int from, int to) {
         if (to < 0 || to >= Element.Modifiers.Count || from == to)
             return;
-        Element.Modifiers.Move(from, to);
+        Workspace.EditStructure(() => Element.Modifiers.Move(from, to));
         Reveal(to);
     }
 

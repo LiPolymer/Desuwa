@@ -17,11 +17,12 @@ namespace Desuwa.Editor;
 internal sealed class EditorSession : IDisposable {
     // Attach only input canvases to the icon host, even when the scene is under the icons.
     // The desktop service remains responsible for the panic hotkey and shell recovery.
-    readonly DesktopCoupCoordinator _overlays = new(new CoupOptions { PanicHotKey = null });
+    DesktopCoupCoordinator? _overlays;
     readonly List<EditorOverlayWindow> _windows = [];
     readonly EditorWorkspace _workspace;
     readonly EditorToolWindow _tools = new();
     InspectorSession? _inspector;
+    IDisposable? _windowOpened;
     readonly HierarchyCommands _commands;
     readonly ScenePersistence _storage;
     readonly SceneSession _session;
@@ -35,7 +36,7 @@ internal sealed class EditorSession : IDisposable {
         _tools.DataContext = storage;
         _tools.SaveRequested += Save;
         _tools.FinishRequested += RequestFinish;
-        _workspace = new EditorWorkspace(session.Registry);
+        _workspace = new EditorWorkspace(session.Registry, session.History);
         _commands = new HierarchyCommands(session, _workspace, _tools.OpenCatalog);
         _workspace.SelectionChanged += UpdateSelection;
     }
@@ -57,6 +58,7 @@ internal sealed class EditorSession : IDisposable {
                 return "当前系统不支持透明编辑层。";
 
             var hwnd = window.TryGetPlatformHandle()!.Handle;
+            _overlays ??= new DesktopCoupCoordinator(new CoupOptions { PanicHotKey = null });
             var result = _overlays.Attach(CoupMode.ProgmanTakeover, monitor, hwnd, host.LastTree);
             if (!result.Succeeded)
                 return result.FailureReason ?? "无法挂载编辑层。";
@@ -65,7 +67,29 @@ internal sealed class EditorSession : IDisposable {
         }
 
         _session.SetEditing(true);
-        _tools.Initialize(main, _commands, targets.Count);
+        OpenTools(main, targets.Count);
+        return null;
+    }
+
+    void OpenTools(Window main, int displayCount) {
+        _tools.Initialize(main, _commands, displayCount);
+        _session.History.Changed += UpdateHistory;
+        _tools.UndoButton.Click += Undo;
+        _tools.RedoButton.Click += Redo;
+        ObserveInput(_tools);
+        // Brush pickers are separate top levels. Their edits and gestures must
+        // not collapse into a single step when the owner finally regains focus.
+        _windowOpened = Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => {
+            // The routed event precedes assignment of Owner in Show(owner).
+            Dispatcher.UIThread.Post(() => {
+                if (!_disposed && window.Owner == _tools) {
+                    ObserveInput(window);
+                    window.KeyDown += OnPickerKeyDown;
+                }
+            }, DispatcherPriority.Loaded);
+        });
+        _workspace.Checkpoint();
+        UpdateHistory();
         _tools.AddHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown, RoutingStrategies.Tunnel);
         _tools.KeyDown += OnToolsKeyDown;
         _workspace.StructureChanged += _tools.SyncSelection;
@@ -73,7 +97,6 @@ internal sealed class EditorSession : IDisposable {
         main.Hide();
         _tools.ShowOn(screen);
         _inspector = new InspectorSession(_workspace, _commands.Registry, _tools);
-        return null;
     }
 
     void Prepare(Window window, Window main) {
@@ -86,7 +109,7 @@ internal sealed class EditorSession : IDisposable {
     internal bool ReassertZOrder(DesktopTreeSnapshot tree) {
         // A shell refresh can move the real Coup windows above our input canvases.
         foreach (var window in _windows) {
-            if (window.TryGetPlatformHandle() is not { } handle ||
+            if (_overlays == null || window.TryGetPlatformHandle() is not { } handle ||
                 !_overlays.ReassertZOrder(CoupMode.ProgmanTakeover, handle.Handle, tree))
                 return false;
         }
@@ -104,23 +127,73 @@ internal sealed class EditorSession : IDisposable {
             _tools.SyncSelection();
     }
 
+    void ObserveInput(Window window) {
+        window.AddHandler(InputElement.PointerPressedEvent, OnEditBoundary, RoutingStrategies.Tunnel);
+        window.AddHandler(InputElement.PointerReleasedEvent, OnEditBoundary, RoutingStrategies.Bubble, true);
+        window.AddHandler(InputElement.LostFocusEvent, OnInputLostFocus, RoutingStrategies.Bubble, true);
+        window.AddHandler(InputElement.KeyUpEvent, OnToolsKeyUp, RoutingStrategies.Bubble, true);
+    }
+
+    void OnEditBoundary(object? sender, RoutedEventArgs e) => _workspace.Checkpoint();
+
+    void OnInputLostFocus(object? sender, RoutedEventArgs e) {
+        if (e.Source is TextBox)
+            _workspace.Checkpoint();
+    }
+
+    void OnToolsKeyUp(object? sender, KeyEventArgs e) {
+        // Do not split a scrub when Shift changes its precision mid-drag.
+        if (e.Key is Key.Enter or Key.Escape || e.Source is not TextBox &&
+            e.Key is Key.Space or Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+            _workspace.Checkpoint();
+    }
+
+    void UpdateHistory() {
+        _tools.UndoButton.IsEnabled = _session.History.CanUndo;
+        _tools.RedoButton.IsEnabled = _session.History.CanRedo;
+    }
+
+    void Undo(object? sender, RoutedEventArgs e) => Replay(false);
+    void Redo(object? sender, RoutedEventArgs e) => Replay(true);
+
+    void Replay(bool redo) {
+        if (_workspace.IsDragging)
+            return;
+        _tools.EndInput();
+        _tools.TryCancelCreation();
+        _workspace.Replay(redo);
+    }
+
     void Save() {
         _tools.EndInput();
+        _workspace.Checkpoint();
         _storage.Save();
     }
 
-    void OnSaveKey(object? sender, KeyEventArgs e) {
-        if (e.Key == Key.S && e.KeyModifiers == KeyModifiers.Control) {
+    void OnCommonKey(KeyEventArgs e) {
+        if (e.KeyModifiers != KeyModifiers.Control)
+            return;
+        if (e.Key == Key.S) {
             e.Handled = true;
             Save();
+        } else if (e.Key == Key.F && !_workspace.IsDragging) {
+            e.Handled = true;
+            _tools.FocusSearch();
         }
     }
 
     void OnToolsPreviewKeyDown(object? sender, KeyEventArgs e) {
-        OnSaveKey(sender, e);
-        if (!e.Handled && _workspace.IsDragging && e.Key == Key.Escape) {
+        OnCommonKey(e);
+        if (e.Handled)
+            return;
+        if (_workspace.IsDragging && e.Key == Key.Escape) {
             _workspace.CancelGesture();
             e.Handled = true;
+        } else if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down &&
+                   _tools.FocusManager?.GetFocusedElement() == null) {
+            // After a canvas click focus is deliberately empty. Otherwise directional
+            // focus navigation consumes the first nudge and jumps to a toolbar button.
+            e.Handled = _workspace.HandleKey(e);
         }
     }
 
@@ -131,15 +204,31 @@ internal sealed class EditorSession : IDisposable {
             OnKeyDown(sender, e);
     }
 
+    void OnPickerKeyDown(object? sender, KeyEventArgs e) {
+        if (!e.Handled && sender is Window window && window.FocusManager?.GetFocusedElement() is not TextBox)
+            OnHistoryKey(e);
+    }
+
+    void OnHistoryKey(KeyEventArgs e) {
+        if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.Z or Key.Y ||
+            e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.Z) {
+            Replay(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+            e.Handled = true;
+        }
+    }
+
     void OnKeyDown(object? sender, KeyEventArgs e) {
-        OnSaveKey(sender, e);
+        OnCommonKey(e);
+        OnHistoryKey(e);
         if (e.Handled)
             return;
         if (e.Key == Key.Escape) {
             e.Handled = true;
             if (!_tools.TryCancelCreation() && !_workspace.CancelOrDeselect())
                 _finish();
-        } else if (!_workspace.IsDragging && e.KeyModifiers == KeyModifiers.None && e.Key is Key.F2 or Key.Delete or Key.Insert) {
+        } else if (!_workspace.IsDragging &&
+                   (e.KeyModifiers == KeyModifiers.None && e.Key is Key.F2 or Key.Delete or Key.Insert ||
+                    e.KeyModifiers == KeyModifiers.Control && e.Key == Key.D)) {
             _tools.ExecuteShortcut(e.Key);
             e.Handled = true;
         } else if (_workspace.HandleKey(e)) {
@@ -168,8 +257,11 @@ internal sealed class EditorSession : IDisposable {
         if (_disposed)
             return;
         _disposed = true;
-        _session.SetEditing(false);
         _workspace.SelectionChanged -= UpdateSelection;
+        _session.History.Changed -= UpdateHistory;
+        _tools.UndoButton.Click -= Undo;
+        _tools.RedoButton.Click -= Redo;
+        _windowOpened?.Dispose();
         _tools.SaveRequested -= Save;
         _tools.FinishRequested -= RequestFinish;
         _tools.RemoveHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown);
@@ -178,11 +270,13 @@ internal sealed class EditorSession : IDisposable {
         _tools.EndInput();
         _inspector?.Dispose();
         _tools.Shutdown();
+        _workspace.Checkpoint();
+        _session.SetEditing(false);
         _workspace.Dispose();
         foreach (var window in _windows) {
             window.RemoveHandler(InputElement.PointerPressedEvent, ActivateTools);
             Close(window);
         }
-        _overlays.Dispose();
+        _overlays?.Dispose();
     }
 }

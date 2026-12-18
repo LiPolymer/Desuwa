@@ -232,34 +232,54 @@ internal sealed class EditorLayer : IDisposable {
     internal Element? Hit(Point point) {
         // Hit host bounds, not the glyphs inside a widget. Empty space in an unclipped
         // Canvas may have zero size while its children are still visible.
-        return Hit(_surface, point)?.Context.Element;
+        return Hit(_surface, null, point)?.Context.Element;
     }
 
-    ElementHost? Hit(Visual visual, Point point) {
-        if (!visual.IsVisible)
+    static ElementHost? Hit(Visual visual, Visual? parent, Point point) {
+        var host = visual as ElementHost;
+        if (!visual.IsVisible || host?.Context.Element.IsLocked == true)
             return null;
-        if (visual is ElementHost lockedHost && lockedHost.Context.Element.IsLocked)
-            return null;
-        bool inside = false;
-        if (visual.ClipToBounds || visual.Clip != null || visual is ElementHost) {
-            if (!Transform(visual).TryInvert(out var inverse))
-                return null;
-            var local = point.Transform(inverse);
-            inside = new Rect(visual.Bounds.Size).Contains(local);
-            if ((!inside && visual.ClipToBounds) || visual.Clip?.FillContains(local) == false)
-                return null;
-        }
-        if (visual is ElementHost { Context.Element: not IContainer } leaf)
-            return inside && !leaf.Context.Element.IsEffectivelyLocked() ? leaf : null;
-        ElementHost? hit = null;
-        int z = int.MinValue;
-        foreach (var child in visual.GetVisualChildren()) {
-            if (child.ZIndex >= z && Hit(child, point) is { } candidate) {
-                z = child.ZIndex;
-                hit = candidate;
+        // Pass the point down in each parent's coordinates. Plain layout offsets
+        // don't need a transform back through the entire scene for every host.
+        var bounds = visual.Bounds;
+        if (parent != null) {
+            if (visual.RenderTransform == null && !visual.HasMirrorTransform)
+                point = new Point(point.X - bounds.X, point.Y - bounds.Y);
+            else {
+                if (visual.TransformToVisual(parent) is not { } transform || !transform.TryInvert(out var inverse))
+                    return null;
+                point = point.Transform(inverse);
             }
         }
-        return hit ?? (inside && visual is ElementHost { Context.Parent: not null } host && !host.Context.Element.IsEffectivelyLocked() ? host : null);
+
+        bool inside = false;
+        bool clipToBounds = visual.ClipToBounds;
+        var clip = visual.Clip;
+        if (clipToBounds || clip != null || host != null) {
+            inside = new Rect(bounds.Size).Contains(point);
+            if ((!inside && clipToBounds) || clip?.FillContains(point) == false)
+                return null;
+        }
+        if (host is { Context.Element: not IContainer })
+            return inside && !host.Context.Element.IsEffectivelyLocked() ? host : null;
+
+        // Same-Z siblings draw in child order. Once one hits, only earlier visuals
+        // with strictly higher ZIndex can cover it; don't hit-test those behind it.
+        var visuals = visual.GetVisualChildren();
+        var children = visuals as IReadOnlyList<Visual> ?? visuals.ToArray();
+        ElementHost? hit = null;
+        int z = int.MinValue;
+        for (int i = children.Count - 1; i >= 0; i--) {
+            var child = children[i];
+            int childZ = child.ZIndex;
+            if ((hit == null || childZ > z) && Hit(child, visual, point) is { } candidate) {
+                z = childZ;
+                hit = candidate;
+                if (z == int.MaxValue)
+                    break;
+            }
+        }
+        return hit ?? (inside && host is { Context.Parent: not null } && !host.Context.Element.IsEffectivelyLocked() ? host : null);
     }
 
     internal GizmoContext? FindHandle(Visual? source) {

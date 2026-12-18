@@ -14,7 +14,7 @@ public sealed class UnsupportedSceneVersionException(int version, SceneDocument?
     public SceneDocument? Preview { get; } = preview;
 }
 
-public sealed class SceneSerializer(PluginRegistry registry) {
+public sealed partial class SceneSerializer(PluginRegistry registry) {
     const int Version = 5;
     const int MaxDepth = 256;
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = MaxDepth };
@@ -109,18 +109,24 @@ public sealed class SceneSerializer(PluginRegistry registry) {
             foreach (var child in parent.Children) {
                 if (!values.TryGetValue(child.Id, out var placement))
                     continue;
-                var record = Extra(document, placement);
-                record["childId"] = child.Id;
-                entry?.WriteState(placement, State(record), placement: true);
-                placements.Add(record);
+                placements.Add(WritePlacement(document, placement, entry, child.Id));
             }
         }
         data["placements"] = placements;
         return data;
     }
 
-    sealed class Reader(PluginRegistry registry) {
-        readonly ConditionalWeakTable<object, JsonObject> _extensions = new();
+    static JsonObject WritePlacement(SceneDocument document, Placement placement, PluginRegistration? entry, Guid? childId = null) {
+        var record = Extra(document, placement);
+        if (childId is { } id)
+            record["childId"] = id;
+        entry?.WriteState(placement, State(record), placement: true);
+        return record;
+    }
+
+    sealed class Reader(PluginRegistry registry, SceneDocument? cloneInto = null) {
+        readonly ConditionalWeakTable<object, JsonObject> _extensions = cloneInto?.Extensions ?? new();
+        readonly Dictionary<Guid, Guid>? _clonedElementIds = cloneInto == null ? null : [];
         readonly HashSet<Guid> _ids = [];
         readonly HashSet<string> _missing = new(StringComparer.Ordinal);
 
@@ -165,24 +171,31 @@ public sealed class SceneSerializer(PluginRegistry registry) {
             return model;
         }
 
-        Element ReadElement(JsonObject data) {
+        internal Element ReadElement(JsonObject data) {
             bool container = data.ContainsKey("children");
             var model = Model<Element>(data, container ? static () => new MissingContainer() : static () => new MissingElement());
-            model.Id = Identity(data);
+            var id = Identity(data);
+            if (_clonedElementIds == null)
+                model.Id = id;
+            else
+                _clonedElementIds.Add(id, model.Id);
             model.Name = Take<string>(data, "name");
             model.IsEnabled = Take<bool>(data, "isEnabled");
             model.IsLocked = data.ContainsKey("isLocked") && Take<bool>(data, "isLocked");
             foreach (var node in ArrayField(data, "modifiers")) {
                 var record = Object(node);
                 var modifier = Model<Modifier>(record, static () => new MissingModifier());
-                modifier.Id = Identity(record);
+                var modifierId = Identity(record);
+                if (_clonedElementIds == null)
+                    modifier.Id = modifierId;
                 bool enabled = Take<bool>(record, "isEnabled");
                 if (modifier is MissingModifier missing)
                     missing.OriginalEnabled = enabled;
                 else
                     modifier.IsEnabled = enabled;
                 model.Modifiers.Add(modifier);
-                if (modifier.IsEnabled && registry.ModifierIssue(model, registry[modifier.GetType()], modifier) != null)
+                if (_clonedElementIds == null && modifier.IsEnabled &&
+                    registry.ModifierIssue(model, registry[modifier.GetType()], modifier) != null)
                     modifier.IsEnabled = false;
                 Keep(modifier, record);
             }
@@ -209,20 +222,28 @@ public sealed class SceneSerializer(PluginRegistry registry) {
 
         Arrangement ReadLayout(JsonObject data, IContainer parent, HashSet<Guid> children) {
             var layout = Model<Arrangement>(data, static () => new MissingArrangement());
-            layout.Id = Identity(data);
+            var layoutId = Identity(data);
+            if (_clonedElementIds == null)
+                layout.Id = layoutId;
             var placements = parent.Children.Remember(layout);
             var entry = layout is MissingArrangement ? null : registry[layout.GetType()];
             foreach (var node in ArrayField(data, "placements")) {
                 var record = Object(node);
                 var id = Take<Guid>(record, "childId");
+                if (_clonedElementIds != null)
+                    id = _clonedElementIds.GetValueOrDefault(id);
                 if (!children.Contains(id) || placements.ContainsKey(id))
                     throw new JsonException($"Unknown or duplicate placement for '{id}'.");
                 var placement = parent.Children.GetPlacement(id, layout);
-                entry?.ReadState(placement, State(record), placement: true);
-                Keep(placement, record);
+                ReadPlacement(record, placement, entry);
             }
             Keep(layout, data);
             return layout;
+        }
+
+        internal void ReadPlacement(JsonObject record, Placement placement, PluginRegistration? entry) {
+            entry?.ReadState(placement, State(record), placement: true);
+            Keep(placement, record);
         }
     }
 }

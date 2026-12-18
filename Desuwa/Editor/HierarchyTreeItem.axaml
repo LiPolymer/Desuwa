@@ -19,11 +19,13 @@
     <TreeViewItem.Header>
         <Grid x:Name="Row" MinHeight="32" Background="Transparent">
             <Grid x:Name="Display" Margin="4,0,4,0" ColumnDefinitions="16,*,Auto,Auto" ColumnSpacing="6">
+                <ToolTip.Tip>
+                    <TextBlock x:Name="Details" MaxWidth="420" TextWrapping="Wrap" />
+                </ToolTip.Tip>
                 <Decorator x:Name="Icon" Width="16" Height="16" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1" x:Name="Caption" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 <icons:FluentIcon x:Name="LockIcon" Grid.Column="2" Icon="LockClosed" FontSize="12"
-                               VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               ToolTip.Tip="已锁定" />
+                               VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <Button Grid.Column="3" x:Name="ToggleEnabledButton" Width="24" Height="24" Padding="0"
                         Background="Transparent" BorderThickness="0"
                         VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"

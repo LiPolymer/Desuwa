@@ -8,6 +8,7 @@ public enum ScenePurpose { Runtime, Editor, Preview, Thumbnail }
 public sealed class SceneSession : IDisposable {
     readonly HashSet<SceneSurface> _surfaces = [];
     readonly SessionServices _services;
+    SceneHistory? _history;
     bool _disposed;
 
     public SceneDocument Document { get; }
@@ -16,6 +17,16 @@ public sealed class SceneSession : IDisposable {
     internal SceneScheduler Scheduler { get; }
     public SceneClock Clock => Scheduler.Clock;
     public int SurfaceCount => _surfaces.Count;
+
+    // Lazy: passive wallpapers and gallery previews never pay for editor history.
+    public SceneHistory History {
+        get {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (IsPreview)
+                throw new InvalidOperationException("A preview cannot be edited.");
+            return _history ??= new SceneHistory(Document, Purpose == ScenePurpose.Editor);
+        }
+    }
 
     public ScenePurpose Purpose { get; private set; }
     internal bool IsPreview => Purpose is ScenePurpose.Preview or ScenePurpose.Thumbnail;
@@ -34,6 +45,7 @@ public sealed class SceneSession : IDisposable {
         if (IsPreview)
             throw new InvalidOperationException("A preview cannot be edited.");
         Purpose = editing ? ScenePurpose.Editor : ScenePurpose.Runtime;
+        _history?.SetEditing(editing);
     }
 
     public SceneSurface CreateSurface(string? displayName = null) {
@@ -52,6 +64,7 @@ public sealed class SceneSession : IDisposable {
         if (_disposed)
             return;
         _disposed = true;
+        _history?.Dispose();
         // Disposing one mirror may briefly change the demand of a surviving player.
         // Keep its clock usable until all view and service owners have detached.
         foreach (var surface in _surfaces)

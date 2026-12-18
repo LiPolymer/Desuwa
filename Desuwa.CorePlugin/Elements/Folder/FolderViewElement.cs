@@ -21,9 +21,11 @@ public sealed partial class FolderViewElement : Element {
     [ObservableProperty] public partial IReadOnlyDictionary<string, Point> Positions { get; set; } = ReadOnlyDictionary<string, Point>.Empty;
     [ObservableProperty] public partial IReadOnlyList<double> ColumnWidths { get; set; } = [240, 160, 120, 96];
 
-    partial void OnPathChanging(string value) {
+    // Record the path before its dependent layout values. Restoring a directory
+    // must restore its own ordering after the path change clears the other one.
+    partial void OnPathChanged(string oldValue, string newValue) {
         if ((Order.Count != 0 || Positions.Count != 0) && !DirectoryWatcher.PathComparer.Equals(
-                DirectoryWatcher.Normalize(Path), DirectoryWatcher.Normalize(value)))
+                DirectoryWatcher.Normalize(oldValue), DirectoryWatcher.Normalize(newValue)))
             ResetPositions();
     }
 

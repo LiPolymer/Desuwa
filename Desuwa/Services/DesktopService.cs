@@ -702,9 +702,25 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             FinishEditing();
     }
 
-    void OnWindowClosed(string sceneId) {
-        if (_editingSceneId == sceneId)
-            _editor?.RequestFinish();
+    void OnWindowClosed(string sceneId, Action releaseSurface) {
+        if (_editingSceneId == sceneId && _editor is { } editor) {
+            // Explorer can destroy the HWND without a Closing event. Finish
+            // outside WM_DESTROY, but let the editor commit before retiring its scene.
+            Dispatcher.UIThread.Post(() => {
+                try {
+                    if (ReferenceEquals(_editor, editor))
+                        FinishEditing();
+                } finally {
+                    CompleteWindowClose(releaseSurface);
+                }
+            });
+        } else {
+            CompleteWindowClose(releaseSurface);
+        }
+    }
+
+    void CompleteWindowClose(Action releaseSurface) {
+        releaseSurface();
         if (!_suppressHostStateRefresh && !_disposed)
             RefreshRuntimeState(notifyActiveChanged: false);
     }

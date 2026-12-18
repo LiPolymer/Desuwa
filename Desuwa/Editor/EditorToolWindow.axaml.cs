@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
@@ -38,8 +39,13 @@ public partial class EditorToolWindow : Window {
         Closing += OnWindowClosing;
         _commands = commands;
         TreeHost.Child = _tree;
-        _tree.Initialize(commands.Root, commands.Registry, commands);
-        Search.TextChanging += (_, _) => _tree.Filter(Search.Text ?? string.Empty);
+        _tree.Initialize(commands.Root, commands.Registry, commands, CanDuplicateSelection, DuplicateSelection);
+        _tree.SearchChanged += UpdateSearchStatus;
+        Search.TextChanging += (_, _) => {
+            ClearSearch.IsVisible = !string.IsNullOrEmpty(Search.Text);
+            _tree.Filter(Search.Text ?? string.Empty);
+        };
+        Search.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Tunnel);
         if (targetDisplayCount > 1) {
             SyncHint.Text = $"已同步 {targetDisplayCount} 台显示器";
             SyncHint.IsVisible = true;
@@ -71,6 +77,41 @@ public partial class EditorToolWindow : Window {
     internal void EnsureExpanded() {
         if (_collapsed)
             SetCollapsed(false);
+    }
+
+    internal void FocusSearch() {
+        EnsureExpanded();
+        Activate();
+        Search.Focus();
+        Search.SelectAll();
+    }
+
+    void UpdateSearchStatus() {
+        SearchStatus.IsVisible = _tree.IsSearching;
+        var count = _tree.MatchCount;
+        var active = _tree.MatchNumber;
+        SearchStatus.Text = count == 0 ? "没有匹配的组件" : active == 0 ? $"{count} 个结果" : $"第 {active} 项，共 {count} 项";
+    }
+
+    void OnSearchKeyDown(object? sender, KeyEventArgs e) {
+        if (e.Source != Search)
+            return;
+        if (e.Key == Key.Enter && _tree.IsSearching && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift) {
+            _tree.StepSearch(e.KeyModifiers == KeyModifiers.Shift);
+        } else if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Up or Key.Down) {
+            _tree.FocusSearchResult(e.Key == Key.Up);
+        } else if (e.KeyModifiers == KeyModifiers.None && e.Key == Key.Escape) {
+            Search.Clear();
+            _tree.FocusSelection();
+        } else {
+            return;
+        }
+        e.Handled = true;
+    }
+
+    void OnClearSearchClick(object? sender, RoutedEventArgs e) {
+        Search.Clear();
+        Search.Focus();
     }
 
     void SetCollapsed(bool collapsed) {
@@ -152,6 +193,7 @@ public partial class EditorToolWindow : Window {
         if (!AddButton.IsEnabled)
             AddButton.Flyout!.Hide();
         DeleteButton.IsEnabled = _commands.CanDelete;
+        DuplicateButton.IsEnabled = _commands.CanDuplicate;
     }
 
     internal void EndInput() {
@@ -175,18 +217,15 @@ public partial class EditorToolWindow : Window {
     void OnHierarchyKeyDown(object? sender, KeyEventArgs e) {
         if (e.KeyModifiers != KeyModifiers.None)
             return;
-        if (FocusManager.GetFocusedElement() is TextBox input) {
-            if (input == Search && e.Key == Key.Escape) {
-                Search.Clear();
-                FocusManager.Focus(null);
-                e.Handled = true;
-            }
+        if (FocusManager.GetFocusedElement() is TextBox)
             return;
-        }
         if (e.Key == Key.Escape) {
             if (_creation != null)
                 CancelCreation();
-            else
+            else if (_tree.IsSearching) {
+                Search.Clear();
+                _tree.FocusSelection();
+            } else
                 _commands.Select(null, false);
             e.Handled = true;
         } else if (e.Key is Key.Delete or Key.F2 or Key.Insert) {
@@ -197,6 +236,9 @@ public partial class EditorToolWindow : Window {
 
     internal void ExecuteShortcut(Key key) {
         switch (key) {
+            case Key.D:
+                DuplicateSelection();
+                break;
             case Key.Delete:
                 _commands.Delete();
                 break;
@@ -273,7 +315,7 @@ public partial class EditorToolWindow : Window {
     }
 
     void SetBusy(bool busy) {
-        AddButton.IsVisible = DeleteButton.IsVisible = !busy;
+        AddButton.IsVisible = DeleteButton.IsVisible = DuplicateButton.IsVisible = !busy;
         CancelButton.IsVisible = busy;
     }
 
@@ -294,4 +336,20 @@ public partial class EditorToolWindow : Window {
 
     void OnCancel(object? sender, RoutedEventArgs e) => CancelCreation();
     void OnDelete(object? sender, RoutedEventArgs e) => _commands.Delete();
+    void OnDuplicate(object? sender, RoutedEventArgs e) => DuplicateSelection();
+
+    bool CanDuplicateSelection() => _creation == null && _commands.CanDuplicate;
+
+    void DuplicateSelection() {
+        if (!CanDuplicateSelection())
+            return;
+        EndInput();
+        try {
+            _commands.Duplicate();
+            Notice.IsVisible = false;
+        } catch (JsonException ex) {
+            Notice.Text = $"无法创建副本：{ex.Message}";
+            Notice.IsVisible = true;
+        }
+    }
 }
