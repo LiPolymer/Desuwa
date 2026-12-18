@@ -1,14 +1,14 @@
 using System.Text.Json;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -19,7 +19,7 @@ public sealed partial class BlurModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<BlurModifier>("blur")
-            .Catalog("高斯模糊", "外观", static () => new FASymbolIcon { Symbol = FASymbol.ImageEdit, FontSize = 16 })
+            .Catalog("高斯模糊", "外观", static () => new FluentIcon { Icon = FluentGlyph.Blur, FontSize = 16 })
             .Runtime<BlurRuntime>()
             .Inspector<BlurInspector>("高斯模糊")
             .State(write: static (model, data) => data["radius"] = ValidateRadius(model.Radius),
@@ -52,22 +52,15 @@ internal sealed class BlurRuntime : Decorator, IModifierRuntime<BlurModifier> {
 }
 
 internal sealed class BlurInspector : AppearanceInspector<BlurModifier> {
-    readonly Slider _slider = new() {
-        Minimum = 0, Maximum = BlurModifier.MaxRadius, TickFrequency = 1, IsSnapToTickEnabled = true,
-        VerticalAlignment = VerticalAlignment.Bottom
-    };
-    readonly FANumberBox _radius;
+    readonly ScrubNumber _radius;
 
     public BlurInspector() {
-        const string label = "模糊半径（px）";
-        AutomationProperties.SetName(_slider, label);
-        _slider.ValueChanged += (_, e) => {
-            if (Editing is { } model)
-                model.Radius = e.NewValue;
-        };
-        _radius = Number(label, static (model, value) => model.Radius = value, BlurModifier.MaxRadius);
-        Content = new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _radius, _slider } };
+        _radius = ScrubField("模糊半径（px）", 0, BlurModifier.MaxRadius,
+            static (model, value) => model.Radius = value);
+        _radius.SmallChange = 1;
+        _radius.LargeChange = 5;
+        Content = _radius;
     }
 
-    protected override void ShowValues(BlurModifier target) => _slider.Value = _radius.Value = target.Radius;
+    protected override void ShowValues(BlurModifier target) => _radius.Value = target.Radius;
 }

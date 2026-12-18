@@ -7,7 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
 using IContainer = Desuwa.Framework.Elements.IContainer;
 
 namespace Desuwa.Editor;
@@ -26,7 +26,7 @@ public partial class HierarchyTreeItem : TreeViewItem {
         _owner = owner;
         Model = model;
         _entry = entry;
-        Icon.Child = entry.Catalog?.IconFactory?.Invoke() ?? new FASymbolIcon { Symbol = FASymbol.AllApps, FontSize = 16 };
+        Icon.Child = entry.Catalog?.IconFactory?.Invoke() ?? new FluentIcon { Icon = FluentIcons.Common.Icon.Apps, FontSize = 16 };
         RefreshCaption();
         RefreshEnabled();
         RefreshLocked();

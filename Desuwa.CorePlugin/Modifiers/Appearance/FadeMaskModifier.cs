@@ -3,9 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Data;
-using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Paint;
@@ -14,6 +12,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -32,7 +32,7 @@ public sealed partial class FadeMaskModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<FadeMaskModifier>("fade-mask")
-            .Catalog("渐隐蒙版", "外观", static () => new FASymbolIcon { Symbol = FASymbol.Preview, FontSize = 16 })
+            .Catalog("渐隐蒙版", "外观", static () => new FluentIcon { Icon = FluentGlyph.CircleHalfFill, FontSize = 16 })
             .Runtime<FadeMaskRuntime>()
             .Inspector<FadeMaskInspector>("渐隐蒙版")
             .State(write: static (model, data) => data["mask"] = BrushState.Write(model.Mask),
@@ -87,38 +87,20 @@ internal sealed class FadeMaskRuntime : Decorator, IModifierRuntime<FadeMaskModi
     }
 }
 
-internal sealed class FadeMaskInspector : UserControl, IInspector<FadeMaskModifier> {
+internal sealed partial class FadeMaskInspector : UserControl, IInspector<FadeMaskModifier> {
     readonly BrushEditor _brush = new() { ResolveSlot = static view => (view as FadeMaskRuntime)?.PaintSlot };
 
     public FadeMaskInspector() {
-        var presets = new UniformGrid { Columns = 3, ColumnSpacing = 6, RowSpacing = 6 };
-        Add("向上", FadeMaskModifier.Up);
-        Add("向下", FadeMaskModifier.Down);
-        Add("四周", FadeMaskModifier.Edges);
-        Add("向左", FadeMaskModifier.Left);
-        Add("向右", FadeMaskModifier.Right);
-        Add("清除", static () => null);
+        InitializeComponent();
+        MaskHost.Child = _brush;
         AutomationProperties.SetName(_brush, "蒙版画刷");
         _brush.Bind(BrushEditor.ValueProperty, new Binding(nameof(FadeMaskModifier.Mask)) { Mode = BindingMode.TwoWay });
-        Content = new StackPanel {
-            Spacing = 8, Children = {
-                new TextBlock { Text = "快速渐隐" }, presets, _brush,
-                new TextBlock {
-                    FontSize = 12, Opacity = .75, TextWrapping = TextWrapping.Wrap,
-                    Text = "只取画刷的透明度。点画刷后可在画布上拖动渐变端点和色标。"
-                }
-            }
-        };
-
-        void Add(string name, Func<BrushSpec?> create) {
-            var button = new Button {
-                Content = name, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Center
-            };
-            AutomationProperties.SetName(button, name == "清除" ? "清除蒙版" : $"{name}渐隐");
-            button.Click += (_, _) => _brush.Value = create();
-            presets.Children.Add(button);
-        }
+        _up.Click += (_, _) => _brush.Value = FadeMaskModifier.Up();
+        _down.Click += (_, _) => _brush.Value = FadeMaskModifier.Down();
+        _edges.Click += (_, _) => _brush.Value = FadeMaskModifier.Edges();
+        _left.Click += (_, _) => _brush.Value = FadeMaskModifier.Left();
+        _right.Click += (_, _) => _brush.Value = FadeMaskModifier.Right();
+        _clear.Click += (_, _) => _brush.Value = null;
     }
 
     public void Mount(FadeMaskModifier target, InspectorContext context) {

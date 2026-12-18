@@ -1,23 +1,21 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Controls;
 
 internal static class AlignmentIcons {
-    internal static Control HorizontalLeft() => Icon(FASymbol.AlignLeft);
-    internal static Control HorizontalCenter() => Icon(FASymbol.AlignCenter);
-    internal static Control HorizontalRight() => Icon(FASymbol.AlignRight);
-    internal static Control HorizontalStretch() => Icon(FASymbol.AlignJustified);
-    internal static Control VerticalTop() => Icon(FASymbol.AlignLeft, 90);
-    internal static Control VerticalCenter() => Icon(FASymbol.AlignCenter, 90);
-    internal static Control VerticalBottom() => Icon(FASymbol.AlignRight, 90);
-    internal static Control VerticalStretch() => Icon(FASymbol.AlignJustified, 90);
+    // Fluent names the center guide by its orientation, not the axis being moved.
+    internal static Control HorizontalLeft() => Create(Icon.AlignLeft);
+    internal static Control HorizontalCenter() => Create(Icon.AlignCenterVertical);
+    internal static Control HorizontalRight() => Create(Icon.AlignRight);
+    internal static Control HorizontalStretch() => Create(Icon.AlignStretchHorizontal);
+    internal static Control VerticalTop() => Create(Icon.AlignTop);
+    internal static Control VerticalCenter() => Create(Icon.AlignCenterHorizontal);
+    internal static Control VerticalBottom() => Create(Icon.AlignBottom);
+    internal static Control VerticalStretch() => Create(Icon.AlignStretchVertical);
 
-    static FASymbolIcon Icon(FASymbol symbol, double angle = 0) => new() {
-        Symbol = symbol, FontSize = 16, Width = 16, Height = 16,
-        RenderTransform = angle == 0 ? null : new RotateTransform(angle),
-        RenderTransformOrigin = RelativePoint.Center, IsHitTestVisible = false
+    static FluentIcon Create(Icon icon) => new() {
+        Icon = icon, FontSize = 16, Width = 16, Height = 16, IsHitTestVisible = false
     };
 }

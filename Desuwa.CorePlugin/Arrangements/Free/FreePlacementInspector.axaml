@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Desuwa.CorePlugin.Controls"
+             x:Class="Desuwa.CorePlugin.Arrangements.Free.FreePlacementInspector">
+    <StackPanel Spacing="8">
+        <UniformGrid Columns="2" ColumnSpacing="8">
+            <Decorator x:Name="WidthHost" />
+            <Decorator x:Name="HeightHost" />
+        </UniformGrid>
+        <Grid ColumnDefinitions="3*,2*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+            <TextBlock Text="水平对齐" />
+            <TextBlock Grid.Column="1" x:Name="_hLabel" />
+            <Decorator Grid.Row="1" x:Name="HorizontalHost" />
+            <controls:ScrubNumber Grid.Row="1" Grid.Column="1" x:Name="_hDistance" />
+        </Grid>
+        <controls:ScrubNumber x:Name="_right" Label="右边距（DIP）" ShowFill="False" />
+        <Grid ColumnDefinitions="3*,2*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+            <TextBlock Text="竖直对齐" />
+            <TextBlock Grid.Column="1" x:Name="_vLabel" />
+            <Decorator Grid.Row="1" x:Name="VerticalHost" />
+            <controls:ScrubNumber Grid.Row="1" Grid.Column="1" x:Name="_vDistance" />
+        </Grid>
+        <controls:ScrubNumber x:Name="_bottom" Label="下边距（DIP）" ShowFill="False" />
+        <Grid ColumnDefinitions="*,Auto">
+            <CheckBox x:Name="_autoAlignCheck" Content="自动调整对齐"
+                      ToolTip.Tip="拖动后按就近边缘对齐；选区中心吸附到父容器中线时，该方向改为居中。百分比定位始终保留" />
+            <Button Grid.Column="1" Content="画布快捷键" FontSize="12" Background="Transparent" BorderThickness="0"
+                    Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                <Button.Flyout>
+                    <Flyout>
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Alt　 暂停吸附" />
+                            <TextBlock Text="Shift　锁定方向或等比缩放" />
+                            <TextBlock Text="Esc　 取消拖动" />
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+        </Grid>
+    </StackPanel>
+</UserControl>

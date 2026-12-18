@@ -3,7 +3,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Editing;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Controls;
 
@@ -48,18 +47,16 @@ internal abstract class ValueInspector<T> : UserControl, IInspector<T> where T :
         }
     }
 
-    protected FANumberBox ValueField(string label, double min, double max, Action<T, double> commit) {
-        var field = new FANumberBox {
-            Header = label, Minimum = min, Maximum = max,
-            SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact
-        };
-        AutomationProperties.SetName(field, label);
+    protected ScrubNumber ScrubField(string label, double min, double max, Action<T, double> commit,
+        bool inlineLabel = true, bool showFill = true) {
+        var field = new ScrubNumber { Minimum = min, Maximum = max, ShowFill = showFill };
+        if (inlineLabel)
+            field.Label = label;
+        else
+            AutomationProperties.SetName(field, label);
         field.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
-                return;
-            if (e.NewValue >= min && e.NewValue <= max)
+            if (Editing is { } target)
                 commit(target, e.NewValue);
-            Refresh();
         };
         return field;
     }

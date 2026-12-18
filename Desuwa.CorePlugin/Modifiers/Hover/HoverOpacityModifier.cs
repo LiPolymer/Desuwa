@@ -4,6 +4,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Hover;
 
@@ -19,7 +21,7 @@ public sealed partial class HoverOpacityModifier : Modifier {
 internal static class HoverModifiers {
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<HoverOpacityModifier>("hover-opacity")
-            .Catalog("悬浮不透明度", "交互", static () => new FASymbolIcon { Symbol = FASymbol.View, FontSize = 16 })
+            .Catalog("悬浮不透明度", "交互", static () => new FluentIcon { Icon = FluentGlyph.CursorHover, FontSize = 16 })
             .SingleInstance()
             .Runtime<HoverOpacityRuntime>()
             .State(write: static (model, data) => {

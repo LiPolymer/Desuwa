@@ -2,15 +2,13 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Arrangements.Free;
 
-public sealed class FreePlacementInspector : UserControl, IInspector<FreePlacement> {
+public sealed partial class FreePlacementInspector : UserControl, IInspector<FreePlacement> {
     static readonly HorizontalPin[] HorizontalPins = [
         HorizontalPin.Left, HorizontalPin.Center, HorizontalPin.Right, HorizontalPin.Stretch, HorizontalPin.Relative
     ];
@@ -33,11 +31,7 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
     ];
 
     readonly AutoDimensionField _widthField, _heightField;
-    readonly CheckBox _autoAlignCheck;
     readonly SegmentedChoice _hChoice, _vChoice;
-    readonly FANumberBox _hDistance, _vDistance, _right, _bottom;
-    readonly TextBlock _hLabel = new(), _vLabel = new();
-    readonly Control _rightRow, _bottomRow;
 
     double _shownH = double.NaN, _shownV = double.NaN;
     InspectorContext? _context;
@@ -45,6 +39,7 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
     bool _refreshing;
 
     public FreePlacementInspector() {
+        InitializeComponent();
         _widthField = new AutoDimensionField("宽度", FreePlacement.MinDimension, FreePlacement.MaxDimension);
         _widthField.ValueCommitted += value => {
             if (!_refreshing && CanEdit && _first is { } first && first.HorizontalPin != HorizontalPin.Stretch)
@@ -57,11 +52,9 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
                 first.Height = value;
         };
 
-        _autoAlignCheck = new CheckBox {
-            Content = "自动调整对齐",
-            IsChecked = FreePlacementGizmo.AutoAdjustAlignmentOnDrag
-        };
-        ToolTip.SetTip(_autoAlignCheck, "拖动后按就近边缘对齐；选区中心吸附到父容器中线时，该方向改为居中。百分比定位始终保留");
+        WidthHost.Child = _widthField;
+        HeightHost.Child = _heightField;
+        _autoAlignCheck.IsChecked = FreePlacementGizmo.AutoAdjustAlignmentOnDrag;
         _autoAlignCheck.IsCheckedChanged += (_, _) => {
             if (!_refreshing)
                 FreePlacementGizmo.AutoAdjustAlignmentOnDrag = _autoAlignCheck.IsChecked == true;
@@ -79,61 +72,22 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
                 OnPinChanged(horizontal: false, idx);
         };
 
-        _hDistance = CreateDistanceBox(horizontal: true);
-        _vDistance = CreateDistanceBox(horizontal: false);
-        _right = CreateDistanceBox(horizontal: true, farInset: true);
-        _bottom = CreateDistanceBox(horizontal: false, farInset: true);
-        _rightRow = LabeledRow(new TextBlock { Text = "右边距" }, _right);
-        _bottomRow = LabeledRow(new TextBlock { Text = "下边距" }, _bottom);
-        AutomationProperties.SetName(_right, "右边距（DIP）");
-        AutomationProperties.SetName(_bottom, "下边距（DIP）");
-        Content = new StackPanel {
-            Spacing = 10,
-            Children = {
-                _widthField, _heightField, _autoAlignCheck,
-                LabeledRow(new TextBlock { Text = "水平对齐" }, _hChoice),
-                LabeledRow(_hLabel, _hDistance), _rightRow,
-                LabeledRow(new TextBlock { Text = "竖直对齐" }, _vChoice),
-                LabeledRow(_vLabel, _vDistance), _bottomRow,
-                new TextBlock {
-                    Text = "拖动时按 Alt 暂停吸附，按 Shift 锁定方向或等比缩放，Esc 取消。",
-                    FontSize = 12, Opacity = 0.75, TextWrapping = Avalonia.Media.TextWrapping.Wrap
-                }
-            }
-        };
+        HorizontalHost.Child = _hChoice;
+        VerticalHost.Child = _vChoice;
+        BindDistance(_hDistance, horizontal: true);
+        BindDistance(_vDistance, horizontal: false);
+        BindDistance(_right, horizontal: true, farInset: true);
+        BindDistance(_bottom, horizontal: false, farInset: true);
     }
 
     bool CanEdit => _context != null && !_context.IsPreviewing && !_context.Lifetime.IsCancellationRequested;
 
-    static Avalonia.Controls.Grid LabeledRow(TextBlock caption, Control content) {
-        var row = new Avalonia.Controls.Grid {
-            ColumnDefinitions = new ColumnDefinitions("56,*"),
-            ColumnSpacing = 10
-        };
-        caption.VerticalAlignment = VerticalAlignment.Center;
-        Avalonia.Controls.Grid.SetColumn(content, 1);
-        row.Children.Add(caption);
-        row.Children.Add(content);
-        return row;
-    }
-
-    FANumberBox CreateDistanceBox(bool horizontal, bool farInset = false) {
-        var box = new FANumberBox {
-            Minimum = -FreePlacement.MaxDimension,
-            Maximum = FreePlacement.MaxDimension,
-            SmallChange = 1,
-            LargeChange = 10,
-            SimpleNumberFormat = "0.##",
-            SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
+    void BindDistance(ScrubNumber box, bool horizontal, bool farInset = false) {
+        box.Minimum = -FreePlacement.MaxDimension;
+        box.Maximum = FreePlacement.MaxDimension;
         box.ValueChanged += (_, e) => {
             if (_refreshing || !CanEdit || _first is not { } first)
                 return;
-            if (!double.IsFinite(e.NewValue)) {
-                Refresh();
-                return;
-            }
             if (farInset) {
                 if (horizontal && first.HorizontalPin == HorizontalPin.Stretch)
                     first.Right = LimitInset(e.NewValue, first.Left, ResolveContainerSize().Width);
@@ -156,7 +110,6 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
             }
             Refresh();
         };
-        return box;
     }
 
     static double LimitInset(double value, double opposite, double length) =>
@@ -275,8 +228,8 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
 
     void UpdateDistances(FreePlacement first, Framework.Runtime.ElementHost? host, bool readOnly) {
         _hDistance.IsEnabled = _vDistance.IsEnabled = _right.IsEnabled = _bottom.IsEnabled = !readOnly;
-        _rightRow.IsVisible = first.HorizontalPin == HorizontalPin.Stretch;
-        _bottomRow.IsVisible = first.VerticalPin == VerticalPin.Stretch;
+        _right.IsVisible = first.HorizontalPin == HorizontalPin.Stretch;
+        _bottom.IsVisible = first.VerticalPin == VerticalPin.Stretch;
         _hLabel.Text = first.HorizontalPin switch {
             HorizontalPin.Right => "右边距",
             HorizontalPin.Center => "中心偏移",
@@ -334,7 +287,8 @@ public sealed class FreePlacementInspector : UserControl, IInspector<FreePlaceme
         _bottom.Value = Math.Round(bottom, 2);
     }
 
-    static void SetUnit(FANumberBox box, bool relative, string axis, string? label) {
+    static void SetUnit(ScrubNumber box, bool relative, string axis, string? label) {
+        box.ShowFill = relative;
         box.Minimum = relative ? 0 : -FreePlacement.MaxDimension;
         box.Maximum = relative ? 100 : FreePlacement.MaxDimension;
         AutomationProperties.SetName(box, relative ? $"{axis}相对位置（%）" : $"{axis}{label}（DIP）");

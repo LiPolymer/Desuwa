@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Desuwa.CorePlugin.Elements.Typography.TypographyInspector">
+    <StackPanel Spacing="10">
+        <StackPanel Spacing="4">
+            <TextBlock Text="文本内容" TextWrapping="Wrap" />
+            <TextBox x:Name="BodyBox" AcceptsReturn="True" MinWidth="0" MinHeight="76" MaxHeight="160" TextWrapping="Wrap" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="输入艺术字内容，支持 {time:HH:mm} 等占位符…" />
+        </StackPanel>
+        <WrapPanel x:Name="TokenChips" Orientation="Horizontal" />
+        <StackPanel Spacing="4">
+            <TextBlock Text="对齐方式" TextWrapping="Wrap" />
+            <ContentControl x:Name="AlignmentHost" HorizontalContentAlignment="Stretch" MinWidth="0" />
+        </StackPanel>
+        <Decorator x:Name="SpacingHost" />
+        <UniformGrid Columns="2" ColumnSpacing="10">
+            <StackPanel Spacing="4">
+                <TextBlock Text="竖排" TextWrapping="Wrap" />
+                <ToggleSwitch x:Name="VerticalMode" OnContent="开" OffContent="关" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="全大写" TextWrapping="Wrap" />
+                <ToggleSwitch x:Name="UppercaseMode" OnContent="开" OffContent="关" />
+            </StackPanel>
+        </UniformGrid>
+        <StackPanel Spacing="4">
+            <TextBlock Text="自动换行" TextWrapping="Wrap" />
+            <ToggleSwitch x:Name="WrapMode" OnContent="开" OffContent="关" />
+        </StackPanel>
+        <UniformGrid Columns="2" ColumnSpacing="10">
+            <StackPanel Spacing="4">
+                <TextBlock Text="填充覆盖" TextWrapping="Wrap" />
+                <ContentControl x:Name="FillHost" HorizontalContentAlignment="Stretch" MinWidth="0" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="描边" TextWrapping="Wrap" />
+                <ContentControl x:Name="StrokeHost" HorizontalContentAlignment="Stretch" MinWidth="0" />
+            </StackPanel>
+        </UniformGrid>
+        <ContentControl x:Name="StrokeThicknessHost" HorizontalContentAlignment="Stretch" MinWidth="0" />
+    </StackPanel>
+</UserControl>

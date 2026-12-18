@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Desuwa.CorePlugin.Controls"
+             x:Class="Desuwa.CorePlugin.Elements.Shape.ShapeInspector">
+    <UserControl.Styles>
+        <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
+    </UserControl.Styles>
+    <StackPanel Container.Name="inspectorForm" Container.Sizing="Width" Spacing="10">
+        <StackPanel Spacing="4">
+            <TextBlock Text="图形类型" />
+            <ComboBox x:Name="_kind" AutomationProperties.Name="图形类型" HorizontalAlignment="Stretch" />
+            <TextBlock x:Name="_hint" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+        <UniformGrid Classes="inspectorPair">
+            <StackPanel Spacing="4">
+                <TextBlock Text="填充" />
+                <Decorator x:Name="FillHost" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="描边" />
+                <Decorator x:Name="StrokeHost" />
+            </StackPanel>
+        </UniformGrid>
+        <controls:ScrubNumber x:Name="_strokeThickness" />
+        <StackPanel Spacing="4">
+            <TextBlock Text="虚线描边" />
+            <ToggleSwitch x:Name="_dashed" OnContent="开启" OffContent="关闭" AutomationProperties.Name="虚线描边" />
+        </StackPanel>
+        <UniformGrid x:Name="_dashRow" Columns="2" ColumnSpacing="8">
+            <controls:ScrubNumber x:Name="_dashLength" />
+            <controls:ScrubNumber x:Name="_dashGap" />
+        </UniformGrid>
+        <controls:ScrubNumber x:Name="_cornerRadius" />
+        <controls:ScrubNumber x:Name="_sides" />
+        <controls:ScrubNumber x:Name="_innerRadiusRatio" />
+        <UniformGrid x:Name="_arcRow" Columns="2" ColumnSpacing="8">
+            <controls:ScrubNumber x:Name="_startAngle" />
+            <controls:ScrubNumber x:Name="_sweepAngle" />
+        </UniformGrid>
+        <controls:ScrubNumber x:Name="_lineAngle" />
+        <StackPanel x:Name="_pathSection" Spacing="6">
+            <TextBlock Text="SVG 路径数据" />
+            <TextBox x:Name="_pathData" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="140"
+                     AutomationProperties.Name="路径数据" PlaceholderText="例如 M 0,0 L 100,100" />
+            <TextBlock x:Name="_pathError" IsVisible="False" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                       Text="路径尚不可绘制，未保存。按 Esc 恢复上次有效路径。" />
+            <TextBlock Text="路径缩放方式" />
+            <ComboBox x:Name="_pathStretch" AutomationProperties.Name="路径缩放" HorizontalAlignment="Stretch" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

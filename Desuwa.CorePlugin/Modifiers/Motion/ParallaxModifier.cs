@@ -1,13 +1,14 @@
 using System.Text.Json;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Motion;
 
@@ -25,7 +26,7 @@ public sealed partial class ParallaxModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<ParallaxModifier>("parallax")
-            .Catalog("鼠标视差", "动效", static () => new FASymbolIcon { Symbol = FASymbol.Camera, FontSize = 16 })
+            .Catalog("鼠标视差", "动效", static () => new FluentIcon { Icon = FluentGlyph.LayerDiagonal, FontSize = 16 })
             .Runtime<ParallaxRuntime>()
             .Inspector<ParallaxInspector>("鼠标视差")
             .State(write: static (model, data) => {
@@ -136,13 +137,13 @@ internal sealed class ParallaxRuntime : Decorator, IModifierRuntime<ParallaxModi
 }
 
 internal sealed class ParallaxInspector : AppearanceInspector<ParallaxModifier> {
-    readonly FANumberBox _strengthX, _strengthY, _smoothness;
+    readonly ScrubNumber _strengthX, _strengthY, _smoothness;
     readonly CheckBox _invert = new() { Content = "反向跟随" };
 
     public ParallaxInspector() {
         _strengthX = Number("水平幅度（DIP）", static (m, v) => m.StrengthX = v, ParallaxModifier.MaxStrength, -ParallaxModifier.MaxStrength);
         _strengthY = Number("垂直幅度（DIP）", static (m, v) => m.StrengthY = v, ParallaxModifier.MaxStrength, -ParallaxModifier.MaxStrength);
-        _smoothness = Number("跟随响应（%）", static (m, v) => m.Smoothness = v / 100, 100, ParallaxModifier.MinSmoothness * 100);
+        _smoothness = ScrubField("跟随响应（%）", ParallaxModifier.MinSmoothness * 100, 100, static (m, v) => m.Smoothness = v / 100);
         _invert.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
                 target.Invert = _invert.IsChecked == true;
@@ -150,10 +151,8 @@ internal sealed class ParallaxInspector : AppearanceInspector<ParallaxModifier> 
         Content = new StackPanel {
             Spacing = 8,
             Children = {
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
-                    Children = { _strengthX, _strengthY, _smoothness }
-                },
+                InspectorFieldPair.Create(_strengthX, _strengthY),
+                _smoothness,
                 _invert
             }
         };

@@ -6,7 +6,8 @@ using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Elements.Folder;
 
@@ -86,15 +87,15 @@ public partial class FolderInspector : UserControl, IInspector<FolderViewElement
 
     static StackPanel ModeTile(FolderViewMode mode) {
         var (label, symbol) = mode switch {
-            FolderViewMode.Desktop => ("桌面", FluentGlyphs.Display),
-            FolderViewMode.ExtraLargeIcons => ("超大图标", FASymbol.Image),
-            FolderViewMode.LargeIcons => ("大图标", FluentGlyphs.GridView),
-            FolderViewMode.MediumIcons => ("中等图标", FluentGlyphs.GridView),
-            FolderViewMode.SmallIcons => ("小图标", FluentGlyphs.GridView),
-            FolderViewMode.List => ("列表", FASymbol.List),
-            FolderViewMode.Details => ("详细信息", FluentGlyphs.GroupList),
-            FolderViewMode.Tiles => ("平铺", FluentGlyphs.Tiles),
-            FolderViewMode.Content => ("内容", FASymbol.ImageAltText),
+            FolderViewMode.Desktop => ("桌面", Icon.Desktop),
+            FolderViewMode.ExtraLargeIcons => ("超大图标", Icon.Image),
+            FolderViewMode.LargeIcons => ("大图标", Icon.Grid),
+            FolderViewMode.MediumIcons => ("中等图标", Icon.Grid),
+            FolderViewMode.SmallIcons => ("小图标", Icon.Grid),
+            FolderViewMode.List => ("列表", Icon.List),
+            FolderViewMode.Details => ("详细信息", Icon.Table),
+            FolderViewMode.Tiles => ("平铺", Icon.LayoutColumnTwo),
+            FolderViewMode.Content => ("内容", Icon.ImageAltText),
             _ => throw new ArgumentOutOfRangeException(nameof(mode))
         };
         // Keep the tile height stable; the same grid at three sizes conveys density.
@@ -106,7 +107,7 @@ public partial class FolderInspector : UserControl, IInspector<FolderViewElement
         var tile = new StackPanel {
             Spacing = 3,
             Children = {
-                new FASymbolIcon { Symbol = symbol, FontSize = size, Width = 22, Height = 18,
+                new FluentIcon { Icon = symbol, FontSize = size, Width = 22, Height = 18,
                     HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false },
                 new TextBlock { Text = label, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center }
             }

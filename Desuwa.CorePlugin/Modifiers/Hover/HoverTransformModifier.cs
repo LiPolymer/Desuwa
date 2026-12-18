@@ -1,17 +1,18 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Hover;
 
@@ -42,7 +43,7 @@ public sealed partial class HoverTransformModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<HoverTransformModifier>("hover-transform")
-            .Catalog("悬浮微动与 3D 倾角", "交互", static () => new FASymbolIcon { Symbol = FASymbol.Target, FontSize = 16 })
+            .Catalog("悬浮微动与 3D 倾角", "交互", static () => new FluentIcon { Icon = FluentGlyph.CubeRotate, FontSize = 16 })
             .SingleInstance()
             .Runtime<HoverTransformRuntime>()
             .Inspector<HoverTransformInspector>("悬浮微动与 3D 倾角")
@@ -260,17 +261,17 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
 }
 
 internal sealed class HoverTransformInspector : AppearanceInspector<HoverTransformModifier> {
-    readonly FANumberBox _scale, _liftY, _tiltAngle, _smoothness;
+    readonly ScrubNumber _scale, _liftY, _tiltAngle, _smoothness;
 
     public HoverTransformInspector() {
-        _scale = Number("缩放（%）", static (m, v) => m.Scale = v / 100.0,
-            HoverTransformModifier.MaxScale * 100, HoverTransformModifier.MinScale * 100);
+        _scale = ScrubField("缩放（%）", HoverTransformModifier.MinScale * 100, HoverTransformModifier.MaxScale * 100,
+            static (m, v) => m.Scale = v / 100);
         _liftY = Number("上浮位移 Y（DIP）", static (m, v) => m.LiftY = v,
             HoverTransformModifier.MaxLiftY, HoverTransformModifier.MinLiftY);
-        _tiltAngle = Number("3D 倾角（°）", static (m, v) => m.TiltAngle = v,
-            HoverTransformModifier.MaxTiltAngle, HoverTransformModifier.MinTiltAngle);
-        _smoothness = Number("平滑度", static (m, v) => m.Smoothness = v,
-            HoverTransformModifier.MaxSmoothness, HoverTransformModifier.MinSmoothness);
+        _tiltAngle = ScrubField("3D 倾角（°）", HoverTransformModifier.MinTiltAngle, HoverTransformModifier.MaxTiltAngle,
+            static (m, v) => m.TiltAngle = v);
+        _smoothness = ScrubField("平滑度", HoverTransformModifier.MinSmoothness, HoverTransformModifier.MaxSmoothness,
+            static (m, v) => m.Smoothness = v);
 
         var reset = new Button {
             Content = "重置",
@@ -288,10 +289,8 @@ internal sealed class HoverTransformInspector : AppearanceInspector<HoverTransfo
         Content = new StackPanel {
             Spacing = 8,
             Children = {
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
-                    Children = { _scale, _liftY, _tiltAngle, _smoothness }
-                },
+                InspectorFieldPair.Create(_scale, _liftY),
+                InspectorFieldPair.Create(_tiltAngle, _smoothness),
                 reset
             }
         };

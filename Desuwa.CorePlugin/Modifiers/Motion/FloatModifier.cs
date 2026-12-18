@@ -1,13 +1,14 @@
 using System.Text.Json;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Motion;
 
@@ -26,7 +27,7 @@ public sealed partial class FloatModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<FloatModifier>("float")
-            .Catalog("呼吸漂浮", "动效", static () => new FASymbolIcon { Symbol = FASymbol.WeatherCloudy, FontSize = 16 })
+            .Catalog("呼吸漂浮", "动效", static () => new FluentIcon { Icon = FluentGlyph.ArrowMove, FontSize = 16 })
             .Runtime<FloatRuntime>()
             .Inspector<FloatInspector>("呼吸漂浮")
             .State(write: static (model, data) => {
@@ -99,16 +100,18 @@ internal sealed class FloatRuntime : Decorator, IModifierRuntime<FloatModifier> 
 }
 
 internal sealed class FloatInspector : AppearanceInspector<FloatModifier> {
-    readonly FANumberBox _ampX, _ampY, _period, _phase;
+    readonly ScrubNumber _ampX, _ampY, _period, _phase;
 
     public FloatInspector() {
         _ampX = Number("水平幅度（DIP）", static (m, v) => m.AmplitudeX = v, FloatModifier.MaxAmplitude);
         _ampY = Number("垂直幅度（DIP）", static (m, v) => m.AmplitudeY = v, FloatModifier.MaxAmplitude);
         _period = Number("周期（秒）", static (m, v) => m.PeriodSeconds = v, FloatModifier.MaxPeriod, FloatModifier.MinPeriod);
-        _phase = Number("相位偏移（°）", static (m, v) => m.PhaseOffset = v, 360);
-        Content = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
-            Children = { _ampX, _ampY, _period, _phase }
+        _period.SmallChange = 0.1;
+        _period.LargeChange = 1;
+        _phase = ScrubField("相位偏移（°）", 0, 360, static (m, v) => m.PhaseOffset = v);
+        Content = new StackPanel {
+            Spacing = 8,
+            Children = { InspectorFieldPair.Create(_ampX, _ampY), InspectorFieldPair.Create(_period, _phase) }
         };
     }
 

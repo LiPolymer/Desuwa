@@ -29,7 +29,8 @@ using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.CorePlugin.Sources.MediaSession;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Plugins;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin;
 
@@ -43,7 +44,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         MotionModifiers.Register(builder);
         HoverModifiers.Register(builder);
         builder.Element<ContainerElement>("container")
-            .Catalog("容器", "布局", static () => new FASymbolIcon { Symbol = FASymbol.DockLeft, FontSize = 16 })
+            .Catalog("容器", "布局", static () => new FluentIcon { Icon = FluentGlyph.Board, FontSize = 16 })
             .View(static (model, context) => new ContainerView(model, context))
             .Preview()
             .Inspector<ContainerInspector>("容器设置")
@@ -74,7 +75,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Service(static () => new FileIcons());
         builder.Service(static () => new DirectoryWatcher());
         builder.Element<FolderViewElement>("folder-view")
-            .Catalog("文件夹视图", "文件", static () => new FASymbolIcon { Symbol = FASymbol.Folder, FontSize = 16 },
+            .Catalog("文件夹视图", "文件", static () => new FluentIcon { Icon = FluentGlyph.Folder, FontSize = 16 },
                 creator: static async context => {
                     var path = await FolderInspector.PickFolder(context.Owner);
                     return path is null || context.CancellationToken.IsCancellationRequested
@@ -85,7 +86,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Inspector<FolderInspector>("文件夹视图设置");
         builder.Service(() => new ClockService(timeProvider ?? TimeProvider.System));
         builder.Element<ClockElement>("clock")
-            .Catalog("时钟", "时间", static () => new FASymbolIcon { Symbol = FASymbol.Clock, FontSize = 16 })
+            .Catalog("时钟", "时间", static () => new FluentIcon { Icon = FluentGlyph.Clock, FontSize = 16 })
             .View<ClockView>()
             .Preview()
             .State(write: static (clock, data) => {
@@ -101,7 +102,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             })
             .Inspector<ClockInspector>("时钟设置");
         builder.Element<NoteElement>("note")
-            .Catalog("便签", "文本", static () => new FASymbolIcon { Symbol = FASymbol.Memo, FontSize = 16 },
+            .Catalog("便签", "文本", static () => new FluentIcon { Icon = FluentGlyph.Note, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<NoteElement?>(NoteElement.CreateDefault()))
             .View<NoteView>()
             .State(NoteState.Write, NoteState.Read)
@@ -111,7 +112,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Service(static () => new VideoPlaybackService());
         builder.Service(static () => new ImagePlaybackService());
         builder.Element<ImageElement>("image")
-            .Catalog("图片 / 动图", "媒体", static () => new FASymbolIcon { Symbol = FASymbol.Image, FontSize = 16 },
+            .Catalog("图片 / 动图", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 16 },
                 creator: static async context => {
                     var path = await ImageInspector.PickImage(context.Owner);
                     return path is null || context.CancellationToken.IsCancellationRequested
@@ -122,12 +123,12 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .State(ImageState.Write, ImageState.Read)
             .Inspector<ImageInspector>("图片设置");
         builder.Element<ShortcutElement>("shortcut")
-            .Catalog("快捷方式", "文件", static () => new FASymbolIcon { Symbol = FASymbol.Link, FontSize = 16 })
+            .Catalog("快捷方式", "文件", static () => new FluentIcon { Icon = FluentGlyph.Link, FontSize = 16 })
             .View<ShortcutView>()
             .State(ShortcutState.Write, ShortcutState.Read)
             .Inspector<ShortcutInspector>("快捷方式设置");
         builder.Element<SlideshowElement>("slideshow")
-            .Catalog("幻灯片壁纸", "壁纸", static () => new FASymbolIcon { Symbol = FASymbol.SlideShow, FontSize = 16 },
+            .Catalog("幻灯片壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.SlidePlay, FontSize = 16 },
                 creator: static async context => {
                     var path = await FolderInspector.PickFolder(context.Owner);
                     return path is null || context.CancellationToken.IsCancellationRequested
@@ -138,7 +139,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .State(SlideshowState.Write, SlideshowState.Read)
             .Inspector<SlideshowInspector>("幻灯片壁纸设置");
         builder.Element<VideoElement>("video")
-            .Catalog("视频壁纸", "壁纸", static () => new FASymbolIcon { Symbol = FASymbol.Video, FontSize = 16 },
+            .Catalog("视频壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.Video, FontSize = 16 },
                 creator: static async context => {
                     var path = await VideoInspector.PickVideo(context.Owner);
                     return path is null || context.CancellationToken.IsCancellationRequested
@@ -150,13 +151,13 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Inspector<VideoInspector>("视频壁纸设置");
         builder.Service(static () => new SystemStatsService());
         builder.Element<SystemStatsElement>("system-stats")
-            .Catalog("系统状态", "信息", static () => new FASymbolIcon { Symbol = FluentGlyphs.Diagnostic, FontSize = 16 },
+            .Catalog("系统状态", "信息", static () => new FluentIcon { Icon = FluentGlyph.DataLine, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<SystemStatsElement?>(SystemStatsElement.CreateDefault()))
             .View<SystemStatsView>()
             .State(SystemStatsState.Write, SystemStatsState.Read)
             .Inspector<SystemStatsInspector>("系统状态设置");
         builder.Element<ShapeElement>("shape")
-            .Catalog("图形", "图形", static () => new FASymbolIcon { Symbol = FASymbol.OutlineStar, FontSize = 16 },
+            .Catalog("图形", "图形", static () => new FluentIcon { Icon = FluentGlyph.Shapes, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<ShapeElement?>(ShapeElement.CreateDefault()))
             .View<ShapeView>()
             .Preview()
@@ -164,28 +165,28 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .State(ShapeState.Write, ShapeState.Read)
             .Inspector<ShapeInspector>("图形设置");
         builder.Element<PatternElement>("pattern")
-            .Catalog("平铺图案", "图形", static () => new FASymbolIcon { Symbol = FluentGlyphs.GridView, FontSize = 16 })
+            .Catalog("平铺图案", "图形", static () => new FluentIcon { Icon = FluentGlyph.GridDots, FontSize = 16 })
             .View<PatternView>()
             .Preview()
             .Gizmo<PatternGizmo>()
             .State(PatternState.Write, PatternState.Read)
             .Inspector<PatternInspector>("平铺图案设置");
         builder.Element<TypographyElement>("art-text")
-            .Catalog("艺术字", "文本", static () => new FASymbolIcon { Symbol = FASymbol.Font, FontSize = 16 },
+            .Catalog("艺术字", "文本", static () => new FluentIcon { Icon = FluentGlyph.DrawText, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<TypographyElement?>(TypographyElement.CreateDefault()))
             .View<TypographyView>()
             .Preview()
             .State(TypographyState.Write, TypographyState.Read)
             .Inspector<Elements.Typography.TypographyInspector>("艺术字设置");
         builder.Element<CalendarElement>("calendar")
-            .Catalog("日历", "时间", static () => new FASymbolIcon { Symbol = FASymbol.Calendar, FontSize = 16 },
+            .Catalog("日历", "时间", static () => new FluentIcon { Icon = FluentGlyph.CalendarMonth, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<CalendarElement?>(CalendarElement.CreateDefault()))
             .View<CalendarView>()
             .Preview()
             .State(CalendarState.Write, CalendarState.Read)
             .Inspector<CalendarInspector>("日历设置");
         builder.Element<CountdownElement>("countdown")
-            .Catalog("倒计时", "时间", static () => new FASymbolIcon { Symbol = FluentGlyphs.Stopwatch, FontSize = 16 },
+            .Catalog("倒计时", "时间", static () => new FluentIcon { Icon = FluentGlyph.Timer, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<CountdownElement?>(CountdownElement.CreateDefault()))
             .View<CountdownView>()
             .Preview()
@@ -193,20 +194,20 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Inspector<CountdownInspector>("倒计时设置");
         builder.Service(static () => new AudioCaptureService());
         builder.Element<AudioVisualizerElement>("audio-visualizer")
-            .Catalog("音频频谱", "视觉", static () => new FASymbolIcon { Symbol = FluentGlyphs.Equalizer, FontSize = 16 })
+            .Catalog("音频频谱", "视觉", static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 16 })
             .View<AudioVisualizerView>()
             .Preview()
             .State(AudioVisualizerState.Write, AudioVisualizerState.Read)
             .Inspector<AudioVisualizerInspector>("音频频谱设置");
         builder.Element<SkiaShaderElement>("skia-shader")
-            .Catalog("着色器底纹", "视觉", static () => new FASymbolIcon { Symbol = FASymbol.ColorBackground, FontSize = 16 })
+            .Catalog("着色器底纹", "视觉", static () => new FluentIcon { Icon = FluentGlyph.ImageSparkle, FontSize = 16 })
             .View<SkiaShaderView>()
             .Preview()
             .State(SkiaShaderState.Write, SkiaShaderState.Read)
             .Inspector<SkiaShaderInspector>("着色器底纹设置");
         builder.Service(static () => new MediaSessionService());
         builder.Element<NowPlayingElement>("now-playing")
-            .Catalog("正在播放", "信息", static () => new FASymbolIcon { Symbol = FASymbol.Play, FontSize = 16 },
+            .Catalog("正在播放", "信息", static () => new FluentIcon { Icon = FluentGlyph.MusicNote2Play, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<NowPlayingElement?>(NowPlayingElement.CreateDefault()))
             .View<NowPlayingView>()
             .Preview()

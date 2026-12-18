@@ -2,16 +2,17 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -24,7 +25,7 @@ public sealed partial class BorderModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<BorderModifier>("border")
-            .Catalog("边框", "外观", static () => new FASymbolIcon { Symbol = FASymbol.Stop, FontSize = 16 })
+            .Catalog("边框", "外观", static () => new FluentIcon { Icon = FluentGlyph.BorderOutside, FontSize = 16 })
             .Runtime<BorderRuntime>()
             .Inspector<BorderInspector>("边框")
             .State(write: static (model, data) => {
@@ -104,18 +105,20 @@ internal sealed class BorderRuntime : Decorator, IModifierRuntime<BorderModifier
 
 internal sealed class BorderInspector : AppearanceInspector<BorderModifier> {
     readonly BrushEditor _brush = new() { ResolveSlot = static view => (view as BorderRuntime)?.PaintSlot };
-    readonly FANumberBox _thickness, _radius;
+    readonly ScrubNumber _thickness, _radius;
 
     public BorderInspector() {
         AutomationProperties.SetName(_brush, "边框画刷");
         _brush.Bind(BrushEditor.ValueProperty, new Binding(nameof(BorderModifier.Brush)) { Mode = BindingMode.TwoWay });
         _thickness = Number("线宽（DIP）", static (model, value) => model.Thickness = value, BorderModifier.MaxThickness);
+        _thickness.SmallChange = 0.1;
+        _thickness.LargeChange = 1;
         _radius = Number("圆角（DIP）", static (model, value) => model.CornerRadius = value);
         Content = new StackPanel {
             Spacing = 8,
             Children = {
                 new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "画刷" }, _brush } },
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _thickness, _radius } }
+                InspectorFieldPair.Create(_thickness, _radius)
             }
         };
     }

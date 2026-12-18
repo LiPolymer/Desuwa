@@ -122,7 +122,8 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     internal event Action? LibraryChanged;
 
     public ObservableCollection<ScenePresetItemViewModel> FilteredPresets { get; } = [];
-    [ObservableProperty] public partial string? Notice { get; private set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(DesktopNotice)), NotifyPropertyChangedFor(nameof(HasDesktopAlerts))]
+    public partial string? Notice { get; private set; }
     [ObservableProperty] public partial string SearchText { get; set; } = string.Empty;
     [ObservableProperty] public partial int FilterIndex { get; set; }
     [ObservableProperty] public partial int SortIndex { get; set; }
@@ -197,8 +198,21 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     }
 
     void OnDesktopPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
-        if (e.PropertyName is nameof(DesktopService.IsEnabled) or nameof(DesktopService.CanEdit) or nameof(DesktopService.Displays))
+        if (e.PropertyName is nameof(DesktopService.IsEnabled) or nameof(DesktopService.CanEdit) or nameof(DesktopService.Displays)) {
             RefreshActionLabels();
+            if (e.PropertyName == nameof(DesktopService.IsEnabled))
+                OnPropertyChanged(nameof(ToggleDesktopTooltip));
+        } else if (e.PropertyName == nameof(DesktopService.SaveFailures)) {
+            SyncSaveFailures();
+        } else if (e.PropertyName == nameof(DesktopService.Notice)) {
+            OnPropertyChanged(nameof(DesktopNotice));
+            OnPropertyChanged(nameof(HasDesktopAlerts));
+        } else if (e.PropertyName == nameof(DesktopService.SceneNotices)) {
+            OnPropertyChanged(nameof(HasSceneNotices));
+            OnPropertyChanged(nameof(HasDesktopAlerts));
+        } else if (e.PropertyName == nameof(DesktopService.IsPanicHotKeyRegistered)) {
+            OnPropertyChanged(nameof(ToggleDesktopTooltip));
+        }
     }
 
     void Refresh() {
@@ -230,6 +244,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             ?? FilteredPresets.FirstOrDefault()
             ?? _allPresets.FirstOrDefault();
         SelectedPreset = nextSelected;
+        SyncSaveFailures();
         RefreshMedia();
     }
 

@@ -7,6 +7,12 @@ using SkiaSharp;
 namespace Desuwa.CorePlugin.Sources.Media;
 
 public static class MediaFiles {
+    internal static string DisplayName(string location) {
+        var trimmed = location.TrimEnd('/', '\\');
+        int separator = trimmed.LastIndexOfAny(['/', '\\']);
+        return trimmed.Length == 0 ? location : trimmed[(separator + 1)..];
+    }
+
     static readonly string[] ImagePatterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.webp"];
     static readonly string[] VideoPatterns = [
         "*.mp4", "*.webm", "*.mkv", "*.mov", "*.wmv", "*.m4v", "*.avi", "*.mpg", "*.mpeg",

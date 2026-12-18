@@ -1,0 +1,13 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Style Selector="UniformGrid.inspectorPair">
+        <Setter Property="Columns" Value="1" />
+        <Setter Property="ColumnSpacing" Value="10" />
+        <Setter Property="RowSpacing" Value="6" />
+    </Style>
+    <ContainerQuery Name="inspectorForm" Query="min-width:340">
+        <Style Selector="UniformGrid.inspectorPair">
+            <Setter Property="Columns" Value="2" />
+        </Style>
+    </ContainerQuery>
+</Styles>

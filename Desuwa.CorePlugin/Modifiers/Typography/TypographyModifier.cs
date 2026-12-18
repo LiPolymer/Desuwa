@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
@@ -17,6 +18,8 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Typography;
 
@@ -32,7 +35,7 @@ public sealed partial class TypographyModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<TypographyModifier>("typography")
-            .Catalog("字体与排版", "文本", static () => new FASymbolIcon { Symbol = FASymbol.Font, FontSize = 16 })
+            .Catalog("字体与排版", "文本", static () => new FluentIcon { Icon = FluentGlyph.TextFont, FontSize = 16 })
             .Requires<ITextElement>("仅适用于支持文本样式的组件。")
             .Runtime<TypographyRuntime>()
             .Inspector<TypographyInspector>("字体与排版")
@@ -247,15 +250,8 @@ internal sealed class TypographyInspector : AppearanceInspector<TypographyModifi
             Spacing = 8,
             Children = {
                 Field("字体", _font),
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
-                    Children = {
-                        Field("字号（DIP）", _size),
-                        Field("字重", _weight),
-                        Field("字形", _italic),
-                        Field("文字颜色", _foreground)
-                    }
-                }
+                InspectorFieldPair.Create(_size, _weight, "字号（DIP）", "字重"),
+                InspectorFieldPair.Create(_italic, _foreground, "字形", "文字颜色")
             }
         };
     }

@@ -13,6 +13,8 @@ using Desuwa.CorePlugin.Sources.Directory;
 using Desuwa.CorePlugin.Sources.Files;
 using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Elements.Folder;
 
@@ -256,7 +258,7 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
         if (_header.Children.Count == 0) {
             for (int i = 0; i < Columns.Length; i++) {
                 var index = i;
-                var indicator = new FASymbolIcon { FontSize = 10, IsHitTestVisible = false, Margin = new Thickness(2, 0, 0, 0) };
+                var indicator = new FluentIcon { FontSize = 10, IsHitTestVisible = false, Margin = new Thickness(2, 0, 0, 0) };
                 DockPanel.SetDock(indicator, Dock.Right);
                 var button = new Button {
                     Background = Brushes.Transparent, BorderThickness = default, Height = 34,
@@ -299,10 +301,10 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
             var button = (Button)_header.Children[2 * i];
             button.Width = _model.ColumnWidths[i] - 7;
             var (name, sort) = Columns[i];
-            var icon = (FASymbolIcon)((DockPanel)button.Content!).Children[0];
+            var icon = (FluentIcon)((DockPanel)button.Content!).Children[0];
             bool active = _model.Sort == sort;
             icon.IsVisible = active;
-            icon.Symbol = _model.Descending ? FASymbol.ChevronDown : FASymbol.ChevronUp;
+            icon.Icon = _model.Descending ? Icon.ChevronDown : Icon.ChevronUp;
             AutomationProperties.SetName(button, active ? $"{name}（{(_model.Descending ? "降序" : "升序")}）" : name);
         }
     }

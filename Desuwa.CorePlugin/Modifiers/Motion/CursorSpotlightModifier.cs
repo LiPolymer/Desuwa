@@ -2,17 +2,18 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Motion;
 
@@ -30,7 +31,7 @@ public sealed partial class CursorSpotlightModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<CursorSpotlightModifier>("spotlight")
-            .Catalog("鼠标光晕", "动效", static () => new FASymbolIcon { Symbol = FASymbol.Highlight, FontSize = 16 })
+            .Catalog("鼠标光晕", "动效", static () => new FluentIcon { Icon = FluentGlyph.CircleHintCursor, FontSize = 16 })
             .Runtime<CursorSpotlightRuntime>()
             .Inspector<CursorSpotlightInspector>("鼠标光晕")
             .State(write: static (model, data) => {
@@ -203,7 +204,7 @@ internal sealed class CursorSpotlightInspector : AppearanceInspector<CursorSpotl
         IsAlphaEnabled = true, IsAlphaVisible = true, IsHexInputVisible = true,
         HorizontalAlignment = HorizontalAlignment.Stretch
     };
-    readonly FANumberBox _radius, _cornerRadius, _opacity;
+    readonly ScrubNumber _radius, _cornerRadius, _opacity;
 
     public CursorSpotlightInspector() {
         AutomationProperties.SetName(_color, "光晕颜色");
@@ -213,14 +214,12 @@ internal sealed class CursorSpotlightInspector : AppearanceInspector<CursorSpotl
         };
         _radius = Number("光晕半径（DIP）", static (m, v) => m.Radius = v, CursorSpotlightModifier.MaxRadius, CursorSpotlightModifier.MinRadius);
         _cornerRadius = Number("裁切圆角（DIP）", static (m, v) => m.CornerRadius = v);
-        _opacity = Number("不透明度（%）", static (m, v) => m.Opacity = v / 100, 100);
-        Content = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
+        _opacity = ScrubField("不透明度（%）", 0, 100, static (m, v) => m.Opacity = v / 100);
+        Content = new StackPanel {
+            Spacing = 8,
             Children = {
-                new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "光晕颜色" }, _color } },
-                _radius,
-                _cornerRadius,
-                _opacity
+                InspectorFieldPair.Create(_color, _radius, firstLabel: "光晕颜色"),
+                InspectorFieldPair.Create(_cornerRadius, _opacity)
             }
         };
     }

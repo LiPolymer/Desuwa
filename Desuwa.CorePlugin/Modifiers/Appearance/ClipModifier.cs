@@ -2,14 +2,15 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -21,7 +22,7 @@ public sealed partial class ClipModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<ClipModifier>("clip")
-            .Catalog("裁切", "外观", static () => new FASymbolIcon { Symbol = FASymbol.Crop, FontSize = 16 })
+            .Catalog("裁切", "外观", static () => new FluentIcon { Icon = FluentGlyph.Crop, FontSize = 16 })
             .Runtime<ClipRuntime>()
             .Inspector<ClipInspector>("裁切")
             .State(write: static (model, data) => {
@@ -95,7 +96,7 @@ internal sealed class ClipRuntime : Decorator, IModifierRuntime<ClipModifier> {
 internal sealed class ClipInspector : AppearanceInspector<ClipModifier> {
     static readonly IReadOnlyList<string> ShapeLabels = ["圆角矩形", "椭圆", "胶囊"];
     readonly ComboBox _shape = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = ShapeLabels };
-    readonly FANumberBox _radius;
+    readonly ScrubNumber _radius;
 
     public ClipInspector() {
         AutomationProperties.SetName(_shape, "裁切形状");
@@ -104,13 +105,7 @@ internal sealed class ClipInspector : AppearanceInspector<ClipModifier> {
                 target.Shape = (ClipShape)_shape.SelectedIndex;
         };
         _radius = Number("圆角（DIP）", static (model, value) => model.CornerRadius = value);
-        Content = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10,
-            Children = {
-                new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "形状" }, _shape } },
-                _radius
-            }
-        };
+        Content = InspectorFieldPair.Create(_shape, _radius, firstLabel: "形状");
     }
 
     protected override void ShowValues(ClipModifier target) {

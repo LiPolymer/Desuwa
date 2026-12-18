@@ -1,0 +1,14 @@
+<Button xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+        x:Class="Desuwa.Editor.InspectorDisclosure"
+        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+        Background="Transparent" BorderThickness="0" Padding="4,0" MinHeight="32">
+    <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6">
+        <icons:FluentIcon x:Name="Chevron" FontSize="12" VerticalAlignment="Center" />
+        <Decorator x:Name="IconSlot" Grid.Column="1" Width="16" Height="16"
+                   VerticalAlignment="Center" IsVisible="False" />
+        <TextBlock x:Name="Caption" Grid.Column="2" FontWeight="SemiBold"
+                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+    </Grid>
+</Button>

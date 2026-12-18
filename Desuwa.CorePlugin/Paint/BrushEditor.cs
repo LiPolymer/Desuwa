@@ -5,8 +5,11 @@ using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Runtime;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Paint;
 
@@ -15,8 +18,18 @@ public sealed class BrushEditor : UserControl {
         nameof(Value), defaultBindingMode: BindingMode.TwoWay);
 
     internal enum Kind { None, Solid, Linear, Radial, Image, Acrylic }
-    internal static readonly string[] Labels = ["无", "纯色", "线性渐变", "径向渐变", "图片", "亚克力"];
-    internal static readonly string[] LabelsWithoutAcrylic = Labels[..^1];
+    internal static readonly SegmentedOption[] Modes = [
+        new("无", static () => ModeIcon(Icon.Prohibited)),
+        new("纯色", static () => ModeIcon(Icon.PaintBucket)),
+        new("线性渐变", static () => new Border { Classes = { "gradientIcon", "linear" } }),
+        new("径向渐变", static () => new Border { Classes = { "gradientIcon", "radial" } }),
+        new("图片", static () => ModeIcon(Icon.Image)),
+        new("亚克力", static () => ModeIcon(Icon.Blur))
+    ];
+    internal static readonly SegmentedOption[] ModesWithoutAcrylic = Modes[..^1];
+
+    static FluentIcon ModeIcon(Icon icon) => new() { Icon = icon, FontSize = 18 };
+
     internal static readonly DrawingBrush Checker = new() {
         Drawing = new GeometryDrawing { Brush = new SolidColorBrush(Color.FromArgb(40, 128, 128, 128)),
             Geometry = Geometry.Parse("M0 0H6V6H0Z M6 6H12V12H6Z") },
@@ -25,7 +38,7 @@ public sealed class BrushEditor : UserControl {
 
     readonly BrushSurface _swatch = new() { Width = 32, Height = 18, CornerRadius = new CornerRadius(3) };
     readonly TextBlock _caption = new() {
-        Text = Labels[0], TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+        Text = Modes[(int)Kind.None].Label, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
     };
     BrushEditorWindow? _window;
     IDisposable? _gizmo;
@@ -95,7 +108,7 @@ public sealed class BrushEditor : UserControl {
         base.OnPropertyChanged(change);
         if (change.Property != ValueProperty) return;
         _swatch.Value = Value;
-        _caption.Text = Labels[(int)CurrentKind];
+        _caption.Text = Modes[(int)CurrentKind].Label;
         var previous = _selectedStop;
         _selectedStop = ClampStop(previous);
         _window?.Refresh();

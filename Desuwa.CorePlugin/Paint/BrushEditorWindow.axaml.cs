@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -6,7 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
-using FluentAvalonia.UI.Controls;
+using Desuwa.CorePlugin.Controls;
 using Kind = Desuwa.CorePlugin.Paint.BrushEditor.Kind;
 
 namespace Desuwa.CorePlugin.Paint;
@@ -17,6 +18,8 @@ public partial class BrushEditorWindow : Window {
     static readonly AlignmentY[] Vertical = [AlignmentY.Top, AlignmentY.Center, AlignmentY.Bottom];
     BrushEditor _editor = null!;
     BrushEditorStops _stops = null!;
+    SegmentedChoice _modes = null!;
+    bool _hasAcrylic;
     Kind? _kind;
     bool _refreshing;
     bool CanEdit => !_refreshing && IsVisible && _editor.Context?.Lifetime.IsCancellationRequested != true;
@@ -51,18 +54,20 @@ public partial class BrushEditorWindow : Window {
     }
 
     void ConfigureColors() {
-        TypeChoice.ItemsSource = _editor.AllowAcrylic || _editor.CurrentKind == Kind.Acrylic
-            ? BrushEditor.Labels
-            : BrushEditor.LabelsWithoutAcrylic;
-        TypeChoice.SelectionChanged += (_, _) => {
-            if (CanEdit && TypeChoice.SelectedIndex >= 0)
-                ChangeKind((Kind)TypeChoice.SelectedIndex);
+        _hasAcrylic = _editor.AllowAcrylic || _editor.CurrentKind == Kind.Acrylic;
+        _modes = new SegmentedChoice(_hasAcrylic ? BrushEditor.Modes : BrushEditor.ModesWithoutAcrylic);
+        AutomationProperties.SetName(_modes, "画刷类型");
+        ModeHost.Child = _modes;
+        _modes.SelectionChanged += index => {
+            if (CanEdit)
+                ChangeKind((Kind)index);
         };
-        AlphaSlider.ValueChanged += (_, e) => {
+        ConfigureHex(ColorHex, Picker);
+        ConfigureHex(FallbackHex, FallbackPicker);
+        Alpha.ValueChanged += (_, e) => {
             if (Editing is { } value)
                 _editor.Value = value with { Opacity = e.NewValue / 100 };
         };
-        Percent<BrushSpec>(Alpha, (b, n) => b with { Opacity = n });
         Picker.ColorChanged += (_, e) => {
             var color = e.NewColor;
             switch (Editing) {
@@ -86,18 +91,43 @@ public partial class BrushEditorWindow : Window {
         Percent<AcrylicSpec>(MaterialAlpha, (b, n) => b with { MaterialOpacity = n });
     }
 
+    void ConfigureHex(TextBox box, ColorPicker picker) {
+        void ShowColor() {
+            var color = picker.Color;
+            box.Text = color.A == 255 ? $"#{color.ToUInt32() & 0xFFFFFF:X6}" : $"#{color.ToUInt32():X8}";
+        }
+
+        void Commit() {
+            var hex = box.Text.AsSpan().Trim();
+            if (!hex.IsEmpty && hex[0] == '#')
+                hex = hex[1..];
+            if (CanEdit && hex.Length is 6 or 8 &&
+                uint.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var value))
+                picker.Color = Color.FromUInt32(hex.Length == 6 ? value | 0xFF000000 : value);
+            ShowColor();
+        }
+
+        ShowColor();
+        picker.ColorChanged += (_, _) => ShowColor();
+        box.LostFocus += (_, _) => Commit();
+        box.AddHandler(KeyDownEvent, (_, e) => {
+            if (e.Key is not (Key.Enter or Key.Escape)) return;
+            e.Handled = true;
+            if (e.Key == Key.Enter) Commit();
+            else ShowColor();
+            box.SelectAll();
+        }, RoutingStrategies.Tunnel);
+    }
+
     void ConfigureGradient() {
         PreviousStop.Click += (_, _) => _editor.SelectedStop--;
         NextStop.Click += (_, _) => _editor.SelectedStop++;
         AddStop.Click += (_, _) => _stops.Add();
         RemoveStop.Click += (_, _) => _stops.Remove();
         ReverseStops.Click += (_, _) => _stops.Reverse();
-        StopOffset.Minimum = 0;
-        StopOffset.Maximum = 100;
         StopOffset.ValueChanged += (_, e) => {
-            if (Editing is not GradientSpec) return;
-            if (e.NewValue is >= 0 and <= 100) _stops.Move(e.NewValue / 100);
-            else Refresh();
+            if (Editing is GradientSpec)
+                _stops.Move(e.NewValue / 100);
         };
         Coordinate(FirstX, true, true);
         Coordinate(FirstY, true, false);
@@ -107,7 +137,7 @@ public partial class BrushEditorWindow : Window {
         Percent<RadialSpec>(RadiusY, (b, n) => b with { RadiusY = n }, .001, 10);
     }
 
-    void Coordinate(FANumberBox box, bool first, bool horizontal) {
+    void Coordinate(ScrubNumber box, bool first, bool horizontal) {
         Point Replace(Point p, double n) => horizontal ? p.WithX(n) : p.WithY(n);
         Percent<GradientSpec>(box, (gradient, n) => gradient switch {
             LinearSpec l when first => l with { Start = Replace(l.Start, n) },
@@ -155,14 +185,13 @@ public partial class BrushEditorWindow : Window {
             e.Handled = true;
     }
 
-    void Percent<T>(FANumberBox box, Func<T, double, BrushSpec> update, double min = 0, double max = 1) where T : BrushSpec {
+    void Percent<T>(ScrubNumber box, Func<T, double, BrushSpec> update, double min = 0, double max = 1) where T : BrushSpec {
         box.Minimum = min * 100;
         box.Maximum = max * 100;
+        box.ShowFill = min == 0 && max == 1;
         box.ValueChanged += (_, e) => {
-            if (Editing is not T value) return;
-            if (e.NewValue >= box.Minimum && e.NewValue <= box.Maximum)
+            if (Editing is T value)
                 _editor.Value = update(value, e.NewValue / 100);
-            else Refresh();
         };
     }
 
@@ -235,7 +264,7 @@ public partial class BrushEditorWindow : Window {
             Preview.Value = value;
             RefreshPreviewHint();
             if (value == null) return;
-            AlphaSlider.Value = Alpha.Value = value.Opacity * 100;
+            Alpha.Value = value.Opacity * 100;
             switch (value) {
                 case SolidSpec solid:
                     Picker.Color = solid.Color;
@@ -261,8 +290,8 @@ public partial class BrushEditorWindow : Window {
                     }
                     break;
                 case ImageSpec image:
-                    if (ImagePath.Text != image.Path) {
-                        ImagePath.Text = image.Path;
+                    if (!Equals(ToolTip.GetTip(ImagePath), image.Path)) {
+                        ImagePath.Text = System.IO.Path.GetFileName(image.Path);
                         ToolTip.SetTip(ImagePath, image.Path);
                         FileNotice.IsVisible = false;
                     }
@@ -287,17 +316,28 @@ public partial class BrushEditorWindow : Window {
 
     void ShowKind(Kind kind) {
         _kind = kind;
-        if (kind == Kind.Acrylic && ReferenceEquals(TypeChoice.ItemsSource, BrushEditor.LabelsWithoutAcrylic))
-            TypeChoice.ItemsSource = BrushEditor.Labels;
-        TypeChoice.SelectedIndex = (int)kind;
-        PreviewFrame.Height = kind == Kind.Image ? 132 : 64;
-        OpacityRow.IsVisible = kind != Kind.None;
+        if (kind == Kind.Acrylic && !_hasAcrylic) {
+            _hasAcrylic = true;
+            _modes.SetOptions(BrushEditor.Modes);
+        }
+        _modes.SelectedIndex = (int)kind;
+        ModeName.Text = kind == Kind.None ? "无填充" : BrushEditor.Modes[(int)kind].Label;
+        Fields.Offset = default;
+        PreviewFrame.Height = kind switch {
+            Kind.Image => 132,
+            Kind.Linear or Kind.Radial => 96,
+            Kind.None => 48,
+            _ => 72
+        };
+        Alpha.IsVisible = kind != Kind.None;
         StopFields.IsVisible = StopOffset.IsVisible = GeometryFields.IsVisible = kind is Kind.Linear or Kind.Radial;
         RadiusLabel.IsVisible = RadiusX.IsVisible = RadiusY.IsVisible = kind == Kind.Radial;
         ImageFields.IsVisible = kind == Kind.Image;
         AcrylicFields.IsVisible = FallbackFields.IsVisible = kind == Kind.Acrylic;
         ColorFields.IsVisible = kind is not (Kind.None or Kind.Image);
         ColorLabel.Text = kind switch { Kind.Linear or Kind.Radial => "色标颜色", Kind.Acrylic => "着色", _ => "颜色" };
+        ColorLabel.IsVisible = kind is not (Kind.Linear or Kind.Radial);
+        AutomationProperties.SetName(ColorHex, $"{ColorLabel.Text} HEX");
         AutomationProperties.SetName(Picker, ColorLabel.Text);
         FirstLabel.Text = kind == Kind.Linear ? "起点" : "中心";
         SecondLabel.Text = kind == Kind.Linear ? "终点" : "焦点";

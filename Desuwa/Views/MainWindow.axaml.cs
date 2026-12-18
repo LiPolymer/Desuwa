@@ -2,11 +2,14 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Desuwa.ViewModels;
 using FluentAvalonia.UI.Controls;
 using FluentAvalonia.UI.Windowing;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.Views;
 
@@ -15,7 +18,8 @@ public partial class MainWindow : FAAppWindow {
         InitializeComponent();
         TitleBar.ExtendsContentIntoTitleBar = true;
         TitleBar.Height = 44;
-        Navigation.SelectedItem = HomeItem;
+        Navigation.SelectedItem = GalleryItem;
+        Navigation.Loaded += OnNavigationLoaded;
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragEnterHandler(this, OnDragOver);
         DragDrop.AddDragOverHandler(this, OnDragOver);
@@ -60,12 +64,25 @@ public partial class MainWindow : FAAppWindow {
         }
     }
 
+    void OnNavigationLoaded(object? sender, RoutedEventArgs e) {
+        Navigation.Loaded -= OnNavigationLoaded;
+        Navigation.IsPaneOpen = false;
+    }
+
     void OnSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
+        UpdateIcon(GalleryItem);
+        UpdateIcon(DiagnosticsItem);
+        UpdateIcon(SettingsItem);
+
+        void UpdateIcon(FANavigationViewItem item) {
+            if (item.IconSource is FluentIconSource icon)
+                icon.IconVariant = item == e.SelectedItem ? IconVariant.Filled : IconVariant.Regular;
+        }
+
         if (DataContext is MainViewModel model) {
             model.CurrentPage = e.SelectedItem == SettingsItem ? model.Settings
-                : e.SelectedItem == GalleryItem ? model.Gallery
                 : e.SelectedItem == DiagnosticsItem ? model.Diagnostics
-                : model.Home;
+                : model.Gallery;
         }
     }
 }

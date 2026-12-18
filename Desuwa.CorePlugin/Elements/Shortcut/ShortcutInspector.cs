@@ -4,9 +4,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
+using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Elements.Folder;
 using Desuwa.Framework.Editing;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.Shortcut;
 
@@ -18,9 +18,9 @@ public sealed class ShortcutInspector : UserControl, IInspector<ShortcutElement>
     readonly Button _pickFile = new() { Content = "选择文件…", HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly Button _pickFolder = new() { Content = "选择文件夹…", HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly TextBox _labelBox = new() { PlaceholderText = "留空则自动读取名称" };
-    readonly FANumberBox _iconSize = new() {
-        Header = "图标大小（DIP）", Minimum = ShortcutElement.MinIconSize, Maximum = ShortcutElement.MaxIconSize,
-        SpinButtonPlacementMode = FANumberBoxSpinButtonPlacementMode.Compact
+    readonly ScrubNumber _iconSize = new() {
+        Label = "图标大小（DIP）", Minimum = ShortcutElement.MinIconSize, Maximum = ShortcutElement.MaxIconSize,
+        InputDigits = 0, ShowFill = false
     };
     readonly ComboBox _layout = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = LayoutLabels };
     ShortcutElement? _target;
@@ -32,7 +32,6 @@ public sealed class ShortcutInspector : UserControl, IInspector<ShortcutElement>
     public ShortcutInspector() {
         AutomationProperties.SetName(_targetBox, "目标路径或网址");
         AutomationProperties.SetName(_labelBox, "显示名称");
-        AutomationProperties.SetName(_iconSize, "图标大小（DIP）");
         AutomationProperties.SetName(_layout, "排列方式");
 
         _targetBox.TextChanged += (_, _) => {
@@ -82,10 +81,7 @@ public sealed class ShortcutInspector : UserControl, IInspector<ShortcutElement>
                 Field("目标路径或网址", _targetBox),
                 new UniformGrid { Columns = 2, ColumnSpacing = 8, Children = { _pickFile, _pickFolder } },
                 Field("显示名称", _labelBox),
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = { _iconSize, Field("排列方式", _layout) }
-                }
+                InspectorFieldPair.Create(_iconSize, _layout, secondLabel: "排列方式")
             }
         };
     }

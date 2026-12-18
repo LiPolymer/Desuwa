@@ -7,7 +7,8 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Sources.Files;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Elements.Shortcut;
 
@@ -17,7 +18,7 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
     static readonly Cursor HandCursor = new(StandardCursorType.Hand);
 
     readonly Avalonia.Controls.Image _iconImage = new() { Stretch = Stretch.Uniform, IsVisible = false };
-    readonly FASymbolIcon _fallbackIcon = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    readonly FluentIcon _fallbackIcon = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly Avalonia.Controls.Grid _iconSlot = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _label = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     readonly StackPanel _panel = new() { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -117,15 +118,15 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
         ReleaseIcon();
         var target = shortcut.Target.Trim();
         if (string.IsNullOrEmpty(target)) {
-            ShowFallback(FASymbol.Link);
+            ShowFallback(Icon.Link);
             return;
         }
         if (ShortcutElement.IsWebUrl(target)) {
-            ShowFallback(FASymbol.Globe);
+            ShowFallback(Icon.Globe);
             return;
         }
         if (VisualRoot == null || _icons == null) {
-            ShowFallback(Directory.Exists(target) ? FASymbol.Folder : FASymbol.Document);
+            ShowFallback(Directory.Exists(target) ? Icon.Folder : Icon.Document);
             return;
         }
 
@@ -133,7 +134,7 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
             bool isDir = Directory.Exists(target);
             bool isFile = !isDir && File.Exists(target);
             if (!isDir && !isFile) {
-                ShowFallback(FASymbol.Link);
+                ShowFallback(Icon.Link);
                 return;
             }
             var info = isDir ? (FileSystemInfo)new DirectoryInfo(target) : new FileInfo(target);
@@ -145,9 +146,9 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
             if (_request.Complete)
                 OnIconReady();
             else
-                ShowFallback(isDir ? FASymbol.Folder : FASymbol.Document);
+                ShowFallback(isDir ? Icon.Folder : Icon.Document);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
-            ShowFallback(FASymbol.Link);
+            ShowFallback(Icon.Link);
         }
     }
 
@@ -159,10 +160,10 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
         }
     }
 
-    void ShowFallback(FASymbol symbol) {
+    void ShowFallback(Icon symbol) {
         _iconImage.Source = null;
         _iconImage.IsVisible = false;
-        _fallbackIcon.Symbol = symbol;
+        _fallbackIcon.Icon = symbol;
         _fallbackIcon.IsVisible = true;
     }
 

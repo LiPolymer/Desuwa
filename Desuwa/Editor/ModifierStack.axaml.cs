@@ -11,7 +11,8 @@ using Avalonia.Threading;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
-using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.Editor;
 
@@ -91,7 +92,7 @@ public partial class ModifierStack : UserControl, IDisposable {
 
     void AddCatalogItem(PluginRegistration entry) {
         var catalog = entry.ModifierCatalog!;
-        var icon = catalog.IconFactory?.Invoke() ?? new FASymbolIcon { Symbol = FASymbol.AllApps, FontSize = 16 };
+        var icon = catalog.IconFactory?.Invoke() ?? new FluentIcon { Icon = Icon.Layer, FontSize = 16 };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("16,*"), ColumnSpacing = 8 };
         var name = new TextBlock { Text = catalog.Name, TextWrapping = TextWrapping.Wrap };
         Grid.SetColumn(name, 1);
