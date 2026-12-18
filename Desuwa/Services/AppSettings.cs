@@ -74,8 +74,8 @@ public sealed class AppSettings {
 
     void Normalize() {
         ThemeIndex = Math.Clamp(ThemeIndex, 0, 2);
-        if (!Enum.IsDefined(DesktopMode))
-            DesktopMode = DesktopMode.Wallpaper;
+        // Keep existing takeover profiles in wallpaper mode while the selector is disabled.
+        DesktopMode = DesktopMode.Wallpaper;
         if (!Enum.IsDefined(PausePolicy))
             PausePolicy = WallpaperPausePolicy.Fullscreen;
         TargetFps = FrameRateLimits.Normalize(TargetFps);

@@ -18,6 +18,7 @@ using static Desuwa.Services.DisplayAssignmentStore;
 namespace Desuwa.Services;
 
 public sealed partial class DesktopService : ObservableObject, IDisposable {
+    const string HotKeyUnavailable = "紧急快捷键不可用，请在壁纸库中停用桌面或从托盘退出。";
     readonly Window _main;
     readonly SceneLibrary _library;
     readonly AppSettings _settings;
@@ -280,7 +281,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 _displayErrors.Remove(id);
 
             if (startHost)
-                Enable(_settings.DesktopMode);
+                Enable();
             else if (IsEnabled && _host is { } host) {
                 SceneRuntimeInstance? next = null;
                 foreach (var id in targets) {
@@ -309,7 +310,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 throw new IOException("无法从壁纸库中删除该场景。");
             swap.Commit();
             committed = true;
-            Notice = IsEnabled && !IsPanicHotKeyRegistered ? "紧急快捷键不可用，请通过主页停用桌面或从托盘退出。" : null;
+            Notice = IsEnabled && !IsPanicHotKeyRegistered ? HotKeyUnavailable : null;
         } catch (Exception ex) when (ex is COMException or InvalidOperationException or IOException or UnauthorizedAccessException or Win32Exception) {
             Notice = $"{(deleting == null ? "应用" : "删除")}壁纸失败：{ex.Message}";
         } finally {
@@ -374,7 +375,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             _settings.Save();
             RefreshRuntimeState(notifyActiveChanged: true);
             if (enable && !IsEnabled)
-                Enable(_settings.DesktopMode);
+                Enable();
             return !enable || IsEnabled;
         }
 
@@ -427,12 +428,12 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         return committed;
     }
 
-    public void Enable(DesktopMode mode) {
+    public void Enable() {
         FinishEditing();
-        var target = mode switch {
+        var target = _settings.DesktopMode switch {
             DesktopMode.Wallpaper => CoupMode.WallpaperUnderlay,
             DesktopMode.Coup => CoupMode.ProgmanTakeover,
-            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+            _ => throw new InvalidOperationException($"未知桌面模式：{_settings.DesktopMode}")
         };
 
         _displayErrors.Clear();
@@ -801,7 +802,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         UpdatePointerObserver();
         UpdatePauseEvaluation();
         RefreshRuntimeState(notifyActiveChanged: true);
-        Notice = IsPanicHotKeyRegistered ? null : "紧急快捷键不可用，请通过主页停用桌面或从托盘退出。";
+        Notice = IsPanicHotKeyRegistered ? null : HotKeyUnavailable;
     }
 
     void UpdatePauseEvaluation() => _playback.Update(
@@ -891,7 +892,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         if (_host is not { } host || host.CurrentMode == CoupMode.Detached)
             return;
 
-        var mode = host.CurrentMode == CoupMode.WallpaperUnderlay ? DesktopMode.Wallpaper : DesktopMode.Coup;
+        var mode = host.CurrentMode == CoupMode.WallpaperUnderlay ? "壁纸模式" : "接管模式";
         if (host.IsRecovering) {
             Status = $"{mode} 正在恢复";
             return;

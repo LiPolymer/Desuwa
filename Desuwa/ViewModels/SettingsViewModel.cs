@@ -42,6 +42,7 @@ public sealed partial class SettingsViewModel : ViewModelBase {
     public bool SupportsStartup { get; } = OperatingSystem.IsWindows();
     public string Version { get; } = typeof(App).Assembly.GetName().Version!.ToString(3);
     public IRelayCommand ExitCommand { get; }
+    public DisplaySettingsViewModel Displays { get; }
 
     [ObservableProperty] public partial ThemeOption Theme { get; set; }
     [ObservableProperty] public partial bool UseMica { get; set; }
@@ -50,7 +51,7 @@ public sealed partial class SettingsViewModel : ViewModelBase {
     [ObservableProperty] public partial bool LaunchAtStartup { get; set; }
     [ObservableProperty] public partial bool AutoEnableWallpaper { get; set; }
 
-    internal SettingsViewModel(DesktopService desktop, AppSettings settings, Action exit) {
+    internal SettingsViewModel(DesktopService desktop, SceneLibrary library, AppSettings settings, Action exit) {
         _desktop = desktop;
         _settings = settings;
         _initializing = true;
@@ -62,6 +63,7 @@ public sealed partial class SettingsViewModel : ViewModelBase {
         AutoEnableWallpaper = settings.AutoEnableWallpaper;
         LaunchAtStartup = AppSettings.GetLaunchAtStartup();
         ExitCommand = new RelayCommand(exit);
+        Displays = new DisplaySettingsViewModel(desktop, library, settings);
         _initializing = false;
     }
 

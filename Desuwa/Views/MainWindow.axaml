@@ -2,6 +2,7 @@
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                xmlns:w="using:FluentAvalonia.UI.Windowing"
                xmlns:ui="using:FluentAvalonia.UI.Controls"
+               xmlns:primitives="using:FluentAvalonia.UI.Controls.Primitives"
                xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
                xmlns:vm="using:Desuwa.ViewModels"
                xmlns:views="using:Desuwa.Views"
@@ -12,9 +13,6 @@
                RequestedThemeVariant="{Binding Settings.Theme.Variant}"
                Classes.mica="{Binding Settings.UseMica}">
     <w:FAAppWindow.DataTemplates>
-        <DataTemplate DataType="vm:HomeViewModel">
-            <views:HomePage />
-        </DataTemplate>
         <DataTemplate DataType="vm:GalleryViewModel">
             <views:GalleryPage />
         </DataTemplate>
@@ -49,16 +47,24 @@
             <TextBlock Grid.Column="1" Text="Desuwa" FontSize="13" VerticalAlignment="Center" IsHitTestVisible="False" />
         </Grid>
         <ui:FANavigationView x:Name="Navigation" Grid.Row="1" OpenPaneLength="216"
-                             ExpandedModeThresholdWidth="840" AlwaysShowHeader="False"
+                             CompactModeThresholdWidth="0" ExpandedModeThresholdWidth="840" AlwaysShowHeader="False"
                              IsBackButtonVisible="False" IsSettingsVisible="False"
                              SelectionChanged="OnSelectionChanged" Content="{Binding CurrentPage}">
+            <ui:FANavigationView.Styles>
+                <!-- Keep the 20 DIP glyphs at native size instead of scaling them through the 16 DIP icon box. -->
+                <Style Selector="primitives|FANavigationViewItemPresenter /template/ Viewbox#IconBox">
+                    <Setter Property="MinHeight" Value="20" />
+                </Style>
+            </ui:FANavigationView.Styles>
             <ui:FANavigationView.MenuItems>
-                <ui:FANavigationViewItem x:Name="HomeItem" Content="主页" IconSource="{icx:FluentIconSource Icon=Home}" />
-                <ui:FANavigationViewItem x:Name="GalleryItem" Content="壁纸库" IconSource="{icx:FluentIconSource Icon=ImageMultiple}" />
+                <ui:FANavigationViewItem x:Name="GalleryItem" Content="壁纸库" TextOptions.TextRenderingMode="Antialias"
+                                         IconSource="{icx:FluentIconSource Icon=ImageMultiple, IconSize=Size20}" />
             </ui:FANavigationView.MenuItems>
             <ui:FANavigationView.FooterMenuItems>
-                <ui:FANavigationViewItem x:Name="DiagnosticsItem" Content="运行诊断" IconSource="{icx:FluentIconSource Icon=DesktopPulse}" />
-                <ui:FANavigationViewItem x:Name="SettingsItem" Content="设置" IconSource="{icx:FluentIconSource Icon=Settings}" />
+                <ui:FANavigationViewItem x:Name="DiagnosticsItem" Content="运行诊断" TextOptions.TextRenderingMode="Antialias"
+                                         IconSource="{icx:FluentIconSource Icon=DesktopPulse, IconSize=Size20}" />
+                <ui:FANavigationViewItem x:Name="SettingsItem" Content="设置" TextOptions.TextRenderingMode="Antialias"
+                                         IconSource="{icx:FluentIconSource Icon=Settings, IconSize=Size20}" />
             </ui:FANavigationView.FooterMenuItems>
         </ui:FANavigationView>
     </Grid>

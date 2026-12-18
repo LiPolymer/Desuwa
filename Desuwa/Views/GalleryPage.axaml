@@ -41,16 +41,24 @@
             <Grid RowDefinitions="Auto,*">
                 <StackPanel Margin="24,20,24,12" Spacing="10">
                     <!-- 标题与顶部操作 -->
-                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8" IsEnabled="{Binding !IsBusy}">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8" IsEnabled="{Binding !IsBusy}">
                         <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="壁纸库" VerticalAlignment="Center" />
-                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" Width="34" Height="32" Padding="0"
+                        <Button Grid.Column="1" VerticalAlignment="Center" Classes.accent="{Binding !Desktop.IsEnabled}"
+                                Command="{Binding ToggleDesktopCommand}"
+                                ToolTip.Tip="{Binding ToggleDesktopTooltip}">
+                            <Panel>
+                                <TextBlock IsVisible="{Binding !Desktop.IsEnabled}" Text="启用桌面" />
+                                <TextBlock IsVisible="{Binding Desktop.IsEnabled}" Text="停用桌面" />
+                            </Panel>
+                        </Button>
+                        <ToggleButton Grid.Column="2" VerticalAlignment="Center" Width="34" Height="32" Padding="0"
                                       IsChecked="{Binding IsDetailOpen, Mode=OneWay}"
                                       Command="{Binding ToggleDetailCommand}"
                                       ToolTip.Tip="{Binding DetailToggleTooltip}"
                                       AutomationProperties.Name="切换详情面板">
                             <fluenticons:FluentIcon Icon="PanelRight" FontSize="15" />
                         </ToggleButton>
-                        <Button Grid.Column="2" VerticalAlignment="Center" Content="从模板新建">
+                        <Button Grid.Column="3" VerticalAlignment="Center" Content="从模板新建">
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
                                     <MenuItem Header="流光时钟（流光渐变背景 + 视差时钟）"
@@ -68,7 +76,7 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
-                        <Button Grid.Column="3" VerticalAlignment="Center" Classes="accent" Content="添加壁纸">
+                        <Button Grid.Column="4" VerticalAlignment="Center" Classes="accent" Content="添加壁纸">
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
                                     <MenuItem Header="选择图片、视频或场景…" Command="{Binding PickFilesCommand}" />
@@ -115,6 +123,37 @@
                                Text="{Binding Notice}"
                                IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <ScrollViewer MaxHeight="112" HorizontalScrollBarVisibility="Disabled"
+                                  IsVisible="{Binding HasDesktopAlerts}">
+                        <StackPanel Spacing="6">
+                            <TextBlock TextWrapping="Wrap" Text="{Binding DesktopNotice}"
+                                       IsVisible="{Binding DesktopNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                            <ItemsControl ItemsSource="{Binding Desktop.SceneNotices}"
+                                          IsVisible="{Binding HasSceneNotices}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <TextBlock Margin="0,0,0,4" TextWrapping="Wrap" Text="{Binding}"
+                                                   Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <ItemsControl ItemsSource="{Binding SaveFailures}"
+                                          IsVisible="{Binding Desktop.HasSaveFailures}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SaveFailureItemViewModel">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,0,0,4">
+                                            <TextBlock Text="{Binding DisplayText}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                                            <Button Grid.Column="1" Content="重试保存"
+                                                    Command="{Binding #Root.((vm:GalleryViewModel)DataContext).RetrySaveCommand}"
+                                                    CommandParameter="{Binding SceneId}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
                 </StackPanel>
 
                 <!-- 卡片网格与空状态 -->

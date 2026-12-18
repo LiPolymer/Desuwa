@@ -3,19 +3,15 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
-using System.Threading.Tasks;
-using Avalonia.Controls;
-using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Desuwa.Models;
 using Desuwa.Services;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.ViewModels;
 
-public sealed record DesktopModeOption(DesktopMode Mode, string Description);
+public sealed record DesktopModeOption(DesktopMode Mode, string Name, string Description);
 
 public sealed record WallpaperOption(string? SceneId, string Name);
 
@@ -28,10 +24,6 @@ public sealed partial class DisplayFpsOption : ObservableObject {
         Name = name;
         FpsValue = fpsValue;
     }
-}
-
-public sealed record SaveFailureItemViewModel(string SceneId, string SceneName, string Message) {
-    public string DisplayText => string.IsNullOrWhiteSpace(SceneName) ? Message : $"{SceneName}：{Message}";
 }
 
 public sealed partial class DisplayItemViewModel : ViewModelBase {
@@ -192,37 +184,32 @@ public sealed partial class DisplayItemViewModel : ViewModelBase {
         ?? options[0];
 }
 
-public sealed partial class HomeViewModel : ViewModelBase {
+public sealed partial class DisplaySettingsViewModel : ViewModelBase {
     static readonly WallpaperOption NoneWallpaperOption = new(null, "无壁纸（原生桌面）");
 
     readonly SceneLibrary _library;
     readonly AppSettings _settings;
-    readonly Window _owner;
     IReadOnlyList<WallpaperOption> _wallpaperOptions = [NoneWallpaperOption];
 
     public IReadOnlyList<DesktopModeOption> Modes { get; } = [
-        new(DesktopMode.Wallpaper, "画布位于原生图标下方，保留 Windows 桌面交互。"),
-        new(DesktopMode.Coup, "画布位于原生图标上方，可能拦截桌面点击。")
+        new(DesktopMode.Wallpaper, "壁纸模式", "画布位于桌面图标下方，保留 Windows 桌面交互。"),
+        new(DesktopMode.Coup, "接管模式", "画布位于桌面图标上方，可能拦截桌面点击。")
     ];
 
     [ObservableProperty] public partial DesktopModeOption SelectedMode { get; set; }
-    [ObservableProperty] public partial IReadOnlyList<SaveFailureItemViewModel> SaveFailures { get; private set; } = [];
     public ObservableCollection<DisplayItemViewModel> DisplayItems { get; } = [];
-    public bool HasSceneNotices => Desktop.SceneNotices.Count > 0;
 
     public DesktopService Desktop { get; }
     public IRelayCommand IdentifyDisplaysCommand { get; }
 
-    internal HomeViewModel(DesktopService desktop, SceneLibrary library, AppSettings settings, Window owner) {
+    internal DisplaySettingsViewModel(DesktopService desktop, SceneLibrary library, AppSettings settings) {
         Desktop = desktop;
         _library = library;
         _settings = settings;
-        _owner = owner;
         SelectedMode = Modes.FirstOrDefault(m => m.Mode == settings.DesktopMode) ?? Modes[0];
         IdentifyDisplaysCommand = new RelayCommand(desktop.IdentifyDisplays);
 
         Desktop.PropertyChanged += OnDesktopPropertyChanged;
-        Desktop.ActiveSceneChanged += SyncDisplays;
         RefreshLibrary();
     }
 
@@ -235,97 +222,16 @@ public sealed partial class HomeViewModel : ViewModelBase {
             _wallpaperOptions = next;
 
         SyncDisplays();
-        SyncSaveFailures();
     }
 
     partial void OnSelectedModeChanged(DesktopModeOption value) {
-        if (value is null)
+        if (value is null || _settings.DesktopMode == value.Mode)
             return;
         _settings.DesktopMode = value.Mode;
         _settings.Save();
         if (Desktop.IsEnabled)
-            Desktop.Enable(value.Mode);
+            Desktop.Enable();
     }
-
-    [RelayCommand]
-    void ToggleDesktop() {
-        if (Desktop.IsEnabled)
-            Desktop.Disable();
-        else
-            Desktop.Enable(SelectedMode.Mode);
-    }
-
-    [RelayCommand]
-    async Task EditDesktopAsync() {
-        var editable = Desktop.GetEditableSceneIds();
-        if (editable.Count == 0)
-            return;
-        if (editable.Count == 1) {
-            Desktop.EditScene(editable[0]);
-            return;
-        }
-
-        string selectedId = editable[0];
-        var groupName = $"edit-scene-{Guid.NewGuid():N}";
-        var list = new StackPanel { Spacing = 8 };
-
-        for (int i = 0; i < editable.Count; i++) {
-            var sceneId = editable[i];
-            var sceneName = GetPresetName(sceneId);
-            var displays = Desktop.GetDisplaysForScene(sceneId);
-            var displaySummary = displays.Count > 0
-                ? string.Join("、", displays.Select(static d => $"显示器 {d.Number}"))
-                : string.Empty;
-
-            var content = new StackPanel { Spacing = 2 };
-            content.Children.Add(new TextBlock {
-                Text = sceneName,
-                FontWeight = FontWeight.SemiBold,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            if (!string.IsNullOrEmpty(displaySummary)) {
-                content.Children.Add(new TextBlock {
-                    Text = displaySummary,
-                    FontSize = 12,
-                    Opacity = 0.72
-                });
-            }
-
-            var radio = new RadioButton {
-                GroupName = groupName,
-                IsChecked = i == 0,
-                Content = content
-            };
-            radio.IsCheckedChanged += (_, _) => {
-                if (radio.IsChecked == true)
-                    selectedId = sceneId;
-            };
-            list.Children.Add(radio);
-        }
-
-        var result = await new FAContentDialog {
-            Title = "选择要编辑的壁纸场景",
-            Content = new StackPanel {
-                Spacing = 12,
-                Children = {
-                    new TextBlock {
-                        Text = "当前有多套壁纸正在不同显示器上运行，请选择要编辑的场景：",
-                        TextWrapping = TextWrapping.Wrap
-                    },
-                    list
-                }
-            },
-            PrimaryButtonText = "开始编辑",
-            CloseButtonText = "取消",
-            DefaultButton = FAContentDialogButton.Primary
-        }.ShowAsync(_owner);
-
-        if (result == FAContentDialogResult.Primary)
-            Desktop.EditScene(selectedId);
-    }
-
-    [RelayCommand]
-    void RetrySave(string sceneId) => Desktop.RetrySave(sceneId);
 
     bool OnAssignDisplay(string persistentId, string? sceneId) =>
         Desktop.AssignDisplay(persistentId, sceneId, enable: false);
@@ -338,10 +244,6 @@ public sealed partial class HomeViewModel : ViewModelBase {
     void OnDesktopPropertyChanged(object? sender, PropertyChangedEventArgs e) {
         if (e.PropertyName == nameof(DesktopService.Displays))
             SyncDisplays();
-        else if (e.PropertyName == nameof(DesktopService.SaveFailures))
-            SyncSaveFailures();
-        else if (e.PropertyName == nameof(DesktopService.SceneNotices))
-            OnPropertyChanged(nameof(HasSceneNotices));
     }
 
     void SyncDisplays() {
@@ -382,25 +284,6 @@ public sealed partial class HomeViewModel : ViewModelBase {
         foreach (var item in desired)
             DisplayItems.Add(item);
     }
-
-    void SyncSaveFailures() {
-        var failures = Desktop.SaveFailures;
-        if (failures.Count == 0) {
-            if (SaveFailures.Count > 0)
-                SaveFailures = [];
-            return;
-        }
-
-        var items = new SaveFailureItemViewModel[failures.Count];
-        for (int i = 0; i < failures.Count; i++) {
-            var issue = failures[i];
-            items[i] = new SaveFailureItemViewModel(issue.SceneId, GetPresetName(issue.SceneId), issue.Message);
-        }
-        SaveFailures = items;
-    }
-
-    string GetPresetName(string sceneId) =>
-        _library.Presets.FirstOrDefault(p => string.Equals(p.Id, sceneId, StringComparison.Ordinal))?.Name ?? sceneId;
 
     static bool OptionsEqual(IReadOnlyList<WallpaperOption> a, IReadOnlyList<WallpaperOption> b) {
         if (a.Count != b.Count)

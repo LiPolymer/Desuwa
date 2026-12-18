@@ -63,7 +63,7 @@ public partial class App : Application {
             };
 
             if (settings.AutoEnableWallpaper)
-                displays.Enable(settings.DesktopMode);
+                displays.Enable();
         }
 
         base.OnFrameworkInitializationCompleted();

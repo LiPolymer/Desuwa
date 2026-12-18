@@ -147,7 +147,7 @@ internal static class SceneTemplates {
         var note = new NoteElement {
             Name = "桌面便签",
             Title = "今日备忘",
-            Text = "在主页点击「编辑桌面」即可自由调整布局、颜色、动效，或更换视频、GIF 与幻灯片壁纸。"
+            Text = "在壁纸库点击「编辑桌面」即可自由调整布局、颜色、动效，或更换视频、GIF 与幻灯片壁纸。"
         };
         note.Modifiers.Add(new BackgroundModifier {
             Brush = new AcrylicSpec(Color.FromArgb(255, 24, 24, 36), 0.55, 0.45, Color.FromArgb(170, 24, 24, 36)),

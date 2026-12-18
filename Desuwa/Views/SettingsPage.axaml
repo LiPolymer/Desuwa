@@ -3,10 +3,12 @@
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
              xmlns:vm="using:Desuwa.ViewModels"
+             xmlns:views="using:Desuwa.Views"
              x:Class="Desuwa.Views.SettingsPage" x:DataType="vm:SettingsViewModel">
     <ScrollViewer Classes="page">
         <StackPanel MaxWidth="1080" Spacing="6">
             <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="设置" />
+            <views:DisplaySettings DataContext="{Binding Displays}" />
             <TextBlock Classes="section" Text="外观" />
             <ui:FASettingsExpander Header="窗口主题" IconSource="{icx:FluentIconSource Icon=DarkTheme}" Description="更改 Desuwa 主窗口的明暗主题。">
                 <ui:FASettingsExpander.Footer>
@@ -59,7 +61,7 @@
                 </ui:FASettingsExpander.Footer>
             </ui:FASettingsExpander>
             <ui:FASettingsExpander Header="默认帧率上限" IconSource="{icx:FluentIconSource Icon=TopSpeed}"
-                                   Description="控制壁纸动效、GIF/视频与幻灯片渐变的默认最高帧率，可在主页按显示器单独覆盖；垂直同步将匹配各显示器刷新率。">
+                                   Description="控制壁纸动效、GIF、视频与幻灯片渐变的最高帧率。可在上方「显示器」中单独设置；垂直同步将匹配各显示器刷新率。">
                 <ui:FASettingsExpander.Footer>
                     <ComboBox MinWidth="168" AutomationProperties.Name="默认帧率上限"
                               ItemsSource="{Binding FpsOptions}" SelectedItem="{Binding TargetFps, Mode=TwoWay}">
