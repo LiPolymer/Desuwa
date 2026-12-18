@@ -211,9 +211,21 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         }
     }
 
+    static bool IsHeaderControlEvent(RoutedEventArgs eventArgs) {
+        if (eventArgs.Source is not Visual source)
+            return false;
+        if (source.FindAncestorOfType<TextBox>(includeSelf: true) != null)
+            return true;
+        if (source.FindAncestorOfType<Button>(includeSelf: true) != null) {
+            return eventArgs is not PointerEventArgs pointer ||
+                   pointer.GetCurrentPoint(source).Properties.PointerUpdateKind is not
+                       (PointerUpdateKind.RightButtonPressed or PointerUpdateKind.RightButtonReleased);
+        }
+        return false;
+    }
+
     public override bool UpdateSelectionFromEvent(Control container, RoutedEventArgs eventArgs) {
-        if (eventArgs.Handled || container is not HierarchyTreeItem row ||
-            eventArgs.Source is Visual source && source.FindAncestorOfType<TextBox>(includeSelf: true) != null)
+        if (eventArgs.Handled || container is not HierarchyTreeItem row || IsHeaderControlEvent(eventArgs))
             return false;
         if (eventArgs is KeyEventArgs key && ShouldTriggerSelection(row, key)) {
             _commands.Select(row.Model, Extend(key.KeyModifiers));

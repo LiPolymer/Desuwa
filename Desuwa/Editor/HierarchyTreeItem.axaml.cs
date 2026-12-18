@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using FluentIcons.Avalonia.Fluent;
@@ -59,12 +60,29 @@ public partial class HierarchyTreeItem : TreeViewItem {
         Caption.Text = string.IsNullOrWhiteSpace(Model.Name) ? type : Model.Name;
         AutomationProperties.SetName(this, Caption.Text);
         ToolTip.SetTip(Display, Caption.Text == type ? type : $"{Caption.Text} · {type}");
+        RefreshToggleAccessibility();
     }
 
     void RefreshEnabled() {
         // The row stays interactive even when the scene element is disabled.
         Caption.Opacity = Icon.Opacity = Model.IsEnabled ? 1 : 0.55;
-        DisabledLabel.IsVisible = !Model.IsEnabled;
+        ToggleEnabledIcon.Icon = Model.IsEnabled ? FluentIcons.Common.Icon.Eye : FluentIcons.Common.Icon.EyeOff;
+        ToggleEnabledButton.Classes.Set("off", !Model.IsEnabled);
+        ToolTip.SetTip(ToggleEnabledButton, Model.IsEnabled ? "停用" : "启用");
+        RefreshToggleAccessibility();
+    }
+
+    void RefreshToggleAccessibility() {
+        if (Model == null)
+            return;
+        var action = Model.IsEnabled ? "停用" : "启用";
+        AutomationProperties.SetName(ToggleEnabledButton, $"{action} {Caption.Text}");
+    }
+
+    void OnToggleEnabledClick(object? sender, RoutedEventArgs e) {
+        if (Model != null)
+            Model.IsEnabled = !Model.IsEnabled;
+        e.Handled = true;
     }
 
     void RefreshLocked() => LockIcon.IsVisible = Model.IsLocked;

@@ -2,16 +2,34 @@
               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
               xmlns:icons="using:FluentIcons.Avalonia.Fluent"
               x:Class="Desuwa.Editor.HierarchyTreeItem" IsExpanded="True">
+    <TreeViewItem.Styles>
+        <Style Selector="Button#ToggleEnabledButton icons|FluentIcon">
+            <Setter Property="Opacity" Value="0.65" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style Selector="Button#ToggleEnabledButton.off icons|FluentIcon">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        <Style Selector="Button#ToggleEnabledButton:pointerover icons|FluentIcon">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+    </TreeViewItem.Styles>
     <TreeViewItem.Header>
         <Grid x:Name="Row" MinHeight="32" Background="Transparent">
-            <Grid x:Name="Display" Margin="4,0,10,0" ColumnDefinitions="16,*,Auto,Auto" ColumnSpacing="8">
+            <Grid x:Name="Display" Margin="4,0,4,0" ColumnDefinitions="16,*,Auto,Auto" ColumnSpacing="6">
                 <Decorator x:Name="Icon" Width="16" Height="16" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1" x:Name="Caption" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 <icons:FluentIcon x:Name="LockIcon" Grid.Column="2" Icon="LockClosed" FontSize="12"
                                VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                ToolTip.Tip="已锁定" />
-                <TextBlock Grid.Column="3" x:Name="DisabledLabel" Text="已停用" VerticalAlignment="Center"
-                           FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Button Grid.Column="3" x:Name="ToggleEnabledButton" Width="24" Height="24" Padding="0"
+                        Background="Transparent" BorderThickness="0"
+                        VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        Click="OnToggleEnabledClick">
+                    <icons:FluentIcon x:Name="ToggleEnabledIcon" Icon="Eye" FontSize="14" />
+                </Button>
             </Grid>
             <Border x:Name="DropMark" IsHitTestVisible="False" CornerRadius="3"
                     BorderBrush="{DynamicResource AccentTextFillColorPrimaryBrush}" />
