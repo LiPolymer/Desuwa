@@ -85,14 +85,19 @@ public partial class AssetPage : UserControl {
             ShowExternal(_model.Dependencies);
     }
     void ToggleDetail(object? sender, RoutedEventArgs e) => LayoutPanes();
+    void CloseDetails(object? sender, RoutedEventArgs e) {
+        DetailToggle.IsChecked = false;
+        LayoutPanes();
+    }
 
     void LayoutPanes() {
         var external = ExternalToggle.IsChecked == true;
         ExternalPanel.IsVisible = external;
         Managed.IsVisible = DetailToggle.IsVisible = !external;
-        Details.Width = _wide ? 240 : double.NaN;
-        Details.Margin = _wide ? new Thickness(12, 0, 0, 0) : default;
+        Details.Width = _wide ? 320 : double.NaN;
+        Details.BorderThickness = _wide ? new Thickness(1, 0, 0, 0) : default;
         Grid.SetColumn(Details, _wide ? 1 : 0);
+        Grid.SetColumnSpan(Details, _wide ? 1 : 2);
         ShowSelection();
     }
 
@@ -158,7 +163,7 @@ public partial class AssetPage : UserControl {
     }
 
     void OnThumbnailPressed(object? sender, PointerPressedEventArgs e) {
-        if (_editing != null && e.GetCurrentPoint(Thumbnail).Properties.IsLeftButtonPressed) {
+        if (_editing != null && e.GetCurrentPoint(ThumbnailFrame).Properties.IsLeftButtonPressed) {
             e.Handled = true;
             Preview(_editing);
         }
@@ -254,7 +259,7 @@ public partial class AssetPage : UserControl {
 
     async void ToggleFavorite(object? sender, RoutedEventArgs e) {
         if (_model != null && _editing != null) {
-            await _model.FavoriteAsync([_editing], DetailFavorite.IsChecked == true);
+            await _model.FavoriteAsync([_editing], !_editing.IsFavorite);
             ShowSelection();
         }
     }
@@ -273,8 +278,8 @@ public partial class AssetPage : UserControl {
         DetailToggle.IsEnabled = _wide || selected.Count != 0;
         if (!DetailToggle.IsEnabled)
             DetailToggle.IsChecked = false;
-        Details.IsVisible = DetailToggle.IsChecked == true;
-        BrowserHost.IsVisible = _wide || !Details.IsVisible;
+        Details.IsVisible = Managed.IsVisible && DetailToggle.IsChecked == true;
+        MainColumn.IsVisible = _wide || !Details.IsVisible;
         var entry = selected is [var single] ? _model.Library.Find(single.Reference.AssetId) : null;
         if (_editing?.Reference.AssetId != entry?.Reference.AssetId)
             _editing = null;
@@ -292,7 +297,8 @@ public partial class AssetPage : UserControl {
             return;
         }
         SetEditor(entry);
-        DetailFavorite.IsChecked = entry.IsFavorite;
+        DetailFavoriteOutline.IsVisible = !entry.IsFavorite;
+        DetailFavoriteFilled.IsVisible = entry.IsFavorite;
         ToolTip.SetTip(DetailFavorite, entry.IsFavorite ? "取消收藏" : "加入收藏");
         DetailGroup.Text = entry.Group.Length == 0 ? "未分组" : entry.Group;
         ToolTip.SetTip(DetailGroup, DetailGroup.Text);
@@ -316,7 +322,7 @@ public partial class AssetPage : UserControl {
         _loading?.Cancel();
         _loading = null;
         Thumbnail.Source = null;
-        Thumbnail.IsVisible = false;
+        ThumbnailFrame.IsVisible = false;
         _thumbnail?.Dispose();
         _thumbnail = null;
     }
@@ -332,7 +338,7 @@ public partial class AssetPage : UserControl {
             }
             _thumbnail = bitmap;
             Thumbnail.Source = bitmap;
-            Thumbnail.IsVisible = bitmap != null;
+            ThumbnailFrame.IsVisible = bitmap != null;
         } catch (OperationCanceledException) when (loading.IsCancellationRequested) {
         } finally {
             if (_loading == loading)
