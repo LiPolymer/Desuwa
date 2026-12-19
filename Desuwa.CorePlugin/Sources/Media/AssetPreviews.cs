@@ -83,7 +83,7 @@ internal sealed class ImageViewport : Grid {
     internal event Action? StateChanged;
 
     internal ImageViewport() {
-        RenderOptions.SetBitmapInterpolationMode(_image, BitmapInterpolationMode.HighQuality);
+        RenderOptions.SetBitmapInterpolationMode(_image, BitmapInterpolationMode.None);
         _surface.Child = _image;
         _surface.RenderTransform = _offset;
         _canvas.Children.Add(_surface);
