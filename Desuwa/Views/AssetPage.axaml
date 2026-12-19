@@ -39,7 +39,8 @@
                             <TextBlock x:Name="DetailHint" Classes="caption" />
                             <Button x:Name="MoveSelection" Content="移动到分组…" Click="PickGroup" IsVisible="False" />
                             <StackPanel x:Name="Single" Spacing="10" IsVisible="False">
-                                <Image x:Name="Thumbnail" Height="126" Stretch="Uniform" IsVisible="False" />
+                                <Image x:Name="Thumbnail" Height="126" Stretch="Uniform" IsVisible="False"
+                                       Cursor="Hand" ToolTip.Tip="点击打开预览 (Space)" PointerPressed="OnThumbnailPressed" />
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="名称" FontWeight="SemiBold" />
                                     <TextBox x:Name="DetailName" AutomationProperties.Name="素材名称" KeyDown="EditorKeyDown" />

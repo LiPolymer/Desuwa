@@ -30,12 +30,13 @@ public sealed class PluginBuilder {
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
 
     public void FileAsset(string id, FileSlotType type, Func<string, CancellationToken, Task<Bitmap>> thumbnailAsync,
-        Func<FileReference, Element>? createElement = null, bool isPlayable = false) {
+        Func<FileReference, Element>? createElement = null, bool isPlayable = false,
+        Func<string, IAssetPreview>? createPreview = null) {
         EnsureMutable();
         ValidateId(id);
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(thumbnailAsync);
-        FileAssets.Add(new FileAssetKind($"{_pluginId}:{id}", type, thumbnailAsync, createElement, isPlayable));
+        FileAssets.Add(new FileAssetKind($"{_pluginId}:{id}", type, thumbnailAsync, createElement, isPlayable, createPreview));
     }
 
     public void FileScene(FileSlotType type, Func<FileReference, string, SceneDocument> create) {

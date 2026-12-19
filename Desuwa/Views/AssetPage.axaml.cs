@@ -17,6 +17,7 @@ namespace Desuwa.Views;
 public partial class AssetPage : UserControl {
     AssetPageViewModel? _model;
     AssetBrowser? _browser;
+    AssetPreviewWindow? _preview;
     bool _wide;
     CancellationTokenSource? _loading;
     Bitmap? _thumbnail;
@@ -61,6 +62,8 @@ public partial class AssetPage : UserControl {
             BrowserHost.Child = null;
             _browser = null;
         }
+        _preview?.Close();
+        _preview = null;
         _editing = null;
         ClearThumbnail();
         base.OnUnloaded(e);
@@ -140,9 +143,25 @@ public partial class AssetPage : UserControl {
             await _model.ManageAsync(_model.Dependencies.External.ToArray());
     }
 
-    async void Preview(AssetEntry entry) {
-        if (_model != null)
-            await _model.PreviewAsync(entry);
+    void Preview(AssetEntry entry) {
+        if (_model == null || TopLevel.GetTopLevel(this) is not Window owner)
+            return;
+        if (_preview == null) {
+            var preview = new AssetPreviewWindow();
+            _preview = preview;
+            preview.Closed += (_, _) => {
+                if (_preview == preview)
+                    _preview = null;
+            };
+        }
+        _preview.ShowFor(owner, _model.Library, entry, _browser?.VisibleEntries, _model.CanCreate, _model.CreateAsync);
+    }
+
+    void OnThumbnailPressed(object? sender, PointerPressedEventArgs e) {
+        if (_editing != null && e.GetCurrentPoint(Thumbnail).Properties.IsLeftButtonPressed) {
+            e.Handled = true;
+            Preview(_editing);
+        }
     }
 
     async void CreateWallpaper(object? sender, RoutedEventArgs e) {
@@ -167,7 +186,10 @@ public partial class AssetPage : UserControl {
             menu.Items.Add(item);
         }
         if (entries is [var entry]) {
-            Add("预览", () => model.PreviewAsync(entry));
+            Add("预览", () => {
+                Preview(entry);
+                return Task.CompletedTask;
+            });
             if (model.CanCreate(entry))
                 Add("创建壁纸", () => model.CreateAsync(entry));
             Add("重命名…", () => model.RenameAsync(entry));

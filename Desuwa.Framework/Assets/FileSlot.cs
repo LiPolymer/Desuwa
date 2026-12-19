@@ -7,7 +7,7 @@ namespace Desuwa.Framework.Assets;
 
 public sealed record FileAssetKind(string Id, FileSlotType Type,
     Func<string, CancellationToken, Task<Bitmap>> ThumbnailAsync, Func<FileReference, Element>? CreateElement,
-    bool IsPlayable = false);
+    bool IsPlayable = false, Func<string, IAssetPreview>? CreatePreview = null);
 
 public sealed record FileSceneFactory(FileSlotType Type, Func<FileReference, string, SceneDocument> Create);
 

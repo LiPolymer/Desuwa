@@ -213,18 +213,6 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
 
     static TextBlock Description(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
 
-    internal Task PreviewAsync(AssetEntry entry) => RunAsync("正在加载预览…", async token => {
-        using var bitmap = await AssetThumbnails.LoadAsync(Library, entry, token);
-        token.ThrowIfCancellationRequested();
-        if (bitmap == null)
-            throw new IOException("预览不可用，请检查素材文件和插件。");
-        await new FAContentDialog {
-            Title = entry.Name,
-            Content = new Image { Source = bitmap, Stretch = Stretch.Uniform, Width = 416, Height = Math.Clamp(_owner.Bounds.Height - 240, 160, 420) },
-            CloseButtonText = "关闭"
-        }.ShowAsync(_owner);
-    });
-
     static AssetId[] Ids(AssetEntry[] entries) => Array.ConvertAll(entries, e => e.Reference.AssetId);
 
     internal Task FavoriteAsync(AssetEntry[] entries, bool favorite) => RunAsync("正在更新收藏…",

@@ -33,6 +33,7 @@ internal sealed partial class AssetBrowser : UserControl {
     Point _origin;
 
     internal IReadOnlyList<AssetEntry> Selection { get; private set; } = [];
+    internal IReadOnlyList<AssetEntry> VisibleEntries => Array.ConvertAll(_items, static tile => tile.Entry);
     internal event Action? SelectionChanged;
     internal event Action<AssetEntry>? Invoked;
     internal new event Action? ContextRequested;
