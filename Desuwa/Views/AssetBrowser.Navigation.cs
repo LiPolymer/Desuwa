@@ -26,6 +26,7 @@ internal sealed partial class AssetBrowser {
     readonly AssetGroupTree _tree;
     readonly Dictionary<Guid, int> _counts = [];
     int _ungrouped;
+    bool _hasMissing;
     int _sort;
     int _category;
     Guid? _group;
@@ -93,7 +94,8 @@ internal sealed partial class AssetBrowser {
             line.Children.Add(new FluentIcon { Icon = Symbols[i], FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
             line.Children.Add(new TextBlock { Text = Categories[i], FontSize = 13 });
             var button = new ToggleButton { Content = line, Padding = new Thickness(10, 5),
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+                IsVisible = i != 3 };
             AutomationProperties.SetName(button, Categories[i]);
             button.Click += (_, _) => Browse(index, null);
             Smart.Children.Add(button);
@@ -179,7 +181,10 @@ internal sealed partial class AssetBrowser {
         }
         _counts.Clear();
         _ungrouped = 0;
+        _hasMissing = false;
         foreach (var tile in _catalog) {
+            if (tile.Missing)
+                _hasMissing = true;
             if (tile.Entry.GroupId is not { } id) {
                 _ungrouped++;
                 continue;
@@ -191,14 +196,20 @@ internal sealed partial class AssetBrowser {
                 id = parent;
             }
         }
+        if (_category == 3 && !_hasMissing)
+            _category = 0;
         UpdateNavigation();
     }
 
     void UpdateNavigation() {
         if (_manager != null)
             _manager.CurrentGroup = _group;
-        for (int i = 0; i < Smart.Children.Count; i++)
-            ((ToggleButton)Smart.Children[i]).IsChecked = _category == i;
+        for (int i = 0; i < Smart.Children.Count; i++) {
+            var button = (ToggleButton)Smart.Children[i];
+            if (i == 3)
+                button.IsVisible = _hasMissing;
+            button.IsChecked = _category == i;
+        }
         _tree.Refresh(_counts, _ungrouped, _group, _category == -1);
         Crumbs.Children.Clear();
         void Add(string name, int category, Guid? id = null) {
