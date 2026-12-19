@@ -151,13 +151,25 @@
                 </ScrollViewer>
             </Border>
         </Grid>
-        <Border IsVisible="{Binding IsDragOver}" IsHitTestVisible="False" Margin="16" CornerRadius="10"
-                Background="#220078D4" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" BorderThickness="2">
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                <icons:FluentIcon Icon="ImageMultiple" FontSize="32"
-                                  Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                <TextBlock Text="松开以复制到素材库" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            </StackPanel>
+        <Border IsVisible="{Binding IsDragOver}" IsHitTestVisible="False"
+                Margin="16" CornerRadius="10" ClipToBounds="True"
+                BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" BorderThickness="2">
+            <Border.Background>
+                <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
+            </Border.Background>
+            <Border Background="#180078D4">
+                <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Padding="28,22" CornerRadius="12"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <icons:FluentIcon Icon="ImageMultiple" FontSize="32" HorizontalAlignment="Center"
+                                          Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="松开以复制到素材库" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Border>
         </Border>
     </Grid>
 </UserControl>
