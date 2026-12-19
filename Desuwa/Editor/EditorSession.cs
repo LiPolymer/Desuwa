@@ -24,7 +24,7 @@ internal sealed class EditorSession : IDisposable {
     readonly EditorWorkspace _workspace;
     readonly EditorToolWindow _tools = new();
     readonly AssetLibrary? _library;
-    Window? _assets;
+    EditorAssetsWindow? _assets;
     InspectorSession? _inspector;
     IDisposable? _windowOpened;
     readonly HierarchyCommands _commands;
@@ -87,15 +87,13 @@ internal sealed class EditorSession : IDisposable {
             _assets.Activate();
             return;
         }
-        _assets = new Window {
-            Title = "素材库 · 拖到桌面添加组件，或拖到文件选择框替换素材",
-            Width = 660, Height = 510, MinWidth = 560, MinHeight = 435,
-            CanMinimize = false, ShowInTaskbar = false,
-            RequestedThemeVariant = _tools.ActualThemeVariant,
-            Content = new AssetBrowser(_library!) { Margin = new Thickness(12) }
+        var assets = new EditorAssetsWindow();
+        _assets = assets;
+        assets.Closed += (_, _) => {
+            if (_assets == assets)
+                _assets = null;
         };
-        _assets.Closed += (_, _) => _assets = null;
-        _assets.Show(_tools);
+        assets.ShowFor(_library!, _tools);
     }
 
     void OnAssetDrag(object? sender, DragEventArgs e) {
