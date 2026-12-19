@@ -3,6 +3,7 @@
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         xmlns:paint="using:Desuwa.CorePlugin.Paint"
         xmlns:controls="using:Desuwa.CorePlugin.Controls"
+        xmlns:editing="using:Desuwa.Framework.Editing"
         x:Class="Desuwa.CorePlugin.Paint.BrushEditorWindow"
         Title="Desuwa · 画刷" Width="380" MaxHeight="620" SizeToContent="Height"
         WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
@@ -156,17 +157,7 @@
                         <controls:ScrubNumber x:Name="RadiusY" Grid.Row="3" Grid.Column="2" Format="0.###" AutomationProperties.Name="垂直半径（%）" />
                     </Grid>
                     <StackPanel x:Name="ImageFields" Spacing="8">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                            <Button x:Name="Browse" AutomationProperties.Name="选择图片">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <icons:FluentIcon Icon="ImageAdd" FontSize="16" VerticalAlignment="Center" />
-                                    <TextBlock Text="选择图片" />
-                                </StackPanel>
-                            </Button>
-                            <TextBlock x:Name="ImagePath" Grid.Column="1" Classes="caption" TextTrimming="CharacterEllipsis"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" AutomationProperties.Name="图片路径" />
-                        </Grid>
-                        <TextBlock x:Name="FileNotice" IsVisible="False" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                        <editing:FilePicker x:Name="ImagePicker" AutomationProperties.Name="选择图片" />
                         <Grid ColumnDefinitions="64,*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
                             <TextBlock Classes="caption" Text="适配" />
                             <ComboBox x:Name="Fit" Grid.Column="1" Grid.ColumnSpan="2" AutomationProperties.Name="拉伸方式" />

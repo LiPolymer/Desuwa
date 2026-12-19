@@ -20,9 +20,13 @@ public partial class App : Application {
     bool _exiting;
     public PluginLoader Plugins { get; } = new();
 
+    internal static void LoadBuiltIns(PluginLoader loader) {
+        loader.Load(new BuiltInPlugin());
+        loader.Load(new MissingContentPlugin());
+    }
+
     public override void Initialize() {
-        Plugins.Load(new BuiltInPlugin());
-        Plugins.Load(new MissingContentPlugin());
+        LoadBuiltIns(Plugins);
         AvaloniaXamlLoader.Load(this);
     }
 
@@ -36,9 +40,10 @@ public partial class App : Application {
 
             var main = new MainWindow();
             _mainWindow = main;
-            var displays = new DesktopService(main, Plugins.Registry, library, settings);
+            var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory, Plugins.Registry));
+            var displays = new DesktopService(main, library, assets, settings);
             _displays = displays;
-            var model = new MainViewModel(displays, library, settings, main, RequestExit);
+            var model = new MainViewModel(displays, library, assets, settings, main, RequestExit);
             main.DataContext = model;
             main.Closing += (_, e) => {
                 if (e.CloseReason == WindowCloseReason.WindowClosing) {

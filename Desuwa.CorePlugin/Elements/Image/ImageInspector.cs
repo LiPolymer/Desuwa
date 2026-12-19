@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Editing;
 
@@ -18,7 +17,6 @@ public sealed partial class ImageInspector : UserControl, IInspector<ImageElemen
     readonly ComboBox _interpolation = MediaInterpolation.CreatePicker();
 
     ImageElement? _target;
-    CancellationToken _lifetime;
     bool _refreshing;
 
     ImageElement? Editing => _refreshing ? null : _target;
@@ -32,26 +30,10 @@ public sealed partial class ImageInspector : UserControl, IInspector<ImageElemen
         SpeedField.Minimum = ImageElement.MinSpeed;
         SpeedField.Maximum = ImageElement.MaxSpeed;
 
-        BrowseField.Click += async (_, _) => {
-            if (_target is not { } target || TopLevel.GetTopLevel(this) is not { } owner)
-                return;
-            BrowseField.IsEnabled = false;
-            NoticeField.IsVisible = false;
-            var lifetime = _lifetime;
-            try {
-                var path = await PickImage(owner);
-                if (path is not null && !lifetime.IsCancellationRequested && target == _target)
-                    target.Path = path;
-            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException) {
-                if (target == _target) {
-                    NoticeField.Text = $"无法选择图片：{ex.Message}";
-                    NoticeField.IsVisible = true;
-                }
-            } finally {
-                BrowseField.IsEnabled = true;
-            }
+        SourceField.ValueChanged += source => {
+            if (Editing is { } target)
+                target.Source = source;
         };
-
         StretchField.SelectionChanged += (_, _) => {
             if (Editing is { } target && StretchField.SelectedIndex >= 0)
                 target.Stretch = Stretches[StretchField.SelectedIndex];
@@ -82,18 +64,9 @@ public sealed partial class ImageInspector : UserControl, IInspector<ImageElemen
         };
     }
 
-    internal static async Task<string?> PickImage(TopLevel owner) {
-        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
-            Title = "选择图片或动图", AllowMultiple = false,
-            FileTypeFilter = [MediaFiles.Images, FilePickerFileTypes.All]
-        });
-        using var file = files.FirstOrDefault();
-        return file?.TryGetLocalPath();
-    }
-
     public void Mount(ImageElement target, InspectorContext context) {
         _target = target;
-        _lifetime = context.Lifetime;
+        SourceField.Bind(context.Services, MediaFiles.ImageSlot, context.Lifetime);
         target.PropertyChanged += OnChanged;
         target.FrameCountChanged += OnFrameCountChanged;
         Refresh(target);
@@ -116,8 +89,7 @@ public sealed partial class ImageInspector : UserControl, IInspector<ImageElemen
     void Refresh(ImageElement target) {
         _refreshing = true;
         try {
-            PathField.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择图片" : MediaFiles.DisplayName(target.Path);
-            ToolTip.SetTip(PathField, string.IsNullOrWhiteSpace(target.Path) ? null : target.Path);
+            SourceField.Value = target.Source;
             StretchField.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
             _interpolation.SelectedIndex = Array.IndexOf(MediaInterpolation.Modes, target.InterpolationMode);
             AlignXField.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);

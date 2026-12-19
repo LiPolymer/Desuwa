@@ -38,6 +38,7 @@ public sealed partial class TypographyModifier : Modifier {
             .Catalog("字体与排版", "文本", static () => new FluentIcon { Icon = FluentGlyph.TextFont, FontSize = 16 })
             .Requires<ITextElement>("仅适用于支持文本样式的组件。")
             .Runtime<TypographyRuntime>()
+            .BrushSlot(static model => model.Foreground, static (model, brush) => model.Foreground = brush)
             .Inspector<TypographyInspector>("字体与排版")
             .State(write: static (model, data) => {
                 if (!string.IsNullOrWhiteSpace(model.FontFamily))
@@ -112,7 +113,10 @@ internal sealed class TypographyRuntime : Decorator, IModifierRuntime<Typography
     internal BrushResolver PaintSlot => _resolver;
     BrushSpec? _foreground;
 
-    public Decorator Mount(TypographyModifier model, ModifierContext context) => this;
+    public Decorator Mount(TypographyModifier model, ModifierContext context) {
+        _resolver.Services = context.Element.Services;
+        return this;
+    }
 
     public void Update(TypographyModifier model) {
         if (!string.IsNullOrWhiteSpace(model.FontFamily))

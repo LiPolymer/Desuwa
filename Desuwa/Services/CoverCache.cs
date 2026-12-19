@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using Avalonia.Media.Imaging;
-using Desuwa.CorePlugin.Sources.Media;
 
 namespace Desuwa.Services;
 
@@ -21,21 +20,23 @@ internal sealed class CoverCache(string baseDirectory) {
     internal static CoverKey Identify(string id, byte[] sceneBytes, IEnumerable<MediaReference> media, CancellationToken token) {
         token.ThrowIfCancellationRequested();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData("Desuwa.cover.v2"u8);
+        hash.AppendData("Desuwa.cover.v3"u8);
         AppendNumber(sceneBytes.Length);
         hash.AppendData(sceneBytes);
         foreach (var reference in media) {
             token.ThrowIfCancellationRequested();
-            AppendNumber((int)reference.Kind);
-            if (reference.Kind == MediaKind.Video)
-                hash.AppendData("FFmpeg.video.v1"u8);
-            if (reference.Kind != MediaKind.Folder) {
+            AppendNumber(reference.Type.IsDirectory ? 1 : 0);
+            if (reference.Path.Length == 0) {
+                AppendNumber(-1);
+                continue;
+            }
+            if (!reference.Type.IsDirectory) {
                 AppendFile(reference.Path);
                 continue;
             }
 
             AppendPath(reference.Path);
-            var images = MediaFiles.ScanImages(reference.Path);
+            var images = reference.Type.Scan(reference.Path);
             AppendNumber(images.Length == 0 && !Directory.Exists(reference.Path) ? -1 : images.Length);
             foreach (var image in images) {
                 token.ThrowIfCancellationRequested();
@@ -77,6 +78,25 @@ internal sealed class CoverCache(string baseDirectory) {
     string EntryPath(string id) => Path.Combine(_directory, $"{id}.cover");
 
     static bool IsCover(Bitmap bitmap) => bitmap.PixelSize is { Width: 384, Height: 216 };
+
+    internal byte[]? ReadPng(string id) {
+        try {
+            using var file = File.OpenRead(EntryPath(id));
+            var size = file.Length - 2 * DigestSize;
+            if (size is <= 0 or > MaxPngSize)
+                return null;
+            file.Seek(DigestSize, SeekOrigin.Begin);
+            Span<byte> stored = stackalloc byte[DigestSize];
+            file.ReadExactly(stored);
+            var png = new byte[size];
+            file.ReadExactly(png);
+            Span<byte> actual = stackalloc byte[DigestSize];
+            SHA256.HashData(png, actual);
+            return stored.SequenceEqual(actual) ? png : null;
+        } catch (Exception ex) when (IsFileError(ex) || ex is InvalidOperationException or InvalidDataException) {
+            return null;
+        }
+    }
 
     // One replaceable file per preset: fingerprint, PNG checksum, PNG. Reject stale entries
     // before reading pixels, and damaged or oversized payloads before invoking the decoder.

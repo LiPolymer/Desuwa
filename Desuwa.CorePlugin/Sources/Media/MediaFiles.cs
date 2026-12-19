@@ -1,18 +1,13 @@
 using System.Buffers.Binary;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Desuwa.Framework.Assets;
 using Desuwa.Media;
 using SkiaSharp;
 
 namespace Desuwa.CorePlugin.Sources.Media;
 
 public static class MediaFiles {
-    internal static string DisplayName(string location) {
-        var trimmed = location.TrimEnd('/', '\\');
-        int separator = trimmed.LastIndexOfAny(['/', '\\']);
-        return trimmed.Length == 0 ? location : trimmed[(separator + 1)..];
-    }
-
     static readonly string[] ImagePatterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.webp"];
     static readonly string[] VideoPatterns = [
         "*.mp4", "*.webm", "*.mkv", "*.mov", "*.wmv", "*.m4v", "*.avi", "*.mpg", "*.mpeg",
@@ -21,6 +16,10 @@ public static class MediaFiles {
 
     public static FilePickerFileType Images { get; } = new("图片 / 动图") { Patterns = ImagePatterns };
     public static FilePickerFileType Videos { get; } = new("视频文件") { Patterns = VideoPatterns };
+
+    public static FileSlotType ImageSlot { get; } = new("图片", Images, IsImage, ValidateImageAsync);
+    public static FileSlotType VideoSlot { get; } = new("视频", Videos, IsVideo, ValidateVideoAsync);
+    public static FileSlotType AlbumSlot { get; } = new("图片文件夹", ImageSlot);
 
     public static bool IsImage(string path) => Matches(path, ImagePatterns);
     public static bool IsVideo(string path) => Matches(path, VideoPatterns);
@@ -34,15 +33,8 @@ public static class MediaFiles {
         return false;
     }
 
-    public static string[] ScanImages(string? folder) {
-        if (string.IsNullOrWhiteSpace(folder) || !System.IO.Directory.Exists(folder))
-            return [];
-        try {
-            return System.IO.Directory.EnumerateFiles(folder).Where(IsImage).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            return [];
-        }
-    }
+    public static string[] ScanImages(string? folder) =>
+        string.IsNullOrWhiteSpace(folder) ? [] : AlbumSlot.Scan(folder);
 
     public static Task ValidateImageAsync(string path, CancellationToken cancellationToken) =>
         Task.Run(() => DecodeImage(path, cancellationToken, preview: false), cancellationToken);

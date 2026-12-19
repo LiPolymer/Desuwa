@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Elements.Slideshow;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
@@ -15,7 +16,7 @@ internal sealed class ImagePlaybackService : IDisposable {
         var service = context.Services.GetService(typeof(ImagePlaybackService)) as ImagePlaybackService
             ?? throw new InvalidOperationException("Images require the session ImagePlaybackService.");
         if (!service._players.TryGetValue(context.Element, out var playback)) {
-            playback = new ImagePlayback(context.Element, context.Clock, context.Purpose == ScenePurpose.Preview);
+            playback = new ImagePlayback(context);
             service._players.Add(context.Element, playback);
         }
         var presentation = new ImagePresentation(service, playback, context, view);
@@ -41,6 +42,7 @@ internal sealed class ImagePlaybackService : IDisposable {
 // One content timeline per model, independent of every surface's frame rate and attachment order.
 internal sealed class ImagePlayback : IDisposable {
     readonly Element _model;
+    readonly IServiceProvider _services;
     readonly SceneClock _clock;
     readonly bool _preview;
     readonly List<ImagePresentation> _views = [];
@@ -58,12 +60,13 @@ internal sealed class ImagePlayback : IDisposable {
     TimeSpan _fadeDuration;
     double _speed = 1;
 
-    internal ImagePlayback(Element model, SceneClock clock, bool preview) {
-        _model = model;
-        _clock = clock;
-        _preview = preview;
-        model.PropertyChanged += OnChanged;
-        if (model is SlideshowElement slideshow)
+    internal ImagePlayback(ElementContext context) {
+        _model = context.Element;
+        _services = context.Services;
+        _clock = context.Clock;
+        _preview = context.Purpose == ScenePurpose.Preview;
+        _model.PropertyChanged += OnChanged;
+        if (_model is SlideshowElement slideshow)
             slideshow.SkipRequested += Skip;
     }
 
@@ -73,7 +76,7 @@ internal sealed class ImagePlayback : IDisposable {
     double Progress => Fading ? Math.Min(1, (Now - _phaseStart) / _fadeDuration) : 1;
     internal bool Fading => _previous != null;
     internal ImageFrame Frame => new(_current?.Bitmap, _previous?.Bitmap, Progress,
-        !string.IsNullOrWhiteSpace(_model is ImageElement image ? image.Path : ((SlideshowElement)_model).FolderPath));
+        (_model is ImageElement image ? image.Source : ((SlideshowElement)_model).Source) is not null);
 
     internal void Attach(ImagePresentation view) {
         _views.Add(view);
@@ -119,8 +122,7 @@ internal sealed class ImagePlayback : IDisposable {
         if (_views.Count == 0)
             return;
         switch (e.PropertyName) {
-            case nameof(ImageElement.Path):
-            case nameof(SlideshowElement.FolderPath):
+            case nameof(ImageElement.Source):
                 if (_loaded)
                     FreezePaused();
                 Reload();
@@ -169,7 +171,8 @@ internal sealed class ImagePlayback : IDisposable {
         if (_running) {
             if (_model is ImageElement image) {
                 _speed = Speed(image);
-                AnimatedBitmapPlayer.TryLoad(image.Path, out _current);
+                if (image.Source.Resolve(_services) is { } path)
+                    AnimatedBitmapPlayer.TryLoad(path, out _current);
                 _frameTime = Now;
             } else {
                 LoadSlide((SlideshowElement)_model, first: true);
@@ -192,7 +195,7 @@ internal sealed class ImagePlayback : IDisposable {
     void LoadSlide(SlideshowElement slideshow, bool first) {
         if (!first)
             FreezePaused();
-        var files = MediaFiles.ScanImages(slideshow.FolderPath);
+        var files = MediaFiles.ScanImages(slideshow.Source.Resolve(_services));
         _multiple = files.Length > 1;
         AnimatedBitmapPlayer? next = null;
         string? path = null;

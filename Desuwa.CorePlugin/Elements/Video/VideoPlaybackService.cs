@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 using Desuwa.Graphics;
@@ -26,8 +27,7 @@ internal sealed class VideoPlaybackService : IDisposable {
 
     internal VideoPlayback Acquire(VideoElement element, ElementContext context, VideoView view) {
         if (!_players.TryGetValue(element, out var playback)) {
-            playback = new VideoPlayback(element, context.Purpose == ScenePurpose.Preview,
-                (VideoSyncGroups)context.Services.GetService(typeof(VideoSyncGroups))!);
+            playback = new VideoPlayback(element, context);
             _players.Add(element, playback);
         }
         playback.Attach(view);
@@ -63,6 +63,7 @@ internal sealed class VideoImage(Bitmap bitmap) {
 
 internal sealed class VideoPlayback : IDisposable {
     readonly VideoElement _model;
+    readonly IServiceProvider _services;
     readonly bool _preview;
     readonly VideoSyncGroups _groups;
     VideoSyncClock? _clock;
@@ -72,11 +73,12 @@ internal sealed class VideoPlayback : IDisposable {
     int _divisor = 1;
     bool _ended;
 
-    internal VideoPlayback(VideoElement model, bool preview, VideoSyncGroups groups) {
+    internal VideoPlayback(VideoElement model, ElementContext context) {
         _model = model;
-        _preview = preview;
-        _groups = groups;
-        _clock = groups.Join(model.SyncGroup.Trim());
+        _services = context.Services;
+        _preview = context.Purpose == ScenePurpose.Preview;
+        _groups = (VideoSyncGroups)_services.GetService(typeof(VideoSyncGroups))!;
+        _clock = _groups.Join(model.SyncGroup.Trim());
         model.PropertyChanged += OnChanged;
     }
 
@@ -112,9 +114,15 @@ internal sealed class VideoPlayback : IDisposable {
         bool changed = _rate != rate || _divisor != divisor;
         _rate = rate;
         _divisor = divisor;
-        if (_stream == null && rate > 0 && !string.IsNullOrWhiteSpace(_model.Path)) {
+        if (_stream == null && rate > 0 && !Failed && _model.Source is { } source) {
+            var path = source.Resolve(_services);
+            if (string.IsNullOrWhiteSpace(path)) {
+                Failed = true;
+                _model.SetMetadata(0, 0, 0, "找不到视频文件。");
+                return;
+            }
             _stream = new Stream(this);
-            _stream.Start(_model.Path, _model.DisableAlpha, compositor ?? Compositor.TryGetDefaultCompositor(), _clock);
+            _stream.Start(path, _model.DisableAlpha, compositor ?? Compositor.TryGetDefaultCompositor(), _clock);
         } else if (changed)
             ApplySettings();
     }
@@ -136,8 +144,8 @@ internal sealed class VideoPlayback : IDisposable {
                 if (clock == _clock)
                     break;
                 _clock = clock;
-                goto case nameof(VideoElement.Path);
-            case nameof(VideoElement.Path):
+                goto case nameof(VideoElement.Source);
+            case nameof(VideoElement.Source):
             case nameof(VideoElement.DisableAlpha):
                 Stop();
                 Failed = _ended = false;

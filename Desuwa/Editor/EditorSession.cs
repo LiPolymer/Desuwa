@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -7,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Desuwa.Coup;
 using Desuwa.Coup.Avalonia;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Scene;
 using Desuwa.Framework.Runtime;
 using Desuwa.Services;
@@ -21,6 +23,8 @@ internal sealed class EditorSession : IDisposable {
     readonly List<EditorOverlayWindow> _windows = [];
     readonly EditorWorkspace _workspace;
     readonly EditorToolWindow _tools = new();
+    readonly AssetLibrary? _library;
+    EditorAssetsWindow? _assets;
     InspectorSession? _inspector;
     IDisposable? _windowOpened;
     readonly HierarchyCommands _commands;
@@ -34,6 +38,9 @@ internal sealed class EditorSession : IDisposable {
         _session = session;
         _storage = storage;
         _tools.DataContext = storage;
+        _library = session.Services.GetService(typeof(AssetLibrary)) as AssetLibrary;
+        _tools.AssetsButton.IsVisible = _library != null;
+        _tools.AssetsButton.IsCheckedChanged += ToggleAssets;
         _tools.SaveRequested += Save;
         _tools.FinishRequested += RequestFinish;
         _workspace = new EditorWorkspace(session.Registry, session.History);
@@ -64,11 +71,59 @@ internal sealed class EditorSession : IDisposable {
                 return result.FailureReason ?? "无法挂载编辑层。";
 
             _workspace.Add(surface, window.Canvas);
+            DragDrop.SetAllowDrop(window.Canvas, true);
+            DragDrop.AddDragEnterHandler(window.Canvas, OnAssetDrag);
+            DragDrop.AddDragOverHandler(window.Canvas, OnAssetDrag);
+            DragDrop.AddDropHandler(window.Canvas, OnAssetDrag);
         }
 
         _session.SetEditing(true);
         OpenTools(main, targets.Count);
         return null;
+    }
+
+    void ToggleAssets(object? sender, RoutedEventArgs e) {
+        if (_tools.AssetsButton.IsChecked != true) {
+            _assets?.Close();
+            return;
+        }
+        _assets = new EditorAssetsWindow();
+        _assets.Closed += (_, _) => {
+            _assets = null;
+            _tools.AssetsButton.IsChecked = false;
+        };
+        _assets.ShowFor(_library!, _tools);
+    }
+
+    void OnAssetDrag(object? sender, DragEventArgs e) {
+        e.Handled = true;
+        var copy = e.DragEffects & DragDropEffects.Copy;
+        e.DragEffects = DragDropEffects.None;
+        if (_disposed || copy == DragDropEffects.None || _workspace.IsDragging || _tools.CancelButton.IsVisible ||
+            sender is not Canvas canvas || AssetDrag.Read(e.DataTransfer) is not { } asset ||
+            _library?.Find(asset.AssetId) is not { } entry || entry.Reference != asset ||
+            _library.Kind(entry) is not { CreateElement: { } create } kind ||
+            _library.Resolve(asset) is not { } path || !kind.Type.Accepts(path))
+            return;
+        if (e.RoutedEvent != DragDrop.DropEvent) {
+            e.DragEffects = copy;
+            return;
+        }
+        try {
+            if (!kind.Type.Exists(path))
+                throw new IOException("素材缺失或不可用。");
+            _tools.EndInput();
+            if (!_commands.DropElement(canvas, e.GetPosition(canvas), create(asset), entry.Name))
+                throw new InvalidOperationException("无法确定画布位置。");
+            _tools.Notice.IsVisible = false;
+            _tools.Search.Clear();
+            _tools.SyncSelection();
+            e.DragEffects = copy;
+        } catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException or
+                                     UnauthorizedAccessException or ArgumentException or NotSupportedException) {
+            _tools.Notice.Text = $"无法添加{entry.Name}：{ex.Message}";
+            _tools.Notice.IsVisible = true;
+        }
     }
 
     void OpenTools(Window main, int displayCount) {
@@ -82,7 +137,7 @@ internal sealed class EditorSession : IDisposable {
         _windowOpened = Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => {
             // The routed event precedes assignment of Owner in Show(owner).
             Dispatcher.UIThread.Post(() => {
-                if (!_disposed && window.Owner == _tools) {
+                if (!_disposed && window.Owner == _tools && window != _assets) {
                     ObserveInput(window);
                     window.KeyDown += OnPickerKeyDown;
                 }
@@ -130,6 +185,7 @@ internal sealed class EditorSession : IDisposable {
     void ObserveInput(Window window) {
         window.AddHandler(InputElement.PointerPressedEvent, OnEditBoundary, RoutingStrategies.Tunnel);
         window.AddHandler(InputElement.PointerReleasedEvent, OnEditBoundary, RoutingStrategies.Bubble, true);
+        window.AddHandler(DragDrop.DropEvent, OnEditBoundary, RoutingStrategies.Bubble, true);
         window.AddHandler(InputElement.LostFocusEvent, OnInputLostFocus, RoutingStrategies.Bubble, true);
         window.AddHandler(InputElement.KeyUpEvent, OnToolsKeyUp, RoutingStrategies.Bubble, true);
     }
@@ -262,6 +318,8 @@ internal sealed class EditorSession : IDisposable {
         _tools.UndoButton.Click -= Undo;
         _tools.RedoButton.Click -= Redo;
         _windowOpened?.Dispose();
+        _tools.AssetsButton.IsCheckedChanged -= ToggleAssets;
+        _assets?.Close();
         _tools.SaveRequested -= Save;
         _tools.FinishRequested -= RequestFinish;
         _tools.RemoveHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown);

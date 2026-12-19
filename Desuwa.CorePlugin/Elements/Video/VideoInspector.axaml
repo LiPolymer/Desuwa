@@ -1,15 +1,13 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:Desuwa.CorePlugin.Controls"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Video.VideoInspector">
     <UserControl.Styles>
         <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
     </UserControl.Styles>
   <StackPanel Container.Name="inspectorForm" Container.Sizing="Width" Spacing="8">
-    <StackPanel Spacing="4">
-      <TextBlock x:Name="PathField" AutomationProperties.Name="视频路径" MinWidth="0" TextTrimming="CharacterEllipsis" />
-      <Button x:Name="BrowseField" Content="选择视频…" />
-    </StackPanel>
+    <editing:FilePicker x:Name="SourceField" AutomationProperties.Name="视频路径" />
     <TextBlock x:Name="InfoField" FontSize="12" Opacity=".78" TextWrapping="Wrap" />
     <TextBlock x:Name="NoticeField" IsVisible="False" FontSize="12" TextWrapping="Wrap" Foreground="OrangeRed" />
     <CheckBox x:Name="DisableAlphaField"><TextBlock Text="禁用透明通道" TextWrapping="Wrap" /></CheckBox>

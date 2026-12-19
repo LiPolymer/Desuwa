@@ -5,6 +5,8 @@
         <Nullable>enable</Nullable>
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <ApplicationIcon>Assets\Desuwa.ico</ApplicationIcon>
+        <InformationalVersion>A0.10</InformationalVersion>
+        <IncludeSourceRevisionId>false</IncludeSourceRevisionId>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     </PropertyGroup>
 

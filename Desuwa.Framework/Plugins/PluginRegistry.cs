@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
@@ -17,6 +18,8 @@ public sealed class PluginRegistration {
     StateCodec? _state;
     StateCodec? _placementState;
     List<GizmoRegistration>? _gizmos;
+    List<ReferenceBinding>? _references;
+    List<ReferenceBinding>? _placementReferences;
     Dictionary<(bool Placement, bool Multi), InspectorRegistration>? _inspectors;
 
     internal PluginRegistration(string id, Type modelType, Func<object> factory) {
@@ -41,6 +44,15 @@ public sealed class PluginRegistration {
     internal Func<Modifier, ModifierContext, ModifierMount>? MountModifier { get; set; }
     internal List<Func<Element, string?>>? ModifierRequirements { get; set; }
     internal bool SingleModifier { get; set; }
+
+    internal void AddReference(ReferenceBinding slot, bool placement) {
+        if (Published)
+            throw new InvalidOperationException($"Cannot add a reference to published registration '{Id}'.");
+        ref var slots = ref (placement ? ref _placementReferences : ref _references);
+        (slots ??= []).Add(slot);
+    }
+
+    internal List<ReferenceBinding>? References(bool placement) => placement ? _placementReferences : _references;
 
     internal void AddState<T>(Action<T, JsonObject> write, Action<T, JsonObject> read, bool placement) where T : class {
         ref var codec = ref (placement ? ref _placementState : ref _state);
@@ -104,6 +116,17 @@ public sealed class PluginRegistry {
     readonly Dictionary<Type, PluginRegistration> _byType = [];
     readonly Dictionary<Type, Func<object>> _services = [];
     Action<int, JsonObject>? _sceneMigrations;
+    readonly List<FileAssetKind> _fileAssets = [];
+    readonly List<FileSceneFactory> _fileScenes = [];
+    readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
+
+    public IReadOnlyList<FileAssetKind> FileAssets => _fileAssets;
+    public IReadOnlyList<FileSceneFactory> FileScenes => _fileScenes;
+
+    public async Task PreparePreviewAsync(SceneSession session, CancellationToken token) {
+        foreach (var load in _previewLoaders)
+            await load(session, token);
+    }
 
     internal PluginRegistry() { }
 
@@ -167,7 +190,7 @@ public sealed class PluginRegistry {
         return copy;
     }
 
-    internal PluginRegistration? Find(string id) => _byId.GetValueOrDefault(id);
+    public PluginRegistration? Find(string id) => _byId.GetValueOrDefault(id);
 
     internal object? CreateService(Type type) => _services.GetValueOrDefault(type)?.Invoke();
 
@@ -194,6 +217,12 @@ public sealed class PluginRegistry {
                 throw new InvalidOperationException($"Model type '{entry.ModelType}' is already registered.");
         }
 
+        ids.Clear();
+        foreach (var kind in builder.FileAssets) {
+            if (!ids.Add(kind.Id) || _fileAssets.Any(existing => existing.Id == kind.Id))
+                throw new InvalidOperationException($"Duplicate asset kind '{kind.Id}'.");
+        }
+
         builder.Published = true;
         foreach (var entry in entries) {
             entry.Published = true;
@@ -203,5 +232,8 @@ public sealed class PluginRegistry {
         foreach (var (type, factory) in builder.Services)
             _services.Add(type, factory);
         _sceneMigrations += builder.SceneMigration;
+        _fileAssets.AddRange(builder.FileAssets);
+        _fileScenes.AddRange(builder.FileScenes);
+        _previewLoaders.AddRange(builder.PreviewLoaders);
     }
 }

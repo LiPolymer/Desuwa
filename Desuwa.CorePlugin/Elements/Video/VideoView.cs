@@ -174,7 +174,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         }
 
         context.DrawRectangle(PlaceholderFill, PlaceholderBorder, new RoundedRect(bounds.Deflate(0.5), 8));
-        var label = string.IsNullOrWhiteSpace(_element?.Path)
+        var label = _element?.Source is null
             ? "尚未选择视频" : HasError ? "无法播放该视频" : "正在加载视频…";
         var formatted = new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             Typeface.Default, 13, PlaceholderText);

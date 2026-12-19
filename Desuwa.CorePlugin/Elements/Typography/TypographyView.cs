@@ -40,6 +40,7 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
     public void Mount(TypographyElement element, ElementContext context) {
         _element = element;
         _context = context;
+        _fillResolver.Services = _strokeResolver.Services = context.Services;
         _clock = context.Services.GetService(typeof(ClockService)) as ClockService;
         element.PropertyChanged += OnElementChanged;
         UpdateClockSubscription();

@@ -1,0 +1,41 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+        x:Class="Desuwa.Editor.EditorAssetsWindow"
+        Title="Desuwa · 素材库" Width="660" Height="510" MinWidth="560" MinHeight="435"
+        WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
+        CanResize="True" CanMinimize="False" CanMaximize="False"
+        Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
+        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <Window.Background>
+        <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
+    </Window.Background>
+    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            CornerRadius="{DynamicResource OverlayCornerRadius}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <Grid RowDefinitions="48,*,26">
+            <Grid ColumnDefinitions="*,Auto">
+                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10"
+                      Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
+                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="素材库" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="拖到桌面添加组件，或拖到文件选择框替换素材" FontSize="13"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </Grid>
+                <Button x:Name="Dismiss" Grid.Column="1" Margin="0,8,8,8" Width="32" Height="32" Padding="0"
+                        Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center"
+                        AutomationProperties.Name="关闭素材库" ToolTip.Tip="关闭素材库 (Esc)">
+                    <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                </Button>
+            </Grid>
+            <Decorator x:Name="BrowserHost" Grid.Row="1" Margin="16,2,16,0" />
+            <Border Grid.Row="2" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize"
+                    AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">
+                <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14"
+                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Border>
+        </Grid>
+    </Border>
+</Window>

@@ -22,11 +22,14 @@ public sealed class SceneLibrary {
     string? _indexReadError;
 
     internal string BaseDirectory { get; }
+    internal PluginRegistry Registry { get; }
     public IReadOnlyList<ScenePresetInfo> Presets => _presets;
+    internal event Action? Changed;
     public string? RecoveryNotice { get; private set; }
 
     public SceneLibrary(string baseDirectory, PluginRegistry registry) {
         BaseDirectory = Path.GetFullPath(baseDirectory);
+        Registry = registry;
         _scenesDir = Path.Combine(BaseDirectory, "scenes");
         _indexPath = Path.Combine(_scenesDir, "library.json");
         _serializer = new SceneSerializer(registry);
@@ -42,7 +45,7 @@ public sealed class SceneLibrary {
             CreateFromTemplate(SceneTemplate.GradientClock);
     }
 
-    string ScenePath(string id) => Path.Combine(_scenesDir, $"{id}.json");
+    internal string ScenePath(string id) => Path.Combine(_scenesDir, $"{id}.json");
 
     public string GetScenePath(string id) => ScenePath(_presets[Find(id)].Id);
 
@@ -78,7 +81,12 @@ public sealed class SceneLibrary {
         WriteAtomic(destinationPath, snapshot);
     }
 
-    byte[] ReadSnapshot(string id) {
+    internal ScenePresetInfo ImportSnapshot(byte[] snapshot, string? name = null) {
+        var title = string.IsNullOrWhiteSpace(name) ? "导入的壁纸" : name.Trim();
+        return Insert(NextName(title), snapshot, 0, DateTimeOffset.Now);
+    }
+
+    internal byte[] ReadSnapshot(string id) {
         // Copy the same file the editor would open, including a recovered backup, without reserializing it.
         var file = new SceneFile(ScenePath(id), _serializer);
         file.Load(out var snapshot);
@@ -215,6 +223,7 @@ public sealed class SceneLibrary {
         WriteAtomic(_indexPath, JsonSerializer.SerializeToUtf8Bytes(presets, JsonOptions), backup: backup);
         _preserveIndex = false;
         _presets = presets;
+        Changed?.Invoke();
     }
 
     static void WriteAtomic(string path, byte[] bytes, bool overwrite = true, string? backup = null) {

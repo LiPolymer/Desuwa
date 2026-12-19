@@ -26,6 +26,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
 
     public void Mount(ShapeElement element, ElementContext context) {
         _element = element;
+        _fillResolver.Services = _strokeResolver.Services = context.Services;
         element.PropertyChanged += OnElementChanged;
         UpdateCustomPathCache(element.PathData);
         if (VisualRoot != null) {

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Media;
+using Desuwa.Framework.Assets;
 
 namespace Desuwa.CorePlugin.Paint;
 
@@ -36,7 +37,7 @@ public abstract record GradientSpec(ImmutableArray<ColorStop> Stops) : BrushSpec
 public sealed record LinearSpec(ImmutableArray<ColorStop> Stops, Point Start, Point End) : GradientSpec(Stops);
 public sealed record RadialSpec(ImmutableArray<ColorStop> Stops, Point Center, Point Origin,
     double RadiusX, double RadiusY) : GradientSpec(Stops);
-public sealed record ImageSpec(string Path, Stretch Stretch = Stretch.UniformToFill,
+public sealed record ImageSpec(FileReference? Source, Stretch Stretch = Stretch.UniformToFill,
     AlignmentX AlignmentX = AlignmentX.Center, AlignmentY AlignmentY = AlignmentY.Center,
     double Zoom = 1, double OffsetX = 0, double OffsetY = 0) : BrushSpec;
 public sealed record AcrylicSpec(Color Tint, double TintOpacity, double MaterialOpacity, Color Fallback) : BrushSpec;

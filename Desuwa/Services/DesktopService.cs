@@ -10,7 +10,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Coup;
 using Desuwa.Coup.Avalonia;
 using Desuwa.Editor;
-using Desuwa.Framework.Plugins;
 using Desuwa.Models;
 using Desuwa.Views;
 using static Desuwa.Services.DisplayAssignmentStore;
@@ -79,17 +78,17 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         }
     }
 
-    internal DesktopService(Window main, PluginRegistry registry, SceneLibrary library, AppSettings settings) {
+    internal DesktopService(Window main, SceneLibrary library, AssetServices assets, AppSettings settings) {
         _main = main;
         _library = library;
         _settings = settings;
         _screens = main.Screens;
 
         _assignments = new DisplayAssignmentStore(settings, library);
-        _pool = new SceneRuntimePool(library, registry, OnPoolSceneSaved, OnPoolStateChanged);
+        _pool = new SceneRuntimePool(library, assets, OnPoolSceneSaved, OnPoolStateChanged);
         _mounts = new DesktopMountManager(_pool, UpdatePointerObserver, OnWindowClosing, OnWindowClosed);
         _playback = new DesktopPlaybackPolicy(settings, Mounted, OnPausedChanged);
-        _idleStorage = new ScenePersistence(null, registry);
+        _idleStorage = new ScenePersistence(null, library.Registry);
         Storage = _idleStorage;
 
         _screens.Changed += OnScreensChanged;

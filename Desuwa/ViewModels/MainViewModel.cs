@@ -1,19 +1,25 @@
 using System;
-using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Services;
+using Desuwa.Views;
 
 namespace Desuwa.ViewModels;
 
 public partial class MainViewModel : ViewModelBase {
     public GalleryViewModel Gallery { get; }
+    internal AssetPageViewModel Assets { get; }
     public SettingsViewModel Settings { get; }
     public DiagnosticsViewModel Diagnostics { get; }
 
     [ObservableProperty] public partial ViewModelBase CurrentPage { get; set; }
 
-    internal MainViewModel(DesktopService displays, SceneLibrary library, AppSettings settings, Window owner, Action exit) {
-        Gallery = new GalleryViewModel(displays, library, owner, new AssetStore(AppSettings.DefaultDirectory));
+    internal MainViewModel(DesktopService displays, SceneLibrary library, AssetServices assets, AppSettings settings, MainWindow owner, Action exit) {
+        Gallery = new GalleryViewModel(displays, library, owner, assets);
+        var dependencies = new AssetDependencyIndex(library, assets.Library, displays);
+        Assets = new AssetPageViewModel(assets.Library, library.Registry, dependencies, owner, entry => {
+            Gallery.CreateFromAsset(entry);
+            owner.ShowGallery();
+        });
         Settings = new SettingsViewModel(displays, library, settings, exit);
         Gallery.LibraryChanged += Settings.Displays.RefreshLibrary;
         Diagnostics = new DiagnosticsViewModel(displays);

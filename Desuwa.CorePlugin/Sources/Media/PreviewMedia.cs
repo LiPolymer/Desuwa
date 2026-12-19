@@ -5,7 +5,7 @@ using Avalonia.Media.Imaging;
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.CorePlugin.Elements.Video;
-using Desuwa.Framework.Elements;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -20,30 +20,30 @@ public sealed class PreviewMedia : IDisposable {
 
     static PreviewMedia For(IServiceProvider services) => (PreviewMedia)services.GetService(typeof(PreviewMedia))!;
 
-    public static bool HasMotion(Element element) => SceneActivity.Get(element) != PresentationActivity.Static;
-
     internal static Control Image(ImageElement image, ElementContext context) {
         if (context.Purpose == ScenePurpose.Preview && (image.Activity & PresentationActivity.Animated) != 0)
             return new ImageView();
-        return For(context.Services).Add(PreviewFrame.ImageAsync, image.Path, image.Stretch, image.AlignmentX, image.AlignmentY, image.InterpolationMode);
+        return For(context.Services).Add(PreviewFrame.ImageAsync, image.Source.Resolve(context.Services), image.Stretch,
+            image.AlignmentX, image.AlignmentY, image.InterpolationMode);
     }
 
     internal static Control Slideshow(SlideshowElement slideshow, ElementContext context) =>
         context.Purpose == ScenePurpose.Preview ? new SlideshowView() : For(context.Services).Add(
-            PreviewFrame.SlideshowAsync, slideshow.FolderPath, slideshow.Stretch, slideshow.AlignmentX, slideshow.AlignmentY);
+            PreviewFrame.SlideshowAsync, slideshow.Source.Resolve(context.Services), slideshow.Stretch, slideshow.AlignmentX, slideshow.AlignmentY);
 
     internal static Control Video(VideoElement video, ElementContext context) {
         var media = For(context.Services);
-        if (context.Purpose == ScenePurpose.Preview && !media._playingVideo && !string.IsNullOrWhiteSpace(video.Path)) {
+        var path = video.Source.Resolve(context.Services);
+        if (context.Purpose == ScenePurpose.Preview && !media._playingVideo && !string.IsNullOrWhiteSpace(path)) {
             media._playingVideo = true;
             return new VideoView();
         }
         bool disableAlpha = video.DisableAlpha;
         return media.Add((path, token) => MediaFiles.ProbeVideoAsync(path, token, disableAlpha),
-            video.Path, video.Stretch, video.AlignmentX, video.AlignmentY, video.InterpolationMode);
+            path, video.Stretch, video.AlignmentX, video.AlignmentY, video.InterpolationMode);
     }
 
-    Control Add(Func<string, CancellationToken, Task<Bitmap>> load, string path, Stretch stretch, AlignmentX x, AlignmentY y,
+    Control Add(Func<string, CancellationToken, Task<Bitmap>> load, string? path, Stretch stretch, AlignmentX x, AlignmentY y,
         BitmapInterpolationMode interpolation = BitmapInterpolationMode.Unspecified) {
         var still = new Still(load, path, stretch, x, y);
         RenderOptions.SetBitmapInterpolationMode(still, interpolation);
@@ -64,7 +64,7 @@ public sealed class PreviewMedia : IDisposable {
         _stills.Clear();
     }
 
-    sealed class Still(Func<string, CancellationToken, Task<Bitmap>> load, string path,
+    sealed class Still(Func<string, CancellationToken, Task<Bitmap>> load, string? path,
         Stretch stretch, AlignmentX x, AlignmentY y) : Control {
         internal Bitmap? Frame { get; private set; }
 

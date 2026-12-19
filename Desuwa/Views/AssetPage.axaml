@@ -1,0 +1,186 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+             xmlns:vm="using:Desuwa.ViewModels"
+             x:Class="Desuwa.Views.AssetPage" x:DataType="vm:AssetPageViewModel">
+    <UserControl.Styles>
+        <Style Selector="TextBlock.caption">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </UserControl.Styles>
+    <Grid>
+        <Grid ColumnDefinitions="*,Auto">
+            <Grid x:Name="MainColumn" Margin="24,20,24,12" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="8">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,4" IsEnabled="{Binding !IsBusy}">
+                    <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="素材库" VerticalAlignment="Center" />
+                    <ToggleButton Grid.Column="1" x:Name="ExternalToggle" Content="外部引用" Click="SwitchSource" VerticalAlignment="Center" />
+                    <ToggleButton Grid.Column="2" x:Name="DetailToggle" Width="34" Height="32" Padding="0" VerticalAlignment="Center"
+                                  Click="ToggleDetail" ToolTip.Tip="切换详情面板" AutomationProperties.Name="切换详情面板">
+                        <icons:FluentIcon Icon="PanelRight" FontSize="15" />
+                    </ToggleButton>
+                    <Button Grid.Column="3" Content="导入文件夹" Command="{Binding ImportFolderCommand}" VerticalAlignment="Center" />
+                    <Button Grid.Column="4" Content="导入文件" Classes="accent" Command="{Binding PickFilesCommand}" VerticalAlignment="Center" />
+                </Grid>
+                <Grid Grid.Row="1" IsEnabled="{Binding !IsBusy}">
+                    <Border x:Name="Managed">
+                        <Border x:Name="BrowserHost" />
+                    </Border>
+                    <Grid x:Name="ExternalPanel" RowDefinitions="Auto,*,Auto" RowSpacing="8" IsVisible="False">
+                        <TextBlock Classes="caption" Text="这些壁纸直接引用了库外的文件。转为托管后，移动原文件不再影响壁纸。" />
+                        <ListBox Grid.Row="1" x:Name="ExternalList" SelectionMode="Multiple,Toggle" SelectionChanged="ExternalSelectionChanged"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ExternalAssetRow">
+                                    <StackPanel Spacing="3" Margin="0,4">
+                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Path}" Classes="caption" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}" />
+                                        <TextBlock Text="{Binding References}" Classes="caption" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Grid.Row="1" x:Name="ExternalEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" Classes="caption" />
+                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock x:Name="ExternalSummary" Classes="caption" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" x:Name="ManageAll" Click="ConvertAll" Content="全部托管" />
+                            <Button Grid.Column="2" x:Name="ManageSelected" Click="ConvertSelected" Content="托管所选" Classes="accent" />
+                        </Grid>
+                    </Grid>
+                </Grid>
+                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" IsVisible="{Binding !IsBusy}">
+                    <TextBlock x:Name="IndexNotice" Classes="caption" VerticalAlignment="Center" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                    <Button Grid.Column="1" Content="刷新" ToolTip.Tip="重新检查素材文件和引用" Command="{Binding RefreshCommand}" />
+                    <StackPanel Grid.Column="2" x:Name="SelectionActions" Orientation="Horizontal" Spacing="8" IsVisible="False">
+                        <Button x:Name="CreateButton" Content="创建壁纸" Click="CreateWallpaper" />
+                        <Button Content="更多操作" Click="OpenActions" />
+                    </StackPanel>
+                </Grid>
+                <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding IsBusy}">
+                    <StackPanel VerticalAlignment="Center" Spacing="5">
+                        <TextBlock Text="{Binding Progress}" TextTrimming="CharacterEllipsis" />
+                        <ProgressBar Height="3" IsIndeterminate="True" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="取消" Command="{Binding CancelCommand}" />
+                </Grid>
+                <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                      IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock Text="{Binding Notice}" ToolTip.Tip="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center"
+                               MaxLines="2" TextTrimming="CharacterEllipsis" />
+                    <Button Grid.Column="1" Content="关闭" Command="{Binding DismissCommand}" />
+                </Grid>
+            </Grid>
+
+            <!-- 右侧：常驻/可收起详情面板（对齐壁纸库样式） -->
+            <Border x:Name="Details" Grid.Column="1" Width="320" IsVisible="False"
+                    BorderThickness="1,0,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="{DynamicResource LayerFillColorDefaultBrush}">
+                <ScrollViewer Padding="20,20,20,24" HorizontalScrollBarVisibility="Disabled"
+                              IsEnabled="{Binding !IsBusy}">
+                    <StackPanel Spacing="14">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                            <TextBlock x:Name="DetailTitle" FontSize="17" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button Grid.Column="1" x:Name="DetailFavorite" Width="32" Height="32" Padding="0"
+                                    Background="Transparent" BorderThickness="0" IsVisible="False"
+                                    Click="ToggleFavorite" AutomationProperties.Name="收藏">
+                                <Panel>
+                                    <icons:FluentIcon x:Name="DetailFavoriteOutline" Icon="Star" FontSize="15" />
+                                    <icons:FluentIcon x:Name="DetailFavoriteFilled" Icon="Star" IconVariant="Filled"
+                                                      FontSize="15" Foreground="#F5C518" IsVisible="False" />
+                                </Panel>
+                            </Button>
+                            <Button Grid.Column="2" Width="32" Height="32" Padding="0"
+                                    Background="Transparent" BorderThickness="0"
+                                    Click="CloseDetails" ToolTip.Tip="收起详情面板" AutomationProperties.Name="收起详情面板">
+                                <icons:FluentIcon Icon="Dismiss" FontSize="14" />
+                            </Button>
+                        </Grid>
+                        <TextBlock x:Name="DetailHint" Classes="caption" />
+                        <Button x:Name="MoveSelection" Content="移动到分组…" HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Center" Click="PickGroup" IsVisible="False" />
+                        <StackPanel x:Name="Single" Spacing="14" IsVisible="False">
+                            <Border x:Name="ThumbnailFrame" Height="158" CornerRadius="6" ClipToBounds="True"
+                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}" IsVisible="False"
+                                    Cursor="Hand" ToolTip.Tip="点击打开预览 (Space)" PointerPressed="OnThumbnailPressed">
+                                <Image x:Name="Thumbnail" Stretch="Uniform" />
+                            </Border>
+                            <StackPanel Spacing="10">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="名称" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBox x:Name="DetailName" AutomationProperties.Name="素材名称" KeyDown="EditorKeyDown" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="标签" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBox x:Name="DetailTags" PlaceholderText="用逗号分隔标签" AutomationProperties.Name="素材标签"
+                                             TextWrapping="Wrap" MaxHeight="84" KeyDown="EditorKeyDown" />
+                                </StackPanel>
+                                <StackPanel x:Name="EditActions" Orientation="Horizontal" Spacing="6" IsVisible="False">
+                                    <Button Content="保存" Click="SaveDetails" Classes="accent" />
+                                    <Button Content="取消" Click="ResetDetails" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="分组" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <Button Click="PickGroup" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            AutomationProperties.Name="移动到分组">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                            <TextBlock x:Name="DetailGroup" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <icons:FluentIcon Grid.Column="1" Icon="ChevronRight" FontSize="12" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                            <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Padding="0,12,0,0">
+                                <StackPanel Spacing="8">
+                                    <TextBlock x:Name="ReferenceCount" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="Metadata" Classes="caption" />
+                                    <Border CornerRadius="6" Padding="10,8"
+                                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1">
+                                        <TextBlock x:Name="References" Classes="caption" />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+        <Panel IsVisible="{Binding IsDragOver}" IsHitTestVisible="False" Margin="16">
+            <ExperimentalAcrylicBorder CornerRadius="10" ClipToBounds="True">
+                <ExperimentalAcrylicBorder.BackdropEffect>
+                    <BlurEffect Radius="24" />
+                </ExperimentalAcrylicBorder.BackdropEffect>
+                <ExperimentalAcrylicBorder.Material>
+                    <ExperimentalAcrylicMaterial BackgroundSource="None"
+                                                 PlatformTransparencyCompensationLevel="0"
+                                                 TintColor="{DynamicResource SolidBackgroundFillColorBase}"
+                                                 TintOpacity="0.55"
+                                                 MaterialOpacity="0.6"
+                                                 FallbackColor="{DynamicResource SolidBackgroundFillColorBase}" />
+                </ExperimentalAcrylicBorder.Material>
+            </ExperimentalAcrylicBorder>
+            <Border CornerRadius="10"
+                    Background="#140078D4"
+                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                    BorderThickness="2">
+                <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Padding="28,22" CornerRadius="12"
+                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <icons:FluentIcon Icon="ImageMultiple" FontSize="32" HorizontalAlignment="Center"
+                                          Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="松开以复制到素材库" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Panel>
+    </Grid>
+</UserControl>

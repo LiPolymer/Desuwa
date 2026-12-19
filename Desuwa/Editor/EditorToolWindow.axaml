@@ -34,6 +34,8 @@
                     <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Text="场景树" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                 </StackPanel>
+                <ToggleButton x:Name="AssetsButton" Content="素材库" HorizontalAlignment="Right" Margin="0,0,12,0"
+                              ToolTip.Tip="显示或隐藏素材库，可将素材拖到桌面或文件选择框" />
                 <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto">
                     <Border Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
                         <TextBlock Margin="12,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />

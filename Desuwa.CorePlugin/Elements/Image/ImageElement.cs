@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
 
@@ -13,7 +14,7 @@ public sealed partial class ImageElement : Element {
     internal const double MinSpeed = 0.1;
     internal const double MaxSpeed = 5.0;
 
-    [ObservableProperty] public partial string Path { get; set; } = string.Empty;
+    [ObservableProperty] public partial FileReference? Source { get; set; }
     [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.Uniform;
     [ObservableProperty] public partial AlignmentX AlignmentX { get; set; } = AlignmentX.Center;
     [ObservableProperty] public partial AlignmentY AlignmentY { get; set; } = AlignmentY.Center;
@@ -25,9 +26,9 @@ public sealed partial class ImageElement : Element {
         get {
             if (!IsPlaying || PlaybackSpeed <= 0)
                 return PresentationActivity.Static;
-            var extension = System.IO.Path.GetExtension(Path.AsSpan());
-            return extension.Equals(".gif", StringComparison.OrdinalIgnoreCase)
-                || extension.Equals(".webp", StringComparison.OrdinalIgnoreCase)
+            var extension = Source?.FileExtension;
+            return string.Equals(extension, ".gif", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".webp", StringComparison.OrdinalIgnoreCase)
                 ? PresentationActivity.Animated : PresentationActivity.Static;
         }
     }
@@ -45,7 +46,7 @@ public sealed partial class ImageElement : Element {
 
 internal static class ImageState {
     internal static void Write(ImageElement image, JsonObject data) {
-        data["path"] = image.Path ?? string.Empty;
+        FileReference.Write(data, image.Source, "path");
         data["stretch"] = image.Stretch.ToString();
         data["alignmentX"] = image.AlignmentX.ToString();
         data["alignmentY"] = image.AlignmentY.ToString();
@@ -61,7 +62,7 @@ internal static class ImageState {
     }
 
     internal static void Read(ImageElement image, JsonObject data) {
-        var path = CorePlugin.Required<string>(data, "path");
+        var source = FileReference.Read(data, "path");
         var stretch = Choice<Stretch>(data, "stretch");
         var alignX = Choice<AlignmentX>(data, "alignmentX");
         var alignY = Choice<AlignmentY>(data, "alignmentY");
@@ -71,7 +72,7 @@ internal static class ImageState {
             : ValidateSpeed(CorePlugin.Required<double>(data, "playbackSpeed"));
         var playing = data["isPlaying"] == null || CorePlugin.Required<bool>(data, "isPlaying");
 
-        image.Path = path;
+        image.Source = source;
         image.Stretch = stretch;
         image.AlignmentX = alignX;
         image.AlignmentY = alignY;

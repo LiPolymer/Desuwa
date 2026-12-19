@@ -10,7 +10,8 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Assets;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 using Desuwa.Services;
 using FluentAvalonia.UI.Controls;
@@ -19,48 +20,44 @@ namespace Desuwa.ViewModels;
 
 // Keep immutable references, never a deserialized scene. A recovered backup is also an input.
 internal sealed class GalleryMetadata {
-    readonly record struct Stamp(long Size, long Written) {
-        internal static Stamp Read(string path) {
-            var file = new FileInfo(path);
-            return file.Exists ? new(file.Length, file.LastWriteTimeUtc.Ticks) : new(-1, 0);
-        }
-    }
-
     readonly string _path;
-    readonly (Stamp Scene, Stamp Backup) _stamp;
+    readonly (FileStamp Scene, FileStamp Backup) _stamp;
     readonly bool _live;
     readonly MediaReference[] _references;
     internal PresetMediaItemViewModel[] Items { get; }
 
-    GalleryMetadata(string path, (Stamp, Stamp) stamp, bool live, MediaReference[] references, AssetStore assets) {
+    GalleryMetadata(string path, (FileStamp, FileStamp) stamp, bool live, MediaReference[] references, AssetLibrary assets) {
         _path = path;
         _stamp = stamp;
         _live = live;
         _references = references;
-        Items = Array.ConvertAll(references, m => new PresetMediaItemViewModel(m, assets.IsManaged(m.Path), m.Missing));
+        Items = Array.ConvertAll(references, m => new PresetMediaItemViewModel(m, assets));
     }
 
-    static (Stamp, Stamp) ReadStamp(string path) => (Stamp.Read(path), Stamp.Read(path + ".bak"));
+    static (FileStamp, FileStamp) ReadStamp(string path) => (FileStamp.Read(path), FileStamp.Read(path + ".bak"));
 
-    internal GalleryMetadata? Recheck(MediaReference[]? live, AssetStore assets) {
+    internal GalleryMetadata? Recheck(MediaReference[]? live, AssetLibrary assets) {
         var stamp = ReadStamp(_path);
         if (live == null && (_live || stamp != _stamp))
             return null;
+        if (live == null && !Array.TrueForAll(_references, reference =>
+                reference.Path == (assets.Resolve(reference.Source) ?? string.Empty)))
+            return null;
         if (_live == (live != null) && stamp == _stamp && (live == null || live.AsSpan().SequenceEqual(_references))
-            && Array.TrueForAll(Items, static item => item.Reference.Missing == item.IsMissing))
+            && Array.TrueForAll(Items, item => item.Reference.Missing == item.IsMissing &&
+                item.FileName == assets.DisplayName(item.Reference.Source)))
             return this;
         return new GalleryMetadata(_path, stamp, live != null, live ?? _references, assets);
     }
 
-    internal bool Matches(SceneDocument document) =>
-        _live && MediaReference.Enumerate(document.Root).Distinct().SequenceEqual(_references);
+    internal bool Matches(MediaReference[] references) => _live && references.AsSpan().SequenceEqual(_references);
 
-    internal static GalleryMetadata Read(string path, SceneFile? file, MediaReference[]? live, AssetStore assets) =>
-        new(path, ReadStamp(path), live != null, live ?? ReadFile(file!), assets);
+    internal static GalleryMetadata Read(string path, SceneFile? file, MediaReference[]? live, AssetLibrary assets, PluginRegistry registry) =>
+        new(path, ReadStamp(path), live != null, live ?? ReadFile(file!, registry, assets), assets);
 
-    internal static MediaReference[] ReadFile(SceneFile file) {
+    internal static MediaReference[] ReadFile(SceneFile file, PluginRegistry registry, AssetLibrary assets) {
         var document = file.Load(out _) ?? throw new IOException(file.Notice ?? "找不到场景文件。");
-        return MediaReference.Enumerate(document.Root).Distinct().ToArray();
+        return MediaReference.Collect(registry, document.Root, assets);
     }
 
     // Only visible covers need a complete album fingerprint, not a library-wide missing-file check.
@@ -70,11 +67,7 @@ internal sealed class GalleryMetadata {
 }
 
 public sealed partial class GalleryViewModel {
-    static readonly FilePickerFileType SceneFiles = new("Desuwa 场景") { Patterns = ["*.json"] };
-    static readonly FilePickerFileType SupportedFiles = new("壁纸素材与场景") {
-        Patterns = [.. MediaFiles.Images.Patterns!, .. MediaFiles.Videos.Patterns!, "*.json"]
-    };
-    readonly AssetStore _assets;
+    readonly AssetLibrary _assets;
     readonly WallpaperMedia _media;
     CancellationTokenSource? _operation;
     bool _visible;
@@ -110,7 +103,7 @@ public sealed partial class GalleryViewModel {
         var files = await _owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
             Title = filter == null ? "添加壁纸" : "重新定位素材",
             AllowMultiple = filter == null,
-            FileTypeFilter = filter == null ? [SupportedFiles, MediaFiles.Images, MediaFiles.Videos, SceneFiles] : [filter]
+            FileTypeFilter = filter == null ? _media.Filters : [filter]
         });
         try {
             return files.Select(file => file.TryGetLocalPath() ?? throw new IOException("仅支持本地文件。")).ToArray();
@@ -127,17 +120,21 @@ public sealed partial class GalleryViewModel {
     }
 
     async Task ConfirmImport(string[] paths, CancellationToken token) {
-        var source = WallpaperSource.Identify(paths);
+        var source = _media.Identify(paths);
+        if (source.IsPackage) {
+            await ConfirmImportPackageAsync(paths[0], token);
+            return;
+        }
         Progress = string.Empty;
         var album = paths.Length > 1;
-        var scene = source.Kind == MediaKind.Scene;
+        var scene = source.Factory == null;
         var title = new TextBox { Text = source.Name, PlaceholderText = "壁纸名称", MaxLength = 128 };
         var copy = new CheckBox {
             Content = "复制到素材库", IsChecked = album, IsEnabled = !album, IsVisible = !scene
         };
         var description = scene ? "导入场景副本，保留其中的素材引用。"
             : album ? $"将 {paths.Length} 张图片复制到素材库并按选择顺序轮播。"
-            : source.Kind == MediaKind.Folder ? "默认跟随原文件夹更新。勾选后，仅复制当前的图片。"
+            : source.Factory!.Type.IsDirectory ? "默认跟随原文件夹更新。勾选后，仅复制当前的文件。"
             : "默认引用原文件。勾选后，移动或删除原文件不会影响壁纸。";
         var location = new TextBlock {
             Text = paths[0], IsVisible = !album, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.75
@@ -162,10 +159,211 @@ public sealed partial class GalleryViewModel {
         await AddAsync(source with { Name = name }, copy.IsChecked == true, choice == FAContentDialogResult.Primary, token);
     }
 
+    Task ExportPackageAsync(ScenePresetItemViewModel item, string destinationPath) =>
+        RunMediaOperation("正在检查壁纸素材…", async token => {
+            if (!EnsureSaved(item.Id))
+                return;
+            var plan = await _packages.InspectExportAsync(item.Id, token);
+            Progress = string.Empty;
+
+            var author = new TextBox { PlaceholderText = "可选，留空不写入", MaxLength = 128 };
+            var description = new TextBox {
+                PlaceholderText = "可选，简要描述壁纸内容或来源", AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap, MaxHeight = 96, MaxLength = 1000
+            };
+            var snapshotOnly = new RadioButton { Content = "只打快照（不修改原壁纸）", IsChecked = true, GroupName = "ExternalExport" };
+            var convertExternal = new RadioButton { Content = "同时将原壁纸的外部引用转为托管素材", GroupName = "ExternalExport" };
+
+            var content = new StackPanel { Spacing = 10, MinWidth = 360, MaxWidth = 460 };
+            content.Children.Add(new TextBlock { Text = "作者" });
+            content.Children.Add(author);
+            content.Children.Add(new TextBlock { Text = "简介" });
+            content.Children.Add(description);
+
+            if (plan.HasExternal) {
+                var externalList = string.Join("\n", plan.ExternalPaths.Take(5).Select(p => $"• {Path.GetFileName(Path.TrimEndingDirectorySeparator(p))}"));
+                if (plan.ExternalPaths.Length > 5)
+                    externalList += $"\n……以及其他 {plan.ExternalPaths.Length - 5} 项";
+                var summary = new TextBlock {
+                    Text = $"检测到 {plan.ExternalPaths.Length} 项外部文件引用：\n{externalList}",
+                    FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = 0.85
+                };
+                ToolTip.SetTip(summary, string.Join("\n", plan.ExternalPaths));
+                content.Children.Add(new Border {
+                    CornerRadius = new Avalonia.CornerRadius(6),
+                    Padding = new Avalonia.Thickness(10, 8),
+                    BorderThickness = new Avalonia.Thickness(1),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(45, 128, 128, 128)),
+                    Child = new StackPanel { Spacing = 6, Children = { summary, snapshotOnly, convertExternal } }
+                });
+            }
+
+            if (plan.HasIssues) {
+                var warnings = new List<string>(plan.MissingIssues.Length + 1);
+                if (plan.HasLegacyAssets)
+                    warnings.Add("包含旧版未标记的插件状态，可能遗漏部分素材引用");
+                warnings.AddRange(plan.MissingIssues);
+                var shown = string.Join("\n", warnings.Take(6).Select(w => $"• {w}"));
+                if (warnings.Count > 6)
+                    shown += $"\n……以及其他 {warnings.Count - 6} 项";
+                content.Children.Add(new Border {
+                    CornerRadius = new Avalonia.CornerRadius(6),
+                    Padding = new Avalonia.Thickness(10, 8),
+                    Background = new SolidColorBrush(Color.FromArgb(28, 220, 120, 0)),
+                    Child = new TextBlock {
+                        Text = $"以下问题可能导致壁纸包不完整：\n{shown}\n\n是否仍要强制导出？缺失素材将保留引用并记入清单。",
+                        FontSize = 12, TextWrapping = TextWrapping.Wrap
+                    }
+                });
+            }
+
+            var dialog = new FAContentDialog {
+                Title = plan.HasIssues ? "导出壁纸包（存在缺失项）" : "导出壁纸包",
+                Content = new ScrollViewer { Content = content, MaxHeight = Math.Clamp(_owner.Bounds.Height - 240, 200, 480) },
+                PrimaryButtonText = plan.HasIssues ? "强制导出" : "导出",
+                CloseButtonText = "取消",
+                DefaultButton = plan.HasIssues ? FAContentDialogButton.Close : FAContentDialogButton.Primary
+            };
+            if (await dialog.ShowAsync(_owner) != FAContentDialogResult.Primary)
+                return;
+
+            Progress = "正在打包壁纸…";
+            var coverPng = await _previews.ReadCoverPngAsync(item.Id, token);
+            var options = new PackageExportOptions(author.Text, description.Text, coverPng, AllowIncomplete: plan.HasIssues);
+            await _packages.ExportAsync(item.Id, destinationPath, options, token);
+
+            if (plan.HasExternal && convertExternal.IsChecked == true) {
+                Progress = "正在托管原壁纸的外部引用…";
+                await AssetDependencyIndex.ManageSceneExternalAsync(_library, _assets, _desktop, item.Id, token);
+                Refresh();
+                NotifyLibraryChanged();
+            }
+        });
+
+    async Task ConfirmImportPackageAsync(string packagePath, CancellationToken token) {
+        Progress = "正在检查壁纸包…";
+        using var inspection = await _packages.InspectAsync(packagePath, token);
+        Progress = string.Empty;
+
+        var manifest = inspection.Manifest;
+        var title = new TextBox { Text = manifest.Name, PlaceholderText = "壁纸名称", MaxLength = 128 };
+        var groupCheck = new CheckBox {
+            Content = $"放入新分组「导入/{manifest.Name}」",
+            IsChecked = true
+        };
+        title.TextChanging += (_, _) => {
+            var current = string.IsNullOrWhiteSpace(title.Text) ? manifest.Name : title.Text.Trim();
+            groupCheck.Content = $"放入新分组「导入/{current}」";
+        };
+
+        var content = new StackPanel { Spacing = 10, MinWidth = 360, MaxWidth = 460 };
+        if (inspection.Cover != null) {
+            content.Children.Add(new Border {
+                Height = 160, CornerRadius = new Avalonia.CornerRadius(6), ClipToBounds = true,
+                Background = new SolidColorBrush(Color.FromArgb(24, 128, 128, 128)),
+                Child = new Image { Source = inspection.Cover, Stretch = Stretch.Uniform }
+            });
+        }
+        content.Children.Add(new TextBlock { Text = "壁纸名称" });
+        content.Children.Add(title);
+
+        var statsParts = new List<string>(3);
+        if (inspection.FileAssetCount > 0)
+            statsParts.Add($"{inspection.FileAssetCount} 个素材");
+        if (inspection.AlbumAssetCount > 0)
+            statsParts.Add($"{inspection.AlbumAssetCount} 个合集");
+        statsParts.Add(WallpaperPackage.FormatBytes(inspection.TotalAssetBytes));
+        var metaText = string.Join(" · ", statsParts);
+        if (!string.IsNullOrWhiteSpace(manifest.Author))
+            metaText = $"作者：{manifest.Author} · {metaText}";
+        content.Children.Add(new TextBlock { Text = metaText, FontSize = 12, Opacity = 0.8, TextWrapping = TextWrapping.Wrap });
+
+        if (!string.IsNullOrWhiteSpace(manifest.Description)) {
+            content.Children.Add(new TextBlock {
+                Text = manifest.Description, FontSize = 13, TextWrapping = TextWrapping.Wrap, Opacity = 0.9
+            });
+        }
+
+        if (inspection.MissingPlugins.Length > 0) {
+            var pluginList = string.Join("、", inspection.MissingPlugins.Take(5));
+            if (inspection.MissingPlugins.Length > 5)
+                pluginList += $" 等 {inspection.MissingPlugins.Length} 项";
+            content.Children.Add(new Border {
+                CornerRadius = new Avalonia.CornerRadius(6),
+                Padding = new Avalonia.Thickness(10, 8),
+                Background = new SolidColorBrush(Color.FromArgb(28, 220, 120, 0)),
+                Child = new TextBlock {
+                    Text = $"缺少插件：{pluginList}\n导入后相关组件将以占位状态保留，安装插件后可恢复。",
+                    FontSize = 12, TextWrapping = TextWrapping.Wrap
+                }
+            });
+        }
+
+        if (manifest.HasLegacyAssets || manifest.MissingAssets is { Length: > 0 }) {
+            var missingCount = manifest.MissingAssets?.Length ?? 0;
+            var msg = missingCount > 0
+                ? $"此壁纸包导出时有 {missingCount} 项素材缺失，导入后可能需要重新定位。"
+                : "此壁纸包包含旧版未标记的插件状态，导入后可能缺少部分素材。";
+            content.Children.Add(new Border {
+                CornerRadius = new Avalonia.CornerRadius(6),
+                Padding = new Avalonia.Thickness(10, 8),
+                Background = new SolidColorBrush(Color.FromArgb(28, 220, 80, 60)),
+                Child = new TextBlock { Text = msg, FontSize = 12, TextWrapping = TextWrapping.Wrap }
+            });
+        }
+
+        content.Children.Add(groupCheck);
+
+        var choice = await new FAContentDialog {
+            Title = "导入壁纸包",
+            Content = new ScrollViewer { Content = content, MaxHeight = Math.Clamp(_owner.Bounds.Height - 240, 200, 520) },
+            PrimaryButtonText = "添加并应用",
+            SecondaryButtonText = "仅添加到库",
+            CloseButtonText = "取消",
+            DefaultButton = FAContentDialogButton.Secondary
+        }.ShowAsync(_owner);
+        if (choice is not (FAContentDialogResult.Primary or FAContentDialogResult.Secondary))
+            return;
+
+        Progress = "正在导入壁纸包…";
+        var name = string.IsNullOrWhiteSpace(title.Text) ? manifest.Name : title.Text.Trim();
+        var added = await _packages.ImportAsync(packagePath, new PackageImportOptions(name, groupCheck.IsChecked == true), token);
+        Refresh();
+        NotifyLibraryChanged();
+        SelectedPreset = _allPresets.FirstOrDefault(p => p.Id == added.Id) ?? SelectedPreset;
+        if (choice == FAContentDialogResult.Primary) {
+            string[]? targets;
+            if (_desktop.Displays.Count >= 2) {
+                Progress = string.Empty;
+                targets = await PickTargetDisplaysAsync(added.Id, added.Name);
+                if (targets == null)
+                    return;
+                Progress = "正在应用壁纸…";
+            } else {
+                targets = _desktop.Displays.Count == 1 ? [_desktop.Displays[0].PersistentId] : [];
+            }
+            await ApplyToTargetsAsync(added.Id, targets, validated: false, enable: true, token);
+        }
+    }
+
+    internal void CreateFromAsset(AssetEntry entry) {
+        var kind = _assets.Kind(entry);
+        var factory = _library.Registry.FileScenes.FirstOrDefault(f => f.Type == kind?.Type)
+            ?? throw new IOException("没有插件支持使用此素材创建壁纸。");
+        if (_assets.Resolve(entry.Reference) is not { } path || !factory.Type.Exists(path))
+            throw new IOException("素材文件缺失，无法创建壁纸。");
+        var name = entry.IsDirectory ? entry.Name : Path.GetFileNameWithoutExtension(entry.Name);
+        var added = _library.Add(name, factory.Create(entry.Reference, name));
+        ClearFilters();
+        Refresh();
+        NotifyLibraryChanged();
+        SelectedPreset = _allPresets.First(p => p.Id == added.Id);
+    }
+
     async Task AddAsync(WallpaperSource source, bool managed, bool apply, CancellationToken token) {
         Progress = managed ? "正在检查并复制素材…" : "正在检查壁纸…";
         token.ThrowIfCancellationRequested();
-        var scene = source.Kind == MediaKind.Scene;
+        var scene = source.Factory == null;
         ScenePresetInfo added;
         if (scene) {
             added = _library.Import(source.Paths[0], source.Name);
@@ -196,13 +394,13 @@ public sealed partial class GalleryViewModel {
         var references = LiveReferences(ActiveDocument(id));
         if (references == null) {
             var file = _library.OpenScene(id);
-            references = await Task.Run(() => GalleryMetadata.ReadFile(file), token);
+            references = await Task.Run(() => GalleryMetadata.ReadFile(file, _library.Registry, _assets), token);
         }
         foreach (var reference in references) {
             token.ThrowIfCancellationRequested();
             if (await Task.Run(() => reference.Missing, token))
-                throw new IOException($"找不到素材，请先重新定位：{reference.Path}");
-            await _media.PrepareAsync(new WallpaperSource(reference.Kind, "", [reference.Path]), false, token);
+                throw new IOException($"找不到素材，请先重新定位：{_assets.DisplayName(reference.Source)}");
+            await reference.Type.ValidateAsync(reference.Path, token);
         }
     }
 
@@ -234,14 +432,19 @@ public sealed partial class GalleryViewModel {
             : Task.CompletedTask;
 
     async Task RelocateCoreAsync(ScenePresetItemViewModel item, MediaReference missing, CancellationToken token) {
-        var path = missing.Kind == MediaKind.Folder ? await PickFolder()
-            : (await PickFiles(missing.Kind == MediaKind.Video ? MediaFiles.Videos : MediaFiles.Images)).FirstOrDefault();
+        var path = missing.Type.IsDirectory ? await PickFolder()
+            : (await PickFiles(missing.Type.Filter)).FirstOrDefault();
         if (path == null)
             return;
-        var source = WallpaperSource.Identify([path]);
-        if (source.Kind != missing.Kind)
+        if (!missing.Type.Accepts(path))
             throw new IOException("请选择相同类型的素材。");
-        var replacement = await _media.PrepareAsync(source, _assets.IsManaged(missing.Path), token);
+        FileReference replacement;
+        if (_assets.IsManaged(missing.Source)) {
+            replacement = await AssetImport.ImportAsync(_assets, path, missing.Type, token);
+        } else {
+            await missing.Type.ValidateAsync(path, token);
+            replacement = new FileReference.External(path);
+        }
         token.ThrowIfCancellationRequested();
 
         var activeStorage = _desktop.GetActiveStorage(item.Id);
@@ -252,14 +455,13 @@ public sealed partial class GalleryViewModel {
             throw new IOException("场景不可写，无法重新定位素材。");
 
         InvalidateMedia(item);
-        // Restoring identical content can resolve to the same hash path. The live
-        // media views saw a failed load and won't receive a path change in that case.
-        if (active && missing.Path == replacement) {
+        // Restoring the same entry won't trigger a model change in a failed live view.
+        if (active && missing.Source == replacement) {
             if (!_desktop.ReloadScene(item.Id))
                 Notice = _desktop.Notice;
             return;
         }
-        if (!missing.Replace(document.Root, replacement))
+        if (!missing.Replace(_library.Registry, document.Root, replacement))
             throw new IOException("场景中的素材已更改，请重新选择。");
         if (active) {
             if (!EnsureSaved(item.Id))
@@ -303,13 +505,14 @@ public sealed partial class GalleryViewModel {
             _owner.Activated += OnActivated;
             _owner.Deactivated += OnDeactivated;
             _owner.PropertyChanged += OnWindowChanged;
+            Refresh();
         } else {
             _owner.Activated -= OnActivated;
             _owner.Deactivated -= OnDeactivated;
             _owner.PropertyChanged -= OnWindowChanged;
             StopObservingMedia();
+            RefreshMedia();
         }
-        RefreshMedia();
         UpdateVisibility();
     }
 
@@ -328,8 +531,8 @@ public sealed partial class GalleryViewModel {
     SceneDocument? ActiveDocument(string id) =>
         _desktop.GetActiveStorage(id) is { IsUnavailable: false } storage ? storage.Document : null;
 
-    static MediaReference[]? LiveReferences(SceneDocument? document) =>
-        document == null ? null : MediaReference.Enumerate(document.Root).Distinct().ToArray();
+    MediaReference[]? LiveReferences(SceneDocument? document) =>
+        document == null ? null : MediaReference.Collect(_library.Registry, document.Root, _assets);
 
     void StopObservingMedia() {
         foreach (var observer in _observers.Values)
@@ -394,7 +597,7 @@ public sealed partial class GalleryViewModel {
         if (!_observers.TryGetValue(item, out var observer)) {
             observer = new SceneObserver(document, () => {
                 // Moving a layer does not change its media. Wait for the save to refresh its cover.
-                if (item.MediaCheck is { IsCompletedSuccessfully: true } && item.Metadata?.Matches(document) == true)
+                if (item.MediaCheck is { IsCompletedSuccessfully: true } && item.Metadata?.Matches(LiveReferences(document)!) == true)
                     _observers[item].Arm();
                 else
                     InvalidateMedia(item);
@@ -418,7 +621,7 @@ public sealed partial class GalleryViewModel {
             if (metadata == null && Current()) {
                 var path = _library.GetScenePath(item.Id);
                 var file = live == null ? _library.OpenScene(item.Id) : null;
-                metadata = await Task.Run(() => GalleryMetadata.Read(path, file, live, _assets));
+                metadata = await Task.Run(() => GalleryMetadata.Read(path, file, live, _assets, _library.Registry));
             }
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or JsonException
                                      or InvalidDataException or NotSupportedException) {

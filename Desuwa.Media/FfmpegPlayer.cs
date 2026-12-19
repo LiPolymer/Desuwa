@@ -7,7 +7,8 @@ namespace Desuwa.Media;
 
 public readonly record struct VideoSettings(bool Muted, double Volume, double Speed, bool Loop, double Rate,
     int OutputDivisor = 1);
-public readonly record struct VideoInfo(int Width, int Height, double Duration, bool Ended, string? Error, string? Decoder);
+public readonly record struct VideoInfo(int Width, int Height, double Duration, bool Ended, string? Error, string? Decoder,
+    bool HasAudio = false);
 
 public sealed unsafe class FfmpegPlayer : IDisposable {
     const int LookAheadFrames = 5;
@@ -19,10 +20,13 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
     readonly bool _preview, _disableAlpha;
     readonly VideoSyncClock? _syncClock;
     VideoSettings _settings;
+    double? _pendingSeek;
+    double _position;
     volatile bool _stopped, _softwareOutput;
     long _updates, _skipped;
 
     public Task Completion { get; }
+    public double Position => Volatile.Read(ref _position);
     public long Updates => Interlocked.Read(ref _updates);
     public long Skipped => Interlocked.Read(ref _skipped);
 
@@ -43,6 +47,17 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
             if (_stopped || _settings == settings)
                 return;
             _settings = settings;
+            _wake.Set();
+        }
+    }
+
+    public void Seek(double seconds) {
+        if (!double.IsFinite(seconds))
+            return;
+        lock (_gate) {
+            if (_stopped)
+                return;
+            _pendingSeek = Math.Max(0, seconds);
             _wake.Set();
         }
     }
@@ -130,8 +145,12 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
         try {
             while (!_stopped) {
                 VideoSettings settings;
-                lock (_gate)
+                double? seekTarget;
+                lock (_gate) {
                     settings = _settings;
+                    seekTarget = _pendingSeek;
+                    _pendingSeek = null;
+                }
                 if (synced)
                     settings = settings with { Speed = 1 };
                 double speed = Math.Clamp(settings.Speed, .1, 4);
@@ -148,6 +167,25 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                     clock.Change(now, clockStarted && !paused ? speed : 0);
                     audio?.Apply(settings, paused || !clockStarted || catchingUp);
                     applied = settings;
+                }
+
+                if (!synced && seekTarget is { } requested) {
+                    double target = duration > 0 ? Math.Clamp(requested, 0, Math.BitDecrement(duration)) : requested;
+                    if (input.TrySeek(target, videoKeyframe: true) || input.TrySeek(target)) {
+                        catchUpPicture?.Dispose();
+                        catchUpPicture = null;
+                        while (pictures.TryDequeue(out var stale))
+                            stale.Dispose();
+                        audio?.Clear();
+                        audio?.Apply(settings, paused: true);
+                        position = start = target;
+                        clock.Reset(now, target, clockStarted && !paused ? speed : 0);
+                        catchingUp = true;
+                        eof = ended = false;
+                        nextDelivery = 0;
+                        Volatile.Write(ref _position, target);
+                        _changed(announced = announced with { Ended = false });
+                    }
                 }
 
                 if (_syncClock is { } shared) {
@@ -202,9 +240,12 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                     _changed(announced = announced with { Ended = false });
                 }
 
-                if (!synced)
+                if (!synced) {
                     position = clock.Position(now);
-                if (paused && published) {
+                    if (!catchingUp)
+                        Volatile.Write(ref _position, duration > 0 ? Math.Clamp(position, 0, duration) : Math.Max(0, position));
+                }
+                if (paused && published && !catchingUp) {
                     _wake.WaitOne();
                     continue;
                 }
@@ -216,7 +257,7 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                         RetainCatchUp(pictures.Dequeue());
                     if (eof || pictures.Count > 0) {
                         catchingUp = false;
-                        audio?.Apply(settings, paused: false);
+                        audio?.Apply(settings, paused || !clockStarted);
                     }
                 }
                 PendingPicture? picture = null;
@@ -238,7 +279,7 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                             Interlocked.Increment(ref _skipped);
                         } else {
                             var geometry = VideoPicture.Inspect(input, picture.Frame, picture.Mask, _disableAlpha);
-                            var info = new VideoInfo(geometry.Width, geometry.Height, input.Duration, false, null, geometry.Decoder);
+                            var info = new VideoInfo(geometry.Width, geometry.Height, input.Duration, false, null, geometry.Decoder, input.HasAudio);
                             var frame = output.Render(picture.Frame, picture.Mask, geometry, geometry.Size(settings.OutputDivisor, _preview), _softwareOutput);
                             if (frame == null) {
                                 Interlocked.Increment(ref _skipped);
@@ -258,6 +299,8 @@ public sealed unsafe class FfmpegPlayer : IDisposable {
                                     clockStarted = true;
                                     audio?.Apply(settings, paused);
                                 }
+                                if (!synced && duration > 0)
+                                    Volatile.Write(ref _position, Math.Clamp(picture.Time, 0, duration));
                                 if (settings.Rate > 0) {
                                     double period = 1d / settings.Rate;
                                     nextDelivery = Math.Max(nextDelivery + period, now + period / 2);

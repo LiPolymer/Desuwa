@@ -173,14 +173,20 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
         SelectionChanged?.Invoke();
     }
 
-    internal void Press(EditorLayer layer, PointerPressedEventArgs e) {
-        if (_gesture != null || !e.GetCurrentPoint(layer.Overlay).Properties.IsLeftButtonPressed)
-            return;
-        Checkpoint();
+    internal void Activate(Canvas overlay) => Activate(_layers.Find(layer => layer.Overlay == overlay)!);
+
+    void Activate(EditorLayer layer) {
         if (_active != layer) {
             _active = layer;
             PreviewChanged?.Invoke();
         }
+    }
+
+    internal void Press(EditorLayer layer, PointerPressedEventArgs e) {
+        if (_gesture != null || !e.GetCurrentPoint(layer.Overlay).Properties.IsLeftButtonPressed)
+            return;
+        Checkpoint();
+        Activate(layer);
         var point = e.GetPosition(layer.Overlay);
         var handle = layer.FindHandle(e.Source as Visual);
         var target = handle?.Host.Context.Element ?? Resolve(layer.Hit(point),

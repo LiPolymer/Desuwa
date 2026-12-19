@@ -1,0 +1,97 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+        x:Class="Desuwa.Views.AssetPreviewWindow"
+        Title="Desuwa · 素材预览" Width="560" Height="400" MinWidth="560" MinHeight="400"
+        WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
+        CanResize="True" CanMinimize="False" CanMaximize="False"
+        Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
+        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <Window.Background>
+        <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.88" />
+    </Window.Background>
+    <Window.Styles>
+        <Style Selector="Button.chrome">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="ToggleButton.chrome">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+    </Window.Styles>
+    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            CornerRadius="{DynamicResource OverlayCornerRadius}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <Grid RowDefinitions="48,*,Auto">
+            <Grid ColumnDefinitions="*,Auto" Margin="0,0,8,0">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10"
+                      Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
+                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0" Margin="0,0,8,0">
+                        <TextBlock x:Name="TitleText" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="MetaText" FontSize="12" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                    <ToggleButton x:Name="FavoriteButton" Classes="chrome" Click="OnFavoriteClick"
+                                  AutomationProperties.Name="收藏" ToolTip.Tip="收藏">
+                        <icons:FluentIcon x:Name="FavoriteIcon" Icon="Star" FontSize="16" />
+                    </ToggleButton>
+                    <StackPanel x:Name="NavPanel" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                        <Border Width="1" Height="16" Margin="6,0" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                        <Button x:Name="PrevButton" Classes="chrome" Click="OnPrevClick"
+                                AutomationProperties.Name="上一个素材" ToolTip.Tip="上一个素材 (PageUp / ←)">
+                            <icons:FluentIcon Icon="ChevronLeft" FontSize="16" />
+                        </Button>
+                        <TextBlock x:Name="PositionText" FontSize="12" VerticalAlignment="Center" MinWidth="42"
+                                   TextAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Button x:Name="NextButton" Classes="chrome" Click="OnNextClick"
+                                AutomationProperties.Name="下一个素材" ToolTip.Tip="下一个素材 (PageDown / →)">
+                            <icons:FluentIcon Icon="ChevronRight" FontSize="16" />
+                        </Button>
+                    </StackPanel>
+                    <Border Width="1" Height="16" Margin="6,0" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                    <Button x:Name="DismissButton" Classes="chrome" Click="OnCloseClick"
+                            AutomationProperties.Name="关闭预览" ToolTip.Tip="关闭预览 (Esc)">
+                        <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="1" Margin="16,0,16,0" CornerRadius="8" Padding="10"
+                    Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Decorator x:Name="StageHost" />
+            </Border>
+
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" MinHeight="38" Margin="16,0,0,0">
+                <TextBlock x:Name="TagsText" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,12,0" />
+                <Button x:Name="CreateButton" Grid.Column="1" Content="创建壁纸" Classes="accent"
+                        Margin="0,6,34,6" VerticalAlignment="Center" Click="OnCreateClick" IsVisible="False" />
+                <Border Grid.Column="1" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize"
+                        AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">
+                    <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14"
+                                      Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

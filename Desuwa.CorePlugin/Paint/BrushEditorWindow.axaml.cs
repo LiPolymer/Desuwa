@@ -6,8 +6,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Desuwa.CorePlugin.Controls;
+using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Editing;
 using Kind = Desuwa.CorePlugin.Paint.BrushEditor.Kind;
 
 namespace Desuwa.CorePlugin.Paint;
@@ -32,6 +33,7 @@ public partial class BrushEditorWindow : Window {
         _stops = new BrushEditorStops(editor);
         StopTrack.Child = _stops;
         PreviewFrame.Background = BrushEditor.Checker;
+        Preview.Services = editor.Context?.Services;
         Preview.ImageFailedChanged += RefreshPreviewHint;
         Dismiss.Click += (_, _) => Close();
         AddHandler(KeyDownEvent, OnGestureKey, RoutingStrategies.Tunnel);
@@ -46,11 +48,7 @@ public partial class BrushEditorWindow : Window {
         ConfigureImage();
         Refresh();
 
-        var theme = Bind(RequestedThemeVariantProperty, owner.GetObservable(ActualThemeVariantProperty));
-        Closed += (_, _) => theme.Dispose();
-        Topmost = owner.Topmost;
-        PositionBeside(owner);
-        Show(owner);
+        this.ShowBeside(owner);
     }
 
     void ConfigureColors() {
@@ -149,30 +147,20 @@ public partial class BrushEditorWindow : Window {
     }
 
     void ConfigureImage() {
-        Browse.Click += PickImage;
+        if (_editor.Context is { } context)
+            ImagePicker.Bind(context.Services, MediaFiles.ImageSlot, context.Lifetime);
+        else
+            ImagePicker.IsEnabled = false;
+        ImagePicker.ValueChanged += source => {
+            if (Editing is ImageSpec image && image.Source != source)
+                _editor.Value = image with { Source = source };
+        };
         ImageChoice(Fit, ["原始大小", "拉伸填满", "等比适应", "等比填满"], (b, i) => b with { Stretch = Stretches[i] });
         ImageChoice(AlignX, ["左对齐", "居中", "右对齐"], (b, i) => b with { AlignmentX = Horizontal[i] });
         ImageChoice(AlignY, ["顶部对齐", "居中", "底部对齐"], (b, i) => b with { AlignmentY = Vertical[i] });
         Percent<ImageSpec>(Zoom, (b, n) => b with { Zoom = n }, .05, 20);
         Percent<ImageSpec>(ShiftX, (b, n) => b with { OffsetX = n }, -10, 10);
         Percent<ImageSpec>(ShiftY, (b, n) => b with { OffsetY = n }, -10, 10);
-    }
-
-    void PositionBeside(Window owner) {
-        if (owner.Screens.ScreenFromVisual(_editor) is { } screen) {
-            var area = screen.WorkingArea;
-            var scale = screen.Scaling;
-            MaxHeight = Math.Min(MaxHeight, area.Height / scale);
-            Width = Math.Min(Width, area.Width / scale);
-            int width = (int)Math.Round(Width * scale);
-            int gap = (int)Math.Round(8 * scale);
-            int x = owner.Position.X - width - gap;
-            if (x < area.X) x = owner.PointToScreen(new Point(owner.Bounds.Width, 0)).X + gap;
-            Position = new PixelPoint(Math.Clamp(x, area.X, area.Right - width),
-                Math.Clamp(owner.Position.Y, area.Y, area.Bottom - (int)Math.Round(MaxHeight * scale)));
-        } else {
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        }
     }
 
     void OnDrag(object? sender, PointerPressedEventArgs e) {
@@ -203,35 +191,6 @@ public partial class BrushEditorWindow : Window {
         };
     }
 
-    async void PickImage(object? sender, RoutedEventArgs e) {
-        if (Editing is not ImageSpec original) return;
-        Browse.IsEnabled = false;
-        FileNotice.IsVisible = false;
-        try {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
-                Title = "选择图片", AllowMultiple = false,
-                FileTypeFilter = [new FilePickerFileType("图片") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.webp"] }, FilePickerFileTypes.All]
-            });
-            using var file = files.FirstOrDefault();
-            if (file == null || Editing is not ImageSpec image || image.Path != original.Path) return;
-            if (file.TryGetLocalPath() is { } path)
-                _editor.Value = image with { Path = path };
-            else
-                ShowFileError("请选择本地图片。");
-        } catch (OperationCanceledException) {
-            // The native picker was cancelled.
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException) {
-            if (Editing is ImageSpec) ShowFileError($"无法选择图片：{ex.Message}");
-        } finally {
-            Browse.IsEnabled = true;
-        }
-    }
-
-    void ShowFileError(string message) {
-        FileNotice.Text = message;
-        FileNotice.IsVisible = true;
-    }
-
     void ChangeKind(Kind kind) {
         var current = _editor.Value;
         if (kind == _editor.CurrentKind) return;
@@ -248,7 +207,7 @@ public partial class BrushEditorWindow : Window {
             Kind.Solid => new SolidSpec(color),
             Kind.Linear => new LinearSpec(Stops(), new Point(0, .5), new Point(1, .5)),
             Kind.Radial => new RadialSpec(Stops(), new Point(.5, .5), new Point(.5, .5), .5, .5),
-            Kind.Image => new ImageSpec(string.Empty),
+            Kind.Image => new ImageSpec(null),
             Kind.Acrylic => new AcrylicSpec(color, .6, .5, color),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
@@ -290,11 +249,7 @@ public partial class BrushEditorWindow : Window {
                     }
                     break;
                 case ImageSpec image:
-                    if (!Equals(ToolTip.GetTip(ImagePath), image.Path)) {
-                        ImagePath.Text = System.IO.Path.GetFileName(image.Path);
-                        ToolTip.SetTip(ImagePath, image.Path);
-                        FileNotice.IsVisible = false;
-                    }
+                    ImagePicker.Value = image.Source;
                     Fit.SelectedIndex = Array.IndexOf(Stretches, image.Stretch);
                     AlignX.SelectedIndex = Array.IndexOf(Horizontal, image.AlignmentX);
                     AlignY.SelectedIndex = Array.IndexOf(Vertical, image.AlignmentY);
@@ -357,7 +312,7 @@ public partial class BrushEditorWindow : Window {
     void RefreshPreviewHint() {
         PreviewHint.Text = _editor.Value switch {
             null => "无填充",
-            ImageSpec { Path.Length: 0 } => "尚未选择图片",
+            ImageSpec { Source: null } => "尚未选择图片",
             ImageSpec when Preview.ImageFailed => "无法读取图片，请重新选择。",
             _ => null
         };

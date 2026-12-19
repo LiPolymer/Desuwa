@@ -27,6 +27,7 @@ public sealed partial class BorderModifier : Modifier {
         builder.Modifier<BorderModifier>("border")
             .Catalog("边框", "外观", static () => new FluentIcon { Icon = FluentGlyph.BorderOutside, FontSize = 16 })
             .Runtime<BorderRuntime>()
+            .BrushSlot(static model => model.Brush, static (model, brush) => model.Brush = brush)
             .Inspector<BorderInspector>("边框")
             .State(write: static (model, data) => {
                 data["brush"] = BrushState.Write(model.Brush);
@@ -55,7 +56,10 @@ internal sealed class BorderRuntime : Decorator, IModifierRuntime<BorderModifier
     double _thickness;
     double _cornerRadius;
 
-    public Decorator Mount(BorderModifier model, ModifierContext context) => this;
+    public Decorator Mount(BorderModifier model, ModifierContext context) {
+        _resolver.Services = context.Element.Services;
+        return this;
+    }
 
     public void Update(BorderModifier model) {
         _brush = model.Brush;

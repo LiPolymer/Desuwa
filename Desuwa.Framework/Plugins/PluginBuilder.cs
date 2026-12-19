@@ -1,5 +1,8 @@
 using System.Text.Json.Nodes;
+using Avalonia.Media.Imaging;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Assets;
+using Desuwa.Framework.Scene;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 
@@ -22,6 +25,32 @@ public sealed class PluginBuilder {
     internal IReadOnlyDictionary<Type, Func<object>> Services => _services;
 
     internal Action<int, JsonObject>? SceneMigration { get; private set; }
+    internal List<FileAssetKind> FileAssets { get; } = [];
+    internal List<FileSceneFactory> FileScenes { get; } = [];
+    internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
+
+    public void FileAsset(string id, FileSlotType type, Func<string, CancellationToken, Task<Bitmap>> thumbnailAsync,
+        Func<FileReference, Element>? createElement = null, bool isPlayable = false,
+        Func<string, IAssetPreview>? createPreview = null) {
+        EnsureMutable();
+        ValidateId(id);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(thumbnailAsync);
+        FileAssets.Add(new FileAssetKind($"{_pluginId}:{id}", type, thumbnailAsync, createElement, isPlayable, createPreview));
+    }
+
+    public void FileScene(FileSlotType type, Func<FileReference, string, SceneDocument> create) {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(create);
+        FileScenes.Add(new FileSceneFactory(type, create));
+    }
+
+    public void PreparePreview(Func<SceneSession, CancellationToken, Task> load) {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(load);
+        PreviewLoaders.Add(load);
+    }
 
     /// <summary>Upgrade this plugin's records in a legacy scene root before model construction.
     /// Receives the original schema version. Leave unrelated records and extension fields intact.</summary>

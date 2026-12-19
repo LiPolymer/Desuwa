@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
 
@@ -14,7 +15,7 @@ public sealed partial class SlideshowElement : Element {
 
     public override PresentationActivity Activity => PresentationActivity.Animated;
 
-    [ObservableProperty] public partial string FolderPath { get; set; } = string.Empty;
+    [ObservableProperty] public partial FileReference? Source { get; set; }
     [ObservableProperty] public partial int IntervalSeconds { get; set; } = 30;
     [ObservableProperty] public partial int TransitionMs { get; set; } = 1200;
     [ObservableProperty] public partial bool Shuffle { get; set; }
@@ -28,7 +29,7 @@ public sealed partial class SlideshowElement : Element {
 
 internal static class SlideshowState {
     internal static void Write(SlideshowElement slideshow, JsonObject data) {
-        data["folderPath"] = slideshow.FolderPath ?? string.Empty;
+        FileReference.Write(data, slideshow.Source, "folderPath");
         data["intervalSeconds"] = ValidateInterval(slideshow.IntervalSeconds);
         data["transitionMs"] = ValidateTransition(slideshow.TransitionMs);
         data["shuffle"] = slideshow.Shuffle;
@@ -38,7 +39,7 @@ internal static class SlideshowState {
     }
 
     internal static void Read(SlideshowElement slideshow, JsonObject data) {
-        var folder = CorePlugin.Required<string>(data, "folderPath");
+        var source = FileReference.Read(data, "folderPath");
         var interval = ValidateInterval(CorePlugin.Required<int>(data, "intervalSeconds"));
         var transition = ValidateTransition(CorePlugin.Required<int>(data, "transitionMs"));
         var shuffle = CorePlugin.Required<bool>(data, "shuffle");
@@ -46,7 +47,7 @@ internal static class SlideshowState {
         var alignX = Choice<AlignmentX>(data, "alignmentX");
         var alignY = Choice<AlignmentY>(data, "alignmentY");
 
-        slideshow.FolderPath = folder;
+        slideshow.Source = source;
         slideshow.IntervalSeconds = interval;
         slideshow.TransitionMs = transition;
         slideshow.Shuffle = shuffle;
