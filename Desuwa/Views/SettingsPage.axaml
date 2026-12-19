@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:icons="using:FluentIcons.Avalonia.Fluent"
              xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
              xmlns:vm="using:Desuwa.ViewModels"
              xmlns:views="using:Desuwa.Views"
@@ -77,19 +78,57 @@
             <TextBlock Classes="section" Text="关于" />
             <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="16">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-                    <Viewbox Width="40" Height="40" VerticalAlignment="Center">
-                        <Canvas Width="16" Height="16">
-                            <Path Fill="{DynamicResource TextFillColorPrimaryBrush}" Data="{StaticResource DesuwaLogoGeometry}" />
-                        </Canvas>
-                    </Viewbox>
-                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-                        <TextBlock FontWeight="SemiBold" Text="Desuwa" />
-                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="{Binding Version, StringFormat='版本 {0}'}" />
-                    </StackPanel>
-                    <Button Grid.Column="2" Content="退出 Desuwa" Command="{Binding ExitCommand}" VerticalAlignment="Center" />
-                </Grid>
+                <StackPanel Spacing="12">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                        <Viewbox Width="40" Height="40" VerticalAlignment="Center">
+                            <Canvas Width="16" Height="16">
+                                <Path Fill="{DynamicResource TextFillColorPrimaryBrush}" Data="{StaticResource DesuwaLogoGeometry}" />
+                            </Canvas>
+                        </Viewbox>
+                        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="Desuwa" />
+                            <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="{Binding Version, StringFormat='版本 {0}'}" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Content="退出 Desuwa" Command="{Binding ExitCommand}" VerticalAlignment="Center" />
+                    </Grid>
+                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Padding="0,12,0,0">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <TextBlock FontSize="12" LineHeight="18" VerticalAlignment="Center" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="EA Version, DO NOT Re-distribute&#x0a;Copyright © 2026 LiPolymer All Rights Reserved." />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Button Command="{Binding OpenLinkCommand}"
+                                        CommandParameter="https://gitlab.com/LiPolymer/Desuwa"
+                                        ToolTip.Tip="https://gitlab.com/LiPolymer/Desuwa"
+                                        AutomationProperties.Name="打开 GitLab 仓库">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <icons:FluentIcon Icon="Branch" FontSize="15" VerticalAlignment="Center" />
+                                        <TextBlock Text="GitLab" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Command="{Binding OpenLinkCommand}"
+                                        CommandParameter="https://github.com/LiPolymer/Desuwa"
+                                        ToolTip.Tip="https://github.com/LiPolymer/Desuwa"
+                                        AutomationProperties.Name="打开 GitHub 仓库">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <icons:FluentIcon Icon="Code" FontSize="15" VerticalAlignment="Center" />
+                                        <TextBlock Text="GitHub" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Command="{Binding OpenLinkCommand}"
+                                        CommandParameter="https://afdian.com/a/lipolymer"
+                                        ToolTip.Tip="https://afdian.com/a/lipolymer"
+                                        AutomationProperties.Name="打开爱发电主页">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <icons:FluentIcon Icon="Heart" FontSize="15" VerticalAlignment="Center" />
+                                        <TextBlock Text="爱发电" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </StackPanel>
             </Border>
         </StackPanel>
     </ScrollViewer>

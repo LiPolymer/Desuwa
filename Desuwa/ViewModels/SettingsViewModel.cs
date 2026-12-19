@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
 using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -40,7 +42,10 @@ public sealed partial class SettingsViewModel : ViewModelBase {
 
     public bool SupportsMica { get; } = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
     public bool SupportsStartup { get; } = OperatingSystem.IsWindows();
-    public string Version { get; } = typeof(App).Assembly.GetName().Version!.ToString(3);
+    public string Version { get; } =
+        typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? typeof(App).Assembly.GetName().Version!.ToString(3);
+    public IRelayCommand<string> OpenLinkCommand { get; }
     public IRelayCommand ExitCommand { get; }
     public DisplaySettingsViewModel Displays { get; }
 
@@ -62,6 +67,7 @@ public sealed partial class SettingsViewModel : ViewModelBase {
         TargetFps = FpsOptions.FirstOrDefault(f => f.Fps == normalizedTargetFps) ?? FpsOptions[1];
         AutoEnableWallpaper = settings.AutoEnableWallpaper;
         LaunchAtStartup = AppSettings.GetLaunchAtStartup();
+        OpenLinkCommand = new RelayCommand<string>(OpenLink);
         ExitCommand = new RelayCommand(exit);
         Displays = new DisplaySettingsViewModel(desktop, library, settings);
         _initializing = false;
@@ -118,5 +124,15 @@ public sealed partial class SettingsViewModel : ViewModelBase {
             return;
         if (!AppSettings.SetLaunchAtStartup(value))
             LaunchAtStartup = AppSettings.GetLaunchAtStartup();
+    }
+
+    static void OpenLink(string? url) {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+            return;
+        try {
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) {
+            // Ignore when no default browser handler is available.
+        }
     }
 }
