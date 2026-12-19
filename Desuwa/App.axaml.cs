@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 using Desuwa.Services;
@@ -18,6 +19,9 @@ public partial class App : Application {
     DesktopService? _displays;
     Window? _mainWindow;
     bool _exiting;
+    bool _crashWindowOpen;
+    bool _restartAfterExit;
+    bool _noticeShowing;
     public PluginLoader Plugins { get; } = new();
 
     internal static void LoadBuiltIns(PluginLoader loader) {
@@ -32,6 +36,12 @@ public partial class App : Application {
 
     public override void OnFrameworkInitializationCompleted() {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
+            if (CrashReporter.TryGetReportPath(desktop.Args ?? [], out var reportPath)) {
+                ShowCrashReport(desktop, reportPath);
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             bool silent = desktop.Args?.Contains("--silent", StringComparer.OrdinalIgnoreCase) == true;
 
@@ -45,6 +55,10 @@ public partial class App : Application {
             _displays = displays;
             var model = new MainViewModel(displays, library, assets, settings, main, RequestExit);
             main.DataContext = model;
+            Dispatcher.UIThread.UnhandledException += OnUiThreadException;
+#if !DEBUG
+            main.Opened += async (_, _) => await ShowTelemetryNoticeAsync(main, settings);
+#endif
             main.Closing += (_, e) => {
                 if (e.CloseReason == WindowCloseReason.WindowClosing) {
                     e.Cancel = true;
@@ -65,6 +79,9 @@ public partial class App : Application {
             desktop.Exit += (_, _) => {
                 model.Gallery.Dispose();
                 displays.Dispose();
+                Telemetry.Shutdown();
+                if (_restartAfterExit)
+                    CrashReporter.StartSelf();
             };
 
             if (settings.AutoEnableWallpaper)
@@ -72,6 +89,70 @@ public partial class App : Application {
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    // The process that died has already exited; this one only shows what it left behind.
+    static async void ShowCrashReport(IClassicDesktopStyleApplicationLifetime desktop, string path) {
+        desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
+        var record = CrashReporter.Read(path) ?? new CrashRecord(Telemetry.Version, DateTimeOffset.Now,
+            "unknown", true, null, "未知错误", "无法读取崩溃报告文件。", $"报告文件：{path}") { FilePath = path };
+        var choice = await new CrashWindow().ShowAsync(record, recoverable: false, owner: null);
+        if (choice == CrashChoice.Restart)
+            CrashReporter.StartSelf();
+    }
+
+    // Anything thrown from an event handler or an async void method lands here.
+    // Report it, then let the user decide whether the process is still trustworthy.
+    async void OnUiThreadException(object? sender, DispatcherUnhandledExceptionEventArgs e) {
+        var record = CrashReporter.Capture(e.Exception, "Dispatcher.UnhandledException", fatal: false);
+        e.Handled = true;
+        if (_crashWindowOpen || _exiting)
+            return;
+        _crashWindowOpen = true;
+        try {
+            var choice = await new CrashWindow().ShowAsync(record, recoverable: true, _mainWindow is { IsVisible: true } ? _mainWindow : null);
+            if (choice == CrashChoice.Continue)
+                return;
+            _restartAfterExit = choice == CrashChoice.Restart;
+            RequestExit();
+        } finally {
+            _crashWindowOpen = false;
+        }
+    }
+
+    // EA builds report crashes unconditionally; this only makes sure nobody is surprised by it.
+    async System.Threading.Tasks.Task ShowTelemetryNoticeAsync(Window main, AppSettings settings) {
+        if (_noticeShowing || settings.TelemetryNoticeVersion >= Telemetry.NoticeVersion)
+            return;
+        _noticeShowing = true;
+        try {
+            await new FAContentDialog {
+                Title = "关于崩溃报告与遥测",
+                Content = new StackPanel {
+                    Spacing = 10, MaxWidth = 460,
+                    Children = {
+                        new TextBlock {
+                            Text = "当前是 EA（早期体验）版本。为了尽快发现并修复问题，崩溃报告与基础遥测在此版本中强制开启，暂时无法关闭。",
+                            TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                        },
+                        new TextBlock {
+                            Text = "会上传：\n• 未处理异常的类型、信息与堆栈\n• Desuwa 版本、系统版本与每次启动的会话统计\n• 一个随机生成的匿名安装 ID",
+                            TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 13
+                        },
+                        new TextBlock {
+                            Text = "不会上传壁纸、素材或文件内容；错误信息中的用户目录和用户名会在上传前被替换。正式版会提供开关。",
+                            TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 13, Opacity = 0.8
+                        }
+                    }
+                },
+                PrimaryButtonText = "我知道了",
+                DefaultButton = FAContentDialogButton.Primary
+            }.ShowAsync(main);
+            settings.TelemetryNoticeVersion = Telemetry.NoticeVersion;
+            settings.Save();
+        } finally {
+            _noticeShowing = false;
+        }
     }
 
     void ShowMainWindowInternal() {
@@ -111,6 +192,7 @@ public partial class App : Application {
                 break;
             if (result != FAContentDialogResult.Primary) {
                 _exiting = false;
+                _restartAfterExit = false;
                 return;
             }
         }

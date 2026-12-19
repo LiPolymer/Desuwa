@@ -20,6 +20,10 @@ public sealed class AppSettings {
     public WallpaperPausePolicy PausePolicy { get; set; } = WallpaperPausePolicy.Fullscreen;
     public int TargetFps { get; set; } = FrameRateLimits.Default;
     public bool AutoEnableWallpaper { get; set; }
+    // Random, install-scoped and anonymous. Lets crash reports be counted per install without identifying anyone.
+    public string? InstallId { get; set; }
+    // Version of the telemetry notice the user has acknowledged. Bump Telemetry.NoticeVersion to ask again.
+    public int TelemetryNoticeVersion { get; set; }
     public string? ActiveSceneId { get; set; }
     public Dictionary<string, string> WallpaperAssignments { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, int> DisplayTargetFps { get; set; } = new(StringComparer.OrdinalIgnoreCase);

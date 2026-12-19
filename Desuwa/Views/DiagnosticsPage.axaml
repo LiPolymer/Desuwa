@@ -97,6 +97,21 @@
             </ItemsControl>
             <TextBlock Classes="detail" Text="场景更新统计实际分发的连续帧和按需帧，不代表显示器刷新次数。按需更新的壁纸可以是 0 FPS。" />
             <TextBlock Classes="detail" Text="进程数据包含管理窗口；GPU 只显示本进程最忙的引擎，缺少计数器时显示不可用。采集基线时停止界面刷新，离开此页或最小化将中止采集。" />
+            <TextBlock Classes="section" Text="崩溃报告与遥测" />
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="detail" Text="EA 版强制开启崩溃报告。下面的按钮用来验证上报链路与崩溃页面，三项都会在 Sentry 里留下可检索的事件。" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="上报测试事件" Click="SendTestEvent"
+                                ToolTip.Tip="只上报一个已处理的测试异常，不影响程序运行。" />
+                        <Button Content="触发界面线程异常" Click="ThrowUiException"
+                                ToolTip.Tip="模拟按钮事件里未处理的异常：弹出崩溃页，可选择继续运行。" />
+                        <Button Content="触发致命崩溃" Click="ThrowFatalException"
+                                ToolTip.Tip="在后台线程抛出未处理异常：进程会退出，并由新进程显示崩溃页。" />
+                    </StackPanel>
+                    <TextBlock x:Name="TelemetryStatus" Classes="detail" />
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -35,6 +35,7 @@
             <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
         </PackageReference>
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2"/>
+        <PackageReference Include="Sentry" Version="7.1.0" />
     </ItemGroup>
     <Import Project="..\Desuwa.Media\Native.props" />
 </Project>

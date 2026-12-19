@@ -1,10 +1,13 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Desuwa.Services;
 using Desuwa.ViewModels;
+using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.Views;
 
@@ -46,6 +49,28 @@ public partial class DiagnosticsPage : UserControl {
         _model?.SetVisible(false);
         _model = next;
         _model?.SetVisible(true);
+    }
+
+    void SendTestEvent(object? sender, RoutedEventArgs e) {
+        var id = Telemetry.CaptureTest();
+        TelemetryStatus.Text = id != null
+            ? $"已上报测试事件 · {DateTime.Now:HH:mm:ss} · 事件 ID：{id}"
+            : "遥测未启用或上报失败，请查看调试输出。";
+    }
+
+    // Thrown from a click handler on purpose: it must reach the dispatcher's unhandled-exception path.
+    void ThrowUiException(object? sender, RoutedEventArgs e) =>
+        throw new InvalidOperationException("Desuwa diagnostics: manual UI-thread test exception");
+
+    async void ThrowFatalException(object? sender, RoutedEventArgs e) {
+        var confirmed = await new FAContentDialog {
+            Title = "触发致命崩溃？",
+            Content = "将在后台线程抛出未处理异常，Desuwa 会立即退出，并由新进程显示崩溃页。桌面壁纸会中断，已保存的场景不受影响。",
+            PrimaryButtonText = "触发崩溃", CloseButtonText = "取消", DefaultButton = FAContentDialogButton.Close
+        }.ShowAsync(TopLevel.GetTopLevel(this) as Window ?? throw new InvalidOperationException()) == FAContentDialogResult.Primary;
+        if (confirmed)
+            ThreadPool.UnsafeQueueUserWorkItem(_ =>
+                throw new InvalidOperationException("Desuwa diagnostics: manual fatal test exception"), null);
     }
 
     async void CopyReport(object? sender, RoutedEventArgs e) {
