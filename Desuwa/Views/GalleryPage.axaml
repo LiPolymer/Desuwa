@@ -459,17 +459,27 @@
         </Grid>
 
         <!-- 拖入文件高亮提示 -->
-        <Border IsVisible="{Binding IsDragOver}" IsHitTestVisible="False"
-                Margin="16" CornerRadius="10" ClipToBounds="True"
-                BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
-                BorderThickness="2">
-            <Border.Background>
-                <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
-            </Border.Background>
-            <Border Background="#180078D4">
+        <Panel IsVisible="{Binding IsDragOver}" IsHitTestVisible="False" Margin="16">
+            <ExperimentalAcrylicBorder CornerRadius="10" ClipToBounds="True">
+                <ExperimentalAcrylicBorder.BackdropEffect>
+                    <BlurEffect Radius="24" />
+                </ExperimentalAcrylicBorder.BackdropEffect>
+                <ExperimentalAcrylicBorder.Material>
+                    <ExperimentalAcrylicMaterial BackgroundSource="None"
+                                                 PlatformTransparencyCompensationLevel="0"
+                                                 TintColor="{DynamicResource SolidBackgroundFillColorBase}"
+                                                 TintOpacity="0.55"
+                                                 MaterialOpacity="0.6"
+                                                 FallbackColor="{DynamicResource SolidBackgroundFillColorBase}" />
+                </ExperimentalAcrylicBorder.Material>
+            </ExperimentalAcrylicBorder>
+            <Border CornerRadius="10"
+                    Background="#140078D4"
+                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                    BorderThickness="2">
                 <Border HorizontalAlignment="Center" VerticalAlignment="Center"
                         Padding="28,22" CornerRadius="12"
-                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1">
                     <StackPanel Spacing="8" MaxWidth="420">
@@ -482,6 +492,6 @@
                     </StackPanel>
                 </Border>
             </Border>
-        </Border>
+        </Panel>
     </Grid>
 </UserControl>
