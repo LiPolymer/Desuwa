@@ -15,13 +15,13 @@ public sealed class UnsupportedSceneVersionException(int version, SceneDocument?
 }
 
 public sealed partial class SceneSerializer(PluginRegistry registry) {
-    const int Version = 6;
+    public const int CurrentVersion = 7;
     const int MaxDepth = 256;
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = MaxDepth };
 
     public byte[] Serialize(SceneDocument document) {
         var data = Extra(document, document);
-        data["schemaVersion"] = Version;
+        data["schemaVersion"] = CurrentVersion;
         data["id"] = document.Id;
         data["root"] = WriteElement(document, document.Root, 0);
         return JsonSerializer.SerializeToUtf8Bytes(data, Options);
@@ -34,10 +34,10 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         int version = Take<int>(data, "schemaVersion");
         if (version < 1)
             throw new JsonException("Invalid scene version.");
-        if (version < Version)
+        if (version < CurrentVersion)
             registry.MigrateScene(version, Object(data["root"]));
-        var reader = new Reader(registry);
-        if (version <= Version)
+        var reader = new Reader(registry, legacyAssets: version < 7);
+        if (version <= CurrentVersion)
             return reader.Read(data);
 
         // A newer document may still support preview, never a writable downgrade.
@@ -124,7 +124,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return record;
     }
 
-    sealed class Reader(PluginRegistry registry, SceneDocument? cloneInto = null) {
+    sealed class Reader(PluginRegistry registry, SceneDocument? cloneInto = null, bool legacyAssets = false) {
         readonly ConditionalWeakTable<object, JsonObject> _extensions = cloneInto?.Extensions ?? new();
         readonly Dictionary<Guid, Guid>? _clonedElementIds = cloneInto == null ? null : [];
         readonly HashSet<Guid> _ids = [];
@@ -160,12 +160,16 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
                 if (string.IsNullOrWhiteSpace(type))
                     throw new JsonException("Missing plugin type ID.");
                 _missing.Add(type);
+                // Opaque pre-tag state cannot be indexed just because its scene was resaved.
+                if (legacyAssets)
+                    data["$legacyAssets"] = true;
                 var missing = unavailable();
                 missing.OriginalType = type;
                 return (T)missing;
             }
             if (!typeof(T).IsAssignableFrom(entry.ModelType) || typeof(IMissingModel).IsAssignableFrom(entry.ModelType))
                 throw new JsonException($"Unexpected type '{type}' for {typeof(T).Name}.");
+            data.Remove("$legacyAssets");
             var model = entry.Create<T>();
             entry.ReadState(model, State(data));
             return model;

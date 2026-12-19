@@ -18,7 +18,15 @@ public abstract class InspectorBuilder<T, TBuilder> where T : class where TBuild
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(get);
         ArgumentNullException.ThrowIfNull(set);
-        Entry.AddFileSlot(new FileSlotBinding(type, model => get((T)model), (model, value) => set((T)model, value)), _placement);
+        Entry.AddReference(new FileSlotBinding(type, model => get((T)model), (model, value) => set((T)model, value)), _placement);
+        return (TBuilder)this;
+    }
+
+    // The state codec persists this ID with AssetId.Write; the getter covers unsaved edits.
+    public TBuilder AssetSlot(string name, Func<T, AssetId?> get) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(get);
+        Entry.AddReference(new AssetSlotBinding(name, model => get((T)model)), _placement);
         return (TBuilder)this;
     }
 

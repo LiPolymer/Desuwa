@@ -27,6 +27,56 @@ internal sealed class AssetStore(string baseDirectory) {
             ? Path.GetFullPath(relativePath, Root) : null;
     }
 
+    internal Task ExportAsync(string path, string name, bool album, string destinationDirectory, CancellationToken token) =>
+        Task.Run(async () => {
+            var destination = Path.GetFullPath(destinationDirectory);
+            if (IsManaged(Path.EndsInDirectorySeparator(destination) ? destination : destination + Path.DirectorySeparatorChar))
+                throw new IOException("请导出到素材库以外的文件夹。");
+            // Display names are arbitrary metadata, never relative paths. Preserve the playable extension.
+            var invalid = Path.GetInvalidFileNameChars();
+            var safeName = string.Concat(name.Select(c => c is '/' or '\\' or ':' || invalid.Contains(c) ? '_' : c)).TrimEnd(' ', '.');
+            if (safeName.Length == 0)
+                safeName = "素材";
+            var extension = Path.GetExtension(path);
+            if (!album && !safeName.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                safeName += extension;
+            var target = Path.Combine(destination, safeName);
+            if (File.Exists(target) || Directory.Exists(target))
+                throw new IOException($"目标中已存在同名文件或文件夹：{safeName}");
+
+            // Publish complete copies only. Never hard-link exported files back to library content.
+            var staging = Path.Combine(destination, $"{Guid.NewGuid():N}.tmp");
+            Directory.CreateDirectory(staging);
+            try {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("不能导出素材库中的链接。");
+                if (album) {
+                    bool copied = false;
+                    foreach (var slide in Directory.EnumerateFiles(path)) {
+                        token.ThrowIfCancellationRequested();
+                        if ((File.GetAttributes(slide) & FileAttributes.ReparsePoint) != 0)
+                            throw new IOException("不能导出素材库中的链接。");
+                        await using var input = OpenRead(slide);
+                        await CopyAsync(input, Path.Combine(staging, Path.GetFileName(slide)), token);
+                        copied = true;
+                    }
+                    if (!copied)
+                        throw new IOException("合集中的文件已丢失。");
+                    token.ThrowIfCancellationRequested();
+                    Directory.Move(staging, target);
+                    return;
+                }
+                await using var source = OpenRead(path);
+                var copy = Path.Combine(staging, "media");
+                await CopyAsync(source, copy, token);
+                token.ThrowIfCancellationRequested();
+                File.Move(copy, target);
+            } finally {
+                if (Directory.Exists(staging))
+                    DeleteStaging(staging);
+            }
+        }, token);
+
     internal Task<string> StoreFileAsync(string path, CancellationToken cancellationToken) =>
         Task.Run(() => StoreFileCoreAsync(path, null, cancellationToken), cancellationToken);
 
@@ -110,13 +160,16 @@ internal sealed class AssetStore(string baseDirectory) {
                 // Another importer published the same complete snapshot first.
             }
         } finally {
-            if (!published) {
-                try {
-                    Directory.Delete(staging, recursive: true);
-                } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-                    // Best-effort cleanup; never remove shared, published files.
-                }
-            }
+            if (!published)
+                DeleteStaging(staging);
+        }
+    }
+
+    static void DeleteStaging(string staging) {
+        try {
+            Directory.Delete(staging, recursive: true);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            // Best-effort cleanup; never remove shared, published files.
         }
     }
 

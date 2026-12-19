@@ -115,6 +115,12 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Inspector<NoteInspector>("便签设置");
         builder.Service(static () => new PreviewMedia());
         builder.PreparePreview(PreviewMedia.LoadAsync);
+        builder.FileAsset("image", MediaFiles.ImageSlot, PreviewFrame.ImageAsync,
+            static source => new ImageElement { Source = source });
+        builder.FileAsset("video", MediaFiles.VideoSlot, static (path, token) => MediaFiles.ProbeVideoAsync(path, token),
+            static source => new VideoElement { Source = source });
+        builder.FileAsset("album", MediaFiles.AlbumSlot, PreviewFrame.SlideshowAsync,
+            static source => new SlideshowElement { Source = source });
         builder.FileScene(MediaFiles.ImageSlot, static (source, name) =>
             Wallpaper(new ImageElement { Source = source, Stretch = Stretch.UniformToFill }, name));
         builder.FileScene(MediaFiles.VideoSlot, static (source, name) =>

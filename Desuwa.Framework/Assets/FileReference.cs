@@ -8,7 +8,7 @@ namespace Desuwa.Framework.Assets;
 public abstract record FileReference {
     private FileReference() { }
     public sealed record External(string Path) : FileReference;
-    public sealed record Managed(Guid AssetId, string Extension) : FileReference;
+    public sealed record Managed(AssetId AssetId, string Extension) : FileReference;
 
     public string FileExtension => this is External external
         ? Path.GetExtension(external.Path) : ((Managed)this).Extension;
@@ -24,18 +24,22 @@ public abstract record FileReference {
             return null;
         if (node is not JsonObject source)
             throw new JsonException("Invalid file reference.");
-        switch (RequiredString(source, "type")) {
-            case "external":
-                var path = RequiredString(source, "path");
-                if (!string.IsNullOrWhiteSpace(path))
-                    return new External(path);
-                break;
-            case "managed":
-                if (Guid.TryParse(RequiredString(source, "assetId"), out var id) && id != Guid.Empty)
-                    return new Managed(id, RequiredString(source, "extension"));
-                break;
-        }
-        throw new JsonException("Invalid file reference.");
+        if (source.ContainsKey("$asset"))
+            return new Managed(AssetId.Read(source)!.Value, RequiredString(source, "extension"));
+        if (source.ContainsKey("$file"))
+            return ReadExternal(source, "$file");
+
+        // Schema 6 stored a discriminator instead of a discoverable tag.
+        return RequiredString(source, "type") switch {
+            "external" => ReadExternal(source, "path"),
+            "managed" => new Managed(AssetId.ReadId(source["assetId"]), RequiredString(source, "extension")),
+            _ => throw new JsonException("Invalid file reference.")
+        };
+    }
+
+    static External ReadExternal(JsonObject source, string key) {
+        var path = RequiredString(source, key);
+        return !string.IsNullOrWhiteSpace(path) ? new External(path) : throw new JsonException("Empty file path.");
     }
 
     static string RequiredString(JsonObject data, string key) =>
@@ -47,12 +51,16 @@ public abstract record FileReference {
             data.Remove(legacyKey);
         data[key] = source switch {
             null => null,
-            External file => new JsonObject { ["type"] = "external", ["path"] = file.Path },
-            Managed asset => new JsonObject {
-                ["type"] = "managed", ["assetId"] = asset.AssetId.ToString("D"), ["extension"] = asset.Extension
-            },
+            External file => new JsonObject { ["$file"] = file.Path },
+            Managed asset => WriteManaged(asset),
             _ => throw new JsonException("Unknown file reference.")
         };
+    }
+
+    static JsonObject WriteManaged(Managed asset) {
+        var data = asset.AssetId.Write();
+        data["extension"] = asset.Extension;
+        return data;
     }
 }
 

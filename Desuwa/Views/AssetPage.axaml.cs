@@ -1,0 +1,243 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Desuwa.Framework.Assets;
+using Desuwa.Services;
+using Desuwa.ViewModels;
+using FluentAvalonia.UI.Controls;
+
+namespace Desuwa.Views;
+
+public partial class AssetPage : UserControl {
+    AssetPageViewModel? _model;
+    AssetBrowser? _browser;
+    bool _wide;
+    CancellationTokenSource? _loading;
+    Bitmap? _thumbnail;
+    AssetId? _displayed;
+
+    public AssetPage() => InitializeComponent();
+
+    protected override void OnLoaded(RoutedEventArgs e) {
+        base.OnLoaded(e);
+        if (DataContext is not AssetPageViewModel model)
+            return;
+        _model = model;
+        _browser = new AssetBrowser(model.Library);
+        _browser.SelectionChanged += ShowSelection;
+        _browser.Invoked += Preview;
+        _browser.ContextRequested += ShowContextMenu;
+        BrowserHost.Child = _browser;
+        model.Dependencies.Changed += RefreshDependencies;
+        model.Dependencies.Start();
+        RefreshDependencies();
+        LayoutPanes();
+    }
+
+    protected override void OnUnloaded(RoutedEventArgs e) {
+        if (_model != null) {
+            _model.IsDragOver = false;
+            _model.Dependencies.Changed -= RefreshDependencies;
+            _model.Dependencies.Stop();
+            _model = null;
+        }
+        if (_browser != null) {
+            _browser.SelectionChanged -= ShowSelection;
+            _browser.Invoked -= Preview;
+            _browser.ContextRequested -= ShowContextMenu;
+            BrowserHost.Child = null;
+            _browser = null;
+        }
+        ClearThumbnail();
+        base.OnUnloaded(e);
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e) {
+        base.OnSizeChanged(e);
+        var wide = e.NewSize.Width >= 780;
+        if (wide == _wide)
+            return;
+        _wide = wide;
+        DetailToggle.IsChecked = wide;
+        LayoutPanes();
+    }
+
+    void SwitchSource(object? sender, RoutedEventArgs e) {
+        LayoutPanes();
+        if (ExternalPanel.IsVisible && _model != null)
+            ShowExternal(_model.Dependencies);
+    }
+    void ToggleDetail(object? sender, RoutedEventArgs e) => LayoutPanes();
+
+    void LayoutPanes() {
+        var external = ExternalToggle.IsChecked == true;
+        ExternalPanel.IsVisible = external;
+        Managed.IsVisible = DetailToggle.IsVisible = !external;
+        Details.IsVisible = DetailToggle.IsChecked == true;
+        Details.Width = _wide ? 228 : double.NaN;
+        Details.Margin = _wide ? new Thickness(12, 0, 0, 0) : default;
+        Grid.SetColumn(Details, _wide ? 1 : 0);
+        BrowserHost.IsVisible = _wide || !Details.IsVisible;
+        ShowSelection();
+    }
+
+    void RefreshDependencies() {
+        if (_model == null || _browser == null)
+            return;
+        var index = _model.Dependencies;
+        _browser.SetUsage(index.OwnerCount);
+        IndexNotice.Text = index.Notice ?? (index.IsComplete ? "可拖入文件或文件夹以导入" : "引用检查尚未完成，暂不能确认未使用的素材。");
+        ToolTip.SetTip(IndexNotice, IndexNotice.Text);
+        ExternalToggle.Content = $"外部引用 ({index.External.Count})";
+        if (ExternalPanel.IsVisible)
+            ShowExternal(index);
+        ShowSelection();
+    }
+
+    void ShowExternal(AssetDependencyIndex index) {
+        var selected = ExternalList.SelectedItems!.OfType<ExternalAssetRow>().Select(r => (r.Path, r.Use.Type)).ToHashSet();
+        var rows = index.External.Select(use => new ExternalAssetRow(use)).ToArray();
+        ExternalList.ItemsSource = rows;
+        if (selected.Count != 0) {
+            foreach (var row in rows) {
+                if (selected.Contains((row.Path, row.Use.Type)))
+                    ExternalList.SelectedItems!.Add(row);
+            }
+        }
+        ExternalEmpty.IsVisible = index.External.Count == 0;
+        ExternalEmpty.Text = index.IsComplete ? "没有外部引用" : "尚未发现外部引用";
+        ManageAll.IsEnabled = index.External.Count > 0;
+        UpdateExternalSelection();
+    }
+
+    void ExternalSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateExternalSelection();
+
+    void UpdateExternalSelection() {
+        var count = ExternalList.SelectedItems!.Count;
+        ManageSelected.IsEnabled = count > 0;
+        ExternalSummary.Text = $"已选择 {count} 项";
+    }
+
+    async void ConvertSelected(object? sender, RoutedEventArgs e) {
+        if (_model != null)
+            await _model.ManageAsync(ExternalList.SelectedItems!.Cast<ExternalAssetRow>().Select(r => r.Use).ToArray());
+    }
+
+    async void ConvertAll(object? sender, RoutedEventArgs e) {
+        if (_model != null)
+            await _model.ManageAsync(_model.Dependencies.External.ToArray());
+    }
+
+    async void Preview(AssetEntry entry) {
+        if (_model != null)
+            await _model.PreviewAsync(entry);
+    }
+
+    async void CreateWallpaper(object? sender, RoutedEventArgs e) {
+        if (_model != null && _browser?.Selection is [var entry])
+            await _model.CreateAsync(entry);
+    }
+
+    void ShowContextMenu() => ShowActions(_browser!, true);
+    void OpenActions(object? sender, RoutedEventArgs e) => ShowActions((Control)sender!, false);
+
+    void ShowActions(Control target, bool atPointer) {
+        if (_model is not { IsBusy: false } model || _browser?.Selection is not { Count: > 0 } selection)
+            return;
+        var entries = selection.ToArray();
+        var menu = new FAMenuFlyout();
+        void Add(string label, Func<Task> action) {
+            var item = new FAMenuFlyoutItem { Text = label };
+            item.Click += async (_, _) => {
+                menu.Hide();
+                await action();
+            };
+            menu.Items.Add(item);
+        }
+        if (entries is [var entry]) {
+            Add("预览", () => model.PreviewAsync(entry));
+            if (model.CanCreate(entry))
+                Add("创建壁纸", () => model.CreateAsync(entry));
+            Add("重命名…", () => model.RenameAsync(entry));
+            menu.Items.Add(new FAMenuFlyoutSeparator());
+        }
+        var favorite = entries.Any(e => !e.IsFavorite);
+        Add(favorite ? "加入收藏" : "取消收藏", () => model.FavoriteAsync(entries, favorite));
+        Add("编辑标签…", () => model.TagsAsync(entries));
+        Add("移动到分组…", () => model.GroupAsync(entries));
+        Add("导出…", () => model.ExportAsync(entries));
+        menu.Items.Add(new FAMenuFlyoutSeparator());
+        Add("从素材库移除…", () => model.RemoveAsync(entries));
+        menu.ShowAt(target, atPointer);
+    }
+
+    void ShowSelection() {
+        if (_model == null || _browser == null)
+            return;
+        var selected = _browser.Selection;
+        SelectionActions.IsVisible = Managed.IsVisible && selected.Count > 0;
+        CreateButton.IsVisible = selected is [var item] && _model.CanCreate(item);
+        if (!Managed.IsVisible || !Details.IsVisible) {
+            ClearThumbnail();
+            return;
+        }
+        Single.IsVisible = selected.Count == 1;
+        if (selected is not [var entry]) {
+            ClearThumbnail();
+            DetailTitle.Text = selected.Count == 0 ? "素材详情" : $"已选择 {selected.Count} 项";
+            DetailHint.Text = selected.Count == 0 ? "选择素材以查看详情和引用位置。" : "可批量整理、导出或移除素材。";
+            return;
+        }
+        var id = entry.Reference.AssetId;
+        var index = _model.Dependencies;
+        var uses = index.Uses(id);
+        var kind = _model.Library.Kind(entry);
+        DetailTitle.Text = entry.Name;
+        DetailHint.Text = (kind?.Type.Name ?? "缺少插件") + (entry.IsFavorite ? " · 已收藏" : "");
+        Metadata.Text = $"分组：{(entry.Group.Length == 0 ? "未分组" : entry.Group)}\n" +
+                        $"标签：{(entry.Tags.Length == 0 ? "无" : string.Join("、", entry.Tags))}\n" +
+                        $"添加：{entry.AddedAt.LocalDateTime:g}\n最近使用：{entry.LastUsedAt?.LocalDateTime.ToString("g") ?? "暂无记录"}";
+        ReferenceCount.Text = index.OwnerCount(id) is { } count
+            ? $"{(index.IsComplete ? "" : "已知 ")}{count} 个壁纸 · {uses.Count} 处引用" : "引用壁纸（未确认）";
+        References.Text = uses.Count == 0 ? (index.IsComplete ? "没有壁纸使用此素材" : "尚未发现引用") : ExternalAssetRow.Format(uses);
+        if (_displayed != id) {
+            ClearThumbnail();
+            _displayed = id;
+            LoadThumbnail(_model.Library, entry);
+        }
+    }
+
+    void ClearThumbnail() {
+        _displayed = null;
+        _loading?.Cancel();
+        _loading = null;
+        Thumbnail.Source = null;
+        Thumbnail.IsVisible = false;
+        _thumbnail?.Dispose();
+        _thumbnail = null;
+    }
+
+    async void LoadThumbnail(AssetLibrary library, AssetEntry entry) {
+        using var loading = new CancellationTokenSource();
+        _loading = loading;
+        try {
+            var bitmap = await AssetThumbnails.LoadAsync(library, entry, loading.Token);
+            if (loading.IsCancellationRequested) {
+                bitmap?.Dispose();
+                return;
+            }
+            _thumbnail = bitmap;
+            Thumbnail.Source = bitmap;
+            Thumbnail.IsVisible = bitmap != null;
+        } catch (OperationCanceledException) when (loading.IsCancellationRequested) {
+        } finally {
+            if (_loading == loading)
+                _loading = null;
+        }
+    }
+}

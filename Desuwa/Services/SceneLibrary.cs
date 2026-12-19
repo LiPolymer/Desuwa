@@ -24,6 +24,7 @@ public sealed class SceneLibrary {
     internal string BaseDirectory { get; }
     internal PluginRegistry Registry { get; }
     public IReadOnlyList<ScenePresetInfo> Presets => _presets;
+    internal event Action? Changed;
     public string? RecoveryNotice { get; private set; }
 
     public SceneLibrary(string baseDirectory, PluginRegistry registry) {
@@ -44,7 +45,7 @@ public sealed class SceneLibrary {
             CreateFromTemplate(SceneTemplate.GradientClock);
     }
 
-    string ScenePath(string id) => Path.Combine(_scenesDir, $"{id}.json");
+    internal string ScenePath(string id) => Path.Combine(_scenesDir, $"{id}.json");
 
     public string GetScenePath(string id) => ScenePath(_presets[Find(id)].Id);
 
@@ -217,6 +218,7 @@ public sealed class SceneLibrary {
         WriteAtomic(_indexPath, JsonSerializer.SerializeToUtf8Bytes(presets, JsonOptions), backup: backup);
         _preserveIndex = false;
         _presets = presets;
+        Changed?.Invoke();
     }
 
     static void WriteAtomic(string path, byte[] bytes, bool overwrite = true, string? backup = null) {

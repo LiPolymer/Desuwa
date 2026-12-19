@@ -92,17 +92,21 @@ internal static class AssetImport {
 
     internal static async Task<FileReference.Managed> ImportAsync(AssetLibrary library, string path, FileSlotType type,
         CancellationToken token) {
-        if (type.MemberType is { } member) {
+        if (type.IsDirectory) {
             var files = await Task.Run(() => type.Scan(path), token);
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-            return await ImportAlbumAsync(library, name.Length == 0 ? type.Name : name, files, member, token);
+            return await ImportAlbumCoreAsync(library, name.Length == 0 ? type.Name : name, files, type, token);
         }
         await type.ValidateAsync(path, token);
-        return await library.ImportAsync(path, token);
+        return await library.ImportAsync(path, token, type);
     }
 
-    internal static async Task<FileReference.Managed> ImportAlbumAsync(AssetLibrary library, string name, string[] files,
-        FileSlotType member, CancellationToken token) {
+    internal static Task<FileReference.Managed> ImportAlbumAsync(AssetLibrary library, string name, string[] files,
+        FileSlotType member, CancellationToken token) => ImportAlbumCoreAsync(library, name, files, member, token);
+
+    static async Task<FileReference.Managed> ImportAlbumCoreAsync(AssetLibrary library, string name, string[] files,
+        FileSlotType type, CancellationToken token) {
+        var member = type.MemberType ?? type;
         if (files.Length == 0)
             throw new IOException($"文件夹中没有可用的{member.Name}。");
         // A managed snapshot, unlike a live folder, must not silently drop unreadable entries.
@@ -114,6 +118,6 @@ internal static class AssetImport {
                 throw new IOException($"无法添加 {Path.GetFileName(file)}：{ex.Message}", ex);
             }
         }
-        return await library.ImportAlbumAsync(name, files, token);
+        return await library.ImportAlbumAsync(name, files, token, type);
     }
 }

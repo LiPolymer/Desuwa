@@ -52,8 +52,9 @@ public sealed class FilePicker : UserControl {
         _clear.Click += (_, _) => Commit(null);
         _cancel.Click += (_, _) => Cancel();
         DragDrop.SetAllowDrop(this, true);
-        DragDrop.AddDragOverHandler(this, OnDragOver);
-        DragDrop.AddDropHandler(this, OnDrop);
+        DragDrop.AddDragEnterHandler(this, OnDrag);
+        DragDrop.AddDragOverHandler(this, OnDrag);
+        DragDrop.AddDropHandler(this, OnDrag);
         Loaded += (_, _) => Refresh();
         Unloaded += (_, _) => Cancel();
     }
@@ -125,15 +126,29 @@ public sealed class FilePicker : UserControl {
                 ? await PickLocalAsync(owner, _type, token) : await PickAsync(owner, _services, _type, token));
     }
 
-    void OnDragOver(object? sender, DragEventArgs e) {
+    void OnDrag(object? sender, DragEventArgs e) {
         e.Handled = true;
-        e.DragEffects = _button.IsEnabled && !_lifetime.IsCancellationRequested && e.DataTransfer.Contains(DataFormat.File)
-            ? e.DragEffects & DragDropEffects.Copy : DragDropEffects.None;
-    }
-
-    void OnDrop(object? sender, DragEventArgs e) {
-        OnDragOver(sender, e);
-        if (e.DragEffects == DragDropEffects.None)
+        var copy = e.DragEffects & DragDropEffects.Copy;
+        e.DragEffects = DragDropEffects.None;
+        if (!_button.IsEnabled || _lifetime.IsCancellationRequested || copy == DragDropEffects.None)
+            return;
+        if (AssetDrag.Read(e.DataTransfer) is { } asset) {
+            if (asset.Resolve(_services) is not { } resolved || !_type.Accepts(resolved))
+                return;
+            if (e.RoutedEvent == DragDrop.DropEvent) {
+                if (!_type.Exists(resolved)) {
+                    Notice($"素材缺失或不包含可用的{_type.Name}。");
+                    return;
+                }
+                Commit(asset);
+            }
+            e.DragEffects = copy;
+            return;
+        }
+        if (!e.DataTransfer.Contains(DataFormat.File))
+            return;
+        e.DragEffects = copy;
+        if (e.RoutedEvent != DragDrop.DropEvent)
             return;
         // The transfer is only valid until this event returns.
         if (e.DataTransfer.TryGetFiles() is not [var item] || (item is IStorageFolder) != _type.IsDirectory ||

@@ -20,20 +20,13 @@ namespace Desuwa.ViewModels;
 
 // Keep immutable references, never a deserialized scene. A recovered backup is also an input.
 internal sealed class GalleryMetadata {
-    readonly record struct Stamp(long Size, long Written) {
-        internal static Stamp Read(string path) {
-            var file = new FileInfo(path);
-            return file.Exists ? new(file.Length, file.LastWriteTimeUtc.Ticks) : new(-1, 0);
-        }
-    }
-
     readonly string _path;
-    readonly (Stamp Scene, Stamp Backup) _stamp;
+    readonly (FileStamp Scene, FileStamp Backup) _stamp;
     readonly bool _live;
     readonly MediaReference[] _references;
     internal PresetMediaItemViewModel[] Items { get; }
 
-    GalleryMetadata(string path, (Stamp, Stamp) stamp, bool live, MediaReference[] references, AssetLibrary assets) {
+    GalleryMetadata(string path, (FileStamp, FileStamp) stamp, bool live, MediaReference[] references, AssetLibrary assets) {
         _path = path;
         _stamp = stamp;
         _live = live;
@@ -41,14 +34,18 @@ internal sealed class GalleryMetadata {
         Items = Array.ConvertAll(references, m => new PresetMediaItemViewModel(m, assets));
     }
 
-    static (Stamp, Stamp) ReadStamp(string path) => (Stamp.Read(path), Stamp.Read(path + ".bak"));
+    static (FileStamp, FileStamp) ReadStamp(string path) => (FileStamp.Read(path), FileStamp.Read(path + ".bak"));
 
     internal GalleryMetadata? Recheck(MediaReference[]? live, AssetLibrary assets) {
         var stamp = ReadStamp(_path);
         if (live == null && (_live || stamp != _stamp))
             return null;
+        if (live == null && !Array.TrueForAll(_references, reference =>
+                reference.Path == (assets.Resolve(reference.Source) ?? string.Empty)))
+            return null;
         if (_live == (live != null) && stamp == _stamp && (live == null || live.AsSpan().SequenceEqual(_references))
-            && Array.TrueForAll(Items, static item => item.Reference.Missing == item.IsMissing))
+            && Array.TrueForAll(Items, item => item.Reference.Missing == item.IsMissing &&
+                item.FileName == assets.DisplayName(item.Reference.Source)))
             return this;
         return new GalleryMetadata(_path, stamp, live != null, live ?? _references, assets);
     }
@@ -156,6 +153,20 @@ public sealed partial class GalleryViewModel {
             return;
         var name = string.IsNullOrWhiteSpace(title.Text) ? source.Name : title.Text.Trim();
         await AddAsync(source with { Name = name }, copy.IsChecked == true, choice == FAContentDialogResult.Primary, token);
+    }
+
+    internal void CreateFromAsset(AssetEntry entry) {
+        var kind = _assets.Kind(entry);
+        var factory = _library.Registry.FileScenes.FirstOrDefault(f => f.Type == kind?.Type)
+            ?? throw new IOException("没有插件支持使用此素材创建壁纸。");
+        if (_assets.Resolve(entry.Reference) is not { } path || !factory.Type.Exists(path))
+            throw new IOException("素材文件缺失，无法创建壁纸。");
+        var name = entry.IsDirectory ? entry.Name : Path.GetFileNameWithoutExtension(entry.Name);
+        var added = _library.Add(name, factory.Create(entry.Reference, name));
+        ClearFilters();
+        Refresh();
+        NotifyLibraryChanged();
+        SelectedPreset = _allPresets.First(p => p.Id == added.Id);
     }
 
     async Task AddAsync(WallpaperSource source, bool managed, bool apply, CancellationToken token) {
@@ -303,13 +314,14 @@ public sealed partial class GalleryViewModel {
             _owner.Activated += OnActivated;
             _owner.Deactivated += OnDeactivated;
             _owner.PropertyChanged += OnWindowChanged;
+            Refresh();
         } else {
             _owner.Activated -= OnActivated;
             _owner.Deactivated -= OnDeactivated;
             _owner.PropertyChanged -= OnWindowChanged;
             StopObservingMedia();
+            RefreshMedia();
         }
-        RefreshMedia();
         UpdateVisibility();
     }
 

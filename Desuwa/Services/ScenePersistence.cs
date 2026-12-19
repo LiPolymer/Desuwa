@@ -25,6 +25,8 @@ public sealed partial class ScenePersistence : ObservableObject, IDisposable {
     internal event Action? Saved;
     internal bool IsReadOnly => IsUnavailable || _file is { IsReadOnly: true };
     internal bool IsUnavailable { get; }
+    internal bool IsSaving => _writing != null;
+    internal long SavedRevision => _saved;
     public string? Notice { get; }
     [ObservableProperty] public partial string SaveStatus { get; private set; } = "已保存";
     [ObservableProperty] public partial string? Failure { get; private set; }

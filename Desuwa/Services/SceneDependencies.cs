@@ -1,0 +1,135 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using Desuwa.Framework.Assets;
+using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Scene;
+
+namespace Desuwa.Services;
+
+internal readonly record struct FileStamp(long Size, long Written) {
+    internal static FileStamp Read(string path) {
+        var file = new FileInfo(path);
+        return file.Exists ? new(file.Length, file.LastWriteTimeUtc.Ticks) : new(-1, 0);
+    }
+}
+
+// One entry per occurrence, never a live FileSlot or an Element. The gallery's
+// distinct file list and the asset manager's use counts have different semantics.
+internal sealed class SceneDependencies {
+    internal readonly record struct Site(Guid ElementId, string Name, string Slot);
+    internal readonly List<(AssetId Id, Site Site)> Managed = [];
+    internal readonly List<(FileSlotType Type, string Path, Site Site)> External = [];
+    internal bool Incomplete { get; private set; }
+
+    internal static SceneDependencies Live(PluginRegistry registry, SceneDocument document) {
+        // Unavailable models have no getters. Their retained state is still part of this document.
+        if (document.MissingTypes.Count != 0)
+            return Read(registry, new SceneSerializer(registry).Serialize(document), document);
+        var result = new SceneDependencies();
+        result.ReadSlots(registry, document, includeManaged: true);
+        return result;
+    }
+
+    static string Label(PluginRegistration? entry, string fallback) =>
+        entry?.ModifierCatalog?.Name ?? entry?.ArrangementName ?? entry?.Catalog?.Name ?? fallback;
+
+    void ReadSlots(PluginRegistry registry, SceneDocument document, bool includeManaged) {
+        registry.VisitReferences(document.Root, slot => {
+            var site = new Site(slot.ElementId, slot.ElementName, Label(slot.Registration, slot.Type.Name));
+            switch (slot.Value) {
+                case FileReference.Managed asset when includeManaged:
+                    Managed.Add((asset.AssetId, site));
+                    break;
+                case FileReference.External file:
+                    External.Add((slot.Type, file.Path, site));
+                    break;
+            }
+        }, includeManaged ? dependency => Managed.Add((dependency.Id,
+            new Site(dependency.ElementId, dependency.ElementName, dependency.SlotName))) : null);
+    }
+
+    // Tagged references remain discoverable without constructing plugin models.
+    // Resolve real slots only for legacy documents or editable external references.
+    internal static SceneDependencies Read(PluginRegistry registry, byte[] bytes, SceneDocument? live = null) {
+        using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 256, AllowDuplicateProperties = false });
+        var data = json.RootElement;
+        int version = data.GetProperty("schemaVersion").GetInt32();
+        if (version < SceneSerializer.CurrentVersion) {
+            var serializer = new SceneSerializer(registry);
+            var legacy = serializer.Deserialize(bytes);
+            return Live(registry, legacy);
+        }
+        if (version > SceneSerializer.CurrentVersion || data.GetProperty("id").GetGuid() == Guid.Empty)
+            throw new JsonException("无法识别场景版本或标识。");
+        var root = data.GetProperty("root");
+        if (root.GetProperty("children").ValueKind != JsonValueKind.Array)
+            throw new JsonException("场景根节点不是容器。");
+        var result = new SceneDependencies();
+        int externalCount = 0;
+        ReadElement(root);
+        if (externalCount != 0) {
+            result.ReadSlots(registry, live ?? new SceneSerializer(registry).Deserialize(bytes), includeManaged: false);
+            if (result.External.Count != externalCount)
+                result.Incomplete = true;
+        }
+        return result;
+
+        void ReadElement(JsonElement element) {
+            var id = element.GetProperty("id").GetGuid();
+            var name = element.GetProperty("name").GetString() ?? "";
+            ReadRecord(element, id, name);
+            foreach (var modifier in element.GetProperty("modifiers").EnumerateArray())
+                ReadRecord(modifier, id, name);
+            if (!element.TryGetProperty("children", out var children))
+                return;
+            foreach (var child in children.EnumerateArray())
+                ReadElement(child);
+            ReadLayout(element.GetProperty("arrangement"));
+            if (element.TryGetProperty("inactiveArrangements", out var inactive))
+                foreach (var layout in inactive.EnumerateArray())
+                    ReadLayout(layout);
+
+            void ReadLayout(JsonElement layout) {
+                var site = ReadRecord(layout, id, name);
+                foreach (var placement in layout.GetProperty("placements").EnumerateArray()) {
+                    if (placement.TryGetProperty("state", out var state))
+                        Scan(state, site with { ElementId = placement.GetProperty("childId").GetGuid() });
+                }
+            }
+        }
+
+        Site ReadRecord(JsonElement record, Guid id, string name) {
+            var type = record.GetProperty("type").GetString() ?? throw new JsonException();
+            var site = new Site(id, name, Label(registry.Find(type), type));
+            if (record.TryGetProperty("$legacyAssets", out var legacy))
+                result.Incomplete |= legacy.GetBoolean();
+            if (record.TryGetProperty("state", out var state))
+                Scan(state, site);
+            return site;
+        }
+
+        void Scan(JsonElement node, Site site) {
+            if (node.ValueKind == JsonValueKind.Array) {
+                foreach (var item in node.EnumerateArray())
+                    Scan(item, site);
+                return;
+            }
+            if (node.ValueKind != JsonValueKind.Object)
+                return;
+            foreach (var property in node.EnumerateObject()) {
+                if (property.NameEquals("$asset"u8)) {
+                    var value = property.Value.GetGuid();
+                    if (value == Guid.Empty)
+                        throw new JsonException("无效素材标识。");
+                    result.Managed.Add((new AssetId(value), site));
+                } else if (property.NameEquals("$file"u8)) {
+                    externalCount++;
+                } else if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) {
+                    Scan(property.Value, site);
+                }
+            }
+        }
+    }
+}

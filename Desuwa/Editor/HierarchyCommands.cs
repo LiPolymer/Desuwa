@@ -74,17 +74,28 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
         var element = await entry.CreateAsync(context);
         if (cancellationToken.IsCancellationRequested || element == null || !BelongsToDocument((Element)destination))
             return false;
+        Insert(destination, element, entry.Name, InsertionPoint(destination));
+        return true;
+    }
+
+    internal bool DropElement(Canvas overlay, Point point, Element element, string name) {
+        workspace.Activate(overlay);
+        var destination = (IContainer)Root;
+        if (!workspace.ActiveLayer.ChildSpace(destination).TryInvert(out var inverse))
+            return false;
+        Insert(destination, element, name, point.Transform(inverse));
+        return true;
+    }
+
+    void Insert(IContainer destination, Element element, string name, Point point) {
         if (element.Parent != null || element == Root)
             throw new InvalidOperationException("组件创建器应返回尚未加入场景的新元素。");
-
         if (string.IsNullOrWhiteSpace(element.Name))
-            element.Name = NextName(destination, entry.Name);
-        var point = InsertionPoint(destination);
+            element.Name = NextName(destination, name);
         workspace.EditStructure(() => {
             destination.Children.Add(element);
             Position(destination, element, point);
         }, [element]);
-        return true;
     }
 
     static string NextName(IContainer parent, string name) {

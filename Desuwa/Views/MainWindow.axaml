@@ -16,6 +16,9 @@
         <DataTemplate DataType="vm:GalleryViewModel">
             <views:GalleryPage />
         </DataTemplate>
+        <DataTemplate DataType="vm:AssetPageViewModel">
+            <views:AssetPage />
+        </DataTemplate>
         <DataTemplate DataType="vm:DiagnosticsViewModel">
             <views:DiagnosticsPage />
         </DataTemplate>
@@ -59,6 +62,8 @@
             <ui:FANavigationView.MenuItems>
                 <ui:FANavigationViewItem x:Name="GalleryItem" Content="壁纸库" TextOptions.TextRenderingMode="Antialias"
                                          IconSource="{icx:FluentIconSource Icon=ImageMultiple, IconSize=Size20}" />
+                <ui:FANavigationViewItem x:Name="AssetsItem" Content="素材库" TextOptions.TextRenderingMode="Antialias"
+                                         IconSource="{icx:FluentIconSource Icon=Collections, IconSize=Size20}" />
             </ui:FANavigationView.MenuItems>
             <ui:FANavigationView.FooterMenuItems>
                 <ui:FANavigationViewItem x:Name="DiagnosticsItem" Content="运行诊断" TextOptions.TextRenderingMode="Antialias"

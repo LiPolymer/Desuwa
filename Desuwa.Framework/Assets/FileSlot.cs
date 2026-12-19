@@ -1,19 +1,31 @@
+using Avalonia.Media.Imaging;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Assets;
 
+public sealed record FileAssetKind(string Id, FileSlotType Type,
+    Func<string, CancellationToken, Task<Bitmap>> ThumbnailAsync, Func<FileReference, Element>? CreateElement);
+
 public sealed record FileSceneFactory(FileSlotType Type, Func<FileReference, string, SceneDocument> Create);
 
-internal sealed record FileSlotBinding(FileSlotType Type, Func<object, FileReference?> Get, Action<object, FileReference?> Set);
+internal abstract record ReferenceBinding;
+internal sealed record FileSlotBinding(FileSlotType Type, Func<object, FileReference?> Get, Action<object, FileReference?> Set) : ReferenceBinding;
+internal sealed record AssetSlotBinding(string Name, Func<object, AssetId?> Get) : ReferenceBinding;
+
+public readonly record struct AssetDependency(AssetId Id, Guid ElementId, string ElementName, string SlotName);
 
 // A live slot is only for the duration of a visit. Cache its immutable value, not the model.
 public readonly struct FileSlot {
     readonly object _model;
     readonly FileSlotBinding _binding;
 
-    internal FileSlot(object model, FileSlotBinding binding) => (_model, _binding) = (model, binding);
+    internal FileSlot(Element owner, object model, FileSlotBinding binding, PluginRegistration entry) =>
+        (ElementId, ElementName, _model, _binding, Registration) = (owner.Id, owner.Name, model, binding, entry);
+    public PluginRegistration Registration { get; }
+    public Guid ElementId { get; }
+    public string ElementName { get; }
     public FileSlotType Type => _binding.Type;
     public FileReference? Value => _binding.Get(_model);
     public void Set(FileReference? value) => _binding.Set(_model, value);
@@ -21,30 +33,41 @@ public readonly struct FileSlot {
 
 public static class SceneFiles {
     // Follow the same ownership tree as the serializer, without creating default placements.
-    public static void VisitFiles(this PluginRegistry registry, Element root, Action<FileSlot> visit) {
+    public static void VisitFiles(this PluginRegistry registry, Element root, Action<FileSlot> visit) =>
+        VisitReferences(registry, root, visit, null);
+
+    // File slots include both external and managed files; the second visitor receives
+    // non-file dependencies. No service, path lookup or model lifetime is involved.
+    public static void VisitReferences(this PluginRegistry registry, Element root, Action<FileSlot> file,
+        Action<AssetDependency>? asset) {
         VisitElement(root);
 
-        void Visit(object model, PluginRegistration entry, bool placement = false) {
-            if (entry.Files(placement) is not { } slots)
+        void Visit(Element owner, object model, PluginRegistration entry, bool placement = false) {
+            if (entry.References(placement) is not { } slots)
                 return;
-            foreach (var slot in slots)
-                visit(new FileSlot(model, slot));
+            foreach (var slot in slots) {
+                if (slot is FileSlotBinding binding)
+                    file(new FileSlot(owner, model, binding, entry));
+                else if (asset != null && slot is AssetSlotBinding reference && reference.Get(model) is { } id)
+                    asset(new AssetDependency(id, owner.Id, owner.Name, reference.Name));
+            }
         }
 
         void VisitElement(Element element) {
-            Visit(element, registry[element.GetType()]);
+            Visit(element, element, registry[element.GetType()]);
             foreach (var modifier in element.Modifiers)
-                Visit(modifier, registry[modifier.GetType()]);
+                Visit(element, modifier, registry[modifier.GetType()]);
             if (element is not IContainer container)
                 return;
-            Visit(container.Arrangement, registry[container.Arrangement.GetType()]);
+            Visit(element, container.Arrangement, registry[container.Arrangement.GetType()]);
             foreach (var (layout, placements) in container.Children.Placements) {
                 var entry = registry[layout.GetType()];
                 if (layout != container.Arrangement)
-                    Visit(layout, entry);
-                if (entry.Files(true) != null)
-                    foreach (var placement in placements.Values)
-                        Visit(placement, entry, placement: true);
+                    Visit(element, layout, entry);
+                if (entry.References(true) != null)
+                    foreach (var child in container.Children)
+                        if (placements.TryGetValue(child.Id, out var placement))
+                            Visit(child, placement, entry, placement: true);
             }
             foreach (var child in container.Children)
                 VisitElement(child);

@@ -40,7 +40,7 @@ public partial class App : Application {
 
             var main = new MainWindow();
             _mainWindow = main;
-            var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory));
+            var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory, Plugins.Registry));
             var displays = new DesktopService(main, library, assets, settings);
             _displays = displays;
             var model = new MainViewModel(displays, library, assets, settings, main, RequestExit);

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Avalonia.Media.Imaging;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Scene;
@@ -24,8 +25,18 @@ public sealed class PluginBuilder {
     internal IReadOnlyDictionary<Type, Func<object>> Services => _services;
 
     internal Action<int, JsonObject>? SceneMigration { get; private set; }
+    internal List<FileAssetKind> FileAssets { get; } = [];
     internal List<FileSceneFactory> FileScenes { get; } = [];
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
+
+    public void FileAsset(string id, FileSlotType type, Func<string, CancellationToken, Task<Bitmap>> thumbnailAsync,
+        Func<FileReference, Element>? createElement = null) {
+        EnsureMutable();
+        ValidateId(id);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(thumbnailAsync);
+        FileAssets.Add(new FileAssetKind($"{_pluginId}:{id}", type, thumbnailAsync, createElement));
+    }
 
     public void FileScene(FileSlotType type, Func<FileReference, string, SceneDocument> create) {
         EnsureMutable();

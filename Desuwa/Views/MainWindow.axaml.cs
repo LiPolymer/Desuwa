@@ -29,29 +29,41 @@ public partial class MainWindow : FAAppWindow {
 
     void OnDragOver(object? sender, DragEventArgs e) {
         e.Handled = true;
-        var canDrop = DataContext is MainViewModel { Gallery.IsBusy: false } && e.DataTransfer.Contains(DataFormat.File);
-        e.DragEffects = canDrop ? e.DragEffects & DragDropEffects.Copy : DragDropEffects.None;
-        if (DataContext is MainViewModel model)
-            model.Gallery.IsDragOver = canDrop && e.DragEffects != DragDropEffects.None;
+        if (DataContext is not MainViewModel model) {
+            e.DragEffects = DragDropEffects.None;
+            return;
+        }
+        bool assets = model.CurrentPage == model.Assets;
+        bool busy = assets ? model.Assets.IsBusy : model.Gallery.IsBusy;
+        e.DragEffects = !busy && e.DataTransfer.Contains(DataFormat.File)
+            ? e.DragEffects & DragDropEffects.Copy : DragDropEffects.None;
+        model.Assets.IsDragOver = assets && e.DragEffects != DragDropEffects.None;
+        model.Gallery.IsDragOver = !assets && e.DragEffects != DragDropEffects.None;
     }
 
     void OnDragLeave(object? sender, DragEventArgs e) {
         if (DataContext is MainViewModel model)
-            model.Gallery.IsDragOver = false;
+            model.Gallery.IsDragOver = model.Assets.IsDragOver = false;
     }
 
     async void OnDrop(object? sender, DragEventArgs e) {
         OnDragOver(sender, e);
         if (DataContext is not MainViewModel model)
             return;
-        model.Gallery.IsDragOver = false;
+        model.Gallery.IsDragOver = model.Assets.IsDragOver = false;
         if (e.DragEffects == DragDropEffects.None)
             return;
         // The transfer belongs to the drag source and expires when this event returns.
         var paths = e.DataTransfer.TryGetFiles()?.Select(file => file.TryGetLocalPath() ?? "").ToArray() ?? [];
-        Navigation.SelectedItem = GalleryItem;
-        await model.Gallery.DropAsync(paths);
+        if (model.CurrentPage == model.Assets) {
+            await model.Assets.DropAsync(paths);
+        } else {
+            ShowGallery();
+            await model.Gallery.DropAsync(paths);
+        }
     }
+
+    internal void ShowGallery() => Navigation.SelectedItem = GalleryItem;
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
         base.OnPropertyChanged(change);
@@ -71,6 +83,7 @@ public partial class MainWindow : FAAppWindow {
 
     void OnSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
         UpdateIcon(GalleryItem);
+        UpdateIcon(AssetsItem);
         UpdateIcon(DiagnosticsItem);
         UpdateIcon(SettingsItem);
 
@@ -82,6 +95,7 @@ public partial class MainWindow : FAAppWindow {
         if (DataContext is MainViewModel model) {
             model.CurrentPage = e.SelectedItem == SettingsItem ? model.Settings
                 : e.SelectedItem == DiagnosticsItem ? model.Diagnostics
+                : e.SelectedItem == AssetsItem ? model.Assets
                 : model.Gallery;
         }
     }
