@@ -13,6 +13,7 @@ using CommunityToolkit.Mvvm.Input;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Plugins;
 using Desuwa.Services;
+using Desuwa.Views;
 using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.ViewModels;
@@ -30,6 +31,9 @@ internal sealed class ExternalAssetRow(ExternalUse use) {
 public sealed partial class AssetPageViewModel : ViewModelBase {
     internal AssetLibrary Library { get; }
     internal AssetDependencyIndex Dependencies { get; }
+    internal Window Owner => _owner;
+    internal Guid? CurrentGroup { get; set; }
+    internal event Action? RefreshRequested;
     readonly PluginRegistry _registry;
     readonly Window _owner;
     readonly Action<AssetEntry> _createWallpaper;
@@ -62,20 +66,24 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
     void Dismiss() => Notice = null;
 
     [RelayCommand]
-    Task RefreshAsync() => RunAsync("正在检查引用…", Dependencies.RefreshAsync);
+    Task RefreshAsync() => RunAsync("正在刷新素材和引用…", token => {
+        RefreshRequested?.Invoke();
+        return Dependencies.RefreshAsync(token);
+    });
 
     static bool Expected(Exception ex) => ex is IOException or InvalidDataException or UnauthorizedAccessException
         or JsonException or InvalidOperationException or NotSupportedException or ArgumentException;
 
-    async Task RunAsync(string progress, Func<CancellationToken, Task> run) {
+    internal async Task<bool> RunAsync(string progress, Func<CancellationToken, Task> run) {
         if (IsBusy)
-            return;
+            return false;
         Notice = null;
         using var operation = new CancellationTokenSource();
         _operation = operation;
         Progress = progress;
         try {
             await run(operation.Token);
+            return true;
         } catch (OperationCanceledException) when (operation.IsCancellationRequested) {
             Notice = "操作已取消。已完成的更改已保留。";
         } catch (Exception ex) when (Expected(ex)) {
@@ -84,10 +92,12 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
             _operation = null;
             Progress = null;
         }
+        return false;
     }
 
     [RelayCommand]
     Task PickFilesAsync() => RunAsync("选择素材…", async token => {
+        var groupId = CurrentGroup;
         var filters = _registry.FileAssets.Where(k => !k.Type.IsDirectory).Select(k => k.Type.Filter).ToArray();
         var all = new FilePickerFileType("所有支持的素材") {
             Patterns = filters.SelectMany(f => f.Patterns ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
@@ -103,7 +113,7 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
                 file.Dispose();
         }
         if (paths.Length > 0)
-            await ImportAsync(paths, token);
+            await ImportAsync(paths, groupId, token);
     });
 
     async Task<string?> PickFolderAsync(string title) {
@@ -114,15 +124,19 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
 
     [RelayCommand]
     Task ImportFolderAsync() => RunAsync("选择文件夹…", async token => {
+        var groupId = CurrentGroup;
         if (await PickFolderAsync("导入文件夹") is { } path)
-            await ImportAsync([path], token);
+            await ImportAsync([path], groupId, token);
     });
 
-    internal Task DropAsync(string[] paths) => RunAsync("正在准备导入…", token => ImportAsync(paths, token));
+    internal Task DropAsync(string[] paths) => DropAsync(paths, CurrentGroup);
+
+    internal Task DropAsync(string[] paths, Guid? groupId) =>
+        RunAsync("正在准备导入…", token => ImportAsync(paths, groupId, token));
 
     FileSlotType? FileType(string path) => _registry.FileAssets.FirstOrDefault(k => !k.Type.IsDirectory && k.Type.Accepts(path))?.Type;
 
-    async Task ImportAsync(string[] paths, CancellationToken token) {
+    async Task ImportAsync(string[] paths, Guid? groupId, CancellationToken token) {
         var folders = await Task.Run(() => paths.Where(path => {
             token.ThrowIfCancellationRequested();
             return Directory.Exists(path);
@@ -163,7 +177,7 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
             var type = folders.Contains(path) ? album : FileType(path);
             if (type == null)
                 throw new IOException("没有支持此文件的插件。");
-            await AssetImport.ImportAsync(Library, path, type, token);
+            await AssetImport.ImportAsync(Library, path, type, token, groupId);
         }, token);
     }
 
@@ -219,14 +233,24 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
     internal Task RenameAsync(AssetEntry entry) => EditAsync([entry], "重命名", entry.Name, "仅更改素材库中的名称。",
         text => string.IsNullOrWhiteSpace(text) ? throw new IOException("素材名称不能为空。") : new AssetEdit(Name: text));
 
-    internal Task GroupAsync(AssetEntry[] entries) => EditAsync(entries, "移动到分组",
-        entries[0].Group, "用 / 分隔多级分组，如「风景/夜晚」。留空可移出分组。", text => new AssetEdit(Group: text));
+    internal Task GroupAsync(AssetEntry[] entries) => RunAsync("正在移动素材…", async token => {
+        var current = entries[0].GroupId;
+        if (entries.Any(entry => entry.GroupId != current))
+            current = null;
+        var (accepted, target) = await AssetGroupTree.PickAsync(_owner, Library, current);
+        if (accepted && entries.Any(entry => entry.GroupId != target))
+            await Library.MoveAssetsAsync(Ids(entries), target, token);
+    });
+
+    static string[] ParseTags(string text) => text.Split([',', '，'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    internal Task<bool> SaveDetailsAsync(AssetId id, string? name, string? tags) => RunAsync("正在更新素材…",
+        token => Library.EditAsync([id], new AssetEdit(Name: name, Tags: tags == null ? null : ParseTags(tags)), token));
 
     internal Task TagsAsync(AssetEntry[] entries) => EditAsync(entries, "编辑标签",
         entries.Length == 1 ? string.Join("，", entries[0].Tags) : "",
         entries.Length == 1 ? "用逗号分隔标签。留空可清除标签。" : $"将替换所选 {entries.Length} 项的全部标签。用逗号分隔，留空可清除标签。",
-        text => new AssetEdit(Tags: text.Split([',', '，'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray()));
+        text => new AssetEdit(Tags: ParseTags(text)));
 
     Task EditAsync(AssetEntry[] entries, string title, string value, string hint, Func<string, AssetEdit> edit) =>
         RunAsync("正在更新素材…", async token => {

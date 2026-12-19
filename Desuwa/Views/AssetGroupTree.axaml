@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+             x:Class="Desuwa.Views.AssetGroupTree">
+    <UserControl.Styles>
+        <Style Selector="Border.groupTarget">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.groupTarget.drop">
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Padding" Value="2,0" />
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+        </Style>
+    </UserControl.Styles>
+    <StackPanel>
+        <Grid x:Name="Heading" ColumnDefinitions="*,Auto" Background="Transparent" MinHeight="30" Margin="8,0,2,2">
+            <TextBlock Text="我的分组" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Button x:Name="AddGroup" Grid.Column="1" Width="28" Height="28" Padding="0" BorderThickness="0"
+                    Background="Transparent" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    ToolTip.Tip="新建顶层分组" AutomationProperties.Name="新建顶层分组">
+                <icons:FluentIcon Icon="Add" FontSize="16" />
+            </Button>
+        </Grid>
+        <Decorator x:Name="TreeHost" />
+    </StackPanel>
+</UserControl>

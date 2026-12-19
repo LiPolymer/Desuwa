@@ -118,7 +118,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.FileAsset("image", MediaFiles.ImageSlot, PreviewFrame.ImageAsync,
             static source => new ImageElement { Source = source });
         builder.FileAsset("video", MediaFiles.VideoSlot, static (path, token) => MediaFiles.ProbeVideoAsync(path, token),
-            static source => new VideoElement { Source = source });
+            static source => new VideoElement { Source = source }, isPlayable: true);
         builder.FileAsset("album", MediaFiles.AlbumSlot, PreviewFrame.SlideshowAsync,
             static source => new SlideshowElement { Source = source });
         builder.FileScene(MediaFiles.ImageSlot, static (source, name) =>

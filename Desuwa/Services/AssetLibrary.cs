@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -12,22 +14,88 @@ using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Services;
 
-internal sealed record AssetEntry(FileReference.Managed Reference, string Name, bool IsDirectory, string? KindId,
-    bool IsFavorite, string[] Tags, string Group, DateTimeOffset AddedAt, DateTimeOffset? LastUsedAt);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record AssetGroup(Guid Id, string Name, Guid? ParentId);
 
-internal sealed record AssetEdit(string? Name = null, bool? IsFavorite = null, string[]? Tags = null, string? Group = null);
+internal sealed record AssetEntry(FileReference.Managed Reference, string Name, bool IsDirectory, string? KindId,
+    bool IsFavorite, string[] Tags, Guid? GroupId, string Group, DateTimeOffset AddedAt, DateTimeOffset? LastUsedAt);
+
+internal sealed record AssetEdit(string? Name = null, bool? IsFavorite = null, string[]? Tags = null);
 
 internal sealed class AssetLibrary : IFileResolver {
-    // Keep the original three fields, including a plain Guid on disk, for existing catalogs.
+    const int CatalogVersion = 1;
+
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    sealed record Row(Guid Id, string Name, string RelativePath) {
+    record Row(Guid Id, string Name, string RelativePath) {
         public string? KindId { get; init; }
         public bool IsFavorite { get; init; }
         public string[] Tags { get; init; } = [];
-        public string Group { get; init; } = "";
+        public Guid? GroupId { get; set; }
         public DateTimeOffset AddedAt { get; set; }
         public DateTimeOffset? LastUsedAt { get; init; }
         public bool Removed { get; init; }
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    sealed record LegacyRow(Guid Id, string Name, string RelativePath) : Row(Id, Name, RelativePath) {
+        public string Group { get; init; } = "";
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    sealed record Catalog(int Version, List<AssetGroup> Groups, List<Row> Assets) {
+        internal readonly Dictionary<Guid, string> Paths = [];
+        internal bool Damaged;
+
+        internal int GroupIndex(Guid id) {
+            var index = Groups.FindIndex(group => group.Id == id);
+            return index >= 0 ? index : throw new IOException("分组已不存在。");
+        }
+
+        internal void RequireGroup(Guid? id) {
+            if (id is { } key && !Paths.ContainsKey(key))
+                throw new IOException("目标分组已不存在。");
+        }
+
+        // Groups can be stored in any order. Resolve each ancestor once, without recursion.
+        internal void IndexGroups() {
+            Paths.Clear();
+            if (Groups.Count == 0)
+                return;
+            var byId = new Dictionary<Guid, AssetGroup>(Groups.Count);
+            foreach (var group in Groups) {
+                if (group == null || group.Id == Guid.Empty || !byId.TryAdd(group.Id, group))
+                    throw new IOException("分组标识无效或重复。");
+                if (string.IsNullOrWhiteSpace(group.Name) || group.Name != group.Name.Trim()
+                    || group.Name.AsSpan().ContainsAny('/', '\\'))
+                    throw new IOException("分组名称不能为空或包含 /、\\。");
+            }
+
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var chain = new Stack<AssetGroup>();
+            foreach (var group in Groups) {
+                var path = "";
+                Guid? id = group.Id;
+                while (id is { } key) {
+                    if (Paths.TryGetValue(key, out var prefix)) {
+                        if (prefix.Length == 0)
+                            throw new IOException("不能将分组移到自身或其子分组中。");
+                        path = prefix;
+                        break;
+                    }
+                    if (!byId.TryGetValue(key, out var node))
+                        throw new IOException("目标分组已不存在。");
+                    Paths.Add(key, ""); // In progress until the chain is unwound.
+                    chain.Push(node);
+                    id = node.ParentId;
+                }
+                while (chain.TryPop(out var part)) {
+                    path = path.Length == 0 ? part.Name : $"{path}/{part.Name}";
+                    if (!names.Add(path))
+                        throw new IOException($"同一级已有名为「{part.Name}」的分组。");
+                    Paths[part.Id] = path;
+                }
+            }
+        }
     }
 
     // Tombstones still resolve for documents outside the current dependency index.
@@ -35,9 +103,16 @@ internal sealed class AssetLibrary : IFileResolver {
         internal readonly Dictionary<AssetId, (AssetEntry Entry, string Path, bool Removed)> ById = [];
         internal readonly List<AssetEntry> Items = [];
         internal readonly IReadOnlyList<AssetEntry> Entries;
-        internal volatile bool Complete = true;
+        internal readonly IReadOnlyList<AssetGroup> Groups;
+        internal readonly Dictionary<Guid, string> Paths;
+        internal volatile bool Complete;
 
-        internal Snapshot() => Entries = Items.AsReadOnly();
+        internal Snapshot(Catalog catalog) {
+            Entries = Items.AsReadOnly();
+            Groups = catalog.Groups.AsReadOnly();
+            Paths = catalog.Paths;
+            Complete = !catalog.Damaged;
+        }
     }
 
     readonly AssetStore _store;
@@ -48,16 +123,20 @@ internal sealed class AssetLibrary : IFileResolver {
 
     internal AssetLibrary(string baseDirectory, PluginRegistry? registry = null) {
         _kinds = registry?.FileAssets ?? [];
-        _store = new AssetStore(baseDirectory);
+        BaseDirectory = Path.GetFullPath(baseDirectory);
+        _store = new AssetStore(BaseDirectory);
         _indexPath = Path.Combine(_store.Root, "library.json");
         try {
-            _snapshot = BuildSnapshot(ReadIndex(), allowDamaged: true);
+            _snapshot = BuildSnapshot(ReadIndex(allowDamaged: true), allowDamaged: true);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
-            _snapshot = new Snapshot { Complete = false };
+            _snapshot = new Snapshot(new Catalog(CatalogVersion, [], [])) { Complete = false };
         }
     }
 
     internal event Action? Changed;
+    internal string BaseDirectory { get; }
+    internal IReadOnlyList<AssetGroup> Groups => _snapshot.Groups;
+    internal string GroupPath(Guid? id) => id is { } key && _snapshot.Paths.TryGetValue(key, out var path) ? path : "";
     internal bool IsComplete => _snapshot.Complete;
     internal IReadOnlyList<AssetEntry> Entries => _snapshot.Entries;
 
@@ -87,24 +166,28 @@ internal sealed class AssetLibrary : IFileResolver {
         _ => "未知素材"
     };
 
-    internal async Task<FileReference.Managed> ImportAsync(string path, CancellationToken token, FileSlotType? type = null) {
+    internal async Task<FileReference.Managed> ImportAsync(string path, CancellationToken token,
+        FileSlotType? type = null, Guid? groupId = null) {
         var stored = await _store.StoreFileAsync(path, token).ConfigureAwait(false);
         var kind = _kinds.FirstOrDefault(k => type != null ? k.Type == type : !k.Type.IsDirectory && k.Type.Accepts(stored));
-        return await RegisterAsync(Path.GetFileName(path), stored, kind?.Id, token).ConfigureAwait(false);
+        return await RegisterAsync(Path.GetFileName(path), stored, kind?.Id, groupId, token).ConfigureAwait(false);
     }
 
     internal async Task<FileReference.Managed> ImportAlbumAsync(string name, IReadOnlyList<string> images,
-        CancellationToken token, FileSlotType? type = null) {
+        CancellationToken token, FileSlotType? type = null, Guid? groupId = null) {
         var stored = await _store.StoreAlbumAsync(images, token).ConfigureAwait(false);
         var kind = _kinds.FirstOrDefault(k => k.Type.IsDirectory &&
             (type == null || k.Type == type || k.Type.MemberType == type));
-        return await RegisterAsync(name, stored, kind?.Id, token).ConfigureAwait(false);
+        return await RegisterAsync(name, stored, kind?.Id, groupId, token).ConfigureAwait(false);
     }
 
-    async Task<FileReference.Managed> RegisterAsync(string name, string path, string? kindId, CancellationToken token) {
+    async Task<FileReference.Managed> RegisterAsync(string name, string path, string? kindId, Guid? groupId,
+        CancellationToken token) {
         var relative = Path.GetRelativePath(_store.Root, path).Replace(Path.DirectorySeparatorChar, '/');
         AssetId id = default;
-        var snapshot = await UpdateAsync(rows => {
+        var snapshot = await UpdateAsync(catalog => {
+            catalog.RequireGroup(groupId);
+            var rows = catalog.Assets;
             // Sharing a blob does not merge independently named assets or their metadata.
             int index = -1;
             for (int i = 0; i < rows.Count; i++) {
@@ -124,7 +207,9 @@ internal sealed class AssetLibrary : IFileResolver {
                 rows[index] = row with { Removed = false, KindId = row.KindId ?? kindId };
             } else {
                 id = new AssetId(Guid.NewGuid());
-                rows.Insert(0, new Row(id.Value, name, relative) { AddedAt = DateTimeOffset.UtcNow, KindId = kindId });
+                rows.Insert(0, new Row(id.Value, name, relative) {
+                    AddedAt = DateTimeOffset.UtcNow, KindId = kindId, GroupId = groupId
+                });
             }
             return true;
         }, token).ConfigureAwait(false);
@@ -137,18 +222,63 @@ internal sealed class AssetLibrary : IFileResolver {
             throw new IOException("素材名称不能为空。");
         var tags = edit.Tags?.Select(tag => tag.Trim()).Where(tag => tag.Length != 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var group = edit.Group == null ? null : string.Join('/', edit.Group.Replace('\\', '/').Split('/',
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         return ChangeRowsAsync(ids, row => row with {
-            Name = name ?? row.Name, IsFavorite = edit.IsFavorite ?? row.IsFavorite,
-            Tags = tags ?? row.Tags, Group = group ?? row.Group
+            Name = name ?? row.Name, IsFavorite = edit.IsFavorite ?? row.IsFavorite, Tags = tags ?? row.Tags
         }, token);
     }
+
+    internal Task MoveAssetsAsync(IReadOnlyCollection<AssetId> ids, Guid? groupId, CancellationToken token) =>
+        ChangeRowsAsync(ids, row => row with { GroupId = groupId }, token, groupId);
+
+    internal async Task<Guid> CreateGroupAsync(Guid? parentId, string name, CancellationToken token) {
+        var group = new AssetGroup(Guid.NewGuid(), GroupName(name), parentId);
+        await ChangeGroupsAsync(catalog => catalog.Groups.Add(group), token).ConfigureAwait(false);
+        return group.Id;
+    }
+
+    internal Task RenameGroupAsync(Guid id, string name, CancellationToken token) => ChangeGroupsAsync(catalog => {
+        var index = catalog.GroupIndex(id);
+        catalog.Groups[index] = catalog.Groups[index] with { Name = GroupName(name) };
+    }, token);
+
+    internal Task MoveGroupAsync(Guid id, Guid? parentId, CancellationToken token) => ChangeGroupsAsync(catalog => {
+        var index = catalog.GroupIndex(id);
+        catalog.Groups[index] = catalog.Groups[index] with { ParentId = parentId };
+    }, token);
+
+    internal Task DeleteGroupAsync(Guid id, CancellationToken token) => ChangeGroupsAsync(catalog => {
+        var groups = catalog.Groups;
+        var index = catalog.GroupIndex(id);
+        var parentId = groups[index].ParentId;
+        groups.RemoveAt(index);
+        for (int i = 0; i < groups.Count; i++) {
+            if (groups[i].ParentId == id)
+                groups[i] = groups[i] with { ParentId = parentId };
+        }
+        foreach (var row in catalog.Assets) {
+            if (row.GroupId == id)
+                row.GroupId = parentId;
+        }
+    }, token);
+
+    static string GroupName(string name) {
+        name = name.Trim();
+        if (name is "." or ".." || name.Any(char.IsControl))
+            throw new IOException("分组名称不能是 .、.. 或包含控制字符。");
+        return name;
+    }
+
+    Task ChangeGroupsAsync(Action<Catalog> change, CancellationToken token) => UpdateAsync(catalog => {
+        change(catalog);
+        catalog.IndexGroups();
+        return true;
+    }, token);
 
     internal Task RemoveAsync(IReadOnlyCollection<AssetId> ids, CancellationToken token) =>
         ChangeRowsAsync(ids, row => row with { Removed = true }, token);
 
-    internal Task MarkUsedAsync(AssetId id, CancellationToken token) => UpdateAsync(rows => {
+    internal Task MarkUsedAsync(AssetId id, CancellationToken token) => UpdateAsync(catalog => {
+        var rows = catalog.Assets;
         var index = rows.FindIndex(row => row.Id == id.Value && !row.Removed);
         if (index < 0)
             return false;
@@ -156,9 +286,12 @@ internal sealed class AssetLibrary : IFileResolver {
         return true;
     }, token);
 
-    Task ChangeRowsAsync(IReadOnlyCollection<AssetId> ids, Func<Row, Row> change, CancellationToken token) {
+    Task ChangeRowsAsync(IReadOnlyCollection<AssetId> ids, Func<Row, Row> change, CancellationToken token,
+        Guid? destination = null) {
         var pending = ids.ToHashSet();
-        return UpdateAsync(rows => {
+        return UpdateAsync(catalog => {
+            catalog.RequireGroup(destination);
+            var rows = catalog.Assets;
             bool changed = false;
             for (int i = 0; i < rows.Count && pending.Count > 0; i++) {
                 var row = rows[i];
@@ -180,19 +313,19 @@ internal sealed class AssetLibrary : IFileResolver {
     }
 
     // One read/modify/replace transaction per batch, including across running app instances.
-    Task<Snapshot> UpdateAsync(Func<List<Row>, bool> update, CancellationToken token) => Task.Run(async () => {
+    Task<Snapshot> UpdateAsync(Func<Catalog, bool> update, CancellationToken token) => Task.Run(async () => {
         await _writer.WaitAsync(token).ConfigureAwait(false);
         try {
             Directory.CreateDirectory(_store.Root);
             using var lease = await AcquireLeaseAsync(token);
-            var rows = ReadIndex();
-            if ((rows.Count == 0 && _snapshot.ById.Count != 0) || rows.Exists(row => row == null))
+            var catalog = ReadIndex();
+            if (catalog.Assets.Count == 0 && _snapshot.ById.Count != 0)
                 throw new JsonException();
-            var changed = update(rows);
-            var snapshot = BuildSnapshot(rows, allowDamaged: false);
+            var changed = update(catalog);
+            var snapshot = BuildSnapshot(catalog, allowDamaged: false);
             token.ThrowIfCancellationRequested();
             if (changed)
-                SaveIndex(rows, token);
+                SaveIndex(catalog, token);
             _snapshot = snapshot;
             if (Changed != null)
                 Dispatcher.UIThread.Post(() => Changed?.Invoke());
@@ -216,38 +349,103 @@ internal sealed class AssetLibrary : IFileResolver {
         }
     }
 
-    List<Row> ReadIndex() {
+    Catalog ReadIndex(bool allowDamaged = false) {
         try {
             using var input = File.Open(_indexPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            var rows = JsonSerializer.Deserialize<List<Row>>(input) ?? throw new JsonException();
-            // Old rows have no individual timestamp. Use the last catalog write as an upper bound.
-            DateTimeOffset? legacyTime = null;
-            foreach (var row in rows) {
-                if (row != null && row.AddedAt == default) {
-                    legacyTime ??= new DateTimeOffset(File.GetLastWriteTimeUtc(input.SafeFileHandle));
-                    row.AddedAt = legacyTime.Value;
-                }
+            // Peek past an optional UTF-8 BOM and whitespace without buffering the full index twice.
+            int first;
+            do {
+                first = input.ReadByte();
+            } while (first is 0xef or 0xbb or 0xbf or ' ' or '\t' or '\r' or '\n');
+            input.Position = 0;
+            var catalog = first == '[' ? Migrate(input) : JsonSerializer.Deserialize<Catalog>(input);
+            if (catalog == null || catalog.Version != CatalogVersion || catalog.Groups == null || catalog.Assets == null)
+                throw new JsonException();
+            try {
+                catalog.IndexGroups();
+            } catch (IOException ex) {
+                if (!allowDamaged)
+                    throw new JsonException(ex.Message, ex);
+                // A damaged hierarchy must not stop managed references from resolving.
+                catalog.Groups.Clear();
+                catalog.Paths.Clear();
+                catalog.Damaged = true;
             }
-            return rows;
+            if (!allowDamaged && (catalog.Damaged || catalog.Assets.Exists(row =>
+                row == null || row.GroupId is { } key && !catalog.Paths.ContainsKey(key))))
+                throw new JsonException();
+            return catalog;
         } catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) {
-            return [];
+            if (!allowDamaged && _snapshot.Groups.Count != 0)
+                throw new JsonException();
+            return new Catalog(CatalogVersion, [], []);
         }
     }
 
-    Snapshot BuildSnapshot(List<Row> rows, bool allowDamaged) {
-        var snapshot = new Snapshot();
+    static Catalog Migrate(FileStream input) {
+        var rows = JsonSerializer.Deserialize<List<LegacyRow>>(input) ?? throw new JsonException();
+        var catalog = new Catalog(CatalogVersion, [], new List<Row>(rows.Count));
+        var groups = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        DateTimeOffset? legacyTime = null;
         foreach (var row in rows) {
+            if (row == null || row.Group == null || row.GroupId != null) {
+                catalog.Damaged = true;
+                continue;
+            }
+            // Old rows have no individual timestamp. Use the last catalog write as an upper bound.
+            if (row.AddedAt == default) {
+                legacyTime ??= new DateTimeOffset(File.GetLastWriteTimeUtc(input.SafeFileHandle));
+                row.AddedAt = legacyTime.Value;
+            }
+            row.GroupId = ResolveGroup(row.Group);
+            catalog.Assets.Add(row);
+        }
+        return catalog;
+
+        Guid? ResolveGroup(string group) {
+            if (group.Length == 0)
+                return null;
+            if (groups.TryGetValue(group, out var id))
+                return id;
+            Guid? parent = null;
+            var path = "";
+            foreach (var name in group.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+                path = path.Length == 0 ? name : $"{path}/{name}";
+                if (!groups.TryGetValue(path, out id)) {
+                    // Every reader must see the same IDs until a writer publishes the migrated catalog.
+                    var hash = SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()));
+                    id = new Guid(hash.AsSpan(0, 16));
+                    groups.Add(path, id);
+                    catalog.Groups.Add(new AssetGroup(id, name, parent));
+                }
+                parent = id;
+            }
+            return parent;
+        }
+    }
+
+    Snapshot BuildSnapshot(Catalog catalog, bool allowDamaged) {
+        var snapshot = new Snapshot(catalog);
+        foreach (var row in catalog.Assets) {
             if (row == null || row.Id == Guid.Empty || string.IsNullOrWhiteSpace(row.Name) || row.RelativePath == null
-                || row.Tags == null || Array.Exists(row.Tags, string.IsNullOrWhiteSpace) || row.Group == null
+                || row.Tags == null || Array.Exists(row.Tags, string.IsNullOrWhiteSpace)
                 || snapshot.ById.ContainsKey(new AssetId(row.Id)) || _store.ResolvePath(row.RelativePath, out var album) is not { } path) {
                 if (!allowDamaged)
                     throw new JsonException();
                 snapshot.Complete = false;
                 continue;
             }
+            var group = "";
+            if (row.GroupId is { } key && !catalog.Paths.TryGetValue(key, out group)) {
+                if (!allowDamaged)
+                    throw new JsonException();
+                snapshot.Complete = false;
+                row.GroupId = null;
+                group = "";
+            }
             var id = new AssetId(row.Id);
             var entry = new AssetEntry(new FileReference.Managed(id, Path.GetExtension(path)), row.Name, album,
-                row.KindId, row.IsFavorite, row.Tags, row.Group, row.AddedAt, row.LastUsedAt);
+                row.KindId, row.IsFavorite, row.Tags, row.GroupId, group, row.AddedAt, row.LastUsedAt);
             snapshot.ById.Add(id, (entry, path, row.Removed));
             if (!row.Removed)
                 snapshot.Items.Add(entry);
@@ -255,11 +453,11 @@ internal sealed class AssetLibrary : IFileResolver {
         return snapshot;
     }
 
-    void SaveIndex(List<Row> rows, CancellationToken token) {
+    void SaveIndex(Catalog catalog, CancellationToken token) {
         var temp = $"{_indexPath}.{Guid.NewGuid():N}.tmp";
         try {
             using (var output = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                JsonSerializer.Serialize(output, rows);
+                JsonSerializer.Serialize(output, catalog);
             token.ThrowIfCancellationRequested();
             File.Move(temp, _indexPath, overwrite: true);
         } finally {

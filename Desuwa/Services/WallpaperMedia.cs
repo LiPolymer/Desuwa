@@ -91,21 +91,22 @@ internal sealed class WallpaperMedia(PluginRegistry registry, AssetLibrary asset
 internal static class AssetImport {
 
     internal static async Task<FileReference.Managed> ImportAsync(AssetLibrary library, string path, FileSlotType type,
-        CancellationToken token) {
+        CancellationToken token, Guid? groupId = null) {
         if (type.IsDirectory) {
             var files = await Task.Run(() => type.Scan(path), token);
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-            return await ImportAlbumCoreAsync(library, name.Length == 0 ? type.Name : name, files, type, token);
+            return await ImportAlbumCoreAsync(library, name.Length == 0 ? type.Name : name, files, type, token, groupId);
         }
         await type.ValidateAsync(path, token);
-        return await library.ImportAsync(path, token, type);
+        return await library.ImportAsync(path, token, type, groupId);
     }
 
     internal static Task<FileReference.Managed> ImportAlbumAsync(AssetLibrary library, string name, string[] files,
-        FileSlotType member, CancellationToken token) => ImportAlbumCoreAsync(library, name, files, member, token);
+        FileSlotType member, CancellationToken token, Guid? groupId = null) =>
+        ImportAlbumCoreAsync(library, name, files, member, token, groupId);
 
     static async Task<FileReference.Managed> ImportAlbumCoreAsync(AssetLibrary library, string name, string[] files,
-        FileSlotType type, CancellationToken token) {
+        FileSlotType type, CancellationToken token, Guid? groupId) {
         var member = type.MemberType ?? type;
         if (files.Length == 0)
             throw new IOException($"文件夹中没有可用的{member.Name}。");
@@ -118,6 +119,6 @@ internal static class AssetImport {
                 throw new IOException($"无法添加 {Path.GetFileName(file)}：{ex.Message}", ex);
             }
         }
-        return await library.ImportAlbumAsync(name, files, token, type);
+        return await library.ImportAlbumAsync(name, files, token, type, groupId);
     }
 }

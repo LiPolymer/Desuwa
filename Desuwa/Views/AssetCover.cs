@@ -13,18 +13,23 @@ using FluentIcons.Common;
 
 namespace Desuwa.Views;
 
-internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, AssetThumbnails thumbnails) : ObservableObject {
+internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, AssetThumbnails thumbnails,
+    string size, bool playable) : ObservableObject {
     bool _selected;
     internal AssetEntry Entry => entry;
     internal AssetId Id => entry.Reference.AssetId;
-    internal string Kind => kind;
+    public string Kind => kind;
+    public string FileSize => size;
+    public string GroupName => entry.Group.Length == 0 ? "未分组" : entry.Group;
+    public bool Album => entry.IsDirectory;
+    public bool Playable => playable;
     internal bool Missing => missing;
     internal AssetThumbnails Thumbnails => thumbnails;
     public bool Selected { get => _selected; internal set => SetProperty(ref _selected, value); }
     public string Name => entry.Name;
     public bool Favorite => entry.IsFavorite;
-    public string Caption => (missing ? "素材缺失 · " : "") + kind + (entry.Group.Length == 0 ? "" : $" · {entry.Group}");
-    public string Description => $"{Name}\n{Caption}" + (entry.Tags.Length == 0 ? "" : $"\n#{string.Join("  #", entry.Tags)}");
+    public string Caption => missing ? $"素材缺失 · {kind}" : $"{kind} · {size}";
+    public string Description => $"{Name}\n{Caption} · {GroupName}" + (entry.Tags.Length == 0 ? "" : $"\n#{string.Join("  #", entry.Tags)}");
 }
 
 internal sealed class AssetCover : Grid {

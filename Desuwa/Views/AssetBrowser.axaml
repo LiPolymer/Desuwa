@@ -5,26 +5,25 @@
              xmlns:views="using:Desuwa.Views"
              x:Class="Desuwa.Views.AssetBrowser">
     <UserControl.Styles>
-        <Style Selector="ComboBox">
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="MinWidth" Value="0" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Padding" Value="8,5,4,5" />
+        <Style Selector="Button.tool, ToggleButton.tool">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
         </Style>
         <Style Selector="Border.assetCard">
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="5" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Padding" Value="3" />
             <Setter Property="CornerRadius" Value="7" />
         </Style>
         <Style Selector="Border.assetCard:pointerover">
-            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrongStrokeColorDefaultBrush}" />
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
         </Style>
         <Style Selector="Border.assetCard.selected">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-            <Setter Property="BorderThickness" Value="2" />
-            <Setter Property="Padding" Value="4" />
         </Style>
         <Style Selector="StackPanel.caption">
             <Setter Property="Grid.Row" Value="1" />
@@ -37,77 +36,131 @@
             <Setter Property="Grid.ColumnSpan" Value="1" />
             <Setter Property="Margin" Value="10,0,4,0" />
         </Style>
-        <Style Selector="Panel.preview">
+        <Style Selector="Border.preview">
             <Setter Property="Grid.ColumnSpan" Value="2" />
         </Style>
-        <Style Selector="ScrollViewer.list Panel.preview">
+        <Style Selector="ScrollViewer.list Border.preview">
             <Setter Property="Grid.ColumnSpan" Value="1" />
-            <Setter Property="Width" Value="76" />
+            <Setter Property="Width" Value="68" />
             <Setter Property="HorizontalAlignment" Value="Left" />
         </Style>
+        <Style Selector="Grid.columns">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="ScrollViewer.table Grid.columns">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="ScrollViewer.table StackPanel.caption">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Grid.columns TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style Selector="Border.badge">
+            <Setter Property="Background" Value="#99000000" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="4" />
+            <Setter Property="Margin" Value="4" />
+        </Style>
     </UserControl.Styles>
-    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="7">
-        <Grid ColumnDefinitions="*,112,Auto" ColumnSpacing="6">
-            <TextBox x:Name="Search" PlaceholderText="搜索名称、标签或分组" AutomationProperties.Name="搜索素材">
+    <Grid RowDefinitions="Auto,*" RowSpacing="6">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="5">
+            <ToggleButton x:Name="Folders" Classes="tool" ToolTip.Tip="显示或隐藏目录" AutomationProperties.Name="素材目录">
+                <icons:FluentIcon Icon="PanelLeft" FontSize="16" />
+            </ToggleButton>
+            <TextBox Grid.Column="1" x:Name="Search" MinWidth="0" PlaceholderText="搜索名称、标签或分组" AutomationProperties.Name="搜索素材">
                 <TextBox.InnerLeftContent>
                     <icons:FluentIcon Icon="Search" FontSize="14" Margin="9,0,0,0" Opacity="0.65" />
                 </TextBox.InnerLeftContent>
             </TextBox>
-            <ComboBox x:Name="Sort" Grid.Column="1" SelectedIndex="0" AutomationProperties.Name="排序方式">
-                <ComboBoxItem Content="最近添加" />
-                <ComboBoxItem Content="最近使用" />
-                <ComboBoxItem Content="名称升序" />
-                <ComboBoxItem Content="名称降序" />
-                <ComboBoxItem Content="最早添加" />
-            </ComboBox>
-            <ToggleButton Grid.Column="2" x:Name="ListMode" Width="34" Height="32" Padding="0"
-                          AutomationProperties.Name="列表视图" ToolTip.Tip="切换网格 / 列表视图">
+            <ComboBox Grid.Column="2" x:Name="Kind" Width="112" MinWidth="0" FontSize="13" Padding="8,5,4,5" AutomationProperties.Name="素材类型" />
+            <Button Grid.Column="3" x:Name="SortButton" Classes="tool" AutomationProperties.Name="排序方式">
+                <icons:FluentIcon Icon="ArrowSort" FontSize="16" />
+            </Button>
+            <ToggleButton Grid.Column="4" x:Name="ListMode" Classes="tool" AutomationProperties.Name="列表视图" ToolTip.Tip="切换网格 / 列表视图">
                 <icons:FluentIcon x:Name="ViewIcon" Icon="List" FontSize="16" />
             </ToggleButton>
         </Grid>
-        <Grid Grid.Row="1" ColumnDefinitions="*,*,1.2*" ColumnSpacing="6">
-            <ComboBox x:Name="Category" AutomationProperties.Name="智能分类" />
-            <ComboBox x:Name="Kind" Grid.Column="1" AutomationProperties.Name="素材类型" />
-            <ComboBox x:Name="Group" Grid.Column="2" AutomationProperties.Name="虚拟分组" />
-        </Grid>
-        <Grid Grid.Row="2">
-            <ScrollViewer x:Name="Viewport" Focusable="True" HorizontalScrollBarVisibility="Disabled"
-                          AutomationProperties.Name="素材库" Padding="0,0,4,0">
-                <ui:FAItemsRepeater x:Name="Assets">
-                    <ui:FAItemsRepeater.Layout>
-                        <ui:FAUniformGridLayout Orientation="Horizontal" ItemsStretch="Fill"
-                                                MinRowSpacing="6" MinColumnSpacing="6" />
-                    </ui:FAItemsRepeater.Layout>
-                    <ui:FAItemsRepeater.ItemTemplate>
-                        <DataTemplate x:DataType="views:AssetTile">
-                            <Border Classes="assetCard" Classes.selected="{Binding Selected}"
-                                    ToolTip.Tip="{Binding Description}" AutomationProperties.Name="{Binding Description}"
-                                    PointerPressed="OnTilePressed">
-                                <Grid ColumnDefinitions="Auto,*" RowDefinitions="*,Auto">
-                                    <StackPanel Classes="caption" VerticalAlignment="Center" Spacing="1">
-                                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding Caption}" FontSize="11" Opacity="0.72" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                    <Panel Classes="preview" ClipToBounds="True">
-                                        <views:AssetCover />
-                                        <Border IsVisible="{Binding Favorite}" Background="#9A000000" CornerRadius="4"
-                                                HorizontalAlignment="Right" VerticalAlignment="Top" Padding="4" Margin="3">
-                                            <icons:FluentIcon Icon="Star" IconVariant="Filled" FontSize="13" Foreground="White" />
-                                        </Border>
-                                    </Panel>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ui:FAItemsRepeater.ItemTemplate>
-                </ui:FAItemsRepeater>
-            </ScrollViewer>
-            <TextBlock x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.7" />
-        </Grid>
-        <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-            <TextBlock x:Name="Status" FontSize="12" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-            <icons:FluentIcon Grid.Column="1" Icon="ImageMultiple" FontSize="15" Opacity="0.7" />
-            <Slider x:Name="Zoom" Grid.Column="2" Minimum="96" Maximum="240" Value="144" Width="116"
-                    AutomationProperties.Name="缩略图大小" ToolTip.Tip="缩略图大小 (Ctrl + 滚轮)" />
+        <Grid Grid.Row="1" x:Name="Body" ColumnDefinitions="0,Auto,*">
+            <GridSplitter x:Name="Splitter" Grid.Column="1" Width="10" Background="Transparent" ResizeBehavior="PreviousAndNext" ResizeDirection="Columns" />
+            <Grid Grid.Column="2" x:Name="Results" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="4">
+                <Grid ColumnDefinitions="*,Auto">
+                    <ScrollViewer x:Name="PathScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="Crumbs" Orientation="Horizontal" />
+                    </ScrollViewer>
+                    <TextBlock Grid.Column="1" x:Name="ItemCount" VerticalAlignment="Center" Opacity="0.7" FontSize="12" Margin="4,0" />
+                </Grid>
+                <Grid Grid.Row="1" x:Name="ListHeader" ColumnDefinitions="2*,70,82,*" ColumnSpacing="8" Margin="83,3,9,3" IsVisible="False" Opacity="0.7">
+                    <TextBlock Text="名称" FontSize="12" />
+                    <TextBlock Grid.Column="1" Text="类型" FontSize="12" />
+                    <TextBlock Grid.Column="2" Text="大小" FontSize="12" />
+                    <TextBlock Grid.Column="3" Text="分组" FontSize="12" />
+                </Grid>
+                <Grid Grid.Row="2" ClipToBounds="True">
+                    <ScrollViewer x:Name="Viewport" Focusable="True" HorizontalScrollBarVisibility="Disabled" Background="Transparent"
+                                  AutomationProperties.Name="素材库" Padding="0,0,4,0">
+                        <ui:FAItemsRepeater x:Name="Assets">
+                            <ui:FAItemsRepeater.Layout>
+                                <ui:FAUniformGridLayout Orientation="Horizontal" ItemsStretch="Fill" MinRowSpacing="6" MinColumnSpacing="6" />
+                            </ui:FAItemsRepeater.Layout>
+                            <ui:FAItemsRepeater.ItemTemplate>
+                                <DataTemplate x:DataType="views:AssetTile">
+                                    <Border Classes="assetCard" Classes.selected="{Binding Selected}" ToolTip.Tip="{Binding Description}"
+                                            AutomationProperties.Name="{Binding Description}" PointerPressed="OnTilePressed">
+                                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="*,Auto">
+                                            <StackPanel Classes="caption" VerticalAlignment="Center" Spacing="1">
+                                                <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Caption}" FontSize="11" Opacity="0.72" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <Grid Classes="columns" Grid.Column="1" ColumnDefinitions="2*,70,82,*" ColumnSpacing="8" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Kind}" />
+                                                <TextBlock Grid.Column="2" Text="{Binding FileSize}" />
+                                                <TextBlock Grid.Column="3" Text="{Binding GroupName}" />
+                                            </Grid>
+                                            <Border Classes="preview" ClipToBounds="True" CornerRadius="5">
+                                                <Panel>
+                                                    <views:AssetCover IsHitTestVisible="False" />
+                                                    <Border Classes="badge" IsVisible="{Binding Favorite}" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                        <icons:FluentIcon Icon="Star" IconVariant="Filled" FontSize="13" Foreground="White" />
+                                                    </Border>
+                                                    <Border Classes="badge" IsVisible="{Binding Playable}" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                                                        <icons:FluentIcon Icon="Play" IconVariant="Filled" FontSize="13" Foreground="White" />
+                                                    </Border>
+                                                    <Border Classes="badge" IsVisible="{Binding Album}" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                                                        <icons:FluentIcon Icon="Layer" FontSize="14" Foreground="White" />
+                                                    </Border>
+                                                </Panel>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ui:FAItemsRepeater.ItemTemplate>
+                        </ui:FAItemsRepeater>
+                    </ScrollViewer>
+                    <Border x:Name="SelectionBox" IsHitTestVisible="False" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" BorderThickness="1" CornerRadius="2">
+                        <Border Background="{DynamicResource AccentFillColorDefaultBrush}" Opacity="0.14" />
+                    </Border>
+                    <TextBlock x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Opacity="0.7" />
+                </Grid>
+                <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <TextBlock x:Name="Status" FontSize="12" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <icons:FluentIcon Grid.Column="1" Icon="ImageMultiple" FontSize="15" Opacity="0.7" />
+                    <Slider x:Name="Zoom" Grid.Column="2" Minimum="96" Maximum="240" Value="144" Width="104"
+                            AutomationProperties.Name="缩略图大小" ToolTip.Tip="缩略图大小 (Ctrl + 滚轮)" />
+                </Grid>
+            </Grid>
+            <Border x:Name="Sidebar" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0" Padding="0,0,6,0">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="4">
+                        <StackPanel x:Name="Smart" Spacing="2" />
+                        <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="6,5" />
+                        <Decorator x:Name="TreeHost" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
         </Grid>
     </Grid>
 </UserControl>

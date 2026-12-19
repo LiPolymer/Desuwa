@@ -6,7 +6,8 @@ using Desuwa.Framework.Scene;
 namespace Desuwa.Framework.Assets;
 
 public sealed record FileAssetKind(string Id, FileSlotType Type,
-    Func<string, CancellationToken, Task<Bitmap>> ThumbnailAsync, Func<FileReference, Element>? CreateElement);
+    Func<string, CancellationToken, Task<Bitmap>> ThumbnailAsync, Func<FileReference, Element>? CreateElement,
+    bool IsPlayable = false);
 
 public sealed record FileSceneFactory(FileSlotType Type, Func<FileReference, string, SceneDocument> Create);
 

@@ -29,12 +29,42 @@
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
                     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Spacing="10">
-                            <TextBlock x:Name="DetailTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                <TextBlock x:Name="DetailTitle" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <ToggleButton Grid.Column="1" x:Name="DetailFavorite" Width="34" Height="32" Padding="0"
+                                              IsVisible="False" Click="ToggleFavorite" AutomationProperties.Name="收藏">
+                                    <icons:FluentIcon Icon="Star" FontSize="16" />
+                                </ToggleButton>
+                            </Grid>
                             <TextBlock x:Name="DetailHint" Classes="caption" />
+                            <Button x:Name="MoveSelection" Content="移动到分组…" Click="PickGroup" IsVisible="False" />
                             <StackPanel x:Name="Single" Spacing="10" IsVisible="False">
                                 <Image x:Name="Thumbnail" Height="126" Stretch="Uniform" IsVisible="False" />
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="名称" FontWeight="SemiBold" />
+                                    <TextBox x:Name="DetailName" AutomationProperties.Name="素材名称" KeyDown="EditorKeyDown" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="标签" FontWeight="SemiBold" />
+                                    <TextBox x:Name="DetailTags" PlaceholderText="用逗号分隔标签" AutomationProperties.Name="素材标签"
+                                             TextWrapping="Wrap" MaxHeight="84" KeyDown="EditorKeyDown" />
+                                </StackPanel>
+                                <StackPanel x:Name="EditActions" Orientation="Horizontal" Spacing="6" IsVisible="False">
+                                    <Button Content="保存" Click="SaveDetails" Classes="accent" />
+                                    <Button Content="取消" Click="ResetDetails" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="分组" FontWeight="SemiBold" />
+                                    <Button Click="PickGroup" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            AutomationProperties.Name="移动到分组">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                            <TextBlock x:Name="DetailGroup" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <icons:FluentIcon Grid.Column="1" Icon="ChevronRight" FontSize="12" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button>
+                                </StackPanel>
                                 <TextBlock x:Name="Metadata" Classes="caption" />
-                                <TextBlock x:Name="ReferenceCount" FontWeight="SemiBold" />
+                                <TextBlock x:Name="ReferenceCount" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock x:Name="References" Classes="caption" />
                             </StackPanel>
                         </StackPanel>
@@ -65,7 +95,7 @@
         </Grid>
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" IsVisible="{Binding !IsBusy}">
             <TextBlock x:Name="IndexNotice" Classes="caption" VerticalAlignment="Center" MaxLines="2" TextTrimming="CharacterEllipsis" />
-            <Button Grid.Column="1" Content="刷新引用" Command="{Binding RefreshCommand}" />
+            <Button Grid.Column="1" Content="刷新" ToolTip.Tip="重新检查素材文件和引用" Command="{Binding RefreshCommand}" />
             <StackPanel Grid.Column="2" x:Name="SelectionActions" Orientation="Horizontal" Spacing="8" IsVisible="False">
                 <Button x:Name="CreateButton" Content="创建壁纸" Click="CreateWallpaper" />
                 <Button Content="更多操作" Click="OpenActions" />

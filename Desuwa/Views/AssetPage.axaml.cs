@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Assets;
@@ -21,14 +22,21 @@ public partial class AssetPage : UserControl {
     Bitmap? _thumbnail;
     AssetId? _displayed;
 
-    public AssetPage() => InitializeComponent();
+    AssetEntry? _editing;
+    string _savedTags = "";
+
+    public AssetPage() {
+        InitializeComponent();
+        DetailName.TextChanging += (_, _) => UpdateEditActions();
+        DetailTags.TextChanging += (_, _) => UpdateEditActions();
+    }
 
     protected override void OnLoaded(RoutedEventArgs e) {
         base.OnLoaded(e);
         if (DataContext is not AssetPageViewModel model)
             return;
         _model = model;
-        _browser = new AssetBrowser(model.Library);
+        _browser = new AssetBrowser(model.Library, manager: model);
         _browser.SelectionChanged += ShowSelection;
         _browser.Invoked += Preview;
         _browser.ContextRequested += ShowContextMenu;
@@ -53,13 +61,14 @@ public partial class AssetPage : UserControl {
             BrowserHost.Child = null;
             _browser = null;
         }
+        _editing = null;
         ClearThumbnail();
         base.OnUnloaded(e);
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e) {
         base.OnSizeChanged(e);
-        var wide = e.NewSize.Width >= 780;
+        var wide = e.NewSize.Width >= 900;
         if (wide == _wide)
             return;
         _wide = wide;
@@ -78,11 +87,9 @@ public partial class AssetPage : UserControl {
         var external = ExternalToggle.IsChecked == true;
         ExternalPanel.IsVisible = external;
         Managed.IsVisible = DetailToggle.IsVisible = !external;
-        Details.IsVisible = DetailToggle.IsChecked == true;
-        Details.Width = _wide ? 228 : double.NaN;
+        Details.Width = _wide ? 240 : double.NaN;
         Details.Margin = _wide ? new Thickness(12, 0, 0, 0) : default;
         Grid.SetColumn(Details, _wide ? 1 : 0);
-        BrowserHost.IsVisible = _wide || !Details.IsVisible;
         ShowSelection();
     }
 
@@ -176,32 +183,102 @@ public partial class AssetPage : UserControl {
         menu.ShowAt(target, atPointer);
     }
 
+    bool NameChanged => DetailName.Text != _editing?.Name;
+    bool TagsChanged => DetailTags.Text != _savedTags;
+
+    void UpdateEditActions() => EditActions.IsVisible = _editing != null && (NameChanged || TagsChanged);
+
+    void SetEditor(AssetEntry entry, bool reset = false) {
+        if (!reset && ReferenceEquals(_editing, entry))
+            return;
+        // Refreshes can arrive mid-edit, including after changing the favorite or group.
+        var replace = reset || _editing?.Reference.AssetId != entry.Reference.AssetId;
+        var keepName = !replace && NameChanged;
+        var keepTags = !replace && TagsChanged;
+        _editing = entry;
+        _savedTags = string.Join("，", entry.Tags);
+        if (!keepName)
+            DetailName.Text = entry.Name;
+        if (!keepTags)
+            DetailTags.Text = _savedTags;
+        UpdateEditActions();
+    }
+
+    void EditorKeyDown(object? sender, KeyEventArgs e) {
+        if (!EditActions.IsVisible || e.Key is not (Key.Enter or Key.Escape))
+            return;
+        e.Handled = true;
+        if (e.Key == Key.Enter)
+            SaveDetails(sender, e);
+        else
+            ResetDetails(sender, e);
+    }
+
+    void ResetDetails(object? sender, RoutedEventArgs e) {
+        if (_editing != null)
+            SetEditor(_editing, reset: true);
+    }
+
+    async void SaveDetails(object? sender, RoutedEventArgs e) {
+        if (_model is not { } model || _editing is not { } entry || !EditActions.IsVisible)
+            return;
+        var id = entry.Reference.AssetId;
+        var name = NameChanged ? DetailName.Text ?? "" : null;
+        var tags = TagsChanged ? DetailTags.Text ?? "" : null;
+        if (await model.SaveDetailsAsync(id, name, tags) && _model == model && _editing?.Reference.AssetId == id &&
+            model.Library.Find(id) is { } saved)
+            SetEditor(saved, reset: true);
+    }
+
+    async void ToggleFavorite(object? sender, RoutedEventArgs e) {
+        if (_model != null && _editing != null) {
+            await _model.FavoriteAsync([_editing], DetailFavorite.IsChecked == true);
+            ShowSelection();
+        }
+    }
+
+    async void PickGroup(object? sender, RoutedEventArgs e) {
+        if (_model != null && _browser?.Selection is { Count: > 0 } selected)
+            await _model.GroupAsync(selected.ToArray());
+    }
+
     void ShowSelection() {
         if (_model == null || _browser == null)
             return;
         var selected = _browser.Selection;
         SelectionActions.IsVisible = Managed.IsVisible && selected.Count > 0;
         CreateButton.IsVisible = selected is [var item] && _model.CanCreate(item);
+        DetailToggle.IsEnabled = _wide || selected.Count != 0;
+        if (!DetailToggle.IsEnabled)
+            DetailToggle.IsChecked = false;
+        Details.IsVisible = DetailToggle.IsChecked == true;
+        BrowserHost.IsVisible = _wide || !Details.IsVisible;
+        var entry = selected is [var single] ? _model.Library.Find(single.Reference.AssetId) : null;
+        if (_editing?.Reference.AssetId != entry?.Reference.AssetId)
+            _editing = null;
         if (!Managed.IsVisible || !Details.IsVisible) {
             ClearThumbnail();
             return;
         }
-        Single.IsVisible = selected.Count == 1;
-        if (selected is not [var entry]) {
+        Single.IsVisible = DetailFavorite.IsVisible = entry != null;
+        DetailHint.IsVisible = entry == null;
+        MoveSelection.IsVisible = selected.Count > 1;
+        DetailTitle.Text = selected.Count > 1 ? $"已选择 {selected.Count} 项" : "素材详情";
+        if (entry == null) {
             ClearThumbnail();
-            DetailTitle.Text = selected.Count == 0 ? "素材详情" : $"已选择 {selected.Count} 项";
-            DetailHint.Text = selected.Count == 0 ? "选择素材以查看详情和引用位置。" : "可批量整理、导出或移除素材。";
+            DetailHint.Text = selected.Count > 1 ? "可批量整理、导出或移除素材。" : "选择素材以查看详情和引用位置。";
             return;
         }
+        SetEditor(entry);
+        DetailFavorite.IsChecked = entry.IsFavorite;
+        ToolTip.SetTip(DetailFavorite, entry.IsFavorite ? "取消收藏" : "加入收藏");
+        DetailGroup.Text = entry.Group.Length == 0 ? "未分组" : entry.Group;
+        ToolTip.SetTip(DetailGroup, DetailGroup.Text);
         var id = entry.Reference.AssetId;
         var index = _model.Dependencies;
         var uses = index.Uses(id);
         var kind = _model.Library.Kind(entry);
-        DetailTitle.Text = entry.Name;
-        DetailHint.Text = (kind?.Type.Name ?? "缺少插件") + (entry.IsFavorite ? " · 已收藏" : "");
-        Metadata.Text = $"分组：{(entry.Group.Length == 0 ? "未分组" : entry.Group)}\n" +
-                        $"标签：{(entry.Tags.Length == 0 ? "无" : string.Join("、", entry.Tags))}\n" +
-                        $"添加：{entry.AddedAt.LocalDateTime:g}\n最近使用：{entry.LastUsedAt?.LocalDateTime.ToString("g") ?? "暂无记录"}";
+        Metadata.Text = $"{kind?.Type.Name ?? "缺少插件"}\n添加：{entry.AddedAt.LocalDateTime:g}\n最近使用：{entry.LastUsedAt?.LocalDateTime.ToString("g") ?? "暂无记录"}";
         ReferenceCount.Text = index.OwnerCount(id) is { } count
             ? $"{(index.IsComplete ? "" : "已知 ")}{count} 个壁纸 · {uses.Count} 处引用" : "引用壁纸（未确认）";
         References.Text = uses.Count == 0 ? (index.IsComplete ? "没有壁纸使用此素材" : "尚未发现引用") : ExternalAssetRow.Format(uses);
