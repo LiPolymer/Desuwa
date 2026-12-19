@@ -21,7 +21,7 @@
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             <Button x:Name="AddGroup" Grid.Column="1" Width="28" Height="28" Padding="0" BorderThickness="0"
                     Background="Transparent" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                    ToolTip.Tip="新建顶层分组" AutomationProperties.Name="新建顶层分组">
+                    ToolTip.Tip="新建分组" AutomationProperties.Name="新建分组">
                 <icons:FluentIcon Icon="Add" FontSize="16" />
             </Button>
         </Grid>

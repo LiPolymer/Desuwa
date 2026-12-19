@@ -71,7 +71,7 @@ internal sealed partial class AssetGroupTree : UserControl {
         AddGroup.IsVisible = manager != null;
         if (manager == null)
             return;
-        AddGroup.Click += (_, _) => Edit(null, null);
+        AddGroup.Click += (_, _) => Edit(null, _tree.SelectedItem is Row { Group: not null } selected ? selected : null);
         _tree.ContextRequested += ShowMenu;
         DragDrop.SetAllowDrop(_tree, true);
         DragDrop.AddDragEnterHandler(_tree, OnTransfer);
@@ -133,6 +133,11 @@ internal sealed partial class AssetGroupTree : UserControl {
                 Reveal(selected?.Group?.ParentId);
                 _tree.SelectedItem = selected;
                 selected?.BringIntoView();
+            }
+            if (_manager != null) {
+                var addTip = selected?.Group is { } parent ? $"在“{parent.Name}”下新建子分组" : "新建顶层分组";
+                ToolTip.SetTip(AddGroup, addTip);
+                AutomationProperties.SetName(AddGroup, addTip);
             }
         } finally {
             _refreshing = false;
@@ -438,7 +443,7 @@ internal sealed partial class AssetGroupTree : UserControl {
             Label.Child = new Grid {
                 ColumnDefinitions = new ColumnDefinitions("16,*,Auto"), ColumnSpacing = 6,
                 Children = {
-                    new FluentIcon { Icon = Icon.Folder, FontSize = 16, VerticalAlignment = VerticalAlignment.Center }, caption, _count
+                    new FluentIcon { Icon = group == null ? Icon.Box : Icon.Folder, FontSize = 16, VerticalAlignment = VerticalAlignment.Center }, caption, _count
                 }
             };
             Header = Label;
