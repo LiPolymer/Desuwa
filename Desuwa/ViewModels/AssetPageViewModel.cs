@@ -196,7 +196,8 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
                 firstError ??= $"{name(item)}：{ex.Message}";
             }
         }
-        Notice = $"已{verb} {items.Count - failed} 项。" + (failed == 0 ? "" : $"{failed} 项失败。{firstError}");
+        if (failed > 0)
+            Notice = $"已{verb} {items.Count - failed} 项，{failed} 项失败。{firstError}";
     }
 
     internal Task ExportAsync(AssetEntry[] entries) => RunAsync("选择导出位置…", async token => {
@@ -262,7 +263,6 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
         if (!await ConfirmAsync("转为托管素材？", $"将 {uses.Length} 项外部素材复制到库中，并更新相关壁纸中的引用。原文件不会被修改，后续更改也不会同步。", "复制并更新"))
             return;
         await Dependencies.ManageAsync(uses, token);
-        Notice = $"已托管 {uses.Length} 项外部素材。";
     });
 
     async Task<bool> ConfirmAsync(string title, string message, string action) => await new FAContentDialog {
