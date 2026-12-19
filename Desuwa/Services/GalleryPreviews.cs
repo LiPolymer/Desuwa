@@ -50,6 +50,9 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
             _stopPreview = null;
     }
 
+    internal Task<byte[]?> ReadCoverPngAsync(string id, CancellationToken token) =>
+        Task.Run(() => _cache.ReadPng(id), token);
+
     internal async Task RemoveAsync(string id) {
         await _render.WaitAsync();
         try {

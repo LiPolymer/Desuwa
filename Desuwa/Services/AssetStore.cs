@@ -124,7 +124,72 @@ internal sealed class AssetStore(string baseDirectory) {
                ?? throw new FileNotFoundException("素材库中的文件已丢失。", directory);
     }
 
-    static FileStream OpenRead(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+    internal static void EnsureNotReparsePoint(string path) {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("不能读取或导出链接文件。");
+    }
+
+    internal async Task<string> StoreFileVerifiedAsync(Stream input, string extension, string expectedSha256,
+        long maxBytes, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        var digest = expectedSha256.ToLowerInvariant();
+        if (!WallpaperPackage.IsValidSha256(digest))
+            throw new InvalidDataException("素材摘要无效。");
+        var ext = WallpaperPackage.NormalizeExtension(extension);
+        var directory = Path.Combine(Root, "files", digest);
+        var name = "media" + ext;
+        var expected = Path.Combine(directory, name);
+        if (Directory.Exists(directory)) {
+            var existing = File.Exists(expected) ? expected : Directory.EnumerateFiles(directory, "media.*").FirstOrDefault();
+            if (existing != null) {
+                // Still verify incoming payload digest so a tampered package cannot pass on cache hit.
+                await WallpaperPackage.CopyAndVerifySha256Async(input, Stream.Null, maxBytes, digest, token).ConfigureAwait(false);
+                return existing;
+            }
+        }
+        await PublishAsync(directory, async staging => {
+            await using var output = new FileStream(Path.Combine(staging, name), FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, bufferSize: 1, FileOptions.Asynchronous);
+            await WallpaperPackage.CopyAndVerifySha256Async(input, output, maxBytes, digest, token).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+        if (File.Exists(expected))
+            return expected;
+        return Directory.EnumerateFiles(directory, "media.*").FirstOrDefault()
+               ?? throw new FileNotFoundException("素材库中的文件已丢失。", directory);
+    }
+
+    internal Task<string> StoreAlbumFromStoredAsync(IReadOnlyList<string> storedFilePaths, CancellationToken cancellationToken) =>
+        Task.Run(async () => {
+            if (storedFilePaths.Count == 0)
+                throw new InvalidDataException("合集为空，无法导入。");
+            var digests = new string[storedFilePaths.Count];
+            for (int i = 0; i < storedFilePaths.Count; i++) {
+                var full = Path.GetFullPath(storedFilePaths[i]);
+                if (!IsManaged(full))
+                    throw new IOException("合集成员不在素材库中。");
+                var relative = Path.GetRelativePath(Root, full).Replace(Path.DirectorySeparatorChar, '/');
+                var parts = relative.Split('/');
+                if (parts is not ["files", var hash, _] || !WallpaperPackage.IsValidSha256(hash))
+                    throw new IOException("合集成员路径无效。");
+                digests[i] = hash;
+            }
+            var albumHash = WallpaperPackage.ComputeAlbumSha256(digests);
+            var album = Path.Combine(Root, "albums", albumHash);
+            await PublishAsync(album, async staging => {
+                for (int i = 0; i < storedFilePaths.Count; i++) {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var file = storedFilePaths[i];
+                    var slide = Path.Combine(staging, $"{i:D10}{Path.GetExtension(file)}");
+                    if (OperatingSystem.IsWindows() && CreateHardLink(slide, file, 0))
+                        continue;
+                    await using var input = OpenRead(file);
+                    await CopyAsync(input, slide, cancellationToken);
+                }
+            }, cancellationToken).ConfigureAwait(false);
+            return album;
+        }, cancellationToken);
+
+    internal static FileStream OpenRead(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read,
         bufferSize: 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
     static async Task CopyAsync(Stream input, string path, CancellationToken cancellationToken) {

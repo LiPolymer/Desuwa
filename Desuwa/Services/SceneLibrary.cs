@@ -81,7 +81,12 @@ public sealed class SceneLibrary {
         WriteAtomic(destinationPath, snapshot);
     }
 
-    byte[] ReadSnapshot(string id) {
+    internal ScenePresetInfo ImportSnapshot(byte[] snapshot, string? name = null) {
+        var title = string.IsNullOrWhiteSpace(name) ? "导入的壁纸" : name.Trim();
+        return Insert(NextName(title), snapshot, 0, DateTimeOffset.Now);
+    }
+
+    internal byte[] ReadSnapshot(string id) {
         // Copy the same file the editor would open, including a recovered backup, without reserializing it.
         var file = new SceneFile(ScenePath(id), _serializer);
         file.Load(out var snapshot);

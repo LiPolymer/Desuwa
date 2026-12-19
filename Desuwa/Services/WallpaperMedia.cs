@@ -12,7 +12,7 @@ using Desuwa.Framework.Scene;
 
 namespace Desuwa.Services;
 
-internal sealed record WallpaperSource(FileSceneFactory? Factory, string Name, string[] Paths);
+internal sealed record WallpaperSource(FileSceneFactory? Factory, string Name, string[] Paths, bool IsPackage = false);
 
 internal sealed record MediaReference(FileSlotType Type, FileReference Source, string Path) {
     internal bool Missing => Path.Length == 0 || !Type.Exists(Path);
@@ -43,6 +43,7 @@ internal sealed class WallpaperMedia(PluginRegistry registry, AssetLibrary asset
 
     static FilePickerFileType[] BuildFilters(PluginRegistry registry) {
         var filters = registry.FileScenes.Where(f => !f.Type.IsDirectory).Select(f => f.Type.Filter)
+            .Append(new FilePickerFileType("Desuwa 壁纸包") { Patterns = ["*.desu.zip"] })
             .Append(new FilePickerFileType("Desuwa 场景") { Patterns = ["*.json"] }).ToArray();
         var all = new FilePickerFileType("壁纸素材与场景") {
             Patterns = filters.SelectMany(f => f.Patterns ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
@@ -63,6 +64,11 @@ internal sealed class WallpaperMedia(PluginRegistry registry, AssetLibrary asset
         var name = folder ? Path.GetFileName(path) : Path.GetFileNameWithoutExtension(path);
         if (string.IsNullOrWhiteSpace(name))
             name = "新建壁纸";
+        if (!folder && WallpaperPackage.IsPackagePath(path)) {
+            var fileName = Path.GetFileName(path);
+            var packageName = fileName[..^WallpaperPackage.Extension.Length];
+            return new WallpaperSource(null, string.IsNullOrWhiteSpace(packageName) ? "导入的壁纸" : packageName, paths, IsPackage: true);
+        }
         if (!folder && Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase))
             return new WallpaperSource(null, name, paths);
         var factory = registry.FileScenes.FirstOrDefault(f => f.Type.IsDirectory == folder && f.Type.Accepts(path))

@@ -121,6 +121,10 @@ public sealed partial class GalleryViewModel {
 
     async Task ConfirmImport(string[] paths, CancellationToken token) {
         var source = _media.Identify(paths);
+        if (source.IsPackage) {
+            await ConfirmImportPackageAsync(paths[0], token);
+            return;
+        }
         Progress = string.Empty;
         var album = paths.Length > 1;
         var scene = source.Factory == null;
@@ -153,6 +157,193 @@ public sealed partial class GalleryViewModel {
             return;
         var name = string.IsNullOrWhiteSpace(title.Text) ? source.Name : title.Text.Trim();
         await AddAsync(source with { Name = name }, copy.IsChecked == true, choice == FAContentDialogResult.Primary, token);
+    }
+
+    Task ExportPackageAsync(ScenePresetItemViewModel item, string destinationPath) =>
+        RunMediaOperation("正在检查壁纸素材…", async token => {
+            if (!EnsureSaved(item.Id))
+                return;
+            var plan = await _packages.InspectExportAsync(item.Id, token);
+            Progress = string.Empty;
+
+            var author = new TextBox { PlaceholderText = "可选，留空不写入", MaxLength = 128 };
+            var description = new TextBox {
+                PlaceholderText = "可选，简要描述壁纸内容或来源", AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap, MaxHeight = 96, MaxLength = 1000
+            };
+            var snapshotOnly = new RadioButton { Content = "只打快照（不修改原壁纸）", IsChecked = true, GroupName = "ExternalExport" };
+            var convertExternal = new RadioButton { Content = "同时将原壁纸的外部引用转为托管素材", GroupName = "ExternalExport" };
+
+            var content = new StackPanel { Spacing = 10, MinWidth = 360, MaxWidth = 460 };
+            content.Children.Add(new TextBlock { Text = "作者" });
+            content.Children.Add(author);
+            content.Children.Add(new TextBlock { Text = "简介" });
+            content.Children.Add(description);
+
+            if (plan.HasExternal) {
+                var externalList = string.Join("\n", plan.ExternalPaths.Take(5).Select(p => $"• {Path.GetFileName(Path.TrimEndingDirectorySeparator(p))}"));
+                if (plan.ExternalPaths.Length > 5)
+                    externalList += $"\n……以及其他 {plan.ExternalPaths.Length - 5} 项";
+                var summary = new TextBlock {
+                    Text = $"检测到 {plan.ExternalPaths.Length} 项外部文件引用：\n{externalList}",
+                    FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = 0.85
+                };
+                ToolTip.SetTip(summary, string.Join("\n", plan.ExternalPaths));
+                content.Children.Add(new Border {
+                    CornerRadius = new Avalonia.CornerRadius(6),
+                    Padding = new Avalonia.Thickness(10, 8),
+                    BorderThickness = new Avalonia.Thickness(1),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(45, 128, 128, 128)),
+                    Child = new StackPanel { Spacing = 6, Children = { summary, snapshotOnly, convertExternal } }
+                });
+            }
+
+            if (plan.HasIssues) {
+                var warnings = new List<string>(plan.MissingIssues.Length + 1);
+                if (plan.HasLegacyAssets)
+                    warnings.Add("包含旧版未标记的插件状态，可能遗漏部分素材引用");
+                warnings.AddRange(plan.MissingIssues);
+                var shown = string.Join("\n", warnings.Take(6).Select(w => $"• {w}"));
+                if (warnings.Count > 6)
+                    shown += $"\n……以及其他 {warnings.Count - 6} 项";
+                content.Children.Add(new Border {
+                    CornerRadius = new Avalonia.CornerRadius(6),
+                    Padding = new Avalonia.Thickness(10, 8),
+                    Background = new SolidColorBrush(Color.FromArgb(28, 220, 120, 0)),
+                    Child = new TextBlock {
+                        Text = $"以下问题可能导致壁纸包不完整：\n{shown}\n\n是否仍要强制导出？缺失素材将保留引用并记入清单。",
+                        FontSize = 12, TextWrapping = TextWrapping.Wrap
+                    }
+                });
+            }
+
+            var dialog = new FAContentDialog {
+                Title = plan.HasIssues ? "导出壁纸包（存在缺失项）" : "导出壁纸包",
+                Content = new ScrollViewer { Content = content, MaxHeight = Math.Clamp(_owner.Bounds.Height - 240, 200, 480) },
+                PrimaryButtonText = plan.HasIssues ? "强制导出" : "导出",
+                CloseButtonText = "取消",
+                DefaultButton = plan.HasIssues ? FAContentDialogButton.Close : FAContentDialogButton.Primary
+            };
+            if (await dialog.ShowAsync(_owner) != FAContentDialogResult.Primary)
+                return;
+
+            Progress = "正在打包壁纸…";
+            var coverPng = await _previews.ReadCoverPngAsync(item.Id, token);
+            var options = new PackageExportOptions(author.Text, description.Text, coverPng, AllowIncomplete: plan.HasIssues);
+            await _packages.ExportAsync(item.Id, destinationPath, options, token);
+
+            if (plan.HasExternal && convertExternal.IsChecked == true) {
+                Progress = "正在托管原壁纸的外部引用…";
+                await AssetDependencyIndex.ManageSceneExternalAsync(_library, _assets, _desktop, item.Id, token);
+                Refresh();
+                NotifyLibraryChanged();
+            }
+        });
+
+    async Task ConfirmImportPackageAsync(string packagePath, CancellationToken token) {
+        Progress = "正在检查壁纸包…";
+        using var inspection = await _packages.InspectAsync(packagePath, token);
+        Progress = string.Empty;
+
+        var manifest = inspection.Manifest;
+        var title = new TextBox { Text = manifest.Name, PlaceholderText = "壁纸名称", MaxLength = 128 };
+        var groupCheck = new CheckBox {
+            Content = $"放入新分组「导入/{manifest.Name}」",
+            IsChecked = true
+        };
+        title.TextChanging += (_, _) => {
+            var current = string.IsNullOrWhiteSpace(title.Text) ? manifest.Name : title.Text.Trim();
+            groupCheck.Content = $"放入新分组「导入/{current}」";
+        };
+
+        var content = new StackPanel { Spacing = 10, MinWidth = 360, MaxWidth = 460 };
+        if (inspection.Cover != null) {
+            content.Children.Add(new Border {
+                Height = 160, CornerRadius = new Avalonia.CornerRadius(6), ClipToBounds = true,
+                Background = new SolidColorBrush(Color.FromArgb(24, 128, 128, 128)),
+                Child = new Image { Source = inspection.Cover, Stretch = Stretch.Uniform }
+            });
+        }
+        content.Children.Add(new TextBlock { Text = "壁纸名称" });
+        content.Children.Add(title);
+
+        var statsParts = new List<string>(3);
+        if (inspection.FileAssetCount > 0)
+            statsParts.Add($"{inspection.FileAssetCount} 个素材");
+        if (inspection.AlbumAssetCount > 0)
+            statsParts.Add($"{inspection.AlbumAssetCount} 个合集");
+        statsParts.Add(WallpaperPackage.FormatBytes(inspection.TotalAssetBytes));
+        var metaText = string.Join(" · ", statsParts);
+        if (!string.IsNullOrWhiteSpace(manifest.Author))
+            metaText = $"作者：{manifest.Author} · {metaText}";
+        content.Children.Add(new TextBlock { Text = metaText, FontSize = 12, Opacity = 0.8, TextWrapping = TextWrapping.Wrap });
+
+        if (!string.IsNullOrWhiteSpace(manifest.Description)) {
+            content.Children.Add(new TextBlock {
+                Text = manifest.Description, FontSize = 13, TextWrapping = TextWrapping.Wrap, Opacity = 0.9
+            });
+        }
+
+        if (inspection.MissingPlugins.Length > 0) {
+            var pluginList = string.Join("、", inspection.MissingPlugins.Take(5));
+            if (inspection.MissingPlugins.Length > 5)
+                pluginList += $" 等 {inspection.MissingPlugins.Length} 项";
+            content.Children.Add(new Border {
+                CornerRadius = new Avalonia.CornerRadius(6),
+                Padding = new Avalonia.Thickness(10, 8),
+                Background = new SolidColorBrush(Color.FromArgb(28, 220, 120, 0)),
+                Child = new TextBlock {
+                    Text = $"缺少插件：{pluginList}\n导入后相关组件将以占位状态保留，安装插件后可恢复。",
+                    FontSize = 12, TextWrapping = TextWrapping.Wrap
+                }
+            });
+        }
+
+        if (manifest.HasLegacyAssets || manifest.MissingAssets is { Length: > 0 }) {
+            var missingCount = manifest.MissingAssets?.Length ?? 0;
+            var msg = missingCount > 0
+                ? $"此壁纸包导出时有 {missingCount} 项素材缺失，导入后可能需要重新定位。"
+                : "此壁纸包包含旧版未标记的插件状态，导入后可能缺少部分素材。";
+            content.Children.Add(new Border {
+                CornerRadius = new Avalonia.CornerRadius(6),
+                Padding = new Avalonia.Thickness(10, 8),
+                Background = new SolidColorBrush(Color.FromArgb(28, 220, 80, 60)),
+                Child = new TextBlock { Text = msg, FontSize = 12, TextWrapping = TextWrapping.Wrap }
+            });
+        }
+
+        content.Children.Add(groupCheck);
+
+        var choice = await new FAContentDialog {
+            Title = "导入壁纸包",
+            Content = new ScrollViewer { Content = content, MaxHeight = Math.Clamp(_owner.Bounds.Height - 240, 200, 520) },
+            PrimaryButtonText = "添加并应用",
+            SecondaryButtonText = "仅添加到库",
+            CloseButtonText = "取消",
+            DefaultButton = FAContentDialogButton.Secondary
+        }.ShowAsync(_owner);
+        if (choice is not (FAContentDialogResult.Primary or FAContentDialogResult.Secondary))
+            return;
+
+        Progress = "正在导入壁纸包…";
+        var name = string.IsNullOrWhiteSpace(title.Text) ? manifest.Name : title.Text.Trim();
+        var added = await _packages.ImportAsync(packagePath, new PackageImportOptions(name, groupCheck.IsChecked == true), token);
+        Refresh();
+        NotifyLibraryChanged();
+        SelectedPreset = _allPresets.FirstOrDefault(p => p.Id == added.Id) ?? SelectedPreset;
+        if (choice == FAContentDialogResult.Primary) {
+            string[]? targets;
+            if (_desktop.Displays.Count >= 2) {
+                Progress = string.Empty;
+                targets = await PickTargetDisplaysAsync(added.Id, added.Name);
+                if (targets == null)
+                    return;
+                Progress = "正在应用壁纸…";
+            } else {
+                targets = _desktop.Displays.Count == 1 ? [_desktop.Displays[0].PersistentId] : [];
+            }
+            await ApplyToTargetsAsync(added.Id, targets, validated: false, enable: true, token);
+        }
     }
 
     internal void CreateFromAsset(AssetEntry entry) {

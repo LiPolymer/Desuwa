@@ -121,6 +121,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     readonly SceneLibrary _library;
     readonly Window _owner;
     readonly GalleryPreviews _previews;
+    readonly WallpaperPackageService _packages;
     internal GalleryPreviews Previews => _previews;
     readonly List<ScenePresetItemViewModel> _allPresets = [];
     bool _autoCollapsedDetail;
@@ -150,6 +151,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         _library = library;
         _owner = owner;
         _previews = new GalleryPreviews(library, assets);
+        _packages = new WallpaperPackageService(library, _assets);
         Notice = library.RecoveryNotice;
         _desktop.SceneSaved += OnSceneSaved;
         _desktop.ActiveSceneChanged += Refresh;
@@ -621,18 +623,34 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     [RelayCommand]
     async Task ExportPresetAsync(ScenePresetItemViewModel item) {
         Notice = null;
+        string? path;
         try {
+            var invalid = Path.GetInvalidFileNameChars();
+            var safeName = string.Concat(item.Name.Select(c => invalid.Contains(c) ? '_' : c)).TrimEnd(' ', '.');
+            if (safeName.Length == 0)
+                safeName = "wallpaper";
             using var file = await _owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions {
-                Title = "导出壁纸场景",
-                SuggestedFileName = $"{item.Name}.json",
-                DefaultExtension = "json",
-                FileTypeChoices = [new FilePickerFileType("Desuwa 场景") { Patterns = ["*.json"] }]
+                Title = "导出壁纸",
+                SuggestedFileName = $"{safeName}.desu.zip",
+                DefaultExtension = "desu.zip",
+                FileTypeChoices = [
+                    new FilePickerFileType("Desuwa 壁纸包") { Patterns = ["*.desu.zip"] },
+                    new FilePickerFileType("Desuwa 场景 JSON") { Patterns = ["*.json"] }
+                ]
             });
-            if (file?.TryGetLocalPath() is { } path && EnsureSaved(item.Id))
-                _library.Export(item.Id, path);
+            path = file?.TryGetLocalPath();
+            if (path == null)
+                return;
+            if (!WallpaperPackage.IsPackagePath(path)) {
+                if (EnsureSaved(item.Id))
+                    _library.Export(item.Id, path);
+                return;
+            }
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) {
             Notice = $"导出失败：{ex.Message}";
+            return;
         }
+        await ExportPackageAsync(item, path);
     }
 
     public void Dispose() {

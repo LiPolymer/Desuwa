@@ -140,8 +140,13 @@ internal sealed class AssetLibrary : IFileResolver {
     internal bool IsComplete => _snapshot.Complete;
     internal IReadOnlyList<AssetEntry> Entries => _snapshot.Entries;
 
+    internal AssetStore Store => _store;
+
     internal AssetEntry? Find(AssetId id) =>
         _snapshot.ById.TryGetValue(id, out var stored) && !stored.Removed ? stored.Entry : null;
+
+    internal (AssetEntry Entry, string Path)? FindIncludingRemoved(AssetId id) =>
+        _snapshot.ById.TryGetValue(id, out var stored) ? (stored.Entry, stored.Path) : null;
 
     internal FileAssetKind? Kind(AssetEntry entry) {
         if (entry.KindId is { } id)
@@ -181,8 +186,55 @@ internal sealed class AssetLibrary : IFileResolver {
         return await RegisterAsync(name, stored, kind?.Id, groupId, token).ConfigureAwait(false);
     }
 
+    internal Task<FileReference.Managed> ImportPackageAssetAsync(string name, string storedPath, string? kindId,
+        string[] tags, Guid? groupId, CancellationToken token) =>
+        RegisterAsync(name, storedPath, kindId, groupId, token, SanitizeTags(tags));
+
+    internal async Task<FileReference.Managed> ImportPackageAlbumAsync(string name, IReadOnlyList<string> storedFilePaths,
+        string? kindId, string[] tags, Guid? groupId, CancellationToken token) {
+        var stored = await _store.StoreAlbumFromStoredAsync(storedFilePaths, token).ConfigureAwait(false);
+        return await RegisterAsync(name, stored, kindId, groupId, token, SanitizeTags(tags)).ConfigureAwait(false);
+    }
+
+    internal async Task<Guid> EnsureGroupPathAsync(string parentName, string childName, CancellationToken token) {
+        var safeParent = SafeGroupName(parentName, "导入");
+        var safeChild = SafeGroupName(childName, "壁纸");
+        Guid target = default;
+        await UpdateAsync(catalog => {
+            bool changed = false;
+            var parent = catalog.Groups.Find(g => g.ParentId == null && g.Name.Equals(safeParent, StringComparison.OrdinalIgnoreCase));
+            if (parent == null) {
+                parent = new AssetGroup(Guid.NewGuid(), safeParent, null);
+                catalog.Groups.Add(parent);
+                changed = true;
+            }
+            var child = catalog.Groups.Find(g => g.ParentId == parent.Id && g.Name.Equals(safeChild, StringComparison.OrdinalIgnoreCase));
+            if (child == null) {
+                child = new AssetGroup(Guid.NewGuid(), safeChild, parent.Id);
+                catalog.Groups.Add(child);
+                changed = true;
+            }
+            if (changed)
+                catalog.IndexGroups();
+            target = child.Id;
+            return changed;
+        }, token).ConfigureAwait(false);
+        return target;
+    }
+
+    static string SafeGroupName(string raw, string fallback) {
+        var cleaned = string.Concat(raw.Trim().Select(c => c is '/' or '\\' || char.IsControl(c) ? '_' : c)).Trim();
+        if (cleaned.Length == 0 || cleaned is "." or "..")
+            return fallback;
+        return cleaned.Length > 64 ? cleaned[..64].TrimEnd() : cleaned;
+    }
+
+    static string[] SanitizeTags(string[]? tags) => tags == null ? []
+        : tags.Select(tag => tag.Trim()).Where(tag => tag.Length != 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
     async Task<FileReference.Managed> RegisterAsync(string name, string path, string? kindId, Guid? groupId,
-        CancellationToken token) {
+        CancellationToken token, string[]? initialTags = null) {
         var relative = Path.GetRelativePath(_store.Root, path).Replace(Path.DirectorySeparatorChar, '/');
         AssetId id = default;
         var snapshot = await UpdateAsync(catalog => {
@@ -208,7 +260,7 @@ internal sealed class AssetLibrary : IFileResolver {
             } else {
                 id = new AssetId(Guid.NewGuid());
                 rows.Insert(0, new Row(id.Value, name, relative) {
-                    AddedAt = DateTimeOffset.UtcNow, KindId = kindId, GroupId = groupId
+                    AddedAt = DateTimeOffset.UtcNow, KindId = kindId, GroupId = groupId, Tags = initialTags ?? []
                 });
             }
             return true;

@@ -79,6 +79,25 @@ internal sealed class CoverCache(string baseDirectory) {
 
     static bool IsCover(Bitmap bitmap) => bitmap.PixelSize is { Width: 384, Height: 216 };
 
+    internal byte[]? ReadPng(string id) {
+        try {
+            using var file = File.OpenRead(EntryPath(id));
+            var size = file.Length - 2 * DigestSize;
+            if (size is <= 0 or > MaxPngSize)
+                return null;
+            file.Seek(DigestSize, SeekOrigin.Begin);
+            Span<byte> stored = stackalloc byte[DigestSize];
+            file.ReadExactly(stored);
+            var png = new byte[size];
+            file.ReadExactly(png);
+            Span<byte> actual = stackalloc byte[DigestSize];
+            SHA256.HashData(png, actual);
+            return stored.SequenceEqual(actual) ? png : null;
+        } catch (Exception ex) when (IsFileError(ex) || ex is InvalidOperationException or InvalidDataException) {
+            return null;
+        }
+    }
+
     // One replaceable file per preset: fingerprint, PNG checksum, PNG. Reject stale entries
     // before reading pixels, and damaged or oversized payloads before invoking the decoder.
     internal Bitmap? Read(CoverKey key) {
