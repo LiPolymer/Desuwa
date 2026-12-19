@@ -40,7 +40,7 @@ internal sealed class EditorSession : IDisposable {
         _tools.DataContext = storage;
         _library = session.Services.GetService(typeof(AssetLibrary)) as AssetLibrary;
         _tools.AssetsButton.IsVisible = _library != null;
-        _tools.AssetsButton.Click += OpenAssets;
+        _tools.AssetsButton.IsCheckedChanged += ToggleAssets;
         _tools.SaveRequested += Save;
         _tools.FinishRequested += RequestFinish;
         _workspace = new EditorWorkspace(session.Registry, session.History);
@@ -82,18 +82,17 @@ internal sealed class EditorSession : IDisposable {
         return null;
     }
 
-    void OpenAssets(object? sender, RoutedEventArgs e) {
-        if (_assets != null) {
-            _assets.Activate();
+    void ToggleAssets(object? sender, RoutedEventArgs e) {
+        if (_tools.AssetsButton.IsChecked != true) {
+            _assets?.Close();
             return;
         }
-        var assets = new EditorAssetsWindow();
-        _assets = assets;
-        assets.Closed += (_, _) => {
-            if (_assets == assets)
-                _assets = null;
+        _assets = new EditorAssetsWindow();
+        _assets.Closed += (_, _) => {
+            _assets = null;
+            _tools.AssetsButton.IsChecked = false;
         };
-        assets.ShowFor(_library!, _tools);
+        _assets.ShowFor(_library!, _tools);
     }
 
     void OnAssetDrag(object? sender, DragEventArgs e) {
@@ -319,7 +318,7 @@ internal sealed class EditorSession : IDisposable {
         _tools.UndoButton.Click -= Undo;
         _tools.RedoButton.Click -= Redo;
         _windowOpened?.Dispose();
-        _tools.AssetsButton.Click -= OpenAssets;
+        _tools.AssetsButton.IsCheckedChanged -= ToggleAssets;
         _assets?.Close();
         _tools.SaveRequested -= Save;
         _tools.FinishRequested -= RequestFinish;

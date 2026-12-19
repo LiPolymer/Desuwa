@@ -1,7 +1,6 @@
-using System;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Desuwa.Framework.Editing;
 using Desuwa.Services;
 using Desuwa.Views;
 
@@ -20,30 +19,7 @@ public partial class EditorAssetsWindow : Window {
             }
         };
 
-        var theme = Bind(RequestedThemeVariantProperty, owner.GetObservable(ActualThemeVariantProperty));
-        Closed += (_, _) => theme.Dispose();
-        Topmost = owner.Topmost;
-        PositionBeside(owner);
-        Show(owner);
-    }
-
-    void PositionBeside(Window owner) {
-        if (owner.Screens.ScreenFromWindow(owner) is { } screen) {
-            var area = screen.WorkingArea;
-            var scale = screen.Scaling;
-            Width = Math.Clamp(Width, MinWidth, Math.Max(MinWidth, area.Width / scale));
-            Height = Math.Clamp(Height, MinHeight, Math.Max(MinHeight, area.Height / scale));
-            int width = (int)Math.Round(Width * scale);
-            int height = (int)Math.Round(Height * scale);
-            int gap = (int)Math.Round(8 * scale);
-            int x = owner.Position.X - width - gap;
-            if (x < area.X) x = owner.PointToScreen(new Point(owner.Bounds.Width, 0)).X + gap;
-            Position = new PixelPoint(
-                Math.Clamp(x, area.X, Math.Max(area.X, area.Right - width)),
-                Math.Clamp(owner.Position.Y, area.Y, Math.Max(area.Y, area.Bottom - height)));
-        } else {
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        }
+        this.ShowBeside(owner);
     }
 
     void OnDrag(object? sender, PointerPressedEventArgs e) {

@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Editing;
 using Kind = Desuwa.CorePlugin.Paint.BrushEditor.Kind;
 
 namespace Desuwa.CorePlugin.Paint;
@@ -47,11 +48,7 @@ public partial class BrushEditorWindow : Window {
         ConfigureImage();
         Refresh();
 
-        var theme = Bind(RequestedThemeVariantProperty, owner.GetObservable(ActualThemeVariantProperty));
-        Closed += (_, _) => theme.Dispose();
-        Topmost = owner.Topmost;
-        PositionBeside(owner);
-        Show(owner);
+        this.ShowBeside(owner);
     }
 
     void ConfigureColors() {
@@ -164,23 +161,6 @@ public partial class BrushEditorWindow : Window {
         Percent<ImageSpec>(Zoom, (b, n) => b with { Zoom = n }, .05, 20);
         Percent<ImageSpec>(ShiftX, (b, n) => b with { OffsetX = n }, -10, 10);
         Percent<ImageSpec>(ShiftY, (b, n) => b with { OffsetY = n }, -10, 10);
-    }
-
-    void PositionBeside(Window owner) {
-        if (owner.Screens.ScreenFromVisual(_editor) is { } screen) {
-            var area = screen.WorkingArea;
-            var scale = screen.Scaling;
-            MaxHeight = Math.Min(MaxHeight, area.Height / scale);
-            Width = Math.Min(Width, area.Width / scale);
-            int width = (int)Math.Round(Width * scale);
-            int gap = (int)Math.Round(8 * scale);
-            int x = owner.Position.X - width - gap;
-            if (x < area.X) x = owner.PointToScreen(new Point(owner.Bounds.Width, 0)).X + gap;
-            Position = new PixelPoint(Math.Clamp(x, area.X, area.Right - width),
-                Math.Clamp(owner.Position.Y, area.Y, area.Bottom - (int)Math.Round(MaxHeight * scale)));
-        } else {
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        }
     }
 
     void OnDrag(object? sender, PointerPressedEventArgs e) {
