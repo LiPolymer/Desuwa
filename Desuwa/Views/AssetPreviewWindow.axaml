@@ -53,10 +53,6 @@
                                   AutomationProperties.Name="收藏" ToolTip.Tip="收藏">
                         <icons:FluentIcon x:Name="FavoriteIcon" Icon="Star" FontSize="16" />
                     </ToggleButton>
-                    <Button x:Name="RevealButton" Classes="chrome" Click="OnRevealClick"
-                            AutomationProperties.Name="在资源管理器中显示" ToolTip.Tip="在资源管理器中显示">
-                        <icons:FluentIcon Icon="FolderOpen" FontSize="16" />
-                    </Button>
                     <StackPanel x:Name="NavPanel" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                         <Border Width="1" Height="16" Margin="6,0" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
                         <Button x:Name="PrevButton" Classes="chrome" Click="OnPrevClick"

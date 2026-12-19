@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -119,7 +118,6 @@ public partial class AssetPreviewWindow : Window {
         var path = _library.Resolve(entry.Reference);
         var kind = _library.Kind(entry);
         var exists = path != null && (kind?.Type.Exists(path) ?? (entry.IsDirectory ? Directory.Exists(path) : File.Exists(path)));
-        RevealButton.IsEnabled = exists;
 
         if (!exists || path == null) {
             _preview = new StaticMessagePreview("素材文件缺失，无法预览。");
@@ -243,20 +241,6 @@ public partial class AssetPreviewWindow : Window {
             await _library.EditAsync([entry.Reference.AssetId], new AssetEdit(IsFavorite: next), CancellationToken.None);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) {
             MetaText.Text = ex.Message;
-        }
-    }
-
-    void OnRevealClick(object? sender, RoutedEventArgs e) {
-        if (_library == null || Current is not { } entry || _library.Resolve(entry.Reference) is not { } path)
-            return;
-        try {
-            if (entry.IsDirectory) {
-                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-            } else {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
-            }
-        } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) {
-            MetaText.Text = $"无法打开位置：{ex.Message}";
         }
     }
 
