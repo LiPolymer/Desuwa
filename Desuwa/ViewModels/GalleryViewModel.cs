@@ -13,6 +13,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Desuwa.Services;
 using FluentAvalonia.UI.Controls;
+using Icon = FluentIcons.Common.Icon;
 
 namespace Desuwa.ViewModels;
 
@@ -47,6 +48,8 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
     [ObservableProperty] public partial bool IsSelected { get; set; }
     [ObservableProperty] public partial bool CanDelete { get; set; }
     [ObservableProperty] public partial string ApplyLabel { get; set; } = "应用";
+    [ObservableProperty] public partial Icon ApplyIcon { get; private set; } = Icon.DesktopArrowRight;
+    [ObservableProperty] public partial bool ShowDisplayAction { get; private set; }
     [ObservableProperty] public partial string? MediaStatus { get; internal set; }
     [ObservableProperty] public partial bool HasMediaIssue { get; internal set; }
     [ObservableProperty] public partial bool CanRelocate { get; internal set; }
@@ -74,6 +77,15 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
         Name = info.Name;
         UpdatedAt = info.UpdatedAt;
         IsFavorite = info.IsFavorite;
+    }
+
+    internal void UpdateActions(bool isRunning, bool canEdit, bool hasOtherDisplays) {
+        CanApplyToOtherDisplays = isRunning && hasOtherDisplays;
+        ShowDisplayAction = CanApplyToOtherDisplays && canEdit;
+        (ApplyLabel, ApplyIcon) = !isRunning ? ("应用", Icon.DesktopArrowRight)
+            : canEdit ? ("编辑壁纸", Icon.Edit)
+            : hasOtherDisplays ? ("应用到其他显示器…", Icon.Desktop)
+            : ("使用中", Icon.DesktopCheckmark);
     }
 
     internal void SetMediaItems(GalleryMetadata? metadata, string? error) {
@@ -308,15 +320,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             : null;
 
         bool hasOtherDisplays = totalDisplays >= 2 && assignedDisplays.Count < totalDisplays;
-        item.CanApplyToOtherDisplays = isRunning && hasOtherDisplays;
-
-        if (isRunning) {
-            item.ApplyLabel = canEdit ? "编辑壁纸"
-                : hasOtherDisplays ? "应用到其他显示器…"
-                : "使用中";
-        } else {
-            item.ApplyLabel = "应用";
-        }
+        item.UpdateActions(isRunning, canEdit, hasOtherDisplays);
     }
 
     string GetPresetName(string sceneId) =>

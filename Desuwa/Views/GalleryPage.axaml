@@ -362,34 +362,48 @@
                             <views:GalleryCover />
                         </Border>
 
-                        <!-- 主操作 -->
-                        <StackPanel Spacing="8">
-                            <Button Classes="accent" Content="{Binding ApplyLabel}"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        <!-- 壁纸操作 -->
+                        <UniformGrid Rows="1" ColumnSpacing="6" UseLayoutRounding="False">
+                            <UniformGrid.Styles>
+                                <Style Selector="Button">
+                                    <Setter Property="UseLayoutRounding" Value="True" />
+                                    <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Center" />
+                                    <Setter Property="Height" Value="34" />
+                                    <Setter Property="Padding" Value="0" />
+                                </Style>
+                            </UniformGrid.Styles>
+                            <Button Classes="accent" ToolTip.Tip="{Binding ApplyLabel}" AutomationProperties.Name="{Binding ApplyLabel}"
                                     Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyOrEditCommand}"
-                                    CommandParameter="{Binding}" />
-                            <Button Content="应用到其他显示器…"
-                                    IsVisible="{Binding CanApplyToOtherDisplays}"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    CommandParameter="{Binding}">
+                                <fluenticons:FluentIcon Icon="{Binding ApplyIcon}" FontSize="16" />
+                            </Button>
+                            <Button IsVisible="{Binding ShowDisplayAction}"
+                                    ToolTip.Tip="应用到其他显示器…" AutomationProperties.Name="应用到其他显示器"
                                     Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyToDisplaysCommand}"
-                                    CommandParameter="{Binding}" />
-                        </StackPanel>
-
-                        <!-- 管理操作 -->
-                        <UniformGrid Columns="2" ColumnSpacing="8" RowSpacing="8">
-                            <Button Content="复制" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    CommandParameter="{Binding}">
+                                <fluenticons:FluentIcon Icon="Desktop" FontSize="16" />
+                            </Button>
+                            <Button ToolTip.Tip="复制" AutomationProperties.Name="复制"
                                     Command="{Binding #Root.((vm:GalleryViewModel)DataContext).DuplicatePresetCommand}"
-                                    CommandParameter="{Binding}" />
-                            <Button Content="重命名" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    CommandParameter="{Binding}">
+                                <fluenticons:FluentIcon Icon="Copy" FontSize="16" />
+                            </Button>
+                            <Button ToolTip.Tip="重命名" AutomationProperties.Name="重命名"
                                     Command="{Binding #Root.((vm:GalleryViewModel)DataContext).RenamePresetCommand}"
-                                    CommandParameter="{Binding}" />
-                            <Button Content="导出" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    CommandParameter="{Binding}">
+                                <fluenticons:FluentIcon Icon="Rename" FontSize="16" />
+                            </Button>
+                            <Button ToolTip.Tip="导出" AutomationProperties.Name="导出"
                                     Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ExportPresetCommand}"
-                                    CommandParameter="{Binding}" />
-                            <Button Content="删除" IsEnabled="{Binding CanDelete}"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    CommandParameter="{Binding}">
+                                <fluenticons:FluentIcon Icon="ArrowExport" FontSize="16" />
+                            </Button>
+                            <Button ToolTip.Tip="删除" AutomationProperties.Name="删除" IsEnabled="{Binding CanDelete}"
                                     Command="{Binding #Root.((vm:GalleryViewModel)DataContext).DeletePresetCommand}"
-                                    CommandParameter="{Binding}" />
+                                    CommandParameter="{Binding}">
+                                <fluenticons:FluentIcon Icon="Delete" FontSize="16" />
+                            </Button>
                         </UniformGrid>
 
                         <!-- 资源状态区 -->
