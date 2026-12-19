@@ -118,7 +118,7 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
         var coefficients = *(int_array4*)ffmpeg.sws_getCoefficients(colors.Matrix);
         Check(ffmpeg.sws_setColorspaceDetails(_colorScale, coefficients, colors.Full ? 1 : 0,
             coefficients, 1, 0, 1 << 16, 1 << 16), "设置视频色彩");
-        int maskPitch = (outW + 31) & ~31;
+        int maskPitch = (outW + 63) & ~63;
         if (alphaFrame != null) {
             _maskScale = ffmpeg.sws_getCachedContext(_maskScale, alphaFrame->width, alphaFrame->height, AVPixelFormat.AV_PIX_FMT_GRAY8,
                 outW, outH, AVPixelFormat.AV_PIX_FMT_GRAY8, ffmpeg.SWS_BILINEAR, null, null, null);
@@ -134,10 +134,11 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
             }
         }
 
-        int stagingStride = (outW * 4 + 31) & ~31;
-        // SIMD swscale needs whole aligned output rows even when the bitmap
-        // exposes a tight stride (e.g. 102 BGRA pixels = 408 bytes).
-        var staging = picture.Rotation != 0 || (stride & 31) != 0
+        // swscale's x86 YUV → BGRA converter can store a full 16-pixel block at
+        // the right edge. The bitmap does not guarantee padding after its last row.
+        int rowBytes = outW * sizeof(uint);
+        int stagingStride = (rowBytes + 63) & ~63;
+        var staging = picture.Rotation != 0 || rowBytes != stagingStride
             ? Capacity(ref _intermediate, stagingStride * outH + 64) : null;
         fixed (byte* buffer = staging) {
             _destination[0] = buffer == null ? pixels : buffer;
@@ -148,8 +149,13 @@ internal sealed unsafe class FfmpegOutput(GpuTexturePool? pool) : IDisposable {
             }
             Check(ffmpeg.sws_scale(_colorScale, _planes, _pitch, 0, frame->height, _destination, _strides), "转换视频颜色");
 
-            if (buffer == null && !picture.Premultiply && !picture.OverwriteAlpha)
+            if (picture.Rotation == 0 && !picture.Premultiply && !picture.OverwriteAlpha) {
+                if (buffer != null) {
+                    for (int y = 0; y < h; y++)
+                        Buffer.MemoryCopy(buffer + y * stagingStride, pixels + y * stride, stride, rowBytes);
+                }
                 return;
+            }
             for (int y = 0; y < h; y++) {
                 var row = (uint*)(pixels + y * stride);
                 for (int x = 0; x < w; x++) {
