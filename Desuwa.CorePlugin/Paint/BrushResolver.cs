@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Desuwa.Framework.Assets;
 
 namespace Desuwa.CorePlugin.Paint;
 
@@ -15,7 +16,18 @@ public sealed class BrushResolver : IDisposable {
     Brush? _brush;
     Size _size;
 
-    public bool ImageFailed => _value is ImageSpec image && !string.IsNullOrWhiteSpace(image.Path) && _brush == null;
+    public IServiceProvider? Services {
+        get;
+        set {
+            if (ReferenceEquals(field, value))
+                return;
+            field = value;
+            if (_value is ImageSpec { Source: FileReference.Managed })
+                Resolve(null, default);
+        }
+    }
+
+    public bool ImageFailed => _value is ImageSpec { Source: not null } && _brush == null;
 
     /// <summary>
     /// Resolve again when the specification or the image target size in DIPs changes.
@@ -41,7 +53,7 @@ public sealed class BrushResolver : IDisposable {
         if (_value == value && (value is not ImageSpec || _size == targetSize))
             return _brush;
 
-        if (_value is ImageSpec previous && (value is not ImageSpec next || previous.Path != next.Path))
+        if (_value is ImageSpec previous && (value is not ImageSpec next || previous.Source != next.Source))
             ReleaseImage();
 
         _brush = value switch {
@@ -102,14 +114,15 @@ public sealed class BrushResolver : IDisposable {
 
     ImageBrush? Image(ImageSpec spec, Size target) {
         ImageBrush? brush;
-        if (_value is ImageSpec previous && previous.Path == spec.Path) {
+        if (_value is ImageSpec previous && previous.Source == spec.Source) {
             // Remember unsuccessful loads too: a pan or resize must not retry the file.
             brush = _brush as ImageBrush;
         } else {
-            if (string.IsNullOrWhiteSpace(spec.Path))
+            var path = spec.Source.Resolve(Services);
+            if (string.IsNullOrWhiteSpace(path))
                 return null;
             try {
-                using var stream = File.Open(spec.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 brush = new ImageBrush(new Bitmap(stream)) { Stretch = Stretch.Fill };
             } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
                 return null;

@@ -1,8 +1,8 @@
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Media;
-using Desuwa.CorePlugin.Elements.Folder;
 using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
 
 namespace Desuwa.CorePlugin.Elements.Slideshow;
@@ -16,7 +16,7 @@ public sealed partial class SlideshowInspector : UserControl, IInspector<Slidesh
     static readonly string[] VerticalLabels = ["顶部对齐", "居中", "底部对齐"];
 
     SlideshowElement? _target;
-    CancellationToken _lifetime;
+    IServiceProvider? _services;
     bool _refreshing;
 
     SlideshowElement? Editing => _refreshing ? null : _target;
@@ -30,13 +30,9 @@ public sealed partial class SlideshowInspector : UserControl, IInspector<Slidesh
         IntervalField.Maximum = SlideshowElement.MaxIntervalSeconds;
         TransitionField.Maximum = SlideshowElement.MaxTransitionMs;
 
-        BrowseField.Click += async (_, _) => {
-            if (_target is not { } target || TopLevel.GetTopLevel(this) is not { } owner)
-                return;
-            var lifetime = _lifetime;
-            var path = await FolderInspector.PickFolder(owner);
-            if (path is not null && !lifetime.IsCancellationRequested && target == _target)
-                target.FolderPath = path;
+        SourceField.ValueChanged += source => {
+            if (Editing is { } target)
+                target.Source = source;
         };
         NextField.Click += (_, _) => _target?.RequestNext();
 
@@ -68,7 +64,8 @@ public sealed partial class SlideshowInspector : UserControl, IInspector<Slidesh
 
     public void Mount(SlideshowElement target, InspectorContext context) {
         _target = target;
-        _lifetime = context.Lifetime;
+        _services = context.Services;
+        SourceField.Bind(context.Services, MediaFiles.AlbumSlot, context.Lifetime);
         target.PropertyChanged += OnChanged;
         Refresh(target);
     }
@@ -77,20 +74,22 @@ public sealed partial class SlideshowInspector : UserControl, IInspector<Slidesh
         if (_target is not null)
             _target.PropertyChanged -= OnChanged;
         _target = null;
+        _services = null;
     }
 
-    void OnChanged(object? sender, PropertyChangedEventArgs e) => Refresh((SlideshowElement)sender!);
+    void OnChanged(object? sender, PropertyChangedEventArgs e) => Refresh((SlideshowElement)sender!, e.PropertyName);
 
-    void Refresh(SlideshowElement target) {
+    void Refresh(SlideshowElement target, string? propertyName = null) {
         _refreshing = true;
         try {
-            FolderField.Text = string.IsNullOrWhiteSpace(target.FolderPath) ? "尚未选择文件夹" : MediaFiles.DisplayName(target.FolderPath);
-            ToolTip.SetTip(FolderField, string.IsNullOrWhiteSpace(target.FolderPath) ? null : target.FolderPath);
-            var images = MediaFiles.ScanImages(target.FolderPath);
-            CountField.Text = string.IsNullOrWhiteSpace(target.FolderPath)
-                ? "请选择包含壁纸图片的本地文件夹。"
-                : $"共检测到 {images.Length} 张可用图片";
-            NextField.IsEnabled = images.Length > 1;
+            if (propertyName is null or "" or nameof(SlideshowElement.Source)) {
+                SourceField.Value = target.Source;
+                var images = MediaFiles.ScanImages(target.Source.Resolve(_services!));
+                CountField.Text = target.Source is null
+                    ? "请选择包含壁纸图片的本地文件夹。"
+                    : $"共检测到 {images.Length} 张可用图片";
+                NextField.IsEnabled = images.Length > 1;
+            }
             IntervalField.Value = target.IntervalSeconds;
             TransitionField.Value = target.TransitionMs;
             ShuffleField.IsChecked = target.Shuffle;

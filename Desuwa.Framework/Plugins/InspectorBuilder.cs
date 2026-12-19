@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Assets;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -11,6 +12,14 @@ public abstract class InspectorBuilder<T, TBuilder> where T : class where TBuild
     private protected InspectorBuilder(PluginRegistration entry, bool placement = false) {
         Entry = entry;
         _placement = placement;
+    }
+
+    public TBuilder FileSlot(FileSlotType type, Func<T, FileReference?> get, Action<T, FileReference?> set) {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(get);
+        ArgumentNullException.ThrowIfNull(set);
+        Entry.AddFileSlot(new FileSlotBinding(type, model => get((T)model), (model, value) => set((T)model, value)), _placement);
+        return (TBuilder)this;
     }
 
     public TBuilder State(Action<T, JsonObject> write, Action<T, JsonObject> read) {

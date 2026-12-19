@@ -4,11 +4,22 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Assets;
+using Desuwa.Framework.Plugins;
 using static Desuwa.CorePlugin.CorePlugin;
 
 namespace Desuwa.CorePlugin.Paint;
 
 public static class BrushState {
+    internal static TBuilder BrushSlot<T, TBuilder>(this InspectorBuilder<T, TBuilder> builder,
+        Func<T, BrushSpec?> get, Action<T, BrushSpec> set)
+        where T : class where TBuilder : InspectorBuilder<T, TBuilder> =>
+        builder.FileSlot(MediaFiles.ImageSlot, model => (get(model) as ImageSpec)?.Source, (model, source) => {
+            if (get(model) is ImageSpec image && image.Source != source)
+                set(model, image with { Source = source });
+        });
+
     public static JsonObject? Write(BrushSpec? brush) {
         if (brush == null)
             return null;
@@ -39,7 +50,7 @@ public static class BrushState {
                 break;
             case ImageSpec image:
                 data["kind"] = "image";
-                data["path"] = image.Path;
+                FileReference.Write(data, image.Source, "path");
                 data["stretch"] = image.Stretch.ToString();
                 data["alignmentX"] = image.AlignmentX.ToString();
                 data["alignmentY"] = image.AlignmentY.ToString();
@@ -69,7 +80,7 @@ public static class BrushState {
             "linear" => new LinearSpec(Stops(data), ReadPoint(data["start"]), ReadPoint(data["end"])),
             "radial" => new RadialSpec(Stops(data), ReadPoint(data["center"]), ReadPoint(data["origin"]),
                 Required<double>(data, "radiusX"), Required<double>(data, "radiusY")),
-            "image" => new ImageSpec(Required<string>(data, "path"), Choice<Stretch>(data, "stretch"),
+            "image" => new ImageSpec(FileReference.Read(data, "path"), Choice<Stretch>(data, "stretch"),
                 Choice<AlignmentX>(data, "alignmentX"), Choice<AlignmentY>(data, "alignmentY"),
                 Required<double>(data, "zoom"), Required<double>(data, "offsetX"), Required<double>(data, "offsetY")),
             "acrylic" => new AcrylicSpec(ReadColor(data, "tint"), Required<double>(data, "tintOpacity"),
@@ -122,7 +133,7 @@ public static class BrushState {
             LinearSpec l => !Valid(l.Start) || !Valid(l.End),
             RadialSpec r => !Valid(r.Center) || !Valid(r.Origin) || r.RadiusX is not (>= .001 and <= 10)
                 || r.RadiusY is not (>= .001 and <= 10),
-            ImageSpec i => i.Path == null || !Enum.IsDefined(i.Stretch) || !Enum.IsDefined(i.AlignmentX)
+            ImageSpec i => !Enum.IsDefined(i.Stretch) || !Enum.IsDefined(i.AlignmentX)
                 || !Enum.IsDefined(i.AlignmentY) || !Coordinate(i.OffsetX) || !Coordinate(i.OffsetY)
                 || i.Zoom is not (>= .05 and <= 20),
             AcrylicSpec a => !Unit(a.TintOpacity) || !Unit(a.MaterialOpacity),

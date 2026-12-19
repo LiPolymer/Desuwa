@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
@@ -17,6 +18,8 @@ public sealed class PluginRegistration {
     StateCodec? _state;
     StateCodec? _placementState;
     List<GizmoRegistration>? _gizmos;
+    List<FileSlotBinding>? _fileSlots;
+    List<FileSlotBinding>? _placementFiles;
     Dictionary<(bool Placement, bool Multi), InspectorRegistration>? _inspectors;
 
     internal PluginRegistration(string id, Type modelType, Func<object> factory) {
@@ -41,6 +44,15 @@ public sealed class PluginRegistration {
     internal Func<Modifier, ModifierContext, ModifierMount>? MountModifier { get; set; }
     internal List<Func<Element, string?>>? ModifierRequirements { get; set; }
     internal bool SingleModifier { get; set; }
+
+    internal void AddFileSlot(FileSlotBinding slot, bool placement) {
+        if (Published)
+            throw new InvalidOperationException($"Cannot add a file slot to published registration '{Id}'.");
+        ref var slots = ref (placement ? ref _placementFiles : ref _fileSlots);
+        (slots ??= []).Add(slot);
+    }
+
+    internal List<FileSlotBinding>? Files(bool placement) => placement ? _placementFiles : _fileSlots;
 
     internal void AddState<T>(Action<T, JsonObject> write, Action<T, JsonObject> read, bool placement) where T : class {
         ref var codec = ref (placement ? ref _placementState : ref _state);
@@ -104,6 +116,15 @@ public sealed class PluginRegistry {
     readonly Dictionary<Type, PluginRegistration> _byType = [];
     readonly Dictionary<Type, Func<object>> _services = [];
     Action<int, JsonObject>? _sceneMigrations;
+    readonly List<FileSceneFactory> _fileScenes = [];
+    readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
+
+    public IReadOnlyList<FileSceneFactory> FileScenes => _fileScenes;
+
+    public async Task PreparePreviewAsync(SceneSession session, CancellationToken token) {
+        foreach (var load in _previewLoaders)
+            await load(session, token);
+    }
 
     internal PluginRegistry() { }
 
@@ -203,5 +224,7 @@ public sealed class PluginRegistry {
         foreach (var (type, factory) in builder.Services)
             _services.Add(type, factory);
         _sceneMigrations += builder.SceneMigration;
+        _fileScenes.AddRange(builder.FileScenes);
+        _previewLoaders.AddRange(builder.PreviewLoaders);
     }
 }

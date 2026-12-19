@@ -39,6 +39,7 @@ internal static class AppearanceModifiers {
         builder.Modifier<BackgroundModifier>("background")
             .Catalog("背景", "外观", static () => Icon(FluentGlyph.ColorBackground))
             .Runtime<BackgroundRuntime>()
+            .BrushSlot(static model => model.Brush, static (model, brush) => model.Brush = brush)
             .Inspector<BackgroundInspector>("背景")
             .State(write: static (model, data) => {
                 data["brush"] = BrushState.Write(model.Brush);

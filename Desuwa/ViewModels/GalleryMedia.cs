@@ -10,7 +10,8 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Assets;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 using Desuwa.Services;
 using FluentAvalonia.UI.Controls;
@@ -32,17 +33,17 @@ internal sealed class GalleryMetadata {
     readonly MediaReference[] _references;
     internal PresetMediaItemViewModel[] Items { get; }
 
-    GalleryMetadata(string path, (Stamp, Stamp) stamp, bool live, MediaReference[] references, AssetStore assets) {
+    GalleryMetadata(string path, (Stamp, Stamp) stamp, bool live, MediaReference[] references, AssetLibrary assets) {
         _path = path;
         _stamp = stamp;
         _live = live;
         _references = references;
-        Items = Array.ConvertAll(references, m => new PresetMediaItemViewModel(m, assets.IsManaged(m.Path), m.Missing));
+        Items = Array.ConvertAll(references, m => new PresetMediaItemViewModel(m, assets));
     }
 
     static (Stamp, Stamp) ReadStamp(string path) => (Stamp.Read(path), Stamp.Read(path + ".bak"));
 
-    internal GalleryMetadata? Recheck(MediaReference[]? live, AssetStore assets) {
+    internal GalleryMetadata? Recheck(MediaReference[]? live, AssetLibrary assets) {
         var stamp = ReadStamp(_path);
         if (live == null && (_live || stamp != _stamp))
             return null;
@@ -52,15 +53,14 @@ internal sealed class GalleryMetadata {
         return new GalleryMetadata(_path, stamp, live != null, live ?? _references, assets);
     }
 
-    internal bool Matches(SceneDocument document) =>
-        _live && MediaReference.Enumerate(document.Root).Distinct().SequenceEqual(_references);
+    internal bool Matches(MediaReference[] references) => _live && references.AsSpan().SequenceEqual(_references);
 
-    internal static GalleryMetadata Read(string path, SceneFile? file, MediaReference[]? live, AssetStore assets) =>
-        new(path, ReadStamp(path), live != null, live ?? ReadFile(file!), assets);
+    internal static GalleryMetadata Read(string path, SceneFile? file, MediaReference[]? live, AssetLibrary assets, PluginRegistry registry) =>
+        new(path, ReadStamp(path), live != null, live ?? ReadFile(file!, registry, assets), assets);
 
-    internal static MediaReference[] ReadFile(SceneFile file) {
+    internal static MediaReference[] ReadFile(SceneFile file, PluginRegistry registry, AssetLibrary assets) {
         var document = file.Load(out _) ?? throw new IOException(file.Notice ?? "找不到场景文件。");
-        return MediaReference.Enumerate(document.Root).Distinct().ToArray();
+        return MediaReference.Collect(registry, document.Root, assets);
     }
 
     // Only visible covers need a complete album fingerprint, not a library-wide missing-file check.
@@ -70,11 +70,7 @@ internal sealed class GalleryMetadata {
 }
 
 public sealed partial class GalleryViewModel {
-    static readonly FilePickerFileType SceneFiles = new("Desuwa 场景") { Patterns = ["*.json"] };
-    static readonly FilePickerFileType SupportedFiles = new("壁纸素材与场景") {
-        Patterns = [.. MediaFiles.Images.Patterns!, .. MediaFiles.Videos.Patterns!, "*.json"]
-    };
-    readonly AssetStore _assets;
+    readonly AssetLibrary _assets;
     readonly WallpaperMedia _media;
     CancellationTokenSource? _operation;
     bool _visible;
@@ -110,7 +106,7 @@ public sealed partial class GalleryViewModel {
         var files = await _owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
             Title = filter == null ? "添加壁纸" : "重新定位素材",
             AllowMultiple = filter == null,
-            FileTypeFilter = filter == null ? [SupportedFiles, MediaFiles.Images, MediaFiles.Videos, SceneFiles] : [filter]
+            FileTypeFilter = filter == null ? _media.Filters : [filter]
         });
         try {
             return files.Select(file => file.TryGetLocalPath() ?? throw new IOException("仅支持本地文件。")).ToArray();
@@ -127,17 +123,17 @@ public sealed partial class GalleryViewModel {
     }
 
     async Task ConfirmImport(string[] paths, CancellationToken token) {
-        var source = WallpaperSource.Identify(paths);
+        var source = _media.Identify(paths);
         Progress = string.Empty;
         var album = paths.Length > 1;
-        var scene = source.Kind == MediaKind.Scene;
+        var scene = source.Factory == null;
         var title = new TextBox { Text = source.Name, PlaceholderText = "壁纸名称", MaxLength = 128 };
         var copy = new CheckBox {
             Content = "复制到素材库", IsChecked = album, IsEnabled = !album, IsVisible = !scene
         };
         var description = scene ? "导入场景副本，保留其中的素材引用。"
             : album ? $"将 {paths.Length} 张图片复制到素材库并按选择顺序轮播。"
-            : source.Kind == MediaKind.Folder ? "默认跟随原文件夹更新。勾选后，仅复制当前的图片。"
+            : source.Factory!.Type.IsDirectory ? "默认跟随原文件夹更新。勾选后，仅复制当前的文件。"
             : "默认引用原文件。勾选后，移动或删除原文件不会影响壁纸。";
         var location = new TextBlock {
             Text = paths[0], IsVisible = !album, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.75
@@ -165,7 +161,7 @@ public sealed partial class GalleryViewModel {
     async Task AddAsync(WallpaperSource source, bool managed, bool apply, CancellationToken token) {
         Progress = managed ? "正在检查并复制素材…" : "正在检查壁纸…";
         token.ThrowIfCancellationRequested();
-        var scene = source.Kind == MediaKind.Scene;
+        var scene = source.Factory == null;
         ScenePresetInfo added;
         if (scene) {
             added = _library.Import(source.Paths[0], source.Name);
@@ -196,13 +192,13 @@ public sealed partial class GalleryViewModel {
         var references = LiveReferences(ActiveDocument(id));
         if (references == null) {
             var file = _library.OpenScene(id);
-            references = await Task.Run(() => GalleryMetadata.ReadFile(file), token);
+            references = await Task.Run(() => GalleryMetadata.ReadFile(file, _library.Registry, _assets), token);
         }
         foreach (var reference in references) {
             token.ThrowIfCancellationRequested();
             if (await Task.Run(() => reference.Missing, token))
-                throw new IOException($"找不到素材，请先重新定位：{reference.Path}");
-            await _media.PrepareAsync(new WallpaperSource(reference.Kind, "", [reference.Path]), false, token);
+                throw new IOException($"找不到素材，请先重新定位：{_assets.DisplayName(reference.Source)}");
+            await reference.Type.ValidateAsync(reference.Path, token);
         }
     }
 
@@ -234,14 +230,19 @@ public sealed partial class GalleryViewModel {
             : Task.CompletedTask;
 
     async Task RelocateCoreAsync(ScenePresetItemViewModel item, MediaReference missing, CancellationToken token) {
-        var path = missing.Kind == MediaKind.Folder ? await PickFolder()
-            : (await PickFiles(missing.Kind == MediaKind.Video ? MediaFiles.Videos : MediaFiles.Images)).FirstOrDefault();
+        var path = missing.Type.IsDirectory ? await PickFolder()
+            : (await PickFiles(missing.Type.Filter)).FirstOrDefault();
         if (path == null)
             return;
-        var source = WallpaperSource.Identify([path]);
-        if (source.Kind != missing.Kind)
+        if (!missing.Type.Accepts(path))
             throw new IOException("请选择相同类型的素材。");
-        var replacement = await _media.PrepareAsync(source, _assets.IsManaged(missing.Path), token);
+        FileReference replacement;
+        if (_assets.IsManaged(missing.Source)) {
+            replacement = await AssetImport.ImportAsync(_assets, path, missing.Type, token);
+        } else {
+            await missing.Type.ValidateAsync(path, token);
+            replacement = new FileReference.External(path);
+        }
         token.ThrowIfCancellationRequested();
 
         var activeStorage = _desktop.GetActiveStorage(item.Id);
@@ -252,14 +253,13 @@ public sealed partial class GalleryViewModel {
             throw new IOException("场景不可写，无法重新定位素材。");
 
         InvalidateMedia(item);
-        // Restoring identical content can resolve to the same hash path. The live
-        // media views saw a failed load and won't receive a path change in that case.
-        if (active && missing.Path == replacement) {
+        // Restoring the same entry won't trigger a model change in a failed live view.
+        if (active && missing.Source == replacement) {
             if (!_desktop.ReloadScene(item.Id))
                 Notice = _desktop.Notice;
             return;
         }
-        if (!missing.Replace(document.Root, replacement))
+        if (!missing.Replace(_library.Registry, document.Root, replacement))
             throw new IOException("场景中的素材已更改，请重新选择。");
         if (active) {
             if (!EnsureSaved(item.Id))
@@ -328,8 +328,8 @@ public sealed partial class GalleryViewModel {
     SceneDocument? ActiveDocument(string id) =>
         _desktop.GetActiveStorage(id) is { IsUnavailable: false } storage ? storage.Document : null;
 
-    static MediaReference[]? LiveReferences(SceneDocument? document) =>
-        document == null ? null : MediaReference.Enumerate(document.Root).Distinct().ToArray();
+    MediaReference[]? LiveReferences(SceneDocument? document) =>
+        document == null ? null : MediaReference.Collect(_library.Registry, document.Root, _assets);
 
     void StopObservingMedia() {
         foreach (var observer in _observers.Values)
@@ -394,7 +394,7 @@ public sealed partial class GalleryViewModel {
         if (!_observers.TryGetValue(item, out var observer)) {
             observer = new SceneObserver(document, () => {
                 // Moving a layer does not change its media. Wait for the save to refresh its cover.
-                if (item.MediaCheck is { IsCompletedSuccessfully: true } && item.Metadata?.Matches(document) == true)
+                if (item.MediaCheck is { IsCompletedSuccessfully: true } && item.Metadata?.Matches(LiveReferences(document)!) == true)
                     _observers[item].Arm();
                 else
                     InvalidateMedia(item);
@@ -418,7 +418,7 @@ public sealed partial class GalleryViewModel {
             if (metadata == null && Current()) {
                 var path = _library.GetScenePath(item.Id);
                 var file = live == null ? _library.OpenScene(item.Id) : null;
-                metadata = await Task.Run(() => GalleryMetadata.Read(path, file, live, _assets));
+                metadata = await Task.Run(() => GalleryMetadata.Read(path, file, live, _assets, _library.Registry));
             }
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or JsonException
                                      or InvalidDataException or NotSupportedException) {

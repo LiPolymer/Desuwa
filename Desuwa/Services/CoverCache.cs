@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using Avalonia.Media.Imaging;
-using Desuwa.CorePlugin.Sources.Media;
 
 namespace Desuwa.Services;
 
@@ -21,21 +20,23 @@ internal sealed class CoverCache(string baseDirectory) {
     internal static CoverKey Identify(string id, byte[] sceneBytes, IEnumerable<MediaReference> media, CancellationToken token) {
         token.ThrowIfCancellationRequested();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData("Desuwa.cover.v2"u8);
+        hash.AppendData("Desuwa.cover.v3"u8);
         AppendNumber(sceneBytes.Length);
         hash.AppendData(sceneBytes);
         foreach (var reference in media) {
             token.ThrowIfCancellationRequested();
-            AppendNumber((int)reference.Kind);
-            if (reference.Kind == MediaKind.Video)
-                hash.AppendData("FFmpeg.video.v1"u8);
-            if (reference.Kind != MediaKind.Folder) {
+            AppendNumber(reference.Type.IsDirectory ? 1 : 0);
+            if (reference.Path.Length == 0) {
+                AppendNumber(-1);
+                continue;
+            }
+            if (!reference.Type.IsDirectory) {
                 AppendFile(reference.Path);
                 continue;
             }
 
             AppendPath(reference.Path);
-            var images = MediaFiles.ScanImages(reference.Path);
+            var images = reference.Type.Scan(reference.Path);
             AppendNumber(images.Length == 0 && !Directory.Exists(reference.Path) ? -1 : images.Length);
             foreach (var image in images) {
                 token.ThrowIfCancellationRequested();

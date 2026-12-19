@@ -1,6 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Desuwa.CorePlugin.Arrangements;
+using Desuwa.CorePlugin.Arrangements.Free;
+using Desuwa.CorePlugin.Paint;
+using Desuwa.Framework.Editing;
+using Desuwa.Framework.Elements;
+using Desuwa.Framework.Scene;
+using Avalonia.Media;
 using Desuwa.CorePlugin.Elements.AudioVisualizer;
 using Desuwa.CorePlugin.Elements.Calendar;
 using Desuwa.CorePlugin.Elements.Clock;
@@ -108,16 +114,23 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .State(NoteState.Write, NoteState.Read)
             .Inspector<NoteInspector>("便签设置");
         builder.Service(static () => new PreviewMedia());
+        builder.PreparePreview(PreviewMedia.LoadAsync);
+        builder.FileScene(MediaFiles.ImageSlot, static (source, name) =>
+            Wallpaper(new ImageElement { Source = source, Stretch = Stretch.UniformToFill }, name));
+        builder.FileScene(MediaFiles.VideoSlot, static (source, name) =>
+            Wallpaper(new VideoElement { Source = source, Stretch = Stretch.UniformToFill, IsMuted = true, IsLooping = true }, name));
+        builder.FileScene(MediaFiles.AlbumSlot, static (source, name) =>
+            Wallpaper(new SlideshowElement { Source = source, Stretch = Stretch.UniformToFill }, name));
         builder.Service(static () => new VideoSyncGroups());
         builder.Service(static () => new VideoPlaybackService());
         builder.Service(static () => new ImagePlaybackService());
         builder.Element<ImageElement>("image")
             .Catalog("图片 / 动图", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 16 },
                 creator: static async context => {
-                    var path = await ImageInspector.PickImage(context.Owner);
-                    return path is null || context.CancellationToken.IsCancellationRequested
-                        ? null : new ImageElement { Path = path };
+                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.ImageSlot, context.CancellationToken);
+                    return source == null ? null : new ImageElement { Source = source };
                 })
+            .FileSlot(MediaFiles.ImageSlot, static m => m.Source, static (m, source) => m.Source = source)
             .View<ImageView>()
             .Preview(PreviewMedia.Image)
             .State(ImageState.Write, ImageState.Read)
@@ -130,10 +143,10 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<SlideshowElement>("slideshow")
             .Catalog("幻灯片壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.SlidePlay, FontSize = 16 },
                 creator: static async context => {
-                    var path = await FolderInspector.PickFolder(context.Owner);
-                    return path is null || context.CancellationToken.IsCancellationRequested
-                        ? null : new SlideshowElement { FolderPath = path };
+                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.AlbumSlot, context.CancellationToken);
+                    return source == null ? null : new SlideshowElement { Source = source };
                 })
+            .FileSlot(MediaFiles.AlbumSlot, static m => m.Source, static (m, source) => m.Source = source)
             .View<SlideshowView>()
             .Preview(PreviewMedia.Slideshow)
             .State(SlideshowState.Write, SlideshowState.Read)
@@ -141,10 +154,10 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<VideoElement>("video")
             .Catalog("视频壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.Video, FontSize = 16 },
                 creator: static async context => {
-                    var path = await VideoInspector.PickVideo(context.Owner);
-                    return path is null || context.CancellationToken.IsCancellationRequested
-                        ? null : new VideoElement { Path = path };
+                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.VideoSlot, context.CancellationToken);
+                    return source == null ? null : new VideoElement { Source = source };
                 })
+            .FileSlot(MediaFiles.VideoSlot, static m => m.Source, static (m, source) => m.Source = source)
             .View<VideoView>()
             .Preview(PreviewMedia.Video)
             .State(VideoState.Write, VideoState.Read)
@@ -159,6 +172,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<ShapeElement>("shape")
             .Catalog("图形", "图形", static () => new FluentIcon { Icon = FluentGlyph.Shapes, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<ShapeElement?>(ShapeElement.CreateDefault()))
+            .BrushSlot(static m => m.Fill, static (m, brush) => m.Fill = brush)
+            .BrushSlot(static m => m.Stroke, static (m, brush) => m.Stroke = brush)
             .View<ShapeView>()
             .Preview()
             .Gizmo<ShapeGizmo>()
@@ -174,6 +189,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<TypographyElement>("art-text")
             .Catalog("艺术字", "文本", static () => new FluentIcon { Icon = FluentGlyph.DrawText, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<TypographyElement?>(TypographyElement.CreateDefault()))
+            .BrushSlot(static m => m.Fill, static (m, brush) => m.Fill = brush)
+            .BrushSlot(static m => m.Stroke, static (m, brush) => m.Stroke = brush)
             .View<TypographyView>()
             .Preview()
             .State(TypographyState.Write, TypographyState.Read)
@@ -195,6 +212,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Service(static () => new AudioCaptureService());
         builder.Element<AudioVisualizerElement>("audio-visualizer")
             .Catalog("音频频谱", "视觉", static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 16 })
+            .BrushSlot(static m => m.Fill, static (m, brush) => m.Fill = brush)
+            .BrushSlot(static m => m.PeakFill, static (m, brush) => m.PeakFill = brush)
             .View<AudioVisualizerView>()
             .Preview()
             .State(AudioVisualizerState.Write, AudioVisualizerState.Read)
@@ -213,6 +232,14 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Preview()
             .State(NowPlayingState.Write, NowPlayingState.Read)
             .Inspector<NowPlayingInspector>("正在播放设置");
+    }
+
+    static SceneDocument Wallpaper(Element media, string name) {
+        var root = new ContainerElement { Name = "Desktop", Overflow = ContainerOverflow.Clip };
+        media.Name = name;
+        root.Children.Add(media);
+        ((FreeArrangement)root.Arrangement).GetPlacement(media).SetFill();
+        return new SceneDocument(root);
     }
 
     internal static T Required<T>(JsonObject data, string key) =>

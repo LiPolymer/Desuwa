@@ -1,12 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:Desuwa.CorePlugin.Controls"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Slideshow.SlideshowInspector">
   <StackPanel Spacing="8">
-    <StackPanel Spacing="4">
-      <TextBlock x:Name="FolderField" AutomationProperties.Name="壁纸文件夹" MinWidth="0" TextTrimming="CharacterEllipsis" />
-      <Button x:Name="BrowseField" Content="选择文件夹…" />
-    </StackPanel>
+    <editing:FilePicker x:Name="SourceField" AutomationProperties.Name="壁纸文件夹" />
     <TextBlock x:Name="CountField" FontSize="12" Opacity=".75" TextWrapping="Wrap" />
     <Button x:Name="NextField" Content="切换下一张" HorizontalAlignment="Stretch" />
     <controls:ScrubNumber x:Name="IntervalField" Label="切换间隔（秒）" ShowFill="False" InputDigits="0" />

@@ -1,16 +1,13 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:Desuwa.CorePlugin.Controls"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Image.ImageInspector">
     <UserControl.Styles>
         <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
     </UserControl.Styles>
   <StackPanel Container.Name="inspectorForm" Container.Sizing="Width" Spacing="8">
-    <StackPanel Spacing="4">
-      <TextBlock x:Name="PathField" AutomationProperties.Name="图片路径" MinWidth="0" TextTrimming="CharacterEllipsis" />
-      <Button x:Name="BrowseField" Content="选择图片…" />
-    </StackPanel>
-    <TextBlock x:Name="NoticeField" IsVisible="False" FontSize="12" TextWrapping="Wrap" />
+    <editing:FilePicker x:Name="SourceField" AutomationProperties.Name="图片路径" />
     <UniformGrid Classes="inspectorPair">
       <StackPanel Spacing="4">
         <TextBlock Text="缩放方式" TextWrapping="Wrap" />

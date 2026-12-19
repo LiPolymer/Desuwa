@@ -6,14 +6,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Services;
 
-internal sealed class GalleryPreviews(SceneLibrary library) {
+internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets) {
     // Do not run third-party state readers, arrangements or modifiers just because the library is visible.
     static readonly PluginRegistry Registry = PreviewRegistry();
     static readonly SceneSerializer Serializer = new(Registry);
@@ -26,8 +25,7 @@ internal sealed class GalleryPreviews(SceneLibrary library) {
 
     static PluginRegistry PreviewRegistry() {
         var loader = new PluginLoader();
-        loader.Load(new CorePlugin.CorePlugin());
-        loader.Load(new MissingContentPlugin());
+        App.LoadBuiltIns(loader);
         return loader.Registry;
     }
 
@@ -67,14 +65,14 @@ internal sealed class GalleryPreviews(SceneLibrary library) {
         try {
             var (document, key, cached) = await Task.Run(() => {
                 var scene = file.Load(out var bytes) ?? throw new IOException(file.Notice ?? "找不到场景。");
-                var key = CoverCache.Identify(id, bytes!, MediaReference.Enumerate(scene.Root), token);
+                var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene.Root, assets.Library), token);
                 return (scene, key, _cache.Read(key));
             }, token);
-            var hasMotion = PreviewMedia.HasMotion(document.Root);
+            var hasMotion = SceneActivity.Get(document.Root) != PresentationActivity.Static;
             if (cached != null)
                 return (cached, hasMotion);
             token.ThrowIfCancellationRequested();
-            using var preview = await GalleryPreview.CreateAsync(document, Registry, ScenePurpose.Thumbnail, token);
+            using var preview = await GalleryPreview.CreateAsync(document, Registry, assets, ScenePurpose.Thumbnail, token);
             var bitmap = preview.Capture(mount);
             try {
                 await Task.Run(() => _cache.Write(key, bitmap, token), token);
@@ -91,7 +89,7 @@ internal sealed class GalleryPreviews(SceneLibrary library) {
     internal async Task<GalleryPreview> AnimateAsync(string id, CancellationToken token) {
         var file = new SceneFile(library.GetScenePath(id), Serializer);
         var scene = await Task.Run(() => file.Load(out _) ?? throw new IOException(file.Notice), token);
-        return await GalleryPreview.CreateAsync(scene, Registry, ScenePurpose.Preview, token);
+        return await GalleryPreview.CreateAsync(scene, Registry, assets, ScenePurpose.Preview, token);
     }
 }
 
@@ -111,12 +109,12 @@ internal sealed class GalleryPreview : IDisposable {
     }
 
     internal static async Task<GalleryPreview> CreateAsync(SceneDocument document, PluginRegistry registry,
-        ScenePurpose purpose, CancellationToken token) {
+        AssetServices assets, ScenePurpose purpose, CancellationToken token) {
         token.ThrowIfCancellationRequested();
-        var session = new SceneSession(document, registry, purpose);
+        var session = new SceneSession(document, registry, purpose, assets);
         try {
             var preview = new GalleryPreview(session);
-            await PreviewMedia.LoadAsync(session, token);
+            await registry.PreparePreviewAsync(session, token);
             token.ThrowIfCancellationRequested();
             return preview;
         } catch {

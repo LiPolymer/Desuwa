@@ -15,7 +15,7 @@ public sealed class UnsupportedSceneVersionException(int version, SceneDocument?
 }
 
 public sealed partial class SceneSerializer(PluginRegistry registry) {
-    const int Version = 5;
+    const int Version = 6;
     const int MaxDepth = 256;
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = MaxDepth };
 

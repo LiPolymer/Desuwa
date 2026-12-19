@@ -5,7 +5,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using Desuwa.CorePlugin.Elements.Video;
-using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -72,10 +71,13 @@ internal sealed class SceneRuntimeInstance : IDisposable {
     }
 }
 
-internal sealed class SceneRuntimePool : IDisposable {
+internal sealed class SceneRuntimePool : IDisposable, IServiceProvider {
     readonly SceneLibrary _library;
-    readonly VideoSyncGroups _videoSyncGroups = new();
-    readonly PluginRegistry _registry;
+    readonly IServiceProvider _videoSyncGroups = new VideoSyncGroups();
+    readonly AssetServices _assets;
+
+    object? IServiceProvider.GetService(Type type) => _assets.GetService(type) ?? _videoSyncGroups.GetService(type);
+
     readonly Action<string> _sceneSaved;
     readonly Action _stateChanged;
     readonly Dictionary<string, SceneRuntimeInstance> _active = new(StringComparer.Ordinal);
@@ -84,11 +86,11 @@ internal sealed class SceneRuntimePool : IDisposable {
 
     internal SceneRuntimePool(
         SceneLibrary library,
-        PluginRegistry registry,
+        AssetServices assets,
         Action<string> sceneSaved,
         Action stateChanged) {
         _library = library;
-        _registry = registry;
+        _assets = assets;
         _sceneSaved = sceneSaved;
         _stateChanged = stateChanged;
     }
@@ -123,7 +125,7 @@ internal sealed class SceneRuntimePool : IDisposable {
             storage = loaded;
         }
 
-        var session = new SceneSession(storage.Document, _registry, sharedServices: _videoSyncGroups);
+        var session = new SceneSession(storage.Document, _library.Registry, sharedServices: this);
         var instance = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged);
         instance.AttachEvents();
         _active.Add(sceneId, instance);
@@ -136,7 +138,7 @@ internal sealed class SceneRuntimePool : IDisposable {
         if (!TryLoadStorage(sceneId, out var storage, out error))
             return false;
 
-        var session = new SceneSession(storage.Document, _registry, sharedServices: _videoSyncGroups);
+        var session = new SceneSession(storage.Document, _library.Registry, sharedServices: this);
         replacement = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged);
         return true;
     }
@@ -273,7 +275,7 @@ internal sealed class SceneRuntimePool : IDisposable {
         }
 
         try {
-            var candidate = new ScenePersistence(path, _registry);
+            var candidate = new ScenePersistence(path, _library.Registry);
             if (candidate.IsUnavailable) {
                 error = candidate.Notice ?? "无法加载壁纸场景。";
                 candidate.Dispose();

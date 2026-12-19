@@ -22,11 +22,13 @@ public sealed class SceneLibrary {
     string? _indexReadError;
 
     internal string BaseDirectory { get; }
+    internal PluginRegistry Registry { get; }
     public IReadOnlyList<ScenePresetInfo> Presets => _presets;
     public string? RecoveryNotice { get; private set; }
 
     public SceneLibrary(string baseDirectory, PluginRegistry registry) {
         BaseDirectory = Path.GetFullPath(baseDirectory);
+        Registry = registry;
         _scenesDir = Path.Combine(BaseDirectory, "scenes");
         _indexPath = Path.Combine(_scenesDir, "library.json");
         _serializer = new SceneSerializer(registry);

@@ -12,6 +12,17 @@ public class BrushSurface : Decorator {
     TopLevel? _window;
     ExperimentalAcrylicBorder? _acrylic;
 
+    public IServiceProvider? Services {
+        get => _resolver.Services;
+        set {
+            if (ReferenceEquals(_resolver.Services, value))
+                return;
+            _resolver.Services = value;
+            if (VisualRoot != null && Value is ImageSpec)
+                UpdatePaint(Value);
+        }
+    }
+
     public BrushSpec? Value {
         get;
         set {
@@ -35,7 +46,7 @@ public class BrushSurface : Decorator {
         }
     }
 
-    public bool ImageFailed => _resolver.ImageFailed;
+    public bool ImageFailed { get; private set; }
     public event Action? ImageFailedChanged;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
@@ -58,7 +69,6 @@ public class BrushSurface : Decorator {
                 _window.PropertyChanged += OnWindowChanged;
         }
 
-        bool failed = ImageFailed;
         if (value is AcrylicSpec spec && window != null && window.ActualTransparencyLevel != WindowTransparencyLevel.None) {
             _fill = _resolver.Resolve(null, default);
             UpdateAcrylic(spec);
@@ -70,8 +80,10 @@ public class BrushSurface : Decorator {
             _fill = _resolver.Resolve(value, Bounds.Size);
         }
         InvalidateVisual();
-        if (failed != ImageFailed)
+        if (ImageFailed != _resolver.ImageFailed) {
+            ImageFailed = _resolver.ImageFailed;
             ImageFailedChanged?.Invoke();
+        }
     }
 
     void OnWindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e) {

@@ -24,20 +24,13 @@ public sealed class PresetMediaItemViewModel {
     public string StatusLabel { get; }
     public bool IsMissing { get; }
 
-    internal PresetMediaItemViewModel(MediaReference reference, bool isManaged, bool isMissing) {
+    internal PresetMediaItemViewModel(MediaReference reference, AssetLibrary assets) {
         Reference = reference;
-        Path = reference.Path;
-        IsMissing = isMissing;
-        KindLabel = reference.Kind switch {
-            MediaKind.Image => "图片",
-            MediaKind.Video => "视频",
-            MediaKind.Folder => "图片文件夹",
-            _ => "素材"
-        };
-        var trimmed = System.IO.Path.TrimEndingDirectorySeparator(reference.Path);
-        var name = System.IO.Path.GetFileName(trimmed);
-        FileName = string.IsNullOrWhiteSpace(name) ? reference.Path : name;
-        StatusLabel = isMissing ? "已缺失" : isManaged ? "已托管" : "引用原文件";
+        FileName = assets.DisplayName(reference.Source);
+        Path = reference.Path.Length == 0 ? FileName : reference.Path;
+        IsMissing = reference.Missing;
+        KindLabel = reference.Type.Name;
+        StatusLabel = IsMissing ? "已缺失" : assets.IsManaged(reference.Source) ? "已托管" : "引用原文件";
     }
 }
 
@@ -88,10 +81,11 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
             return;
         Metadata = metadata;
         var items = metadata?.Items ?? [];
-        MissingMedia = items.FirstOrDefault(d => d.IsMissing)?.Reference;
-        CanRelocate = MissingMedia != null;
+        var missing = items.FirstOrDefault(d => d.IsMissing);
+        MissingMedia = missing?.Reference;
+        CanRelocate = missing != null;
         HasMediaIssue = CanRelocate || error != null;
-        MediaStatus = error ?? (MissingMedia is { } lost ? $"缺少素材：{lost.Path}"
+        MediaStatus = error ?? (missing != null ? $"缺少素材：{missing.FileName}"
             : items.Length switch {
                 0 => "纯场景（无外部素材）",
                 1 => items[0].StatusLabel,
@@ -137,13 +131,13 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     public string EmptyStateText => HasActiveFilters ? "没有符合当前搜索或筛选条件的壁纸。" : "壁纸库中还没有壁纸，拖入图片或视频即可添加。";
     public string DetailToggleTooltip => IsDetailOpen ? "收起详情面板" : "展开详情面板";
 
-    internal GalleryViewModel(DesktopService desktop, SceneLibrary library, Window owner, AssetStore assets) {
-        _assets = assets;
-        _media = new WallpaperMedia(assets);
+    internal GalleryViewModel(DesktopService desktop, SceneLibrary library, Window owner, AssetServices assets) {
+        _assets = assets.Library;
+        _media = new WallpaperMedia(library.Registry, _assets);
         _desktop = desktop;
         _library = library;
         _owner = owner;
-        _previews = new GalleryPreviews(library);
+        _previews = new GalleryPreviews(library, assets);
         Notice = library.RecoveryNotice;
         _desktop.SceneSaved += OnSceneSaved;
         _desktop.ActiveSceneChanged += Refresh;

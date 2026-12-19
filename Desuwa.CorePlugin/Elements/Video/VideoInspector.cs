@@ -8,10 +8,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Editing;
-using Desuwa.Media;
 
 namespace Desuwa.CorePlugin.Elements.Video;
 
@@ -34,7 +32,6 @@ public sealed partial class VideoInspector : UserControl, IInspector<VideoElemen
     readonly ComboBox _interpolation = MediaInterpolation.CreatePicker();
 
     VideoElement? _target;
-    CancellationToken _lifetime;
     bool _refreshing;
 
     VideoElement? Editing => _refreshing ? null : _target;
@@ -58,27 +55,10 @@ public sealed partial class VideoInspector : UserControl, IInspector<VideoElemen
         };
         _group.Canceled += () => _group.Text = _target?.SyncGroup ?? "";
 
-
-        BrowseField.Click += async (_, _) => {
-            if (_target is not { } target || TopLevel.GetTopLevel(this) is not { } owner)
-                return;
-            BrowseField.IsEnabled = false;
-            NoticeField.IsVisible = false;
-            var lifetime = _lifetime;
-            try {
-                var path = await PickVideo(owner);
-                if (path is not null && !lifetime.IsCancellationRequested && target == _target)
-                    target.Path = path;
-            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException) {
-                if (target == _target) {
-                    NoticeField.Text = $"无法选择视频：{ex.Message}";
-                    NoticeField.IsVisible = true;
-                }
-            } finally {
-                BrowseField.IsEnabled = true;
-            }
+        SourceField.ValueChanged += source => {
+            if (Editing is { } target)
+                target.Source = source;
         };
-
         MutedField.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
                 target.IsMuted = MutedField.IsChecked == true;
@@ -125,21 +105,12 @@ public sealed partial class VideoInspector : UserControl, IInspector<VideoElemen
         };
     }
 
-    internal static async Task<string?> PickVideo(TopLevel owner) {
-        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
-            Title = "选择视频", AllowMultiple = false,
-            FileTypeFilter = [MediaFiles.Videos, FilePickerFileTypes.All]
-        });
-        using var file = files.FirstOrDefault();
-        return file?.TryGetLocalPath();
-    }
-
     public void Mount(VideoElement target, InspectorContext context) {
         _target = target;
         _groups = context.Services.GetService(typeof(VideoSyncGroups)) as VideoSyncGroups;
         RefreshGroupChoices();
         _group.Text = target.SyncGroup;
-        _lifetime = context.Lifetime;
+        SourceField.Bind(context.Services, MediaFiles.VideoSlot, context.Lifetime);
         target.PropertyChanged += OnChanged;
         target.MetadataChanged += OnMetadataChanged;
         Refresh(target);
@@ -171,8 +142,7 @@ public sealed partial class VideoInspector : UserControl, IInspector<VideoElemen
     void Refresh(VideoElement target) {
         _refreshing = true;
         try {
-            PathField.Text = string.IsNullOrWhiteSpace(target.Path) ? "尚未选择视频" : MediaFiles.DisplayName(target.Path);
-            ToolTip.SetTip(PathField, string.IsNullOrWhiteSpace(target.Path) ? null : target.Path);
+            SourceField.Value = target.Source;
             if (!string.IsNullOrWhiteSpace(target.StatusError)) {
                 InfoField.IsVisible = false;
                 NoticeField.Text = target.StatusError;

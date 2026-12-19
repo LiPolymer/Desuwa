@@ -34,6 +34,7 @@ public sealed partial class FadeMaskModifier : Modifier {
         builder.Modifier<FadeMaskModifier>("fade-mask")
             .Catalog("渐隐蒙版", "外观", static () => new FluentIcon { Icon = FluentGlyph.CircleHalfFill, FontSize = 16 })
             .Runtime<FadeMaskRuntime>()
+            .BrushSlot(static model => model.Mask, static (model, brush) => model.Mask = brush)
             .Inspector<FadeMaskInspector>("渐隐蒙版")
             .State(write: static (model, data) => data["mask"] = BrushState.Write(model.Mask),
                 read: static (model, data) => {
@@ -49,7 +50,10 @@ internal sealed class FadeMaskRuntime : Decorator, IModifierRuntime<FadeMaskModi
     internal BrushResolver PaintSlot { get; } = new();
     BrushSpec? _mask;
 
-    public Decorator Mount(FadeMaskModifier model, ModifierContext context) => this;
+    public Decorator Mount(FadeMaskModifier model, ModifierContext context) {
+        PaintSlot.Services = context.Element.Services;
+        return this;
+    }
 
     public void Update(FadeMaskModifier model) {
         _mask = model.Mask;

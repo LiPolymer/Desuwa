@@ -301,7 +301,8 @@ public partial class EditorToolWindow : Window {
             }
         } catch (OperationCanceledException) {
             // File pickers and plugin configuration dialogs can cancel independently.
-        } catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException) {
+        } catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException or
+                                     UnauthorizedAccessException or ArgumentException or NotSupportedException) {
             if (!source.IsCancellationRequested) {
                 Notice.Text = $"无法添加{entry.Name}：{ex.Message}";
                 Notice.IsVisible = true;

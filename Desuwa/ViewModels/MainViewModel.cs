@@ -12,8 +12,8 @@ public partial class MainViewModel : ViewModelBase {
 
     [ObservableProperty] public partial ViewModelBase CurrentPage { get; set; }
 
-    internal MainViewModel(DesktopService displays, SceneLibrary library, AppSettings settings, Window owner, Action exit) {
-        Gallery = new GalleryViewModel(displays, library, owner, new AssetStore(AppSettings.DefaultDirectory));
+    internal MainViewModel(DesktopService displays, SceneLibrary library, AssetServices assets, AppSettings settings, Window owner, Action exit) {
+        Gallery = new GalleryViewModel(displays, library, owner, assets);
         Settings = new SettingsViewModel(displays, library, settings, exit);
         Gallery.LibraryChanged += Settings.Displays.RefreshLibrary;
         Diagnostics = new DiagnosticsViewModel(displays);

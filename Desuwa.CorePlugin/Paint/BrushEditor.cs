@@ -70,6 +70,7 @@ public sealed class BrushEditor : UserControl {
             if (field == value) return;
             _window?.Close();
             field = value;
+            _swatch.Services = value?.Services;
         }
     }
 
@@ -147,7 +148,7 @@ public sealed class BrushEditor : UserControl {
     void UpdateGizmo() {
         if (_window is null || Context is not { } context || context.Lifetime.IsCancellationRequested)
             return;
-        if (Value is GradientSpec or ImageSpec && ResolveTarget is { } resolve)
+        if (Value is GradientSpec or ImageSpec { Source: not null } && ResolveTarget is { } resolve)
             _gizmo ??= context.RequestGizmo<BrushEditor, BrushGizmo>(this, resolve);
         else {
             _gizmo?.Dispose();

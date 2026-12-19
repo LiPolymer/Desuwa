@@ -42,6 +42,7 @@ public sealed class AudioVisualizerView : Control, IElementView<AudioVisualizerE
     public void Mount(AudioVisualizerElement element, ElementContext context) {
         _element = element;
         _context = context;
+        _fillResolver.Services = _peakResolver.Services = context.Services;
         if (IsLivePurpose(context.Purpose))
             _service = context.Services.GetService(typeof(AudioCaptureService)) as AudioCaptureService;
 

@@ -10,11 +10,22 @@ using System.Threading.Tasks;
 namespace Desuwa.Services;
 
 internal sealed class AssetStore(string baseDirectory) {
-    readonly string _root = Path.GetFullPath(Path.Combine(baseDirectory, "assets")) + Path.DirectorySeparatorChar;
+    internal string Root { get; } = Path.GetFullPath(Path.Combine(baseDirectory, "assets")) + Path.DirectorySeparatorChar;
 
     internal bool IsManaged(string path) =>
-        Path.IsPathFullyQualified(path) && Path.GetFullPath(path).StartsWith(_root,
+        Path.IsPathFullyQualified(path) && Path.GetFullPath(path).StartsWith(Root,
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    // Only accept the two relative layouts published below, never an arbitrary path from the index.
+    internal string? ResolvePath(string relativePath, out bool isDirectory) {
+        var parts = relativePath.Split('/');
+        isDirectory = parts is ["albums", _];
+        if (!isDirectory && !(parts is ["files", _, var file] && file == "media" + Path.GetExtension(file)
+                && !file.AsSpan().ContainsAny('\\', ':', '\0')))
+            return null;
+        return parts[1].Length == SHA256.HashSizeInBytes * 2 && parts[1].All(char.IsAsciiHexDigit)
+            ? Path.GetFullPath(relativePath, Root) : null;
+    }
 
     internal Task<string> StoreFileAsync(string path, CancellationToken cancellationToken) =>
         Task.Run(() => StoreFileCoreAsync(path, null, cancellationToken), cancellationToken);
@@ -27,7 +38,7 @@ internal sealed class AssetStore(string baseDirectory) {
             for (int i = 0; i < files.Length; i++)
                 files[i] = await StoreFileCoreAsync(imagePaths[i], hash, cancellationToken);
 
-            var album = Path.Combine(_root, "albums", Convert.ToHexStringLower(hash.GetHashAndReset()));
+            var album = Path.Combine(Root, "albums", Convert.ToHexStringLower(hash.GetHashAndReset()));
             await PublishAsync(album, async staging => {
                 for (int i = 0; i < files.Length; i++) {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -48,7 +59,7 @@ internal sealed class AssetStore(string baseDirectory) {
         await using var input = OpenRead(path);
         var digest = await SHA256.HashDataAsync(input, cancellationToken);
         albumHash?.AppendData(digest);
-        var directory = Path.Combine(_root, "files", Convert.ToHexStringLower(digest));
+        var directory = Path.Combine(Root, "files", Convert.ToHexStringLower(digest));
         var name = "media" + Path.GetExtension(path).ToLowerInvariant();
         await PublishAsync(directory, staging => {
             input.Position = 0;
