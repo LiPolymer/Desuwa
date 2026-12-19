@@ -13,6 +13,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Editing;
 using Desuwa.Services;
 using FluentIcons.Common;
 
@@ -25,9 +26,8 @@ public partial class AssetPreviewWindow : Window {
     IAssetPreview? _preview;
     Func<AssetEntry, bool>? _canCreate;
     Func<AssetEntry, Task>? _create;
-    IDisposable? _themeBinding;
     bool _updatingFavorite;
-    bool _positioned;
+    bool _shown;
 
     public AssetPreviewWindow() {
         InitializeComponent();
@@ -56,36 +56,12 @@ public partial class AssetPreviewWindow : Window {
         _items = list;
         _index = index;
 
-        _themeBinding?.Dispose();
-        _themeBinding = Bind(RequestedThemeVariantProperty, owner.GetObservable(ActualThemeVariantProperty));
-        Topmost = owner.Topmost;
-
-        if (!_positioned) {
-            PositionOn(owner);
-            _positioned = true;
-        }
         DisplayCurrent();
-        if (!IsVisible)
-            Show(owner);
-        else
-            Activate();
-    }
-
-    void PositionOn(Window owner) {
-        if (owner.Screens.ScreenFromWindow(owner) is { } screen) {
-            var area = screen.WorkingArea;
-            var scale = screen.Scaling;
-            var maxW = Math.Max(MinWidth, area.Width / scale - 48);
-            var maxH = Math.Max(MinHeight, area.Height / scale - 48);
-            Width = Math.Clamp(Width, MinWidth, maxW);
-            Height = Math.Clamp(Height, MinHeight, maxH);
-            int width = (int)Math.Round(Width * scale);
-            int height = (int)Math.Round(Height * scale);
-            Position = new PixelPoint(
-                area.X + Math.Max(0, (area.Width - width) / 2),
-                area.Y + Math.Max(0, (area.Height - height) / 2));
+        if (!_shown) {
+            _shown = true;
+            this.ShowBeside(owner, fallbackBottomLeft: true);
         } else {
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Activate();
         }
     }
 
@@ -276,8 +252,6 @@ public partial class AssetPreviewWindow : Window {
 
     void OnWindowClosed(object? sender, EventArgs e) {
         DisposePreview();
-        _themeBinding?.Dispose();
-        _themeBinding = null;
         if (_library != null) {
             _library.Changed -= OnLibraryChanged;
             _library = null;
