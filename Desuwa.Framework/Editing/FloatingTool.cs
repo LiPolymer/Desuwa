@@ -4,11 +4,11 @@ using Avalonia.Controls;
 namespace Desuwa.Framework.Editing;
 
 public static class FloatingTool {
-    public static void ShowBeside(this Window tool, Window owner) {
+    public static void ShowBeside(this Window tool, Window owner, bool fallbackBottomLeft = false) {
         var theme = tool.Bind(Window.RequestedThemeVariantProperty, owner.GetObservable(Window.ActualThemeVariantProperty));
         tool.Topmost = owner.Topmost;
         if (owner.Screens.ScreenFromWindow(owner) is { } screen)
-            PlaceBeside(tool, owner, screen.WorkingArea, screen.Scaling);
+            PlaceBeside(tool, owner, screen.WorkingArea, screen.Scaling, fallbackBottomLeft);
         else
             tool.WindowStartupLocation = WindowStartupLocation.CenterOwner;
         tool.Show(owner);
@@ -70,19 +70,34 @@ public static class FloatingTool {
         return remaining == 0;
     }
 
-    static void PlaceBeside(Window tool, Window owner, PixelRect area, double scale) {
+    static void PlaceBeside(Window tool, Window owner, PixelRect area, double scale, bool fallbackBottomLeft) {
         int gap = (int)Math.Round(8 * scale);
         int left = owner.Position.X - gap;
         int right = owner.PointToScreen(new Point(owner.Bounds.Width, 0)).X + gap;
         int leftSpace = left - area.X;
         int rightSpace = area.Right - right;
-        double available = (tool.CanResize ? Math.Max(leftSpace, rightSpace) : area.Width) / scale;
-        tool.Width = Math.Clamp(tool.Width, tool.MinWidth, Math.Max(tool.MinWidth, available));
         if (tool.SizeToContent == SizeToContent.Height)
             tool.MaxHeight = Math.Min(tool.MaxHeight, area.Height / scale);
         else
             tool.Height = Math.Clamp(tool.Height, tool.MinHeight, Math.Max(tool.MinHeight, area.Height / scale));
-        var size = PixelSize.FromSize(new Size(tool.Width, double.IsNaN(tool.Height) ? tool.MaxHeight : tool.Height), scale);
+        var height = double.IsNaN(tool.Height) ? tool.MaxHeight : tool.Height;
+        if (fallbackBottomLeft) {
+            tool.Width = Math.Clamp(tool.Width, tool.MinWidth, Math.Max(tool.MinWidth, area.Width / scale));
+            var preferred = PixelSize.FromSize(new Size(tool.Width, height), scale);
+            if (rightSpace >= preferred.Width || leftSpace >= preferred.Width) {
+                int besideX = rightSpace >= preferred.Width && rightSpace >= leftSpace ? right : left - preferred.Width;
+                tool.Position = Clamp(new PixelPoint(besideX, owner.Position.Y), preferred, area);
+            } else {
+                int inset = (int)Math.Round(16 * scale);
+                int bottom = Math.Min(owner.PointToScreen(new Point(0, owner.Bounds.Height)).Y, area.Bottom);
+                int fallbackX = Math.Max(owner.Position.X, area.X) + inset;
+                tool.Position = Clamp(new PixelPoint(fallbackX, bottom - preferred.Height - inset), preferred, area);
+            }
+            return;
+        }
+        double available = (tool.CanResize ? Math.Max(leftSpace, rightSpace) : area.Width) / scale;
+        tool.Width = Math.Clamp(tool.Width, tool.MinWidth, Math.Max(tool.MinWidth, available));
+        var size = PixelSize.FromSize(new Size(tool.Width, height), scale);
         int x = leftSpace >= size.Width || leftSpace >= rightSpace ? left - size.Width : right;
         tool.Position = Clamp(new PixelPoint(x, owner.Position.Y), size, area);
     }
