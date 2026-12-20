@@ -1,9 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:Desuwa.CorePlugin.Controls"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Modifiers.Appearance.OpacityInspector">
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+    <editing:DriverField Slot="opacity">
         <controls:ScrubNumber x:Name="_percent" Label="不透明度（%）" Minimum="0" Maximum="100" />
-        <Decorator x:Name="DriverHost" Grid.Column="1" />
-    </Grid>
+    </editing:DriverField>
 </UserControl>

@@ -4,48 +4,64 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
-using IContainer = Desuwa.Framework.Elements.IContainer;
 
 namespace Desuwa.Editor;
 
 public partial class VariablesWindow : Window {
-    SceneDocument? _document;
-    SceneSurface? _surface;
+    EditorWorkspace _workspace = null!;
+    SceneSurface _surface = null!;
+    SceneObserver _observer = null!;
+    VariableCollection Variables => _surface.Document.Variables;
+    readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    readonly Dictionary<SceneVariable, VariableRow> _rows = [];
+    readonly List<Button> _headers = [];
+    readonly HashSet<string> _collapsed = [];
+    readonly HashSet<Guid> _visibleSignals = [];
     IDisposable? _watch;
-    readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromMilliseconds(200) };
-    readonly List<VariableRow> _rows = [];
+    bool _watchDirty;
+    bool _referencesDirty = true;
 
     public VariablesWindow() => InitializeComponent();
 
-    internal void ShowFor(SceneSurface surface, Window owner) {
-        _surface = surface;
-        _document = surface.Document;
+    internal void ShowFor(EditorWorkspace workspace, Window owner) {
+        _workspace = workspace;
+        _surface = workspace.ActiveLayer.Surface;
         Dismiss.Click += (_, _) => Close();
+        Search.TextChanging += (_, _) => LayoutRows();
         KeyDown += (_, e) => {
-            if (!e.Handled && e.Key == Key.Escape) {
+            if (e.Handled) return;
+            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control) {
+                Search.Focus();
+                Search.SelectAll();
                 e.Handled = true;
-                Close();
+            } else if (e.Key == Key.Escape) {
+                e.Handled = true;
+                if (!string.IsNullOrEmpty(Search.Text)) Search.Clear();
+                else Close();
             }
         };
-
-        _document.Variables.CollectionChanged += OnCollectionChanged;
+        Variables.CollectionChanged += OnCollectionChanged;
+        _observer = new SceneObserver(_surface.Document, () => _referencesDirty = true);
         _poll.Tick += OnPollTick;
         Closed += OnClosed;
-
-        Rebuild();
+        SyncRows();
+        OnPollTick(null, EventArgs.Empty);
         _poll.Start();
         this.ShowBeside(owner);
     }
@@ -53,65 +69,132 @@ public partial class VariablesWindow : Window {
     void OnClosed(object? sender, EventArgs e) {
         _poll.Stop();
         _poll.Tick -= OnPollTick;
+        _observer.Dispose();
         _watch?.Dispose();
-        _watch = null;
-        if (_document != null)
-            _document.Variables.CollectionChanged -= OnCollectionChanged;
-        ClearRows();
-    }
-
-    void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => Rebuild();
-
-    void OnPollTick(object? sender, EventArgs e) {
-        if (_surface == null)
-            return;
-        foreach (var row in _rows)
-            row.UpdateLiveValue(_surface);
-    }
-
-    void ClearRows() {
-        foreach (var row in _rows)
+        Variables.CollectionChanged -= OnCollectionChanged;
+        foreach (var row in _rows.Values)
             row.Dispose();
         _rows.Clear();
-        VariableList.Children.Clear();
     }
 
-    void Rebuild() {
-        if (_document == null || _surface == null)
-            return;
-        _watch?.Dispose();
-        ClearRows();
-        var vars = _document.Variables;
-        EmptyHint.IsVisible = vars.Count == 0;
-        if (vars.Count > 0)
-            _watch = _surface.WatchVariables(vars.Select(static v => v.Id));
-
-        var refCounts = _document.Variables.CountReferences();
-        foreach (var v in vars) {
-            var row = new VariableRow(v, _document, _surface, refCounts.GetValueOrDefault(v.Id));
-            _rows.Add(row);
-            VariableList.Children.Add(row.Root);
+    void OnPollTick(object? sender, EventArgs e) {
+        if (_referencesDirty) {
+            _referencesDirty = false;
+            _observer.Arm();
+            var counts = Variables.CountReferences();
+            foreach (var (variable, row) in _rows)
+                row.SetReferences(counts.GetValueOrDefault(variable.Id));
         }
+        if (_watchDirty) {
+            _watchDirty = false;
+            var previous = _watch;
+            _watch = _visibleSignals.Count > 0 ? _surface.WatchVariables(_visibleSignals) : null;
+            previous?.Dispose();
+        }
+        if (_watch != null)
+            foreach (var row in _rows.Values)
+                row.Sample();
     }
 
-    void AddVariable(DriverValueKind kind) {
-        if (_document == null)
-            return;
-        var name = kind switch {
-            DriverValueKind.Bool => $"开关 {_document.Variables.Count + 1}",
-            DriverValueKind.Color => $"颜色 {_document.Variables.Count + 1}",
-            DriverValueKind.String => $"文本 {_document.Variables.Count + 1}",
-            _ => $"变量 {_document.Variables.Count + 1}"
+    void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => SyncRows();
+
+    // Adding a source from an open driver menu must not detach its anchor.
+    void SyncRows() {
+        var current = Variables.ToHashSet();
+        foreach (var (variable, row) in _rows) {
+            if (current.Contains(variable)) continue;
+            _rows.Remove(variable);
+            _watchDirty |= _visibleSignals.Remove(variable.Id);
+            row.Dispose();
+            VariableList.Children.Remove(row.Root);
+        }
+        foreach (var variable in Variables)
+            if (!_rows.ContainsKey(variable))
+                _rows.Add(variable, new VariableRow(this, variable));
+        LayoutRows();
+    }
+
+    void LayoutRows() {
+        string filter = Search.Text?.Trim() ?? string.Empty;
+        var children = VariableList.Children;
+        foreach (var header in _headers)
+            children.Remove(header);
+        _headers.Clear();
+        int index = 0;
+        bool found = false;
+        var groups = Variables.ToLookup(v => _rows[v].Group);
+        foreach (var group in groups) {
+            string key = group.Key;
+            bool collapsed = filter.Length == 0 && (key.Length > 0 || groups.Count > 1) && _collapsed.Contains(key);
+            Button? heading = null;
+            if (key.Length > 0 || groups.Count > 1) {
+                heading = FlatButton(new TextBlock {
+                    Text = $"{(collapsed ? "▸" : "▾")}  {(key.Length == 0 ? "未分组" : key)}", FontSize = 12, Opacity = .75,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                heading.HorizontalAlignment = HorizontalAlignment.Stretch;
+                heading.HorizontalContentAlignment = HorizontalAlignment.Left;
+                heading.IsEnabled = filter.Length == 0;
+                heading.IsVisible = false;
+                heading.Click += (_, _) => {
+                    if (!_collapsed.Add(key)) _collapsed.Remove(key);
+                    LayoutRows();
+                };
+                _headers.Add(heading);
+                children.Insert(index++, heading);
+            }
+            foreach (var variable in group) {
+                var row = _rows[variable];
+                if (row.Root.Parent == null) children.Insert(index, row.Root);
+                else if (children[index] != row.Root) children.Move(children.IndexOf(row.Root), index);
+                index++;
+                bool matches = variable.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                    DriverMath.KindLabel(variable.Kind).Contains(filter, StringComparison.OrdinalIgnoreCase);
+                if (matches && heading != null) heading.IsVisible = true;
+                found |= matches;
+                row.Root.IsVisible = matches && !collapsed;
+                row.UpdateWatch();
+            }
+        }
+        EmptyHint.IsVisible = !found;
+        if (!found) EmptyHint.Text = Variables.Count == 0 ? "暂无变量。点右上角「新建」创建共享参数。" : "未找到匹配的变量。";
+    }
+
+    void Reveal(SceneVariable variable, bool rename) {
+        var row = _rows[variable];
+        _collapsed.Remove(row.Group);
+        if (string.IsNullOrEmpty(Search.Text)) LayoutRows();
+        else Search.Clear();
+        Dispatcher.UIThread.Post(() => {
+            if (!_rows.ContainsKey(variable)) return;
+            row.Root.BringIntoView();
+            if (rename) row.BeginRename();
+            else row.FocusName();
+        }, DispatcherPriority.Loaded);
+    }
+
+    void AddVariable(DriverValueKind kind, SceneVariable? copy = null) {
+        string prefix = copy != null ? $"{copy.Name} 副本" : kind switch {
+            DriverValueKind.Bool => "开关", DriverValueKind.Color => "颜色",
+            DriverValueKind.String => "文本", _ => "变量"
         };
-        var variable = new SceneVariable {
-            Name = name,
-            Kind = kind,
-            Value = DriverValue.DefaultFor(kind),
-            Drivers = kind == DriverValueKind.Number
-                ? [new ValueDriver(SceneVariable.ValueTarget, DriverSources.Wave, DriverCombine.Add, Amount: 1, PeriodSeconds: 4)]
-                : []
-        };
-        _document.Variables.Add(variable);
+        int suffix = Variables.Count + 1;
+        string name;
+        do name = $"{prefix} {suffix++}";
+        while (Variables.Any(v => v.Name == name));
+        var variable = new SceneVariable { Name = name, Kind = kind, DisplayScale = copy?.DisplayScale ?? 1 };
+        if (copy != null) {
+            variable.Value = copy.Value;
+            variable.Unit = copy.Unit;
+            variable.Min = copy.Min;
+            variable.Max = copy.Max;
+            variable.Clamp = copy.Clamp;
+            variable.Drivers = copy.Drivers;
+        }
+        _workspace.Checkpoint();
+        Variables.Add(variable);
+        _workspace.Checkpoint();
+        Reveal(variable, true);
     }
 
     void OnAddNumber(object? sender, RoutedEventArgs e) => AddVariable(DriverValueKind.Number);
@@ -129,195 +212,271 @@ public partial class VariablesWindow : Window {
             BeginResizeDrag(WindowEdge.SouthEast, e);
     }
 
-    sealed class VariableRow : IDisposable {
-        readonly SceneVariable _variable;
-        readonly DriverSlotButton _driverButton;
-        readonly TextBox _nameBox;
-        readonly TextBlock _liveValue;
-        readonly NumericUpDown? _numBox;
-        readonly ToggleSwitch? _boolBox;
-        readonly TextBox? _colorBox;
-        readonly Border? _colorSwatch;
-        readonly TextBox? _textBox;
-        bool _updating;
+    static Button FlatButton(object content) => new() {
+        Content = content, FontSize = 12, Padding = new Thickness(4, 0), MinWidth = 0, MinHeight = 0,
+        Height = 28, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+        HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
+    };
 
-        internal Border Root { get; }
-
-        internal VariableRow(SceneVariable variable, SceneDocument document, SceneSurface surface, int refCount) {
-            _variable = variable;
-
-            _nameBox = new TextBox {
-                Text = variable.Name,
-                BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent,
-                FontWeight = FontWeight.SemiBold,
-                Padding = new Thickness(4, 2),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _nameBox.TextChanging += (_, _) => {
-                if (!_updating && _nameBox.Text != null)
-                    _variable.Name = _nameBox.Text;
-            };
-
-            var kindChip = new Border {
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(5, 1),
-                Background = new SolidColorBrush(Color.FromArgb(30, 128, 128, 128)),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = DriverMath.KindLabel(variable.Kind), FontSize = 11, Opacity = 0.8 }
-            };
-
-            var refText = new TextBlock {
-                Text = refCount > 0 ? $"{refCount} 处引用" : "未引用",
-                FontSize = 11, Opacity = refCount > 0 ? 0.78 : 0.48,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            var slot = new DriverSlot(SceneVariable.ValueTarget, variable.Name, variable.Kind,
-                Unit: variable.Unit, Min: double.NegativeInfinity, Max: double.PositiveInfinity,
-                Clamp: false, DefaultAmount: 1);
-            _driverButton = new DriverSlotButton(variable, [slot], surface,
-                allowHostSources: false, showBadgeCount: true, isInline: false);
-
-            var delete = new Button {
-                Width = 28, Height = 28, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
-                Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                HorizontalContentAlignment = HorizontalAlignment.Center,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Content = new FluentIcon { Icon = FluentGlyph.Dismiss, FontSize = 13 }
-            };
-            ToolTip.SetTip(delete, "删除变量");
-            delete.Click += (_, _) => document.Variables.Remove(_variable);
-
-            var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto,Auto"), ColumnSpacing = 6 };
-            Grid.SetColumn(kindChip, 1);
-            Grid.SetColumn(refText, 2);
-            Grid.SetColumn(_driverButton, 3);
-            Grid.SetColumn(delete, 4);
-            top.Children.Add(_nameBox);
-            top.Children.Add(kindChip);
-            top.Children.Add(refText);
-            top.Children.Add(_driverButton);
-            top.Children.Add(delete);
-
-            Control valueEditor;
-            switch (variable.Kind) {
-                case DriverValueKind.Bool:
-                    _boolBox = new ToggleSwitch { IsChecked = variable.Value.AsBool(), OnContent = "开", OffContent = "关" };
-                    _boolBox.IsCheckedChanged += (_, _) => {
-                        if (!_updating)
-                            _variable.Value = DriverValue.FromBool(_boolBox.IsChecked == true);
-                    };
-                    valueEditor = _boolBox;
-                    break;
-                case DriverValueKind.Color:
-                    _colorSwatch = new Border {
-                        Width = 24, Height = 24, CornerRadius = new CornerRadius(4),
-                        Background = new SolidColorBrush(variable.Value.AsColor()),
-                        BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Color.FromArgb(64, 128, 128, 128))
-                    };
-                    _colorBox = new TextBox { Text = DriverValue.FormatColor(variable.Value.AsColor()), HorizontalAlignment = HorizontalAlignment.Stretch };
-                    _colorBox.LostFocus += (_, _) => CommitColor();
-                    _colorBox.KeyDown += (_, e) => {
-                        if (e.Key == Key.Enter)
-                            CommitColor();
-                    };
-                    var colorGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 6 };
-                    Grid.SetColumn(_colorBox, 1);
-                    colorGrid.Children.Add(_colorSwatch);
-                    colorGrid.Children.Add(_colorBox);
-                    valueEditor = colorGrid;
-                    break;
-                case DriverValueKind.String:
-                    _textBox = new TextBox { Text = variable.Value.AsString(), PlaceholderText = "文本值" };
-                    _textBox.TextChanging += (_, _) => {
-                        if (!_updating)
-                            _variable.Value = DriverValue.FromString(_textBox.Text);
-                    };
-                    valueEditor = _textBox;
-                    break;
-                default:
-                    _numBox = new NumericUpDown {
-                        Value = (decimal)variable.Value.AsNumber(),
-                        Increment = 0.5m,
-                        FormatString = "0.##",
-                        HorizontalAlignment = HorizontalAlignment.Stretch
-                    };
-                    _numBox.ValueChanged += (_, e) => {
-                        if (!_updating && e.NewValue is { } v)
-                            _variable.Value = DriverValue.FromNumber((double)v);
-                    };
-                    valueEditor = _numBox;
-                    break;
+    void ShowUsages(SceneVariable variable, Button target) {
+        var menu = new MenuFlyout();
+        Variables.VisitReferences((id, model, element, driver) => {
+            if (id != variable.Id) return;
+            var item = new MenuItem();
+            if (model is SceneVariable source) {
+                item.Header = $"变量 · {source.Name}";
+                item.Click += (_, _) => Reveal(source, false);
+            } else if (element != null) {
+                string section = model switch {
+                    Modifier modifier => _surface.Registry.ModifierName(modifier),
+                    Arrangement => "布局", Placement => "位置与尺寸", _ => "组件"
+                };
+                string label = driver.Target;
+                if (model is not Placement) {
+                    var entry = _surface.Registry[model.GetType()];
+                    label = entry.GetDriverSlots().FirstOrDefault(slot => slot.Id == driver.Target)?.Label ?? driver.Target;
+                }
+                item.Header = $"{element.Name} · {section} · {label}";
+                item.Click += (_, _) => {
+                    _workspace.Select(element, false);
+                    if (Owner is Window tools) tools.Activate();
+                };
             }
+            menu.Items.Add(item);
+        });
+        if (menu.Items.Count > 0) menu.ShowAt(target);
+    }
 
-            _liveValue = new TextBlock {
-                FontSize = 12,
-                Opacity = 0.72,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
+    sealed class VariableRow : IDisposable {
+        readonly VariablesWindow _window;
+        readonly SceneVariable _variable;
+        readonly DriverSlot[] _slots;
+        readonly DriverSlotButton _driver;
+        readonly Button _references = FlatButton("未引用");
+        readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        readonly Grid _nameHost = new() { Focusable = true, Background = Brushes.Transparent };
+        readonly TextBlock _output = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = .8 };
+        readonly DriverSparkline? _spark;
+        readonly Grid _live = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 5 };
+        readonly Control _editor;
+        DriverValue? _previous;
+        bool _updating;
+        int _count = -1;
+        internal Grid Root { get; } = new() {
+            ColumnDefinitions = new ColumnDefinitions("20,*,1.1*,Auto,48,26"), ColumnSpacing = 4,
+            RowDefinitions = new RowDefinitions("Auto,Auto"), Margin = new Thickness(0, 3)
+        };
+        internal string Group { get; private set; } = string.Empty;
+
+        internal VariableRow(VariablesWindow window, SceneVariable variable) {
+            _window = window;
+            _variable = variable;
+            _slots = [variable.CreateSlot()];
+            _driver = new DriverSlotButton(variable, _slots, window._surface, allowHostSources: false, showBadgeCount: true, isInline: false);
+            var grip = new Border {
+                Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll),
+                Child = new FluentIcon { Icon = FluentGlyph.ReOrderDotsVertical, FontSize = 16, Opacity = .65 }
             };
-            UpdateLiveValue(surface);
-
-            var bottom = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-            Grid.SetColumn(_liveValue, 1);
-            bottom.Children.Add(valueEditor);
-            bottom.Children.Add(_liveValue);
-
-            Root = new Border {
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10, 8),
-                BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(40, 128, 128, 128)),
-                Child = new StackPanel { Spacing = 6, Children = { top, bottom } }
+            ToolTip.SetTip(grip, "拖至属性绑定此变量");
+            grip.PointerPressed += async (_, e) => {
+                if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+                e.Handled = true;
+                await VariableDrag.StartAsync(e, window._surface.Document, variable);
             };
+            _nameHost.Children.Add(_name);
+            _nameHost.DoubleTapped += (_, e) => { e.Handled = true; BeginRename(); };
+            _nameHost.KeyDown += (_, e) => {
+                if (e.Key != Key.F2) return;
+                e.Handled = true;
+                BeginRename();
+            };
+            UpdateName();
+            _editor = CreateEditor();
+            _driver.AttachField(_editor);
+            _editor.VerticalAlignment = VerticalAlignment.Center;
+            AutomationProperties.SetName(_editor, $"{DriverMath.KindLabel(variable.Kind)}基础值");
+            ToolTip.SetTip(_editor, $"基础值 {variable.Unit}");
+            UpdateEditor();
+            _references.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _references.IsEnabled = false;
+            _references.Click += (_, _) => window.ShowUsages(variable, _references);
+            ToolTip.SetTip(_references, "查看引用位置");
+            var more = FlatButton(new FluentIcon { Icon = FluentGlyph.MoreHorizontal, FontSize = 16 });
+            ToolTip.SetTip(more, "变量操作");
+            var menu = new MenuFlyout();
+            MenuItem Add(string text, Action action) {
+                var item = new MenuItem { Header = text };
+                item.Click += (_, _) => { menu.Hide(); action(); };
+                menu.Items.Add(item);
+                return item;
+            }
+            Add("重命名 / 分组", BeginRename);
+            Add("复制", () => window.AddVariable(variable.Kind, variable));
+            var delete = Add("删除", () => {
+                if (window.Variables.CountReferences().ContainsKey(variable.Id)) return;
+                window._workspace.Checkpoint();
+                window.Variables.Remove(variable);
+                window._workspace.Checkpoint();
+            });
+            menu.Opening += (_, _) => {
+                bool used = window.Variables.CountReferences().ContainsKey(variable.Id);
+                delete.IsEnabled = !used;
+                delete.Header = used ? "删除（请先解除引用）" : "删除";
+            };
+            more.Flyout = menu;
+            Root.ContextFlyout = menu;
+            Control[] controls = [grip, _nameHost, _editor, _driver, _references, more];
+            for (int i = 0; i < controls.Length; i++) {
+                Grid.SetColumn(controls[i], i);
+                Root.Children.Add(controls[i]);
+            }
+            if (variable.Kind is DriverValueKind.Number or DriverValueKind.Bool) {
+                _spark = new DriverSparkline { Height = 16 };
+                _live.Children.Add(_spark);
+            }
+            _output.MaxWidth = 140;
+            Grid.SetColumn(_output, 1);
+            _live.Children.Add(_output);
+            Grid.SetRow(_live, 1);
+            Grid.SetColumn(_live, 1);
+            Grid.SetColumnSpan(_live, 2);
+            Root.Children.Add(_live);
             variable.PropertyChanged += OnPropertyChanged;
         }
 
-        void CommitColor() {
-            if (_colorBox == null)
-                return;
-            if (Color.TryParse(_colorBox.Text, out var color)) {
-                _variable.Value = DriverValue.FromColor(color);
-                if (_colorSwatch != null)
-                    _colorSwatch.Background = new SolidColorBrush(color);
+        void UpdateName() {
+            string full = _variable.Name;
+            int split = full.LastIndexOf('/');
+            Group = split > 0 && split < full.Length - 1 ? full[..split].Trim() : string.Empty;
+            _name.Text = Group.Length == 0 ? full : full[(split + 1)..].Trim();
+            ToolTip.SetTip(_nameHost, $"{full} · {DriverMath.KindLabel(_variable.Kind)}\n双击或 F2 重命名，可用「分组/名称」");
+            AutomationProperties.SetName(_nameHost, full);
+        }
+
+        internal void FocusName() => _nameHost.Focus(NavigationMethod.Tab);
+
+        internal void BeginRename() {
+            if (!_name.IsVisible) return;
+            var input = new TextBox { Text = _variable.Name, Padding = new Thickness(4, 2), MinWidth = 0 };
+            void Finish(bool commit) {
+                if (_name.IsVisible) return;
+                _name.IsVisible = true;
+                _nameHost.Children.Remove(input);
+                if (commit && input.Text?.Trim() is { Length: > 0 } text)
+                    _variable.Name = text;
+            }
+            input.LostFocus += (_, _) => Finish(true);
+            input.AddHandler(InputElement.KeyDownEvent, (_, e) => {
+                if (e.Key is not (Key.Enter or Key.Escape)) return;
+                e.Handled = true;
+                Finish(e.Key == Key.Enter);
+                FocusName();
+            }, RoutingStrategies.Tunnel);
+            _name.IsVisible = false;
+            _nameHost.Children.Add(input);
+            input.Focus();
+            input.SelectAll();
+        }
+
+        Control CreateEditor() {
+            switch (_variable.Kind) {
+                case DriverValueKind.Bool:
+                    var toggle = new ToggleSwitch { MinWidth = 0, OnContent = "开", OffContent = "关" };
+                    toggle.IsCheckedChanged += (_, _) => {
+                        if (!_updating) _variable.Value = DriverValue.FromBool(toggle.IsChecked == true);
+                    };
+                    return toggle;
+                case DriverValueKind.Color:
+                    var picker = new ColorPicker {
+                        IsAlphaEnabled = true, IsAlphaVisible = true, IsHexInputVisible = true,
+                        MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch
+                    };
+                    picker.ColorChanged += (_, e) => {
+                        if (!_updating) _variable.Value = DriverValue.FromColor(e.NewColor);
+                    };
+                    return picker;
+                case DriverValueKind.String:
+                    var text = new TextBox { MinWidth = 0, PlaceholderText = "文本值" };
+                    text.TextChanging += (_, _) => {
+                        if (!_updating) _variable.Value = DriverValue.FromString(text.Text);
+                    };
+                    return text;
+                default:
+                    var number = new NumericUpDown {
+                        MinWidth = 0, Increment = .1m, FormatString = "G", Padding = new Thickness(5, 2),
+                        HorizontalAlignment = HorizontalAlignment.Stretch
+                    };
+                    number.ValueChanged += (_, e) => {
+                        if (!_updating && e.NewValue is { } value)
+                            _variable.Value = DriverValue.FromNumber((double)value / _variable.DisplayScale);
+                    };
+                    return number;
             }
         }
 
-        void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) {
+        void UpdateEditor() {
             _updating = true;
             try {
-                if (e.PropertyName == nameof(SceneVariable.Name) && _nameBox.Text != _variable.Name)
-                    _nameBox.Text = _variable.Name;
-                if (e.PropertyName == nameof(SceneVariable.Value)) {
-                    if (_numBox != null)
-                        _numBox.Value = (decimal)_variable.Value.AsNumber();
-                    if (_boolBox != null)
-                        _boolBox.IsChecked = _variable.Value.AsBool();
-                    if (_colorBox != null) {
-                        var c = _variable.Value.AsColor();
-                        _colorBox.Text = DriverValue.FormatColor(c);
-                        if (_colorSwatch != null)
-                            _colorSwatch.Background = new SolidColorBrush(c);
-                    }
-                    if (_textBox != null)
-                        _textBox.Text = _variable.Value.AsString();
+                var value = _variable.Value;
+                switch (_editor) {
+                    case NumericUpDown number:
+                        double n = value.AsNumber() * _variable.DisplayScale;
+                        if (Math.Abs(n) < (double)decimal.MaxValue) number.Value = (decimal)n;
+                        else {
+                            number.Value = null;
+                            number.Text = n.ToString("G");
+                        }
+                        break;
+                    case ToggleSwitch toggle: toggle.IsChecked = value.AsBool(); break;
+                    case ColorPicker picker: picker.Color = value.AsColor(); break;
+                    case TextBox text when text.Text != value.AsString(): text.Text = value.AsString(); break;
                 }
             } finally {
                 _updating = false;
             }
         }
 
-        internal void UpdateLiveValue(SceneSurface surface) {
-            if (surface.TryGetVariableValue(_variable.Id, out var val))
-                _liveValue.Text = $"实时 {val.AsString()}";
-            else
-                _liveValue.Text = $"= {_variable.Value.AsString()}";
+        void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) {
+            switch (e.PropertyName) {
+                case nameof(SceneVariable.Value): UpdateEditor(); break;
+                case nameof(SceneVariable.Drivers): UpdateWatch(); break;
+                case nameof(SceneVariable.Name):
+                    _slots[0] = _variable.CreateSlot();
+                    UpdateName();
+                    _window.LayoutRows();
+                    break;
+            }
+        }
+
+        internal void SetReferences(int count) {
+            if (_count == count) return;
+            _count = count;
+            _references.IsEnabled = count > 0;
+            _references.Content = count > 0 ? $"{count} 处" : "未引用";
+        }
+
+        internal void UpdateWatch() {
+            bool visible = Root.IsVisible && _variable.Drivers.Exists(static d => d.Enabled);
+            _live.IsVisible = visible;
+            _window._watchDirty |= visible
+                ? _window._visibleSignals.Add(_variable.Id)
+                : _window._visibleSignals.Remove(_variable.Id);
+            if (!visible) _spark?.Clear();
+        }
+
+        internal void Sample() {
+            if (!_live.IsVisible || !_window._surface.TryGetVariableValue(_variable.Id, out var value)) return;
+            _spark?.Push(value.AsNumber());
+            if (_previous == value) return;
+            _previous = value;
+            var display = value.Kind == DriverValueKind.Number
+                ? (value.AsNumber() * _variable.DisplayScale).ToString("0.##") : value.AsString();
+            _output.Text = $"实时 {display}{_variable.Unit}";
         }
 
         public void Dispose() {
             _variable.PropertyChanged -= OnPropertyChanged;
-            _driverButton.Dispose();
+            _driver.Dispose();
         }
     }
 }

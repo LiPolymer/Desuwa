@@ -23,6 +23,8 @@ internal static class DriverCodec {
             if (!string.IsNullOrEmpty(variable.Unit))
                 obj["unit"] = variable.Unit;
             if (variable.Kind == DriverValueKind.Number) {
+                if (variable.DisplayScale != 1)
+                    obj["displayScale"] = variable.DisplayScale;
                 obj["min"] = variable.Min;
                 obj["max"] = variable.Max;
                 if (variable.Clamp)
@@ -55,11 +57,14 @@ internal static class DriverCodec {
                 Kind = kind,
                 Value = value,
                 Unit = obj.ContainsKey("unit") ? Take<string>(obj, "unit") : string.Empty,
+                DisplayScale = obj.ContainsKey("displayScale") ? FiniteDouble(obj, "displayScale") : 1,
                 Min = obj.ContainsKey("min") ? FiniteDouble(obj, "min") : -100,
                 Max = obj.ContainsKey("max") ? FiniteDouble(obj, "max") : 100,
                 Clamp = obj.ContainsKey("clamp") && Take<bool>(obj, "clamp"),
                 Drivers = ReadDrivers(obj)
             };
+            if (!DriverMath.IsFiniteInRange(variable.DisplayScale, 0.000001, 1_000_000))
+                throw new JsonException($"Invalid display scale for '{name}'.");
             if (variable.Min > variable.Max)
                 throw new JsonException($"Variable '{name}' has min > max.");
             foreach (var driver in variable.Drivers) {
@@ -86,6 +91,8 @@ internal static class DriverCodec {
                 ["source"] = driver.SourceId,
                 ["combine"] = CombineName(driver.Combine)
             };
+            if (!driver.Enabled)
+                obj["enabled"] = false;
             if (driver.Amount != 0)
                 obj["amount"] = driver.Amount;
             if (driver.PeriodSeconds != 4)
@@ -125,7 +132,9 @@ internal static class DriverCodec {
             Guid? variableId = obj.ContainsKey("variableId") ? Take<Guid>(obj, "variableId") : null;
             Color? color = obj.ContainsKey("color") ? ParseColor(Take<string>(obj, "color")) : null;
             string? text = obj.ContainsKey("text") ? Take<string>(obj, "text") : null;
-            var driver = new ValueDriver(target, sourceId, combine, amount, period, phase, smoothing, variableId, color, text);
+            var driver = new ValueDriver(target, sourceId, combine, amount, period, phase, smoothing, variableId, color, text) {
+                Enabled = !obj.ContainsKey("enabled") || Take<bool>(obj, "enabled")
+            };
             Validate(driver);
             list.Add(driver);
         }

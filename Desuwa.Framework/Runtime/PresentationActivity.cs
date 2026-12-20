@@ -61,6 +61,8 @@ public static class SceneActivity {
         var activity = PresentationActivity.Static;
         for (int i = 0; i < drivers.Count; i++) {
             var driver = drivers[i];
+            if (!driver.Enabled)
+                continue;
             if (driver.SourceId == DriverSources.Variable) {
                 if (vars != null && driver.VariableId is { } id && vars.TryGetValue(id, out var variable)) {
                     visited ??= [];

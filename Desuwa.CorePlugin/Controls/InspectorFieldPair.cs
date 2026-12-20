@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.Framework.Editing;
 
 namespace Desuwa.CorePlugin.Controls;
 
@@ -16,7 +17,7 @@ internal static class InspectorFieldPair {
         return grid;
 
         void Add(Control editor, string? label, int column) {
-            if (editor is ScrubNumber number) {
+            if ((editor is DriverField field ? field.Editor : editor) is ScrubNumber number) {
                 label ??= number.Label;
                 number.Label = null;
             }

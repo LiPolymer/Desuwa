@@ -5,10 +5,9 @@ namespace Desuwa.Editor;
 internal sealed partial class InspectorSectionView : UserControl {
     public InspectorSectionView() => InitializeComponent();
 
-    internal void SetContent(string title, Control view, Control? driverButton = null) {
+    internal void SetContent(string title, Control view, InspectorSection section) {
         Caption.Text = title;
-        DriverHost.Child = driverButton;
-        DriverHost.IsVisible = driverButton != null;
+        section.AttachHeaderButton(TitleRow);
         Body.Child = view;
     }
 }

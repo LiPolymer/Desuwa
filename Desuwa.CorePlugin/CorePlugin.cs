@@ -95,7 +95,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Catalog("时钟", "时间", static () => new FluentIcon { Icon = FluentGlyph.Clock, FontSize = 16 })
             .View<ClockView>()
             .Preview()
-            .DriveString("format", "时间格式")
+            .DriveString("format", "时间格式", static clock => clock.Format)
             .State(write: static (clock, data) => {
                 ValidateClock(clock.Format, clock.TimeZoneId);
                 data["format"] = clock.Format;
@@ -187,9 +187,11 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<ShapeView>()
             .Preview()
             .Gizmo<ShapeGizmo>()
-            .DriveNumber("cornerRadius", "圆角", min: ShapeElement.MinCornerRadius, max: ShapeElement.MaxCornerRadius, unit: "px", defaultAmount: 12)
-            .DriveNumber("strokeThickness", "描边粗细", min: ShapeElement.MinStrokeThickness, max: ShapeElement.MaxStrokeThickness, unit: "px", defaultAmount: 4)
-            .DriveColor("fillColor", "填充颜色")
+            .DriveNumber("cornerRadius", "圆角", min: ShapeElement.MinCornerRadius, max: ShapeElement.MaxCornerRadius,
+                unit: "px", defaultAmount: 12, readBase: static shape => shape.CornerRadius)
+            .DriveNumber("strokeThickness", "描边粗细", min: ShapeElement.MinStrokeThickness, max: ShapeElement.MaxStrokeThickness,
+                unit: "px", defaultAmount: 4, readBase: static shape => shape.StrokeThickness)
+            .DriveColor("fillColor", "填充颜色", static shape => shape.Fill is SolidSpec solid ? solid.Color : Colors.Transparent)
             .State(ShapeState.Write, ShapeState.Read)
             .Inspector<ShapeInspector>("图形设置");
         builder.Element<PatternElement>("pattern")

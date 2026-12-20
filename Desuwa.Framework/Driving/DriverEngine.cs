@@ -136,14 +136,17 @@ internal sealed class DriverEngine : IDisposable {
     readonly List<Binding> _bindings = [];
     readonly Dictionary<Guid, int> _watchedVariables = [];
 
-    Dictionary<Guid, SceneVariable> _varById = [];
+    readonly Dictionary<IDrivable, HashSet<string>> _bypassed = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<Guid, SceneVariable> _varById = [];
+    readonly Dictionary<Guid, DriverValue> _varValues = [];
+    readonly HashSet<Guid> _demandedVars = [];
+    readonly HashSet<string> _wantedSources = new(StringComparer.Ordinal);
+    Dictionary<SceneVariable, Sample[]> _varSamples = [];
     List<SceneVariable> _varOrder = [];
-    Dictionary<Guid, DriverValue> _varValues = [];
-    Dictionary<Guid, double[]> _varSmoothed = [];
-    HashSet<Guid> _demandedVars = [];
 
-    bool _graphDirty = true;
-    bool _demandDirty = true;
+    // The signal is also the previous output of the smoothing filter.
+    readonly record struct Sample(ValueDriver? Driver, DriverValue Signal);
+
     bool _hasPointer;
     bool _ticking;
     bool _pointerSubscribed;
@@ -176,11 +179,7 @@ internal sealed class DriverEngine : IDisposable {
         bool isHostOwnedBorder = false) {
         var binding = new Binding(this, model, slots, owner, hoverLayer, apply, isHostOwnedBorder);
         _bindings.Add(binding);
-        _demandDirty = true;
-        RefreshDemand();
-        if (binding.UsesVariables)
-            EvaluateVariables(dtSeconds: 0, out _);
-        EvaluateBinding(binding, dtSeconds: 0, forceApply: true);
+        RefreshBinding(binding);
         handle = binding;
         return binding;
     }
@@ -189,8 +188,8 @@ internal sealed class DriverEngine : IDisposable {
         var list = ids.ToArray();
         foreach (var id in list)
             _watchedVariables[id] = _watchedVariables.GetValueOrDefault(id) + 1;
-        _demandDirty = true;
         RefreshDemand();
+        Step(0);
         return new ActionDisposable(() => {
             if (_disposed)
                 return;
@@ -202,15 +201,69 @@ internal sealed class DriverEngine : IDisposable {
                         _watchedVariables[id] = count - 1;
                 }
             }
-            _demandDirty = true;
             RefreshDemand();
+            Step(0);
         });
     }
 
     internal bool TryGetVariableValue(Guid id, out DriverValue value) {
-        if (_graphDirty)
-            RebuildGraph();
-        return _varValues.TryGetValue(id, out value);
+        if (_demandedVars.Contains(id) && _varValues.TryGetValue(id, out value))
+            return true;
+        if (_varById.TryGetValue(id, out var variable)) {
+            value = ClampVariable(variable, variable.Value);
+            return true;
+        }
+        value = default;
+        return false;
+    }
+
+    internal bool TryGetDriverSample(IDrivable model, int index, out DriverValue signal) {
+        signal = default;
+        if (_disposed || _surface.IsPaused || (uint)index >= (uint)model.Drivers.Count)
+            return false;
+        Sample sample = default;
+        if (model is SceneVariable variable) {
+            if (!_demandedVars.Contains(variable.Id) || !_varSamples.TryGetValue(variable, out var samples) ||
+                (uint)index >= (uint)samples.Length)
+                return false;
+            sample = samples[index];
+        } else {
+            foreach (var binding in _bindings) {
+                if (ReferenceEquals(binding.Model, model) && !binding.IsPausedOrSuspended && binding.Drivers == model.Drivers) {
+                    sample = binding.Samples[index];
+                    break;
+                }
+            }
+        }
+        if (sample.Driver == null || !ReferenceEquals(sample.Driver, model.Drivers[index]))
+            return false;
+        signal = sample.Signal;
+        return true;
+    }
+
+    bool IsEnabled(IDrivable model, ValueDriver driver) =>
+        driver.Enabled && (_bypassed.Count == 0 || !_bypassed.TryGetValue(model, out var slots) || !slots.Contains(driver.Target));
+
+    internal void SetDriverBypass(IDrivable model, string slotId, bool bypass) {
+        if (_disposed)
+            return;
+        if (bypass) {
+            if (!_bypassed.TryGetValue(model, out var slots))
+                _bypassed.Add(model, slots = new(StringComparer.Ordinal));
+            if (!slots.Add(slotId))
+                return;
+        } else {
+            if (!_bypassed.TryGetValue(model, out var slots) || !slots.Remove(slotId))
+                return;
+            if (slots.Count == 0)
+                _bypassed.Remove(model);
+        }
+        foreach (var binding in _bindings) {
+            if (ReferenceEquals(binding.Model, model))
+                binding.UpdateEnabledDrivers();
+        }
+        RefreshDemand();
+        Step(0, forceModel: model);
     }
 
     internal bool WouldCreateCycle(Guid fromVariableId, Guid candidateTargetId) =>
@@ -231,32 +284,34 @@ internal sealed class DriverEngine : IDisposable {
             foreach (var v in _document.Variables)
                 v.PropertyChanged += OnVariablePropertyChanged;
         }
-        _graphDirty = true;
-        _demandDirty = true;
-        Step(dtSeconds: 0, forceApplyAll: true);
+        RebuildGraph();
+        RefreshDemand();
+        Step(0);
     }
 
     void OnVariablePropertyChanged(object? sender, PropertyChangedEventArgs e) {
         if (e.PropertyName is nameof(SceneVariable.Drivers) or nameof(SceneVariable.Kind)) {
-            _graphDirty = true;
-            _demandDirty = true;
+            RebuildGraph();
+            RefreshDemand();
+        } else if (e.PropertyName is nameof(SceneVariable.Name) or nameof(SceneVariable.Unit) ||
+                   sender is not SceneVariable variable || !_demandedVars.Contains(variable.Id)) {
+            return;
         }
-        Step(dtSeconds: 0, forceApplyAll: false);
+        Step(0);
     }
 
     void OnPausedChanged(bool _) {
         if (_disposed)
             return;
-        _demandDirty = true;
         RefreshDemand();
         if (!_surface.IsPaused)
-            Step(dtSeconds: 0, forceApplyAll: true);
+            Step(0);
     }
 
     void OnPointerChanged() {
         if (_disposed || !_hasPointer)
             return;
-        Step(dtSeconds: 0, forceApplyAll: false);
+        Step(0);
     }
 
     void OnSourceWoke() {
@@ -270,41 +325,33 @@ internal sealed class DriverEngine : IDisposable {
             StopTicking();
             return;
         }
-        bool needsMore = Step(delta.TotalSeconds, forceApplyAll: false);
-        if (!needsMore)
-            StopTicking();
+        Step(delta.TotalSeconds);
     }
 
     void RebuildGraph() {
-        _graphDirty = false;
-        _varById = new Dictionary<Guid, SceneVariable>(_document.Variables.Count);
-        foreach (var v in _document.Variables)
-            _varById[v.Id] = v;
-        _varOrder = DriverGraph.TopologicalOrder(_document.Variables);
-
-        var nextValues = new Dictionary<Guid, DriverValue>(_varById.Count);
-        var nextSmoothed = new Dictionary<Guid, double[]>(_varById.Count);
-        foreach (var v in _varById.Values) {
-            nextValues[v.Id] = _varValues.TryGetValue(v.Id, out var prev) && prev.Kind == v.Kind ? prev : v.Value;
-            var oldArr = _varSmoothed.GetValueOrDefault(v.Id);
-            var arr = new double[v.Drivers.Count];
-            if (oldArr != null && oldArr.Length == arr.Length)
-                Array.Copy(oldArr, arr, arr.Length);
-            nextSmoothed[v.Id] = arr;
+        _varById.Clear();
+        _varValues.Clear();
+        var samples = new Dictionary<SceneVariable, Sample[]>(_document.Variables.Count);
+        foreach (var variable in _document.Variables) {
+            _varById[variable.Id] = variable;
+            samples.Add(variable, ResizeSamples(_varSamples.GetValueOrDefault(variable), variable.Drivers.Count));
         }
-        _varValues = nextValues;
-        _varSmoothed = nextSmoothed;
+        _varSamples = samples;
+        _varOrder = DriverGraph.TopologicalOrder(_document.Variables);
+    }
+
+    static Sample[] ResizeSamples(Sample[]? samples, int count) {
+        if (count == 0)
+            return [];
+        Array.Resize(ref samples, count);
+        return samples;
     }
 
     void RefreshDemand() {
         if (_disposed)
             return;
-        if (_graphDirty)
-            RebuildGraph();
-        _demandDirty = false;
-
         _demandedVars.Clear();
-        var wantedSources = new HashSet<string>(StringComparer.Ordinal);
+        _wantedSources.Clear();
         bool hadPointer = _hasPointer;
         _hasPointer = false;
 
@@ -312,15 +359,19 @@ internal sealed class DriverEngine : IDisposable {
             if (!_sources.TryGetValue(sourceId, out var state))
                 return;
             var desc = state.Factory.Descriptor;
+            if (desc.LiveOnly && _surface.Session.IsPreview)
+                return;
             if (desc.Activity.HasFlag(PresentationActivity.Pointer))
                 _hasPointer = true;
-            wantedSources.Add(sourceId);
+            _wantedSources.Add(sourceId);
         }
 
         void MarkVariable(Guid id) {
-            if (!_demandedVars.Add(id) || !_varById.TryGetValue(id, out var variable))
+            if (!_varById.TryGetValue(id, out var variable) || !_demandedVars.Add(id))
                 return;
             foreach (var d in variable.Drivers) {
+                if (!IsEnabled(variable, d))
+                    continue;
                 if (d.SourceId == DriverSources.Variable && d.VariableId is { } dep)
                     MarkVariable(dep);
                 else
@@ -328,13 +379,17 @@ internal sealed class DriverEngine : IDisposable {
             }
         }
 
-        foreach (var id in _watchedVariables.Keys)
-            MarkVariable(id);
+        if (!_surface.IsPaused) {
+            foreach (var id in _watchedVariables.Keys)
+                MarkVariable(id);
+        }
 
         foreach (var binding in _bindings) {
-            if (binding.IsPausedOrSuspended)
+            if (_surface.IsPaused || binding.IsPausedOrSuspended || !binding.HasDrivers)
                 continue;
             foreach (var d in binding.Drivers) {
+                if (!IsEnabled(binding.Model, d))
+                    continue;
                 if (d.SourceId == DriverSources.Variable && d.VariableId is { } varId)
                     MarkVariable(varId);
                 else
@@ -342,11 +397,8 @@ internal sealed class DriverEngine : IDisposable {
             }
         }
 
-        bool live = !_surface.IsPaused && !_surface.Session.IsPreview;
-        foreach (var (id, state) in _sources) {
-            bool want = wantedSources.Contains(id) && !_surface.IsPaused && (live || !state.Factory.Descriptor.LiveOnly);
-            state.SetActive(want);
-        }
+        foreach (var (id, state) in _sources)
+            state.SetActive(_wantedSources.Contains(id));
 
         if (_hasPointer && !_pointerSubscribed) {
             _pointerSubscribed = true;
@@ -358,81 +410,80 @@ internal sealed class DriverEngine : IDisposable {
         if (hadPointer != _hasPointer)
             _surface.NotifyPointerPreviewRequirementChanged();
 
-        if (_surface.IsPaused)
+        if (_wantedSources.Count == 0 && _demandedVars.Count == 0)
             StopTicking();
     }
 
-    bool Step(double dtSeconds, bool forceApplyAll) {
-        if (_disposed)
-            return false;
-        if (_graphDirty)
-            RebuildGraph();
-        if (_demandDirty)
-            RefreshDemand();
-
+    void PrepareFrame(double dtSeconds) {
+        if (_wantedSources.Count == 0)
+            return;
         var elapsed = _surface.Session.Clock.Elapsed;
         foreach (var state in _sources.Values) {
             if (state.Active)
                 state.Instance.PrepareFrame(elapsed, dtSeconds);
         }
-
-        bool needsMore = EvaluateVariables(dtSeconds, out var changedVars);
-
-        // 2. Push to active bindings whose dependencies changed (or force).
-        for (int i = 0; i < _bindings.Count; i++) {
-            var binding = _bindings[i];
-            if (binding.Disposed)
-                continue;
-            bool bindingNeedsMore = EvaluateBinding(binding, dtSeconds, forceApply: forceApplyAll || binding.UsesAny(changedVars));
-            if (bindingNeedsMore)
-                needsMore = true;
-        }
-
-        if (needsMore && !_surface.IsPaused)
-            EnsureTicking();
-        return needsMore;
     }
 
-    bool EvaluateVariables(double dtSeconds, out HashSet<Guid> changedVars) {
+    // Mount and resume sample only this binding, without stopping another binding's clock.
+    void RefreshBinding(Binding binding, bool demandChanged = true) {
+        if (!binding.HasDrivers) {
+            binding.InvokeApply();
+            return;
+        }
+        if (demandChanged)
+            RefreshDemand();
+        if (_surface.IsPaused || binding.IsPausedOrSuspended)
+            return;
+        PrepareFrame(0);
+        bool needsMore = binding.UsesVariables && EvaluateVariables(0);
+        needsMore |= EvaluateBinding(binding, 0, forceApply: demandChanged);
+        if (needsMore)
+            EnsureTicking();
+    }
+
+    void Step(double dtSeconds, IDrivable? forceModel = null) {
+        if (_disposed || _surface.IsPaused)
+            return;
+        PrepareFrame(dtSeconds);
+        bool needsMore = EvaluateVariables(dtSeconds);
+        for (int i = 0; i < _bindings.Count; i++) {
+            var binding = _bindings[i];
+            needsMore |= EvaluateBinding(binding, dtSeconds, forceApply: ReferenceEquals(binding.Model, forceModel));
+        }
+        if (needsMore)
+            EnsureTicking();
+        else
+            StopTicking();
+    }
+
+    static DriverValue ClampVariable(SceneVariable variable, DriverValue current) =>
+        variable.Kind == DriverValueKind.Number && variable.Clamp
+            ? DriverValue.FromNumber(Math.Clamp(current.AsNumber(), variable.Min, variable.Max))
+            : current;
+
+    bool EvaluateVariables(double dtSeconds) {
+        if (_demandedVars.Count == 0)
+            return false;
         bool needsMore = false;
-        changedVars = [];
         foreach (var variable in _varOrder) {
             if (!_demandedVars.Contains(variable.Id))
                 continue;
             var current = variable.Value;
-            var smoothed = _varSmoothed[variable.Id];
-            if (smoothed.Length != variable.Drivers.Count)
-                smoothed = _varSmoothed[variable.Id] = new double[variable.Drivers.Count];
-
+            var samples = _varSamples[variable];
             for (int i = 0; i < variable.Drivers.Count; i++) {
                 var driver = variable.Drivers[i];
-                if (!SampleDriver(variable, i, driver, isHovered: false, dtSeconds, ref smoothed[i],
-                        out var signal, out var driverNeedsMore))
-                    continue;
-                if (driverNeedsMore)
-                    needsMore = true;
-                current = DriverMath.Apply(current, driver, signal);
+                var sample = SampleDriver(variable, i, driver, false, dtSeconds, samples[i], ref needsMore);
+                samples[i] = sample;
+                if (sample.Driver != null)
+                    current = DriverMath.Apply(current, driver, sample.Signal);
             }
-            if (variable.Kind == DriverValueKind.Number && variable.Clamp)
-                current = DriverValue.FromNumber(Math.Clamp(current.AsNumber(), variable.Min, variable.Max));
-
-            if (!_varValues.TryGetValue(variable.Id, out var prev) || prev != current) {
-                _varValues[variable.Id] = current;
-                changedVars.Add(variable.Id);
-            }
+            _varValues[variable.Id] = ClampVariable(variable, current);
         }
         return needsMore;
     }
 
     bool EvaluateBinding(Binding binding, double dtSeconds, bool forceApply) {
-        if (binding.Disposed)
-            return false;
-        if (binding.Drivers.Count == 0 || binding.Suspended) {
-            if (forceApply)
-                binding.InvokeApply();
-            return false;
-        }
-        if (binding.Owner.IsPaused)
+        if (binding.IsPausedOrSuspended || (!binding.HasDrivers && !forceApply))
             return false;
 
         bool needsMore = false;
@@ -441,14 +492,10 @@ internal sealed class DriverEngine : IDisposable {
 
         for (int i = 0; i < binding.Drivers.Count; i++) {
             var driver = binding.Drivers[i];
-            if (!SampleDriver(binding.Model, i, driver, hovered, dtSeconds, ref binding.Smoothed[i],
-                    out var signal, out var driverNeedsMore))
-                continue;
-            if (driverNeedsMore)
-                needsMore = true;
-            if (!binding.HasCached[i] || binding.Cached[i] != signal) {
-                binding.HasCached[i] = true;
-                binding.Cached[i] = signal;
+            ref var cached = ref binding.Samples[i];
+            var sample = SampleDriver(binding.Model, i, driver, hovered, dtSeconds, cached, ref needsMore);
+            if (!ReferenceEquals(cached.Driver, sample.Driver) || cached.Signal != sample.Signal) {
+                cached = sample;
                 changed = true;
             }
         }
@@ -457,71 +504,45 @@ internal sealed class DriverEngine : IDisposable {
             binding.InvokeApply();
             binding.Owner.InvalidatePresentation();
         }
-        if (needsMore && !_surface.IsPaused)
-            EnsureTicking();
         return needsMore;
     }
 
-    bool SampleDriver(
-        object owner,
-        int index,
-        ValueDriver driver,
-        bool isHovered,
-        double dtSeconds,
-        ref double smoothed,
-        out DriverValue signal,
-        out bool needsMore) {
-        needsMore = false;
+    Sample SampleDriver(IDrivable owner, int index, ValueDriver driver, bool isHovered,
+        double dtSeconds, in Sample previous, ref bool needsMore) {
+        if (!IsEnabled(owner, driver))
+            return default;
+
+        DriverValue raw;
+        bool smooth;
         if (driver.SourceId == DriverSources.Variable) {
-            if (driver.VariableId is not { } varId || !_varValues.TryGetValue(varId, out var rawVar)) {
-                signal = default;
-                return false; // dangling variable: skip safely, keep base value
-            }
-            if (rawVar.Kind == DriverValueKind.Number && driver.Smoothing > 0.001) {
-                double target = rawVar.AsNumber();
-                double alpha = DriverMath.DampingAlpha(dtSeconds, driver.Smoothing);
-                double next = smoothed + (target - smoothed) * alpha;
-                if (Math.Abs(target - next) < DriverMath.SettleEpsilon)
-                    next = target;
-                else
-                    needsMore = true;
-                smoothed = next;
-                signal = DriverValue.FromNumber(next);
-            } else {
-                signal = rawVar;
-            }
-            return true;
-        }
-
-        if (!_sources.TryGetValue(driver.SourceId, out var state) || !state.Active) {
-            signal = default;
-            return false;
-        }
-
-        var ctx = new DriverSampleContext(owner, index, isHovered, _surface.NormalizedPointer);
-        var raw = state.Instance.Sample(driver, ctx, out needsMore);
-
-        if (state.Factory.Descriptor.Parameters.HasFlag(DriverSourceParams.Smoothing) &&
-            raw.Kind == DriverValueKind.Number) {
-            double target = raw.AsNumber();
-            double alpha = DriverMath.DampingAlpha(dtSeconds, driver.Smoothing);
-            double next = smoothed + (target - smoothed) * alpha;
-            if (Math.Abs(target - next) < DriverMath.SettleEpsilon)
-                next = target;
-            else
-                needsMore = true;
-            smoothed = next;
-            signal = DriverValue.FromNumber(next);
+            if (driver.VariableId is not { } id || !_demandedVars.Contains(id) || !_varValues.TryGetValue(id, out raw))
+                return default;
+            smooth = true;
         } else {
-            signal = raw;
+            if (!_sources.TryGetValue(driver.SourceId, out var state) || !state.Active)
+                return default;
+            var ctx = new DriverSampleContext(owner, index, isHovered, _surface.NormalizedPointer);
+            raw = state.Instance.Sample(driver, ctx, out bool sourceNeedsMore);
+            needsMore |= sourceNeedsMore;
+            smooth = state.Factory.Descriptor.Parameters.HasFlag(DriverSourceParams.Smoothing);
         }
-        return true;
+
+        if (!smooth || raw.Kind != DriverValueKind.Number || driver.Smoothing <= 0.001)
+            return new(driver, raw);
+
+        double target = raw.AsNumber();
+        double prior = previous.Driver is { } old && old.SourceId == driver.SourceId &&
+            old.VariableId == driver.VariableId && old.Target == driver.Target ? previous.Signal.AsNumber() : 0;
+        double next = prior + (target - prior) * DriverMath.DampingAlpha(dtSeconds, driver.Smoothing);
+        if (Math.Abs(target - next) < DriverMath.SettleEpsilon)
+            return new(driver, raw);
+        needsMore = true;
+        return new(driver, DriverValue.FromNumber(next));
     }
 
     void RemoveBinding(Binding binding) {
         _bindings.Remove(binding);
-        _demandDirty = true;
-        if (!_disposed)
+        if (!_disposed && binding.HasDrivers)
             RefreshDemand();
     }
 
@@ -608,7 +629,6 @@ internal sealed class DriverEngine : IDisposable {
         readonly IReadOnlyDictionary<string, DriverSlot>? _slots;
         readonly Action _apply;
         readonly bool _isHostOwnedBorder;
-        readonly HashSet<Guid> _usedVars = [];
 
         bool _suspended;
         bool _hasHover;
@@ -621,13 +641,11 @@ internal sealed class DriverEngine : IDisposable {
         internal ElementContext Owner { get; }
         internal Visual? HoverLayer { get; }
         internal ImmutableList<ValueDriver> Drivers { get; private set; } = [];
-        internal double[] Smoothed { get; private set; } = [];
-        internal DriverValue[] Cached { get; private set; } = [];
-        internal bool[] HasCached { get; private set; } = [];
+        internal Sample[] Samples { get; private set; } = [];
         internal bool Disposed { get; private set; }
 
-        public bool HasDrivers => Drivers.Count != 0;
-        internal bool UsesVariables => _usedVars.Count != 0;
+        public bool HasDrivers { get; private set; }
+        internal bool UsesVariables { get; private set; }
         public Visual Layer => HoverLayer ?? Owner.Host;
         internal bool IsPausedOrSuspended => Disposed || _suspended || Owner.IsPaused;
         internal bool IsEffectivelyHovered => _hasHover && (_previewHovered || (HoverLayer ?? Owner.Host) is InputElement { IsPointerOver: true });
@@ -638,13 +656,8 @@ internal sealed class DriverEngine : IDisposable {
                 if (_suspended == value || Disposed)
                     return;
                 _suspended = value;
-                _engine._demandDirty = true;
-                _engine.RefreshDemand();
-                if (!value) {
-                    if (UsesVariables)
-                        _engine.EvaluateVariables(0, out _);
-                    _engine.EvaluateBinding(this, 0, forceApply: true);
-                }
+                UpdateHoverSubscription(_hasHover && !IsPausedOrSuspended);
+                _engine.RefreshBinding(this);
             }
         }
 
@@ -666,39 +679,37 @@ internal sealed class DriverEngine : IDisposable {
 
             if (model is INotifyPropertyChanged notify)
                 notify.PropertyChanged += OnModelChanged;
-            if (hoverLayer != null)
-                hoverLayer.PropertyChanged += OnHoverLayerPropertyChanged;
             owner.PausedChanged += OnOwnerPausedChanged;
-            SyncDrivers(model.Drivers);
+            SyncDrivers();
         }
 
         void OnOwnerPausedChanged(bool paused) {
             if (Disposed)
                 return;
-            _engine._demandDirty = true;
-            _engine.RefreshDemand();
-            if (!paused && !_suspended) {
-                if (UsesVariables)
-                    _engine.EvaluateVariables(0, out _);
-                _engine.EvaluateBinding(this, 0, forceApply: true);
-            }
+            UpdateHoverSubscription(_hasHover && !IsPausedOrSuspended);
+            if (HasDrivers)
+                _engine.RefreshBinding(this);
+            else if (!paused && !_suspended)
+                InvokeApply();
         }
 
         void OnModelChanged(object? sender, PropertyChangedEventArgs e) {
-            if (Disposed || e.PropertyName != nameof(IDrivable.Drivers))
+            if (Disposed || e.PropertyName != nameof(IDrivable.Drivers) || Drivers == Model.Drivers)
                 return;
-            SyncDrivers(Model.Drivers);
-            _engine._demandDirty = true;
+            // A plugin may bind multiple properties to the same model. Update all
+            // stacks before any apply callback observes the new driver list.
+            foreach (var binding in _engine._bindings) {
+                if (ReferenceEquals(binding.Model, Model))
+                    binding.SyncDrivers();
+            }
             _engine.RefreshDemand();
-            if (UsesVariables)
-                _engine.EvaluateVariables(0, out _);
-            _engine.EvaluateBinding(this, 0, forceApply: true);
+            _engine.Step(0, forceModel: Model);
         }
 
         void OnHoverLayerPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs change) {
             if (Disposed || !_hasHover || _suspended || change.Property != InputElement.IsPointerOverProperty)
                 return;
-            _engine.EvaluateBinding(this, 0, forceApply: false);
+            _engine.RefreshBinding(this, demandChanged: false);
         }
 
         public void SetPreviewPointerOver(bool over) {
@@ -706,40 +717,37 @@ internal sealed class DriverEngine : IDisposable {
                 return;
             _previewHovered = over;
             if (_hasHover && !_suspended)
-                _engine.EvaluateBinding(this, 0, forceApply: false);
+                _engine.RefreshBinding(this, demandChanged: false);
         }
 
-        void SyncDrivers(ImmutableList<ValueDriver> next) {
-            var oldDrivers = Drivers;
-            var oldSmoothed = Smoothed;
-            Drivers = next;
+        void SyncDrivers() {
+            Drivers = Model.Drivers;
+            Samples = ResizeSamples(Samples, Drivers.Count);
+            UpdateEnabledDrivers();
+        }
 
-            var smoothed = new double[next.Count];
-            var cached = new DriverValue[next.Count];
-            var hasCached = new bool[next.Count];
-            _usedVars.Clear();
-            bool hasHover = false;
-
-            for (int i = 0; i < next.Count; i++) {
-                var d = next[i];
-                bool reused = i < oldDrivers.Count && oldDrivers[i].Target == d.Target && oldDrivers[i].SourceId == d.SourceId;
-                smoothed[i] = reused ? oldSmoothed[i] : 0;
-                if (d.SourceId == DriverSources.Hover)
-                    hasHover = true;
-                if (d.SourceId == DriverSources.Variable && d.VariableId is { } varId)
-                    _usedVars.Add(varId);
+        internal void UpdateEnabledDrivers() {
+            HasDrivers = false;
+            UsesVariables = false;
+            _hasHover = false;
+            for (int i = 0; i < Drivers.Count; i++) {
+                var driver = Drivers[i];
+                if (!_engine.IsEnabled(Model, driver)) {
+                    Samples[i] = default;
+                    continue;
+                }
+                HasDrivers = true;
+                _hasHover |= driver.SourceId == DriverSources.Hover;
+                UsesVariables |= driver.SourceId == DriverSources.Variable;
             }
-
-            Smoothed = smoothed;
-            Cached = cached;
-            HasCached = hasCached;
-            _hasHover = hasHover;
-            UpdateHoverSubscription(hasHover);
+            UpdateHoverSubscription(_hasHover && !IsPausedOrSuspended);
         }
 
         void UpdateHoverSubscription(bool need) {
             if (need && !_hoverObserved) {
                 _hoverObserved = true;
+                if (HoverLayer != null)
+                    HoverLayer.PropertyChanged += OnHoverLayerPropertyChanged;
                 _engine._surface.ObservePointer(this);
                 if (HoverLayer is Border border && (_isHostOwnedBorder || border.Background == null)) {
                     border.Background = Brushes.Transparent;
@@ -747,6 +755,8 @@ internal sealed class DriverEngine : IDisposable {
                 }
             } else if (!need && _hoverObserved) {
                 _hoverObserved = false;
+                if (HoverLayer != null)
+                    HoverLayer.PropertyChanged -= OnHoverLayerPropertyChanged;
                 _previewHovered = false;
                 _engine._surface.ForgetPointer(this);
                 if (_ownedTransparentBg && HoverLayer is Border border) {
@@ -754,16 +764,6 @@ internal sealed class DriverEngine : IDisposable {
                     _ownedTransparentBg = false;
                 }
             }
-        }
-
-        internal bool UsesAny(HashSet<Guid> changedVars) {
-            if (changedVars.Count == 0 || _usedVars.Count == 0)
-                return false;
-            foreach (var id in changedVars) {
-                if (_usedVars.Contains(id))
-                    return true;
-            }
-            return false;
         }
 
         internal void InvokeApply() {
@@ -778,13 +778,13 @@ internal sealed class DriverEngine : IDisposable {
         }
 
         DriverValue Evaluate(string slotId, DriverValue baseValue) {
-            if (Drivers.Count == 0 || _suspended || Disposed)
+            if (!HasDrivers || _suspended || Disposed)
                 return baseValue;
             var current = baseValue;
             for (int i = 0; i < Drivers.Count; i++) {
                 var driver = Drivers[i];
-                if (driver.Target == slotId && HasCached[i])
-                    current = DriverMath.Apply(current, driver, Cached[i]);
+                if (driver.Target == slotId && ReferenceEquals(Samples[i].Driver, driver))
+                    current = DriverMath.Apply(current, driver, Samples[i].Signal);
             }
             return current;
         }
@@ -813,8 +813,6 @@ internal sealed class DriverEngine : IDisposable {
             Owner.PausedChanged -= OnOwnerPausedChanged;
             if (Model is INotifyPropertyChanged notify)
                 notify.PropertyChanged -= OnModelChanged;
-            if (HoverLayer != null)
-                HoverLayer.PropertyChanged -= OnHoverLayerPropertyChanged;
             _engine.RemoveBinding(this);
         }
     }

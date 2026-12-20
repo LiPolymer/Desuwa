@@ -38,21 +38,26 @@ public sealed partial class TransformModifier : Modifier {
             .Gizmo<TransformGizmo>(GizmoActivation.Focused)
             .Inspector<TransformInspector>("变换")
             .DriveNumber("rotation", "旋转", min: -MaxRotation, max: MaxRotation, unit: "°", clamp: false,
+                readBase: static model => model.Rotation,
                 minAmount: -MaxRotation, maxAmount: MaxRotation, defaultAmount: 15,
                 smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#")
             .DriveNumber("scaleX", "水平缩放", min: MinScale, max: MaxScale, unit: "×",
+                readBase: static model => model.ScaleX,
                 minAmount: -2, maxAmount: 2, defaultAmount: 0.1,
                 smallChange: 0.05, largeChange: 0.25, dragStep: 0.01, format: "0.##")
             .DriveNumber("scaleY", "垂直缩放", min: MinScale, max: MaxScale, unit: "×",
+                readBase: static model => model.ScaleY,
                 minAmount: -2, maxAmount: 2, defaultAmount: 0.1,
                 smallChange: 0.05, largeChange: 0.25, dragStep: 0.01, format: "0.##")
             .DriveNumber("offsetX", "水平偏移", min: -MaxOffset, max: MaxOffset, unit: "DIP",
+                readBase: static model => model.OffsetX,
                 minAmount: -MaxOffset, maxAmount: MaxOffset, defaultAmount: 12,
                 smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#")
             .DriveNumber("offsetY", "垂直偏移", min: -MaxOffset, max: MaxOffset, unit: "DIP",
+                readBase: static model => model.OffsetY,
                 minAmount: -MaxOffset, maxAmount: MaxOffset, defaultAmount: 12,
                 smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#")
-            .DriveBool("flipX", "水平翻转")
+            .DriveBool("flipX", "水平翻转", static model => model.FlipX)
             .State(write: static (model, data) => {
                 data["rotation"] = Validate(model.Rotation, "rotation", -MaxRotation, MaxRotation);
                 data["scaleX"] = Validate(model.ScaleX, "scaleX", MinScale, MaxScale);
@@ -155,7 +160,6 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
 
 internal sealed partial class TransformInspector : AppearanceInspector<TransformModifier> {
     readonly ScrubNumber _scaleX, _scaleY, _offsetX, _offsetY, _originX, _originY;
-    readonly Decorator _scaleXDriverHost = new(), _scaleYDriverHost = new(), _offsetXDriverHost = new(), _offsetYDriverHost = new();
 
     public TransformInspector() {
         InitializeComponent();
@@ -214,20 +218,12 @@ internal sealed partial class TransformInspector : AppearanceInspector<Transform
             target.OriginY = 0.5;
         };
 
-        ScaleXHost.Child = WrapField(_scaleX, _scaleXDriverHost);
-        ScaleYHost.Child = WrapField(_scaleY, _scaleYDriverHost);
-        OffsetXHost.Child = WrapField(_offsetX, _offsetXDriverHost);
-        OffsetYHost.Child = WrapField(_offsetY, _offsetYDriverHost);
+        ScaleXHost.Children.Add(_scaleX);
+        ScaleYHost.Children.Add(_scaleY);
+        OffsetXHost.Children.Add(_offsetX);
+        OffsetYHost.Children.Add(_offsetY);
         OriginXHost.Child = _originX;
         OriginYHost.Child = _originY;
-    }
-
-    static Grid WrapField(Control field, Decorator driverHost) {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 3 };
-        Grid.SetColumn(driverHost, 1);
-        grid.Children.Add(field);
-        grid.Children.Add(driverHost);
-        return grid;
     }
 
     ScrubNumber AxisField(string label, double min, double max, Action<TransformModifier, double> commit) =>
@@ -236,19 +232,6 @@ internal sealed partial class TransformInspector : AppearanceInspector<Transform
     public override void Mount(TransformModifier target, InspectorContext context) {
         _lockScale.IsChecked = target.ScaleX == target.ScaleY;
         base.Mount(target, context);
-        RotationDriverHost.Child = context.CreateDriverButton(target, "rotation");
-        _scaleXDriverHost.Child = context.CreateDriverButton(target, "scaleX");
-        _scaleYDriverHost.Child = context.CreateDriverButton(target, "scaleY");
-        _offsetXDriverHost.Child = context.CreateDriverButton(target, "offsetX");
-        _offsetYDriverHost.Child = context.CreateDriverButton(target, "offsetY");
-    }
-
-    protected override void Detach() {
-        RotationDriverHost.Child = null;
-        _scaleXDriverHost.Child = null;
-        _scaleYDriverHost.Child = null;
-        _offsetXDriverHost.Child = null;
-        _offsetYDriverHost.Child = null;
     }
 
     protected override void ShowValues(TransformModifier target) {

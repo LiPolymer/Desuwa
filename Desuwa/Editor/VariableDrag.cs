@@ -1,0 +1,90 @@
+using System;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Scene;
+
+namespace Desuwa.Editor;
+
+internal static class VariableDrag {
+    sealed record Link(SceneDocument Document, SceneVariable Variable);
+    static readonly DataFormat<Link> Format = DataFormat.CreateInProcessFormat<Link>("Desuwa.Variable");
+    internal static event Action<SceneDocument, SceneVariable?>? Changed;
+
+    internal static async Task StartAsync(PointerPressedEventArgs press, SceneDocument document, SceneVariable variable) {
+        var item = new DataTransferItem();
+        item.Set(Format, new Link(document, variable));
+        var data = new DataTransfer();
+        data.Add(item);
+        try {
+            Changed?.Invoke(document, variable);
+            await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Copy);
+        } finally {
+            Changed?.Invoke(document, null);
+        }
+    }
+
+    internal static SceneVariable? Read(IDataTransfer data, SceneDocument document) =>
+        data.Contains(Format) && data.TryGetValue(Format) is { } link && link.Document == document &&
+        document.Variables.Contains(link.Variable) ? link.Variable : null;
+}
+
+internal sealed partial class DriverSlotButton {
+    Control? _field;
+    bool _highlight;
+
+    internal void AttachField(Control field) {
+        _field = field;
+        field.PointerEntered += OnFieldHover;
+        field.PointerExited += OnFieldHover;
+        ListenForDrop(field);
+    }
+
+    void OnFieldHover(object? sender, PointerEventArgs e) => UpdateAppearance();
+
+    void ListenForDrop(Control control) {
+        DragDrop.SetAllowDrop(control, true);
+        control.AddHandler(DragDrop.DragEnterEvent, OnVariableDrag, RoutingStrategies.Bubble, handledEventsToo: true);
+        control.AddHandler(DragDrop.DragOverEvent, OnVariableDrag, RoutingStrategies.Bubble, handledEventsToo: true);
+        control.AddHandler(DragDrop.DropEvent, OnVariableDrag, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    void StopListening(Control control) {
+        control.RemoveHandler(DragDrop.DragEnterEvent, OnVariableDrag);
+        control.RemoveHandler(DragDrop.DragOverEvent, OnVariableDrag);
+        control.RemoveHandler(DragDrop.DropEvent, OnVariableDrag);
+        control.ClearValue(DragDrop.AllowDropProperty);
+    }
+
+    void OnDragChanged(SceneDocument document, SceneVariable? variable) {
+        if (document != _document)
+            return;
+        _highlight = variable != null && Compatible(_slots[0], variable);
+        UpdateAppearance();
+    }
+
+    void OnVariableDrag(object? sender, DragEventArgs e) {
+        if (_disposed || VariableDrag.Read(e.DataTransfer, _document) is not { } variable)
+            return;
+        e.Handled = true;
+        var slot = _slots[0];
+        e.DragEffects &= Compatible(slot, variable) ? DragDropEffects.Copy : DragDropEffects.None;
+        if (e.RoutedEvent != DragDrop.DropEvent || e.DragEffects == DragDropEffects.None)
+            return;
+        _slot = slot;
+        if (!HasLayers(slot)) {
+            BindVariable(slot, variable, replace: false);
+            return;
+        }
+        // Leave the native drag loop before transferring focus to a popup.
+        Dispatcher.UIThread.Post(() => {
+            if (_disposed || !_document.Variables.Contains(variable))
+                return;
+            _drop = variable;
+            _flyout.ShowAt(this);
+        });
+    }
+}

@@ -19,6 +19,7 @@ public sealed partial class SceneVariable : ObservableObject, IDrivable {
     [ObservableProperty] public partial DriverValueKind Kind { get; set; } = DriverValueKind.Number;
     [ObservableProperty] public partial DriverValue Value { get; set; } = DriverValue.Zero;
     [ObservableProperty] public partial string Unit { get; set; } = string.Empty;
+    public double DisplayScale { get; init; } = 1;
     [ObservableProperty] public partial double Min { get; set; } = -100;
     [ObservableProperty] public partial double Max { get; set; } = 100;
     [ObservableProperty] public partial bool Clamp { get; set; }
@@ -29,19 +30,24 @@ public sealed partial class SceneVariable : ObservableObject, IDrivable {
             Value = DriverValue.DefaultFor(value);
     }
 
-    internal DriverSlot CreateSlot() => Kind switch {
-        DriverValueKind.Bool => DriverSlot.Bool(ValueTarget, Name),
-        DriverValueKind.Color => DriverSlot.Color(ValueTarget, Name),
-        DriverValueKind.String => DriverSlot.String(ValueTarget, Name),
-        _ => DriverSlot.Number(ValueTarget, Name,
-            min: Clamp ? Min : double.NegativeInfinity,
-            max: Clamp ? Max : double.PositiveInfinity,
-            unit: Unit,
-            clamp: Clamp,
-            minAmount: -Math.Max(100, Math.Abs(Max - Min)),
-            maxAmount: Math.Max(100, Math.Abs(Max - Min)),
-            defaultAmount: 1)
-    };
+    public DriverSlot CreateSlot() {
+        string label = string.IsNullOrWhiteSpace(Name) ? "变量" : Name;
+        var slot = Kind switch {
+            DriverValueKind.Bool => DriverSlot.Bool(ValueTarget, label),
+            DriverValueKind.Color => DriverSlot.Color(ValueTarget, label),
+            DriverValueKind.String => DriverSlot.String(ValueTarget, label),
+            _ => DriverSlot.Number(ValueTarget, label,
+                min: Clamp ? Min : double.NegativeInfinity,
+                max: Clamp ? Max : double.PositiveInfinity,
+                unit: Unit,
+                displayScale: DisplayScale,
+                clamp: Clamp,
+                minAmount: -Math.Max(100, Math.Abs(Max - Min)),
+                maxAmount: Math.Max(100, Math.Abs(Max - Min)),
+                defaultAmount: 1)
+        };
+        return slot with { ReadBase = static model => ((SceneVariable)model).Value };
+    }
 }
 
 public sealed class VariableCollection : OwnedCollection<SceneVariable> {
@@ -61,29 +67,38 @@ public sealed class VariableCollection : OwnedCollection<SceneVariable> {
 
     public Dictionary<Guid, int> CountReferences() {
         var counts = new Dictionary<Guid, int>();
-        void AddFrom(IDrivable drivable) {
-            foreach (var d in drivable.Drivers) {
-                if (d.SourceId == DriverSources.Variable && d.VariableId is { } id)
-                    counts[id] = counts.GetValueOrDefault(id) + 1;
-            }
-        }
-        void Walk(Element element) {
-            AddFrom(element);
-            foreach (var m in element.Modifiers)
-                AddFrom(m);
-            if (element is IContainer c) {
-                AddFrom(c.Arrangement);
-                if (c.Children.Placements.TryGetValue(c.Arrangement, out var placements)) {
-                    foreach (var p in placements.Values)
-                        AddFrom(p);
-                }
-                foreach (var child in c.Children)
-                    Walk(child);
-            }
-        }
-        foreach (var v in this)
-            AddFrom(v);
-        Walk(_owner.Root);
+        VisitReferences((id, _, _, _) => counts[id] = counts.GetValueOrDefault(id) + 1);
         return counts;
+    }
+
+    // Disabled drivers and inactive layouts are still saved and can be reactivated.
+    public void VisitReferences(Action<Guid, IDrivable, Element?, ValueDriver> visit) {
+        void AddFrom(IDrivable model, Element? element) {
+            if (model.Drivers.Count == 0) return;
+            foreach (var driver in model.Drivers) {
+                if (driver.SourceId == DriverSources.Variable && driver.VariableId is { } id)
+                    visit(id, model, element, driver);
+            }
+        }
+
+        void Walk(Element element) {
+            AddFrom(element, element);
+            foreach (var modifier in element.Modifiers)
+                AddFrom(modifier, element);
+            if (element is not IContainer container) return;
+            AddFrom(container.Arrangement, element);
+            foreach (var (layout, placements) in container.Children.Placements) {
+                if (layout != container.Arrangement)
+                    AddFrom(layout, element);
+                foreach (var child in container.Children)
+                    if (placements.TryGetValue(child.Id, out var placement))
+                        AddFrom(placement, child);
+            }
+            foreach (var child in container.Children)
+                Walk(child);
+        }
+        foreach (var variable in this)
+            AddFrom(variable, null);
+        Walk(_owner.Root);
     }
 }

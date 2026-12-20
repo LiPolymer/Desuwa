@@ -32,7 +32,8 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public SceneDocument Document => Session.Document;
     public PluginRegistry Registry => Session.Registry;
     public string? DisplayName { get; }
-    public ElementContext Root => _root.Context;
+    // A driver source can request services while the root host is still mounting.
+    public ElementContext Root => _root?.Context ?? _contexts[Document.Root.Id];
     public IEnumerable<ElementHost> Hosts => _contexts.Values.Select(static context => context.Host);
     public bool IsPaused => Pacer.IsPaused;
     // Observing these counters must never subscribe to FrameTick and wake an idle scene.
@@ -100,6 +101,15 @@ public sealed class SceneSurface : Decorator, IDisposable {
     }
 
     public bool TryGetVariableValue(Guid id, out DriverValue value) => Drivers.TryGetVariableValue(id, out value);
+
+    /// <summary>Reads the last sampled signal before combining, without activating a source or scheduling a frame.</summary>
+    public bool TryGetDriverSample(IDrivable model, int index, out DriverValue signal) =>
+        Drivers.TryGetDriverSample(model, index, out signal);
+
+    /// <summary>Temporarily bypasses a slot on this surface without changing the scene document.</summary>
+    public void SetDriverBypass(IDrivable model, string slotId, bool bypass) =>
+        Drivers.SetDriverBypass(model, slotId, bypass);
+
     public IDisposable WatchVariables(IEnumerable<Guid> ids) => Drivers.WatchVariables(ids);
     public bool WouldCreateVariableCycle(Guid fromVariableId, Guid candidateTargetId) =>
         Drivers.WouldCreateCycle(fromVariableId, candidateTargetId);

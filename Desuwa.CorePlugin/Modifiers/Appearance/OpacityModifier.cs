@@ -1,10 +1,8 @@
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -48,11 +46,5 @@ internal sealed partial class OpacityInspector : AppearanceInspector<OpacityModi
         };
     }
 
-    public override void Mount(OpacityModifier target, InspectorContext context) {
-        base.Mount(target, context);
-        DriverHost.Child = context.CreateDriverButton(target, "opacity");
-    }
-
-    protected override void Detach() => DriverHost.Child = null;
     protected override void ShowValues(OpacityModifier target) => _percent.Value = target.Opacity * 100;
 }

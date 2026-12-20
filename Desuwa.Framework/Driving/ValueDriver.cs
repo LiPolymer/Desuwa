@@ -26,7 +26,9 @@ public sealed record ValueDriver(
     double Smoothing = 0.15,
     Guid? VariableId = null,
     Color? ColorValue = null,
-    string? TextValue = null);
+    string? TextValue = null) {
+    public bool Enabled { get; init; } = true;
+}
 
 public interface IDrivable {
     ImmutableList<ValueDriver> Drivers { get; set; }
@@ -102,7 +104,7 @@ public static class DriverMath {
     };
 
     public static DriverValue Apply(DriverValue current, ValueDriver driver, DriverValue signal) =>
-        current.Kind switch {
+        !driver.Enabled ? current : current.Kind switch {
             DriverValueKind.Number => ApplyNumber(current.AsNumber(), driver, signal),
             DriverValueKind.Bool => ApplyBool(current.AsBool(), driver, signal),
             DriverValueKind.Color => ApplyColor(current.AsColor(), driver, signal),

@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Arrangements.Stack;
@@ -140,7 +141,7 @@ internal sealed class StackInspector : LayoutInspector<StackArrangement> {
         Content = new StackPanel {
             Spacing = 10,
             Children = {
-                InspectorFieldPair.Create(_direction, _spacing, firstLabel: "排列方向"),
+                InspectorFieldPair.Create(_direction, new DriverField("spacing", _spacing), firstLabel: "排列方向"),
                 crossRow
             }
         };

@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         x:Class="Desuwa.Editor.VariablesWindow"
-        Title="Desuwa · 变量" Width="420" Height="460" MinWidth="360" MinHeight="280"
+        Title="Desuwa · 变量" Width="500" Height="460" MinWidth="410" MinHeight="280"
         WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
         CanResize="True" CanMinimize="False" CanMaximize="False"
         Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
@@ -27,9 +27,8 @@
             </Grid>
 
             <Grid Grid.Row="1" Margin="16,0,16,10" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Text="全局信号与共享参数（可绑定至任意组件/修饰器/布局）"
-                           FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBox x:Name="Search" PlaceholderText="搜索名称、分组或类型" AutomationProperties.Name="搜索变量"
+                         ToolTip.Tip="Ctrl+F 搜索变量，Esc 清空搜索" />
                 <Button x:Name="AddButton" Grid.Column="1" Classes="accent" Padding="10,4">
                     <StackPanel Orientation="Horizontal" Spacing="4">
                         <icons:FluentIcon Icon="Add" FontSize="13" VerticalAlignment="Center" />
@@ -46,15 +45,18 @@
                 </Button>
             </Grid>
 
-            <ScrollViewer Grid.Row="2" Margin="16,0,16,0" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer Grid.Row="2" Margin="12,0,12,0" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="8">
                     <TextBlock x:Name="EmptyHint" Text="暂无变量。点右上角「新建」创建可复用的动态信号或全局参数。"
                                FontSize="12" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,24,0,0"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <StackPanel x:Name="VariableList" Spacing="8" />
+                    <StackPanel x:Name="VariableList" Spacing="2" />
                 </StackPanel>
             </ScrollViewer>
 
+            <TextBlock Grid.Row="3" Margin="16,0,28,0" FontSize="11" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                       Text="拖动手柄绑定属性 · 双击名称重命名 · 用「分组/名称」归类" />
             <Border Grid.Row="3" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                     Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize"
                     AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">

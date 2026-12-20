@@ -54,7 +54,7 @@ internal static class AppearanceModifiers {
             .Catalog("不透明度", "外观", static () => Icon(FluentGlyph.TransparencySquare))
             .Runtime<OpacityRuntime>()
             .Inspector<OpacityInspector>("不透明度")
-            .DriveNumber("opacity", "不透明度", min: 0, max: 1, unit: "%",
+            .DriveNumber("opacity", "不透明度", min: 0, max: 1, unit: "%", readBase: static model => model.Opacity,
                 displayScale: 100, minAmount: -100, maxAmount: 100, defaultAmount: -0.3,
                 smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#")
             .State(write: static (model, data) => data["opacity"] = Validate(model.Opacity, "opacity", 1),

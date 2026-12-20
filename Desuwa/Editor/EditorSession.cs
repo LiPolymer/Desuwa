@@ -102,13 +102,12 @@ internal sealed class EditorSession : IDisposable {
             _variables?.Close();
             return;
         }
-        var surface = _workspace.ActiveLayer.Surface;
         _variables = new VariablesWindow();
         _variables.Closed += (_, _) => {
             _variables = null;
             _tools.VariablesButton.IsChecked = false;
         };
-        _variables.ShowFor(surface, _tools);
+        _variables.ShowFor(_workspace, _tools);
     }
 
     void OnAssetDrag(object? sender, DragEventArgs e) {

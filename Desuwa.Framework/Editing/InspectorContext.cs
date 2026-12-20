@@ -32,7 +32,4 @@ public abstract class InspectorContext {
     public abstract Matrix ParentToOverlay { get; }
     public abstract event Action? PreviewChanged;
     public abstract bool IsPreviewing { get; }
-
-    /// <summary>Optional inline f(x) button provided by the editor host for one declared driver slot.</summary>
-    public virtual Control? CreateDriverButton(object target, string slotId) => null;
 }

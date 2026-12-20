@@ -19,6 +19,9 @@ public sealed record DriverSlot(
     double LargeChange = 10,
     double DragStep = 0.1,
     string Format = "0.##") {
+    /// <summary>Reads the undriven model value in native units, before display scaling.</summary>
+    public Func<IDrivable, DriverValue>? ReadBase { get; init; }
+
     public static DriverSlot Number(
         string id,
         string label,

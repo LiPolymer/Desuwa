@@ -19,8 +19,11 @@ internal static class FreeLayout {
                 placement.Top = position.Y;
             })
             .Placement(static (layout, child) => layout.GetPlacement(child))
-            .DriveNumber("offsetX", "偏移 X", min: -4096, max: 4096, unit: "DIP", clamp: false, defaultAmount: 24)
-            .DriveNumber("offsetY", "偏移 Y", min: -4096, max: 4096, unit: "DIP", clamp: false, defaultAmount: 24)
+            // The presenter adds translation after layout; pin distances are not the driver base.
+            .DriveNumber("offsetX", "偏移 X", min: -4096, max: 4096, unit: "DIP", clamp: false, defaultAmount: 24,
+                readBase: static _ => 0)
+            .DriveNumber("offsetY", "偏移 Y", min: -4096, max: 4096, unit: "DIP", clamp: false, defaultAmount: 24,
+                readBase: static _ => 0)
             .State(write: WriteFreePlacement, read: ReadFreePlacement)
             .Inspector<FreePlacementInspector>("位置与尺寸 · 自由布局")
             .MultiInspector<FreePlacementMultiInspector>("对齐、分布与整体偏移");

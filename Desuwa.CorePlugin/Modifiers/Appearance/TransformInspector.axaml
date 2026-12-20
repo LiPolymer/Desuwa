@@ -1,28 +1,30 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:Desuwa.CorePlugin.Controls"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Modifiers.Appearance.TransformInspector">
     <StackPanel Spacing="10">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+        <editing:DriverField Slot="rotation">
             <controls:ScrubNumber x:Name="_rotation" Label="旋转（°）" />
-            <Decorator x:Name="RotationDriverHost" Grid.Column="1" />
-        </Grid>
+        </editing:DriverField>
         <Grid ColumnDefinitions="Auto,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
             <TextBlock Grid.Column="1" Text="水平 X" HorizontalAlignment="Center" />
             <TextBlock Grid.Column="2" Text="竖直 Y" HorizontalAlignment="Center" />
             <TextBlock Grid.Row="1" Text="缩放" VerticalAlignment="Center" />
-            <Decorator x:Name="ScaleXHost" Grid.Row="1" Grid.Column="1" />
-            <Decorator x:Name="ScaleYHost" Grid.Row="1" Grid.Column="2" />
+            <editing:DriverField Slot="scaleX" x:Name="ScaleXHost" Grid.Row="1" Grid.Column="1" />
+            <editing:DriverField Slot="scaleY" x:Name="ScaleYHost" Grid.Row="1" Grid.Column="2" />
             <TextBlock Grid.Row="2" Text="偏移" VerticalAlignment="Center" />
-            <Decorator x:Name="OffsetXHost" Grid.Row="2" Grid.Column="1" />
-            <Decorator x:Name="OffsetYHost" Grid.Row="2" Grid.Column="2" />
+            <editing:DriverField Slot="offsetX" x:Name="OffsetXHost" Grid.Row="2" Grid.Column="1" />
+            <editing:DriverField Slot="offsetY" x:Name="OffsetYHost" Grid.Row="2" Grid.Column="2" />
             <TextBlock Grid.Row="3" Text="中心 %" VerticalAlignment="Center" />
             <Decorator x:Name="OriginXHost" Grid.Row="3" Grid.Column="1" />
             <Decorator x:Name="OriginYHost" Grid.Row="3" Grid.Column="2" />
         </Grid>
         <WrapPanel ItemSpacing="8" LineSpacing="2">
             <CheckBox x:Name="_lockScale" Content="锁定比例" />
-            <CheckBox x:Name="_flipX" Content="水平翻转" />
+            <editing:DriverField Slot="flipX">
+                <CheckBox x:Name="_flipX" Content="水平翻转" />
+            </editing:DriverField>
             <CheckBox x:Name="_flipY" Content="垂直翻转" />
         </WrapPanel>
         <Button x:Name="ResetButton" Content="重置" HorizontalAlignment="Right" />
