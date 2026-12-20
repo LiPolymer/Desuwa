@@ -40,7 +40,7 @@
                                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                   AutomationProperties.Name="变量"
                                   ToolTip.Tip="显示或隐藏场景变量（全局信号与共享参数）">
-                        <icons:FluentIcon Icon="MathFormula" FontSize="16" />
+                        <icons:FluentIcon Icon="Braces" FontSize="16" />
                     </ToggleButton>
                     <ToggleButton x:Name="AssetsButton" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0"
                                   Background="Transparent" BorderThickness="0"

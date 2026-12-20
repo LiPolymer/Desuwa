@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         x:Class="Desuwa.Editor.VariablesWindow"
-        Title="Desuwa · 变量" Width="500" Height="460" MinWidth="410" MinHeight="280"
+        Title="Desuwa · 变量" Width="520" Height="480" MinWidth="430" MinHeight="300"
         WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
         CanResize="True" CanMinimize="False" CanMaximize="False"
         Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
@@ -10,58 +10,90 @@
     <Window.Background>
         <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
     </Window.Background>
+    <Window.Styles>
+        <Style Selector="ColorPicker">
+            <Setter Property="IsAlphaEnabled" Value="True" />
+            <Setter Property="IsAlphaVisible" Value="True" />
+            <Setter Property="IsHexInputVisible" Value="True" />
+            <Setter Property="HexInputAlphaPosition" Value="Leading" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="TextBox.hex">
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="ToolTip.Tip" Value="#RRGGBB 或 #AARRGGBB（透明度在前）" />
+        </Style>
+    </Window.Styles>
     <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             CornerRadius="{DynamicResource OverlayCornerRadius}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-        <Grid RowDefinitions="48,Auto,*,26">
+        <Grid RowDefinitions="48,Auto,*,34">
+            <!-- 标题栏 -->
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
                     <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Text="变量" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </StackPanel>
                 <Button x:Name="Dismiss" Grid.Column="1" Margin="0,8,8,8" Width="32" Height="32" Padding="0"
-                        Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center"
+                        Classes="tool" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                         AutomationProperties.Name="关闭变量窗口" ToolTip.Tip="关闭变量窗口 (Esc)">
                     <icons:FluentIcon Icon="Dismiss" FontSize="16" />
                 </Button>
             </Grid>
 
+            <!-- 搜索与新建 -->
             <Grid Grid.Row="1" Margin="16,0,16,10" ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <TextBox x:Name="Search" PlaceholderText="搜索名称、分组或类型" AutomationProperties.Name="搜索变量"
                          ToolTip.Tip="Ctrl+F 搜索变量，Esc 清空搜索" />
-                <Button x:Name="AddButton" Grid.Column="1" Classes="accent" Padding="10,4">
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <icons:FluentIcon Icon="Add" FontSize="13" VerticalAlignment="Center" />
-                        <TextBlock Text="新建" FontSize="12" />
+                <Button x:Name="AddButton" Grid.Column="1" Classes="accent" Padding="10,4" MinHeight="32">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <icons:FluentIcon Icon="Add" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock Text="新建" FontSize="12" VerticalAlignment="Center" />
                     </StackPanel>
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
-                            <MenuItem Header="数值变量 (Number)" Click="OnAddNumber" />
-                            <MenuItem Header="布尔变量 (Bool)" Click="OnAddBool" />
-                            <MenuItem Header="颜色变量 (Color)" Click="OnAddColor" />
-                            <MenuItem Header="文本变量 (String)" Click="OnAddString" />
+                            <MenuItem Header="数值变量" Click="OnAddNumber">
+                                <MenuItem.Icon><icons:FluentIcon Icon="NumberSymbol" FontSize="15" /></MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="布尔变量" Click="OnAddBool">
+                                <MenuItem.Icon><icons:FluentIcon Icon="ToggleRight" FontSize="15" /></MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="颜色变量" Click="OnAddColor">
+                                <MenuItem.Icon><icons:FluentIcon Icon="Color" FontSize="15" /></MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="文本变量" Click="OnAddString">
+                                <MenuItem.Icon><icons:FluentIcon Icon="TextT" FontSize="15" /></MenuItem.Icon>
+                            </MenuItem>
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
             </Grid>
 
-            <ScrollViewer Grid.Row="2" Margin="12,0,12,0" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="8">
+            <!-- 变量列表 -->
+            <ScrollViewer Grid.Row="2" Margin="16,0,16,8" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="6">
                     <TextBlock x:Name="EmptyHint" Text="暂无变量。点右上角「新建」创建可复用的动态信号或全局参数。"
-                               FontSize="12" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,24,0,0"
+                               FontSize="12" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,28,0,0"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <StackPanel x:Name="VariableList" Spacing="2" />
+                    <StackPanel x:Name="VariableList" Spacing="6" />
                 </StackPanel>
             </ScrollViewer>
 
-            <TextBlock Grid.Row="3" Margin="16,0,28,0" FontSize="11" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"
-                       Text="拖动手柄绑定属性 · 双击名称重命名 · 用「分组/名称」归类" />
-            <Border Grid.Row="3" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                    Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize"
-                    AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">
-                <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14"
-                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <!-- 底栏提示与缩放手柄 -->
+            <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Grid>
+                    <TextBlock Margin="16,0,30,0" FontSize="11" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                               Text="拖动手柄绑定属性 · 双击或 F2 重命名 · 用「分组/名称」归类" />
+                    <Border Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize"
+                            AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">
+                        <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14"
+                                          Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </Border>
+                </Grid>
             </Border>
         </Grid>
     </Border>

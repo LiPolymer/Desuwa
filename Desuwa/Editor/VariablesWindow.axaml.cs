@@ -14,7 +14,6 @@ using Avalonia.Threading;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
-using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
@@ -128,14 +127,43 @@ public partial class VariablesWindow : Window {
             bool collapsed = filter.Length == 0 && (key.Length > 0 || groups.Count > 1) && _collapsed.Contains(key);
             Button? heading = null;
             if (key.Length > 0 || groups.Count > 1) {
-                heading = FlatButton(new TextBlock {
-                    Text = $"{(collapsed ? "▸" : "▾")}  {(key.Length == 0 ? "未分组" : key)}", FontSize = 12, Opacity = .75,
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                });
-                heading.HorizontalAlignment = HorizontalAlignment.Stretch;
-                heading.HorizontalContentAlignment = HorizontalAlignment.Left;
-                heading.IsEnabled = filter.Length == 0;
-                heading.IsVisible = false;
+                var chevron = new FluentIcon {
+                    Icon = collapsed ? FluentGlyph.ChevronRight : FluentGlyph.ChevronDown,
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                chevron.Bind(ForegroundProperty, chevron.GetResourceObservable("TextFillColorSecondaryBrush"));
+                var title = new TextBlock {
+                    Text = key.Length == 0 ? "未分组" : key,
+                    FontSize = 12,
+                    FontWeight = FontWeight.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("TextFillColorSecondaryBrush"));
+                var count = new TextBlock {
+                    Text = group.Count().ToString(),
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                count.Bind(TextBlock.ForegroundProperty, count.GetResourceObservable("TextFillColorTertiaryBrush"));
+
+                var rowContent = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 6 };
+                Grid.SetColumn(title, 1);
+                Grid.SetColumn(count, 2);
+                rowContent.Children.Add(chevron);
+                rowContent.Children.Add(title);
+                rowContent.Children.Add(count);
+
+                heading = new Button {
+                    Content = rowContent,
+                    MinHeight = 26,
+                    Padding = new Thickness(6, 2),
+                    Margin = new Thickness(0, index == 0 ? 0 : 4, 0, 0),
+                    IsEnabled = filter.Length == 0,
+                    IsVisible = false
+                };
+                heading.Classes.Add("driverAction");
                 heading.Click += (_, _) => {
                     if (!_collapsed.Add(key)) _collapsed.Remove(key);
                     LayoutRows();
@@ -212,12 +240,6 @@ public partial class VariablesWindow : Window {
             BeginResizeDrag(WindowEdge.SouthEast, e);
     }
 
-    static Button FlatButton(object content) => new() {
-        Content = content, FontSize = 12, Padding = new Thickness(4, 0), MinWidth = 0, MinHeight = 0,
-        Height = 28, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
-        HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
-    };
-
     void ShowUsages(SceneVariable variable, Button target) {
         var menu = new MenuFlyout();
         Variables.VisitReferences((id, model, element, driver) => {
@@ -225,6 +247,7 @@ public partial class VariablesWindow : Window {
             var item = new MenuItem();
             if (model is SceneVariable source) {
                 item.Header = $"变量 · {source.Name}";
+                item.Icon = new FluentIcon { Icon = FluentGlyph.Braces, FontSize = 14 };
                 item.Click += (_, _) => Reveal(source, false);
             } else if (element != null) {
                 string section = model switch {
@@ -237,6 +260,7 @@ public partial class VariablesWindow : Window {
                     label = entry.GetDriverSlots().FirstOrDefault(slot => slot.Id == driver.Target)?.Label ?? driver.Target;
                 }
                 item.Header = $"{element.Name} · {section} · {label}";
+                item.Icon = new FluentIcon { Icon = FluentGlyph.Link, FontSize = 14 };
                 item.Click += (_, _) => {
                     _workspace.Select(element, false);
                     if (Owner is Window tools) tools.Activate();
@@ -252,30 +276,49 @@ public partial class VariablesWindow : Window {
         readonly SceneVariable _variable;
         readonly DriverSlot[] _slots;
         readonly DriverSlotButton _driver;
-        readonly Button _references = FlatButton("未引用");
-        readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        readonly Grid _nameHost = new() { Focusable = true, Background = Brushes.Transparent };
-        readonly TextBlock _output = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = .8 };
+        readonly Button _references = new();
+        readonly TextBlock _name = new() {
+            FontSize = 13,
+            FontWeight = FontWeight.Medium,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        readonly Grid _nameHost = new() { Focusable = true, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center };
+        readonly TextBlock _output = new() {
+            FontSize = 11,
+            FontFamily = new FontFamily("Consolas"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         readonly DriverSparkline? _spark;
-        readonly Grid _live = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 5 };
+        readonly Border? _colorLiveSwatch;
+        readonly Border _liveCard;
         readonly Control _editor;
+        TextBox? _colorHex;
+        ColorPicker? _colorPicker;
         DriverValue? _previous;
         bool _updating;
         int _count = -1;
-        internal Grid Root { get; } = new() {
-            ColumnDefinitions = new ColumnDefinitions("20,*,1.1*,Auto,48,26"), ColumnSpacing = 4,
-            RowDefinitions = new RowDefinitions("Auto,Auto"), Margin = new Thickness(0, 3)
-        };
+
+        internal Border Root { get; } = new() { Padding = new Thickness(8, 7) };
         internal string Group { get; private set; } = string.Empty;
 
         internal VariableRow(VariablesWindow window, SceneVariable variable) {
             _window = window;
             _variable = variable;
             _slots = [variable.CreateSlot()];
+            Root.Classes.Add("driverCard");
+
             _driver = new DriverSlotButton(variable, _slots, window._surface, allowHostSources: false, showBadgeCount: true, isInline: false);
+
+            var gripIcon = new FluentIcon { Icon = FluentGlyph.ReOrderDotsVertical, FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+            gripIcon.Classes.Add("dragGrip");
             var grip = new Border {
-                Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll),
-                Child = new FluentIcon { Icon = FluentGlyph.ReOrderDotsVertical, FontSize = 16, Opacity = .65 }
+                Background = Brushes.Transparent,
+                Cursor = new Cursor(StandardCursorType.SizeAll),
+                Padding = new Thickness(0, 2, 2, 2),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = gripIcon
             };
             ToolTip.SetTip(grip, "拖至属性绑定此变量");
             grip.PointerPressed += async (_, e) => {
@@ -283,6 +326,19 @@ public partial class VariablesWindow : Window {
                 e.Handled = true;
                 await VariableDrag.StartAsync(e, window._surface.Document, variable);
             };
+
+            var kindIcon = new FluentIcon {
+                Icon = variable.Kind switch {
+                    DriverValueKind.Bool => FluentGlyph.ToggleRight,
+                    DriverValueKind.Color => FluentGlyph.Color,
+                    DriverValueKind.String => FluentGlyph.TextT,
+                    _ => FluentGlyph.NumberSymbol
+                },
+                FontSize = 13,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            kindIcon.Bind(ForegroundProperty, kindIcon.GetResourceObservable("TextFillColorSecondaryBrush"));
+
             _nameHost.Children.Add(_name);
             _nameHost.DoubleTapped += (_, e) => { e.Handled = true; BeginRename(); };
             _nameHost.KeyDown += (_, e) => {
@@ -291,28 +347,36 @@ public partial class VariablesWindow : Window {
                 BeginRename();
             };
             UpdateName();
+
             _editor = CreateEditor();
             _driver.AttachField(_editor);
             _editor.VerticalAlignment = VerticalAlignment.Center;
             AutomationProperties.SetName(_editor, $"{DriverMath.KindLabel(variable.Kind)}基础值");
-            ToolTip.SetTip(_editor, $"基础值 {variable.Unit}");
+            ToolTip.SetTip(_editor, $"基础值 {variable.Unit}".Trim());
             UpdateEditor();
-            _references.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+            _references.Classes.Add("refBadge");
+            _references.Content = "未引用";
             _references.IsEnabled = false;
             _references.Click += (_, _) => window.ShowUsages(variable, _references);
             ToolTip.SetTip(_references, "查看引用位置");
-            var more = FlatButton(new FluentIcon { Icon = FluentGlyph.MoreHorizontal, FontSize = 16 });
+
+            var more = new Button { Content = new FluentIcon { Icon = FluentGlyph.MoreHorizontal, FontSize = 15 } };
+            more.Classes.Add("tool");
+            more.Width = 28;
+            more.Height = 28;
             ToolTip.SetTip(more, "变量操作");
+
             var menu = new MenuFlyout();
-            MenuItem Add(string text, Action action) {
-                var item = new MenuItem { Header = text };
+            MenuItem Add(string text, FluentGlyph icon, Action action) {
+                var item = new MenuItem { Header = text, Icon = new FluentIcon { Icon = icon, FontSize = 14 } };
                 item.Click += (_, _) => { menu.Hide(); action(); };
                 menu.Items.Add(item);
                 return item;
             }
-            Add("重命名 / 分组", BeginRename);
-            Add("复制", () => window.AddVariable(variable.Kind, variable));
-            var delete = Add("删除", () => {
+            Add("重命名 / 分组", FluentGlyph.Tag, BeginRename);
+            Add("复制", FluentGlyph.Copy, () => window.AddVariable(variable.Kind, variable));
+            var delete = Add("删除", FluentGlyph.Delete, () => {
                 if (window.Variables.CountReferences().ContainsKey(variable.Id)) return;
                 window._workspace.Checkpoint();
                 window.Variables.Remove(variable);
@@ -325,22 +389,41 @@ public partial class VariablesWindow : Window {
             };
             more.Flyout = menu;
             Root.ContextFlyout = menu;
-            Control[] controls = [grip, _nameHost, _editor, _driver, _references, more];
+
+            var mainRow = new Grid {
+                ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,1.05*,Auto,Auto,Auto"),
+                ColumnSpacing = 6
+            };
+            Control[] controls = [grip, kindIcon, _nameHost, _editor, _driver, _references, more];
             for (int i = 0; i < controls.Length; i++) {
                 Grid.SetColumn(controls[i], i);
-                Root.Children.Add(controls[i]);
+                mainRow.Children.Add(controls[i]);
             }
-            if (variable.Kind is DriverValueKind.Number or DriverValueKind.Bool) {
-                _spark = new DriverSparkline { Height = 16 };
-                _live.Children.Add(_spark);
-            }
+
+            _output.Bind(TextBlock.ForegroundProperty, _output.GetResourceObservable("TextFillColorSecondaryBrush"));
             _output.MaxWidth = 140;
+            var liveGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+            if (variable.Kind is DriverValueKind.Number or DriverValueKind.Bool) {
+                _spark = new DriverSparkline { Height = 20 };
+                liveGrid.Children.Add(_spark);
+            } else if (variable.Kind == DriverValueKind.Color) {
+                _colorLiveSwatch = DriverSlotButton.CreateColorSwatch(double.NaN, 16, 4);
+                _colorLiveSwatch.HorizontalAlignment = HorizontalAlignment.Stretch;
+                DriverSlotButton.SetSwatchColor(_colorLiveSwatch, variable.Value.AsColor());
+                liveGrid.Children.Add(_colorLiveSwatch);
+            }
             Grid.SetColumn(_output, 1);
-            _live.Children.Add(_output);
-            Grid.SetRow(_live, 1);
-            Grid.SetColumn(_live, 1);
-            Grid.SetColumnSpan(_live, 2);
-            Root.Children.Add(_live);
+            liveGrid.Children.Add(_output);
+
+            _liveCard = new Border {
+                Margin = new Thickness(0, 6, 0, 0),
+                Padding = new Thickness(8, 4),
+                CornerRadius = new CornerRadius(4),
+                Child = liveGrid
+            };
+            _liveCard.Bind(Border.BackgroundProperty, _liveCard.GetResourceObservable("ControlFillColorDefaultBrush"));
+
+            Root.Child = new StackPanel { Children = { mainRow, _liveCard } };
             variable.PropertyChanged += OnPropertyChanged;
         }
 
@@ -357,7 +440,7 @@ public partial class VariablesWindow : Window {
 
         internal void BeginRename() {
             if (!_name.IsVisible) return;
-            var input = new TextBox { Text = _variable.Name, Padding = new Thickness(4, 2), MinWidth = 0 };
+            var input = new TextBox { Text = _variable.Name, Padding = new Thickness(6, 2), MinWidth = 0, FontSize = 13 };
             void Finish(bool commit) {
                 if (_name.IsVisible) return;
                 _name.IsVisible = true;
@@ -387,14 +470,42 @@ public partial class VariablesWindow : Window {
                     };
                     return toggle;
                 case DriverValueKind.Color:
-                    var picker = new ColorPicker {
-                        IsAlphaEnabled = true, IsAlphaVisible = true, IsHexInputVisible = true,
-                        MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch
+                    var colorPicker = _colorPicker = new ColorPicker { MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+                    var colorHex = _colorHex = new TextBox { MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+                    colorHex.Classes.Add("hex");
+                    colorPicker.ColorChanged += (_, e) => {
+                        if (_updating) return;
+                        _updating = true;
+                        try {
+                            colorHex.Text = DriverValue.FormatColor(e.NewColor);
+                            _variable.Value = DriverValue.FromColor(e.NewColor);
+                        } finally {
+                            _updating = false;
+                        }
                     };
-                    picker.ColorChanged += (_, e) => {
-                        if (!_updating) _variable.Value = DriverValue.FromColor(e.NewColor);
+                    void CommitColor() {
+                        if (_updating) return;
+                        if (Color.TryParse(colorHex.Text, out var color)) {
+                            _updating = true;
+                            try {
+                                colorPicker.Color = color;
+                                _variable.Value = DriverValue.FromColor(color);
+                            } finally {
+                                _updating = false;
+                            }
+                        } else {
+                            colorHex.Text = DriverValue.FormatColor(_variable.Value.AsColor());
+                        }
+                    }
+                    colorHex.LostFocus += (_, _) => CommitColor();
+                    colorHex.KeyDown += (_, e) => {
+                        if (e.Key == Key.Enter) CommitColor();
                     };
-                    return picker;
+                    var colorRow = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*"), ColumnSpacing = 4 };
+                    Grid.SetColumn(colorHex, 1);
+                    colorRow.Children.Add(colorPicker);
+                    colorRow.Children.Add(colorHex);
+                    return colorRow;
                 case DriverValueKind.String:
                     var text = new TextBox { MinWidth = 0, PlaceholderText = "文本值" };
                     text.TextChanging += (_, _) => {
@@ -403,7 +514,10 @@ public partial class VariablesWindow : Window {
                     return text;
                 default:
                     var number = new NumericUpDown {
-                        MinWidth = 0, Increment = .1m, FormatString = "G", Padding = new Thickness(5, 2),
+                        MinWidth = 0,
+                        Increment = .1m,
+                        FormatString = "G",
+                        Padding = new Thickness(6, 2),
                         HorizontalAlignment = HorizontalAlignment.Stretch
                     };
                     number.ValueChanged += (_, e) => {
@@ -428,8 +542,15 @@ public partial class VariablesWindow : Window {
                         }
                         break;
                     case ToggleSwitch toggle: toggle.IsChecked = value.AsBool(); break;
-                    case ColorPicker picker: picker.Color = value.AsColor(); break;
                     case TextBox text when text.Text != value.AsString(): text.Text = value.AsString(); break;
+                    default:
+                        if (_colorPicker != null) {
+                            var c = value.AsColor();
+                            _colorPicker.Color = c;
+                            if (_colorHex != null)
+                                _colorHex.Text = DriverValue.FormatColor(c);
+                        }
+                        break;
                 }
             } finally {
                 _updating = false;
@@ -457,7 +578,7 @@ public partial class VariablesWindow : Window {
 
         internal void UpdateWatch() {
             bool visible = Root.IsVisible && _variable.Drivers.Exists(static d => d.Enabled);
-            _live.IsVisible = visible;
+            _liveCard.IsVisible = visible;
             _window._watchDirty |= visible
                 ? _window._visibleSignals.Add(_variable.Id)
                 : _window._visibleSignals.Remove(_variable.Id);
@@ -465,13 +586,16 @@ public partial class VariablesWindow : Window {
         }
 
         internal void Sample() {
-            if (!_live.IsVisible || !_window._surface.TryGetVariableValue(_variable.Id, out var value)) return;
+            if (!_liveCard.IsVisible || !_window._surface.TryGetVariableValue(_variable.Id, out var value)) return;
             _spark?.Push(value.AsNumber());
+            if (_colorLiveSwatch != null && value.Kind == DriverValueKind.Color)
+                DriverSlotButton.SetSwatchColor(_colorLiveSwatch, value.AsColor());
             if (_previous == value) return;
             _previous = value;
             var display = value.Kind == DriverValueKind.Number
-                ? (value.AsNumber() * _variable.DisplayScale).ToString("0.##") : value.AsString();
-            _output.Text = $"实时 {display}{_variable.Unit}";
+                ? (value.AsNumber() * _variable.DisplayScale).ToString("0.##")
+                : value.AsString();
+            _output.Text = $"{display}{_variable.Unit}";
         }
 
         public void Dispose() {

@@ -8,12 +8,18 @@ namespace Desuwa.Editor;
 internal sealed class DriverSparkline : Control {
     readonly double[] _samples = new double[48];
     int _next, _count;
-    Pen? _pen;
+    Pen? _linePen;
+    Pen? _gridPen;
+    IBrush? _fillBrush;
+    IBrush? _dotBrush;
 
     public DriverSparkline() {
         IsHitTestVisible = false;
         ActualThemeVariantChanged += (_, _) => {
-            _pen = null;
+            _linePen = null;
+            _gridPen = null;
+            _fillBrush = null;
+            _dotBrush = null;
             InvalidateVisual();
         };
     }
@@ -30,30 +36,89 @@ internal sealed class DriverSparkline : Control {
     }
 
     internal void Clear() {
-        if (_count == 0) return;
+        if (_count == 0)
+            return;
         _next = _count = 0;
         InvalidateVisual();
     }
 
+    void EnsureResources() {
+        if (_linePen != null)
+            return;
+        var accentBrush = this.TryFindResource("AccentTextFillColorPrimaryBrush", ActualThemeVariant, out var a) && a is IBrush ab
+            ? ab : Brushes.DodgerBlue;
+        var dividerBrush = this.TryFindResource("DividerStrokeColorDefaultBrush", ActualThemeVariant, out var d) && d is IBrush db
+            ? db : new SolidColorBrush(Color.FromArgb(40, 128, 128, 128));
+        var accentColor = accentBrush is ISolidColorBrush solid ? solid.Color : Colors.DodgerBlue;
+
+        _dotBrush = accentBrush;
+        _linePen = new Pen(accentBrush, 1.6, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        _gridPen = new Pen(dividerBrush, 1, new DashStyle([3, 3], 0));
+        _fillBrush = new LinearGradientBrush {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops = {
+                new GradientStop(Color.FromArgb(52, accentColor.R, accentColor.G, accentColor.B), 0),
+                new GradientStop(Color.FromArgb(0, accentColor.R, accentColor.G, accentColor.B), 1)
+            }
+        };
+    }
+
     public override void Render(DrawingContext context) {
-        if (_count < 2 || Bounds.Height <= 2) return;
-        _pen ??= new Pen(this.TryFindResource("AccentTextFillColorPrimaryBrush", out var brush) && brush is IBrush accent
-            ? accent : Brushes.DodgerBlue, 1.5);
+        double width = Bounds.Width;
+        double height = Bounds.Height;
+        if (width <= 4 || height <= 4)
+            return;
+
+        EnsureResources();
+        double midY = Math.Round(height / 2) + 0.5;
+        context.DrawLine(_gridPen!, new Point(0, midY), new Point(width, midY));
+
+        if (_count < 2)
+            return;
+
         double min = _samples[0], max = min;
         for (int i = 1; i < _count; i++) {
             min = Math.Min(min, _samples[i]);
             max = Math.Max(max, _samples[i]);
         }
-        double scale = double.IsInfinity(max - min) ? .5 : 1;
+        double scale = double.IsInfinity(max - min) ? 0.5 : 1;
         double range = max * scale - min * scale;
-        double step = Bounds.Width / (_samples.Length - 1);
-        Point previous = default;
-        for (int i = 0; i < _count; i++) {
-            double sample = _samples[(_next + _samples.Length - _count + i) % _samples.Length];
-            double y = range > 0 ? (max * scale - sample * scale) / range : 0.5;
-            var point = new Point(Bounds.Width - (_count - i - 1) * step, 1 + y * (Bounds.Height - 2));
-            if (i > 0) context.DrawLine(_pen, previous, point);
-            previous = point;
+        double pad = Math.Min(3, height * 0.14);
+        double usableH = Math.Max(1, height - pad * 2);
+        double rightPad = 3;
+        double step = Math.Max(0.1, (width - rightPad) / (_samples.Length - 1));
+
+        var lineGeo = new StreamGeometry();
+        var fillGeo = new StreamGeometry();
+        Point first = default;
+        Point last = default;
+
+        using (var lc = lineGeo.Open())
+        using (var fc = fillGeo.Open()) {
+            for (int i = 0; i < _count; i++) {
+                double sample = _samples[(_next + _samples.Length - _count + i) % _samples.Length];
+                double y = range > 0 ? (max * scale - sample * scale) / range : 0.5;
+                var point = new Point(width - rightPad - (_count - i - 1) * step, pad + y * usableH);
+                if (i == 0) {
+                    first = point;
+                    lc.BeginFigure(point, false);
+                    fc.BeginFigure(new Point(point.X, height), true);
+                    fc.LineTo(point);
+                } else {
+                    lc.LineTo(point);
+                    fc.LineTo(point);
+                }
+                last = point;
+            }
+            fc.LineTo(new Point(last.X, height));
+            fc.LineTo(new Point(first.X, height));
+            fc.EndFigure(true);
+            lc.EndFigure(false);
         }
+
+        context.DrawGeometry(_fillBrush, null, fillGeo);
+        context.DrawGeometry(null, _linePen, lineGeo);
+        context.DrawEllipse(_dotBrush, null, last, 2.5, 2.5);
     }
 }

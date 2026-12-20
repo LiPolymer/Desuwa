@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -62,7 +63,7 @@ internal sealed partial class DriverSlotButton {
     void OnDragChanged(SceneDocument document, SceneVariable? variable) {
         if (document != _document)
             return;
-        _highlight = variable != null && Compatible(_slots[0], variable);
+        _highlight = variable != null && _slots.Any(s => Compatible(s, variable));
         UpdateAppearance();
     }
 
@@ -70,14 +71,17 @@ internal sealed partial class DriverSlotButton {
         if (_disposed || VariableDrag.Read(e.DataTransfer, _document) is not { } variable)
             return;
         e.Handled = true;
-        var slot = _slots[0];
-        e.DragEffects &= Compatible(slot, variable) ? DragDropEffects.Copy : DragDropEffects.None;
+        var compatible = _slots.Where(s => Compatible(s, variable)).ToList();
+        e.DragEffects &= compatible.Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;
         if (e.RoutedEvent != DragDrop.DropEvent || e.DragEffects == DragDropEffects.None)
             return;
-        _slot = slot;
-        if (!HasLayers(slot)) {
-            BindVariable(slot, variable, replace: false);
-            return;
+        if (compatible.Count == 1) {
+            var slot = compatible[0];
+            _slot = slot;
+            if (!HasLayers(slot)) {
+                BindVariable(slot, variable, replace: false);
+                return;
+            }
         }
         // Leave the native drag loop before transferring focus to a popup.
         Dispatcher.UIThread.Post(() => {
