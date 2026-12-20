@@ -2,7 +2,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Desuwa.Editor.InspectorSectionView">
     <StackPanel Spacing="10">
-        <TextBlock x:Name="Caption" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBlock x:Name="Caption" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Decorator x:Name="DriverHost" Grid.Column="1" VerticalAlignment="Center" />
+        </Grid>
         <Decorator x:Name="Body" />
     </StackPanel>
 </UserControl>

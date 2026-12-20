@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Paint;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Shape;
@@ -16,6 +17,8 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     internal BrushResolver StrokeSlot => _strokeResolver;
 
     ShapeElement? _element;
+    IDriverValues? _drivers;
+    SolidColorBrush? _drivenFillBrush;
     IBrush? _fillBrush;
     IBrush? _strokeBrush;
     TopLevel? _window;
@@ -27,6 +30,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     public void Mount(ShapeElement element, ElementContext context) {
         _element = element;
         _fillResolver.Services = _strokeResolver.Services = context.Services;
+        _drivers = context.BindDrivers(OnDriversUpdated);
         element.PropertyChanged += OnElementChanged;
         UpdateCustomPathCache(element.PathData);
         if (VisualRoot != null) {
@@ -41,6 +45,8 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         if (_element is not null)
             _element.PropertyChanged -= OnElementChanged;
         _element = null;
+        _drivers = null;
+        _drivenFillBrush = null;
         Preview = null;
         _fillBrush = _fillResolver.Resolve(null, default);
         _strokeBrush = _strokeResolver.Resolve(null, default);
@@ -214,7 +220,34 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         }
     }
 
-    double StrokeWidth => _strokeBrush != null && _element is { StrokeThickness: > 0 } shape ? shape.StrokeThickness : 0;
+    void OnDriversUpdated() {
+        if (_element is null)
+            return;
+        UpdateAcrylicClip(Bounds.Size);
+        InvalidateDisplay();
+    }
+
+    double EffectiveCornerRadius(double baseRadius) =>
+        _drivers != null ? _drivers.GetNumber("cornerRadius", baseRadius) : baseRadius;
+
+    double EffectiveStrokeThickness(double baseThickness) =>
+        _drivers != null ? _drivers.GetNumber("strokeThickness", baseThickness) : baseThickness;
+
+    IBrush? EffectiveFillBrush() {
+        if (_drivers != null && _element?.Fill is SolidSpec solid && _acrylic == null) {
+            var color = _drivers.GetColor("fillColor", solid.Color);
+            if (color != solid.Color) {
+                _drivenFillBrush ??= new SolidColorBrush();
+                _drivenFillBrush.Color = color;
+                return _drivenFillBrush;
+            }
+        }
+        return _fillBrush;
+    }
+
+    double StrokeWidth => _strokeBrush != null && _element is { } shape
+        ? Math.Max(0, EffectiveStrokeThickness(shape.StrokeThickness))
+        : 0;
     internal Rect DrawingRect => new Rect(Bounds.Size).Deflate(StrokeWidth / 2);
 
     public override void Render(DrawingContext context) {
@@ -232,14 +265,14 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
             return;
 
         var pen = drawStroke ? BuildPen(_strokeBrush, StrokeWidth, element.Dashed, element.DashLength, element.DashGap) : null;
-        var fill = drawFill ? _fillBrush : null;
+        var fill = drawFill ? EffectiveFillBrush() : null;
         if (fill is null && pen is null)
             return;
 
         switch (pose.Kind) {
             case ShapeKind.Rectangle: {
                 var maxRadius = Math.Min(rect.Width, rect.Height) / 2.0;
-                var radius = Math.Clamp(pose.CornerRadius, 0, maxRadius);
+                var radius = Math.Clamp(EffectiveCornerRadius(pose.CornerRadius), 0, maxRadius);
                 context.DrawRectangle(fill, pen, new RoundedRect(rect, radius));
                 break;
             }
@@ -406,7 +439,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
             return null;
         switch (pose.Kind) {
             case ShapeKind.Rectangle: {
-                var radius = Math.Clamp(pose.CornerRadius, 0, Math.Min(rect.Width, rect.Height) / 2.0);
+                var radius = Math.Clamp(EffectiveCornerRadius(pose.CornerRadius), 0, Math.Min(rect.Width, rect.Height) / 2.0);
                 return new RectangleGeometry(rect, radius, radius);
             }
             case ShapeKind.Ellipse:

@@ -6,15 +6,16 @@
         <Border CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
             <StackPanel>
-                <Grid ColumnDefinitions="26,*,Auto,32" ColumnSpacing="4" Margin="2,4,4,4">
+                <Grid ColumnDefinitions="26,*,Auto,Auto,32" ColumnSpacing="4" Margin="2,4,4,4">
                     <Border x:Name="Grip" Background="Transparent" Cursor="SizeAll" ToolTip.Tip="拖动排序"
                             PointerPressed="OnGripPressed">
                         <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" VerticalAlignment="Center" HorizontalAlignment="Center" />
                     </Border>
                     <Decorator x:Name="Heading" Grid.Column="1" />
-                    <ToggleSwitch Grid.Column="2" x:Name="EnableSwitch" OnContent="{x:Null}" OffContent="{x:Null}"
+                    <Decorator x:Name="DriverHost" Grid.Column="2" VerticalAlignment="Center" />
+                    <ToggleSwitch Grid.Column="3" x:Name="EnableSwitch" OnContent="{x:Null}" OffContent="{x:Null}"
                                   MinWidth="0" VerticalAlignment="Center" ToolTip.Tip="启用修饰器" />
-                    <Button Grid.Column="3" x:Name="MoreButton" Background="Transparent" BorderThickness="0"
+                    <Button Grid.Column="4" x:Name="MoreButton" Background="Transparent" BorderThickness="0"
                             Width="32" Height="32" Padding="0" HorizontalContentAlignment="Center" ToolTip.Tip="更多操作">
                         <icons:FluentIcon Icon="MoreHorizontal" FontSize="16" />
                     </Button>

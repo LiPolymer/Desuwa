@@ -10,9 +10,11 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
     readonly Dictionary<ElementHost, PreviewState> _previews = [];
 
     internal (double? Width, double? Height) FrozenExtent { get; set; }
+    internal Action<ElementHost, bool>? DriverSuspendChanged { get; set; }
 
     internal void SetPreview(ElementHost host, Rect rect, bool resizeWidth = false, bool resizeHeight = false) {
         _previews[host] = new PreviewState(rect, resizeWidth, resizeHeight);
+        DriverSuspendChanged?.Invoke(host, true);
         // ApplyPlacement pins ElementHost.Width/Height; override them during resize preview so
         // Avalonia Measure/Arrange updates both the element and GizmoContext.TargetSize live.
         if (resizeWidth)
@@ -25,6 +27,7 @@ internal sealed class FreeCanvas(FreeArrangement layout) : Panel {
 
     internal void ClearPreview(ElementHost host) {
         if (_previews.Remove(host)) {
+            DriverSuspendChanged?.Invoke(host, false);
             FreeArrangementPresenter.ApplyDimensions(host, layout.GetPlacement(host.Context.Element));
             InvalidateMeasure();
             InvalidateArrange();

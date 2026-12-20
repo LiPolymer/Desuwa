@@ -71,7 +71,7 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
                 var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene.Root, assets.Library), token);
                 return (scene, key, _cache.Read(key));
             }, token);
-            var hasMotion = SceneActivity.Get(document.Root) != PresentationActivity.Static;
+            var hasMotion = SceneActivity.Get(document, Registry) != PresentationActivity.Static;
             if (cached != null)
                 return (cached, hasMotion);
             token.ThrowIfCancellationRequested();

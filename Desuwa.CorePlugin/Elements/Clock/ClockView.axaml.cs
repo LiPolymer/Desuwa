@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -10,6 +11,7 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
     static readonly FontFamily DefaultFont = new("Consolas");
     ClockService? _service;
     ClockElement? _element;
+    IDriverValues? _drivers;
     TimeZoneInfo? _zone;
     IDisposable? _textStyle;
     bool _invalidFormat;
@@ -24,6 +26,11 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
         _textStyle = TextStyle.Bind(TimeText, defaultFontFamily: DefaultFont, defaultFontSize: 44);
         TimeZoneInfo.TryFindSystemTimeZoneById(element.TimeZoneId, out _zone);
         element.PropertyChanged += OnSettingsChanged;
+        _drivers = context.BindDrivers(() => {
+            _invalidFormat = false;
+            if (_service != null)
+                RenderTime(_service.UtcNow);
+        });
         if (context.Purpose != ScenePurpose.Thumbnail)
             _service.Tick += RenderTime;
         RenderTime(_service.UtcNow);
@@ -48,7 +55,9 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
             TimeText.Text = "—";
             return;
         }
-        var time = ClockElement.FormatTime(now, _zone, _element.Format);
+        var format = _drivers != null ? _drivers.GetString("format", _element.Format) : _element.Format;
+        var time = ClockElement.FormatTime(now, _zone, format)
+                   ?? (format != _element.Format ? ClockElement.FormatTime(now, _zone, _element.Format) : null);
         _invalidFormat = time is null;
         var text = time ?? "—";
         if (TimeText.Text != text) {
@@ -65,6 +74,7 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
         if (_element is not null)
             _element.PropertyChanged -= OnSettingsChanged;
         _element = null;
+        _drivers = null;
         _service = null;
         _zone = null;
     }

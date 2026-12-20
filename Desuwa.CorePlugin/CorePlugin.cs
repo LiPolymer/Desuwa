@@ -95,6 +95,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Catalog("时钟", "时间", static () => new FluentIcon { Icon = FluentGlyph.Clock, FontSize = 16 })
             .View<ClockView>()
             .Preview()
+            .DriveString("format", "时间格式")
             .State(write: static (clock, data) => {
                 ValidateClock(clock.Format, clock.TimeZoneId);
                 data["format"] = clock.Format;
@@ -186,6 +187,9 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<ShapeView>()
             .Preview()
             .Gizmo<ShapeGizmo>()
+            .DriveNumber("cornerRadius", "圆角", min: ShapeElement.MinCornerRadius, max: ShapeElement.MaxCornerRadius, unit: "px", defaultAmount: 12)
+            .DriveNumber("strokeThickness", "描边粗细", min: ShapeElement.MinStrokeThickness, max: ShapeElement.MaxStrokeThickness, unit: "px", defaultAmount: 4)
+            .DriveColor("fillColor", "填充颜色")
             .State(ShapeState.Write, ShapeState.Read)
             .Inspector<ShapeInspector>("图形设置");
         builder.Element<PatternElement>("pattern")
@@ -219,6 +223,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .State(CountdownState.Write, CountdownState.Read)
             .Inspector<CountdownInspector>("倒计时设置");
         builder.Service(static () => new AudioCaptureService());
+        AudioDriverSources.Register(builder);
         builder.Element<AudioVisualizerElement>("audio-visualizer")
             .Catalog("音频频谱", "视觉", static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 16 })
             .BrushSlot(static m => m.Fill, static (m, brush) => m.Fill = brush)

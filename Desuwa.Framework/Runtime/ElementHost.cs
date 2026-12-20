@@ -6,7 +6,7 @@ using Desuwa.Framework.Modifiers;
 
 namespace Desuwa.Framework.Runtime;
 
-public sealed class ElementHost : Decorator, IDisposable {
+public sealed class ElementHost : Border, IDisposable {
     public static readonly AttachedProperty<ElementContext?> ContextProperty =
         AvaloniaProperty.RegisterAttached<ElementHost, Control, ElementContext?>("Context", inherits: true);
 

@@ -54,6 +54,9 @@ internal static class AppearanceModifiers {
             .Catalog("不透明度", "外观", static () => Icon(FluentGlyph.TransparencySquare))
             .Runtime<OpacityRuntime>()
             .Inspector<OpacityInspector>("不透明度")
+            .DriveNumber("opacity", "不透明度", min: 0, max: 1, unit: "%",
+                displayScale: 100, minAmount: -100, maxAmount: 100, defaultAmount: -0.3,
+                smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#")
             .State(write: static (model, data) => data["opacity"] = Validate(model.Opacity, "opacity", 1),
                 read: static (model, data) => model.Opacity = Validate(CorePlugin.Required<double>(data, "opacity"), "opacity", 1));
         FadeMaskModifier.Register(builder);

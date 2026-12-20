@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Arrangements.Stack;
@@ -30,24 +31,30 @@ public sealed partial class StackArrangement : Arrangement {
 // The host already maintains sibling order. A second set of indices would drift on source refresh.
 internal sealed class StackArrangementPresenter : StackPanel, IArrangementPresenter {
     readonly StackArrangement _layout;
+    readonly IDriverValues? _drivers;
+    readonly IDisposable? _driverHandle;
     public Panel Panel => this;
 
-    public StackArrangementPresenter(StackArrangement layout) {
+    public StackArrangementPresenter(StackArrangement layout, ElementContext? context = null) {
         _layout = layout;
         layout.PropertyChanged += OnChanged;
+        if (context != null)
+            _drivers = context.BindDrivers(layout, ApplySpacing, out _driverHandle);
         Apply();
     }
 
+    void ApplySpacing() => Spacing = _drivers != null ? _drivers.GetNumber("spacing", _layout.Spacing) : _layout.Spacing;
+
     void OnChanged(object? sender, PropertyChangedEventArgs args) {
         if (args.PropertyName == nameof(StackArrangement.Spacing))
-            Spacing = _layout.Spacing;
+            ApplySpacing();
         else if (args.PropertyName != nameof(Arrangement.ScrollAxes))
             Apply();
     }
 
     void Apply() {
         Orientation = _layout.Orientation;
-        Spacing = _layout.Spacing;
+        ApplySpacing();
         foreach (ElementHost child in Children)
             ApplyAlignment(child);
     }
@@ -79,7 +86,10 @@ internal sealed class StackArrangementPresenter : StackPanel, IArrangementPresen
         child.ClearValue(VerticalAlignmentProperty);
     }
 
-    public void Dispose() => _layout.PropertyChanged -= OnChanged;
+    public void Dispose() {
+        _driverHandle?.Dispose();
+        _layout.PropertyChanged -= OnChanged;
+    }
 }
 
 internal sealed class StackInspector : LayoutInspector<StackArrangement> {

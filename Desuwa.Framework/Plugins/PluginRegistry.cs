@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Avalonia;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
@@ -20,6 +21,10 @@ public sealed class PluginRegistration {
     List<GizmoRegistration>? _gizmos;
     List<ReferenceBinding>? _references;
     List<ReferenceBinding>? _placementReferences;
+    List<DriverSlot>? _driverSlots;
+    List<DriverSlot>? _placementDriverSlots;
+    Dictionary<string, DriverSlot>? _driverSlotMap;
+    Dictionary<string, DriverSlot>? _placementDriverSlotMap;
     Dictionary<(bool Placement, bool Multi), InspectorRegistration>? _inspectors;
 
     internal PluginRegistration(string id, Type modelType, Func<object> factory) {
@@ -38,7 +43,7 @@ public sealed class PluginRegistration {
     internal bool Published { get; set; }
     internal Action<ElementHost>? ViewFactory { get; set; }
     internal Action<ElementHost>? PreviewFactory { get; set; }
-    internal Func<Arrangement, IArrangementPresenter>? PresenterFactory { get; set; }
+    internal Func<Arrangement, ElementContext, IArrangementPresenter>? PresenterFactory { get; set; }
     internal Func<Arrangement, Element, Placement>? PlacementResolver { get; set; }
     internal Action<Arrangement, Element, Point>? ChildPositioner { get; set; }
     internal Func<Modifier, ModifierContext, ModifierMount>? MountModifier { get; set; }
@@ -53,6 +58,24 @@ public sealed class PluginRegistration {
     }
 
     internal List<ReferenceBinding>? References(bool placement) => placement ? _placementReferences : _references;
+
+    internal void AddDriverSlot(DriverSlot slot, bool placement) {
+        if (Published)
+            throw new InvalidOperationException($"Cannot add a driver slot to published registration '{Id}'.");
+        ref var slots = ref (placement ? ref _placementDriverSlots : ref _driverSlots);
+        ref var map = ref (placement ? ref _placementDriverSlotMap : ref _driverSlotMap);
+        slots ??= [];
+        map ??= new Dictionary<string, DriverSlot>(StringComparer.Ordinal);
+        if (!map.TryAdd(slot.Id, slot))
+            throw new InvalidOperationException($"Duplicate driver slot '{slot.Id}' on '{Id}'.");
+        slots.Add(slot);
+    }
+
+    public IReadOnlyList<DriverSlot> GetDriverSlots(bool placement = false) =>
+        (placement ? _placementDriverSlots : _driverSlots) is { } list ? list : [];
+
+    internal IReadOnlyDictionary<string, DriverSlot>? GetDriverSlotMap(bool placement = false) =>
+        placement ? _placementDriverSlotMap : _driverSlotMap;
 
     internal void AddState<T>(Action<T, JsonObject> write, Action<T, JsonObject> read, bool placement) where T : class {
         ref var codec = ref (placement ? ref _placementState : ref _state);
@@ -100,8 +123,8 @@ public sealed class PluginRegistration {
         _gizmos.Add(new GizmoRegistration<T, TGizmo>(activation, isPlacement));
     }
 
-    internal IArrangementPresenter CreatePresenter(Arrangement arrangement) =>
-        PresenterFactory?.Invoke(arrangement)
+    internal IArrangementPresenter CreatePresenter(Arrangement arrangement, ElementContext context) =>
+        PresenterFactory?.Invoke(arrangement, context)
         ?? throw new InvalidOperationException($"No arrangement presenter registered for '{Id}'.");
 
     public T Create<T>() where T : class {
@@ -119,16 +142,24 @@ public sealed class PluginRegistry {
     readonly List<FileAssetKind> _fileAssets = [];
     readonly List<FileSceneFactory> _fileScenes = [];
     readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
+    readonly Dictionary<string, IDriverSourceFactory> _driverSources = new(StringComparer.Ordinal);
 
     public IReadOnlyList<FileAssetKind> FileAssets => _fileAssets;
     public IReadOnlyList<FileSceneFactory> FileScenes => _fileScenes;
+    public IReadOnlyDictionary<string, IDriverSourceFactory> DriverSources => _driverSources;
+
+    public DriverSourceDescriptor? FindDriverSource(string id) =>
+        _driverSources.TryGetValue(id, out var factory) ? factory.Descriptor : null;
 
     public async Task PreparePreviewAsync(SceneSession session, CancellationToken token) {
         foreach (var load in _previewLoaders)
             await load(session, token);
     }
 
-    internal PluginRegistry() { }
+    internal PluginRegistry() {
+        foreach (var source in BuiltInDriverSources.All)
+            _driverSources.Add(source.Descriptor.Id, source);
+    }
 
     public IReadOnlyCollection<PluginRegistration> Registrations => _byId.Values;
     public PluginRegistration this[string id] => _byId[id];
@@ -187,6 +218,7 @@ public sealed class PluginRegistry {
         entry.WriteState(source, data);
         entry.ReadState(copy, data);
         copy.IsEnabled = source.IsEnabled;
+        copy.Drivers = source.Drivers;
         return copy;
     }
 
@@ -223,6 +255,13 @@ public sealed class PluginRegistry {
                 throw new InvalidOperationException($"Duplicate asset kind '{kind.Id}'.");
         }
 
+        ids.Clear();
+        foreach (var source in builder.DriverSources) {
+            var id = source.Descriptor.Id;
+            if (!ids.Add(id) || _driverSources.ContainsKey(id))
+                throw new InvalidOperationException($"Duplicate driver source '{id}'.");
+        }
+
         builder.Published = true;
         foreach (var entry in entries) {
             entry.Published = true;
@@ -235,5 +274,7 @@ public sealed class PluginRegistry {
         _fileAssets.AddRange(builder.FileAssets);
         _fileScenes.AddRange(builder.FileScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);
+        foreach (var source in builder.DriverSources)
+            _driverSources.Add(source.Descriptor.Id, source);
     }
 }

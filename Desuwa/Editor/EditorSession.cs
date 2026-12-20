@@ -25,6 +25,7 @@ internal sealed class EditorSession : IDisposable {
     readonly EditorToolWindow _tools = new();
     readonly AssetLibrary? _library;
     EditorAssetsWindow? _assets;
+    VariablesWindow? _variables;
     InspectorSession? _inspector;
     IDisposable? _windowOpened;
     readonly HierarchyCommands _commands;
@@ -41,6 +42,7 @@ internal sealed class EditorSession : IDisposable {
         _library = session.Services.GetService(typeof(AssetLibrary)) as AssetLibrary;
         _tools.AssetsButton.IsVisible = _library != null;
         _tools.AssetsButton.IsCheckedChanged += ToggleAssets;
+        _tools.VariablesButton.IsCheckedChanged += ToggleVariables;
         _tools.SaveRequested += Save;
         _tools.FinishRequested += RequestFinish;
         _workspace = new EditorWorkspace(session.Registry, session.History);
@@ -93,6 +95,20 @@ internal sealed class EditorSession : IDisposable {
             _tools.AssetsButton.IsChecked = false;
         };
         _assets.ShowFor(_library!, _tools);
+    }
+
+    void ToggleVariables(object? sender, RoutedEventArgs e) {
+        if (_tools.VariablesButton.IsChecked != true) {
+            _variables?.Close();
+            return;
+        }
+        var surface = _workspace.ActiveLayer.Surface;
+        _variables = new VariablesWindow();
+        _variables.Closed += (_, _) => {
+            _variables = null;
+            _tools.VariablesButton.IsChecked = false;
+        };
+        _variables.ShowFor(surface, _tools);
     }
 
     void OnAssetDrag(object? sender, DragEventArgs e) {
@@ -320,6 +336,8 @@ internal sealed class EditorSession : IDisposable {
         _windowOpened?.Dispose();
         _tools.AssetsButton.IsCheckedChanged -= ToggleAssets;
         _assets?.Close();
+        _tools.VariablesButton.IsCheckedChanged -= ToggleVariables;
+        _variables?.Close();
         _tools.SaveRequested -= Save;
         _tools.FinishRequested -= RequestFinish;
         _tools.RemoveHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown);

@@ -1,10 +1,15 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Modifiers;
 
 namespace Desuwa.Framework.Runtime;
 
-public sealed class ModifierContext {
+public sealed class ModifierContext : IPreviewPointerTarget {
     readonly CancellationTokenSource _lifetime = new();
+    List<IDisposable>? _driverHandles;
+    List<DeferredDriverValues>? _deferredBindings;
     Action? _previewPointerChanged;
     Action<bool>? _pausedChanged;
     Action? _pointerChanged;
@@ -19,8 +24,62 @@ public sealed class ModifierContext {
     public bool IsPaused => Element.IsPaused;
     public Point? PointerPosition => Element.PointerPosition;
     public Point? NormalizedPointer => Element.NormalizedPointer;
+    internal Modifier? Model { get; set; }
+    internal IReadOnlyDictionary<string, DriverSlot>? DriverSlots { get; set; }
     internal Control Layer => Wrapper ?? Target;
     internal Decorator? Wrapper { get; set; }
+    Visual IPreviewPointerTarget.Layer => Layer;
+    void IPreviewPointerTarget.SetPreviewPointerOver(bool over) => PreviewPointer(over);
+
+    /// <summary>Bind this modifier's declared driver slots to an apply callback writing visual properties only.</summary>
+    public IDriverValues BindDrivers(Action apply) {
+        ArgumentNullException.ThrowIfNull(apply);
+        if (Model == null)
+            throw new InvalidOperationException("Modifier model is not attached yet.");
+        if (Wrapper != null) {
+            var values = Element.Surface.Drivers.Bind(Model, DriverSlots, Element, Layer, apply, out var handle);
+            (_driverHandles ??= []).Add(handle);
+            return values;
+        }
+        var deferred = new DeferredDriverValues(apply);
+        (_deferredBindings ??= []).Add(deferred);
+        return deferred;
+    }
+
+    public IDriverValues BindProperty(string slotId, Func<double> getBase, AvaloniaObject target, AvaloniaProperty<double> property) {
+        IDriverValues? values = null;
+        values = BindDrivers(() => target.SetValue(property, values!.GetNumber(slotId, getBase())));
+        return values;
+    }
+
+    public IDriverValues BindProperty(string slotId, Func<bool> getBase, AvaloniaObject target, AvaloniaProperty<bool> property) {
+        IDriverValues? values = null;
+        values = BindDrivers(() => target.SetValue(property, values!.GetBool(slotId, getBase())));
+        return values;
+    }
+
+    public IDriverValues BindProperty(string slotId, Func<Color> getBase, AvaloniaObject target, AvaloniaProperty<Color> property) {
+        IDriverValues? values = null;
+        values = BindDrivers(() => target.SetValue(property, values!.GetColor(slotId, getBase())));
+        return values;
+    }
+
+    public IDriverValues BindProperty(string slotId, Func<string> getBase, AvaloniaObject target, AvaloniaProperty<string> property) {
+        IDriverValues? values = null;
+        values = BindDrivers(() => target.SetValue(property, values!.GetString(slotId, getBase())));
+        return values;
+    }
+
+    internal void FinalizeDriverBindings() {
+        if (_deferredBindings == null || Model == null)
+            return;
+        foreach (var deferred in _deferredBindings) {
+            var real = Element.Surface.Drivers.Bind(Model, DriverSlots, Element, Layer, deferred.Apply, out var handle);
+            deferred.Attach(real);
+            (_driverHandles ??= []).Add(handle);
+        }
+        _deferredBindings.Clear();
+    }
 
     public event Action? PreviewPointerChanged {
         add {
@@ -140,7 +199,45 @@ public sealed class ModifierContext {
             Element.FrameTick -= OnElementFrameTick;
             _frameTick = null;
         }
+        _deferredBindings?.Clear();
+        if (_driverHandles != null) {
+            foreach (var handle in _driverHandles)
+                handle.Dispose();
+            _driverHandles.Clear();
+        }
         _lifetime.Cancel();
         _lifetime.Dispose();
+    }
+
+    sealed class DeferredDriverValues(Action apply) : IDriverValues {
+        IDriverValues? _inner;
+        bool _suspended;
+
+        internal Action Apply { get; } = apply;
+        public bool HasDrivers => _inner?.HasDrivers ?? false;
+
+        public bool Suspended {
+            get => _inner?.Suspended ?? _suspended;
+            set {
+                _suspended = value;
+                if (_inner != null)
+                    _inner.Suspended = value;
+            }
+        }
+
+        internal void Attach(IDriverValues inner) {
+            _inner = inner;
+            if (_suspended)
+                inner.Suspended = true;
+        }
+
+        public double GetNumber(string slotId, double baseValue) =>
+            _inner != null ? _inner.GetNumber(slotId, baseValue) : baseValue;
+        public bool GetBool(string slotId, bool baseValue) =>
+            _inner != null ? _inner.GetBool(slotId, baseValue) : baseValue;
+        public Color GetColor(string slotId, Color baseValue) =>
+            _inner != null ? _inner.GetColor(slotId, baseValue) : baseValue;
+        public string GetString(string slotId, string baseValue) =>
+            _inner != null ? _inner.GetString(slotId, baseValue) : baseValue;
     }
 }

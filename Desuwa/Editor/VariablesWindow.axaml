@@ -1,0 +1,66 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+        x:Class="Desuwa.Editor.VariablesWindow"
+        Title="Desuwa · 变量" Width="420" Height="460" MinWidth="360" MinHeight="280"
+        WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
+        CanResize="True" CanMinimize="False" CanMaximize="False"
+        Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
+        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <Window.Background>
+        <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
+    </Window.Background>
+    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            CornerRadius="{DynamicResource OverlayCornerRadius}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <Grid RowDefinitions="48,Auto,*,26">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
+                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Text="变量" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+                <Button x:Name="Dismiss" Grid.Column="1" Margin="0,8,8,8" Width="32" Height="32" Padding="0"
+                        Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center"
+                        AutomationProperties.Name="关闭变量窗口" ToolTip.Tip="关闭变量窗口 (Esc)">
+                    <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                </Button>
+            </Grid>
+
+            <Grid Grid.Row="1" Margin="16,0,16,10" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="全局信号与共享参数（可绑定至任意组件/修饰器/布局）"
+                           FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Button x:Name="AddButton" Grid.Column="1" Classes="accent" Padding="10,4">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <icons:FluentIcon Icon="Add" FontSize="13" VerticalAlignment="Center" />
+                        <TextBlock Text="新建" FontSize="12" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuItem Header="数值变量 (Number)" Click="OnAddNumber" />
+                            <MenuItem Header="布尔变量 (Bool)" Click="OnAddBool" />
+                            <MenuItem Header="颜色变量 (Color)" Click="OnAddColor" />
+                            <MenuItem Header="文本变量 (String)" Click="OnAddString" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+            </Grid>
+
+            <ScrollViewer Grid.Row="2" Margin="16,0,16,0" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="EmptyHint" Text="暂无变量。点右上角「新建」创建可复用的动态信号或全局参数。"
+                               FontSize="12" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,24,0,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <StackPanel x:Name="VariableList" Spacing="8" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <Border Grid.Row="3" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize"
+                    AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">
+                <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14"
+                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Border>
+        </Grid>
+    </Border>
+</Window>

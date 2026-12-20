@@ -25,6 +25,8 @@ public partial class ModifierCard : UserControl, IDisposable {
         var title = stack.Registry.ModifierName(model);
         var inspector = _entry.GetInspector(false);
         _section = new InspectorSection(stack.Workspace, stack.Selection, inspector, [model], null, this);
+        DriverHost.Child = _section.HeaderDriverButton;
+        DriverHost.IsVisible = _section.HeaderDriverButton != null;
         Body.Child = _section.View ?? new TextBlock { Text = "没有可编辑的参数。", Opacity = 0.75, FontSize = 12 };
         Body.IsVisible = expanded && inspector != null;
         Heading.Child = InspectorSection.Disclosure(title, Body, _entry.ModifierCatalog?.IconFactory?.Invoke());

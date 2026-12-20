@@ -3,7 +3,10 @@
              xmlns:controls="using:Desuwa.CorePlugin.Controls"
              x:Class="Desuwa.CorePlugin.Modifiers.Appearance.TransformInspector">
     <StackPanel Spacing="10">
-        <controls:ScrubNumber x:Name="_rotation" Label="旋转（°）" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+            <controls:ScrubNumber x:Name="_rotation" Label="旋转（°）" />
+            <Decorator x:Name="RotationDriverHost" Grid.Column="1" />
+        </Grid>
         <Grid ColumnDefinitions="Auto,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
             <TextBlock Grid.Column="1" Text="水平 X" HorizontalAlignment="Center" />
             <TextBlock Grid.Column="2" Text="竖直 Y" HorizontalAlignment="Center" />

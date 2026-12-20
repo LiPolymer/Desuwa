@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
@@ -8,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
@@ -22,9 +24,11 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
     readonly IReadOnlyList<object> _targets;
     readonly Arrangement? _parentLayout;
     readonly InspectorMount? _mount;
+    readonly List<DriverSlotButton> _driverButtons = [];
 
     internal Control Panel { get; }
     internal Control? View => _mount?.View;
+    internal Control? HeaderDriverButton { get; }
     public override IReadOnlyList<Element> Selection { get; }
     public override IServiceProvider Services { get; }
     public override CancellationToken Lifetime { get; }
@@ -51,10 +55,28 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         _workspace.RequestGizmo(this, target, registration, resolve);
     public override event Action? PreviewChanged;
 
+    public override Control? CreateDriverButton(object target, string slotId) {
+        if (Lifetime.IsCancellationRequested || target is not IDrivable drivable)
+            return null;
+        var surface = SelectedHosts.Count > 0 ? _workspace.ActiveLayer.Surface : null;
+        if (surface == null)
+            return null;
+        bool isPlacement = _parentLayout != null;
+        var entry = isPlacement
+            ? surface.Registry[_parentLayout!.GetType()]
+            : surface.Registry[target.GetType()];
+        var slot = entry.GetDriverSlots(isPlacement).FirstOrDefault(s => s.Id == slotId);
+        if (slot == null)
+            return null;
+        var button = new DriverSlotButton(drivable, [slot], surface, allowHostSources: true, showBadgeCount: false, isInline: true);
+        _driverButtons.Add(button);
+        return button;
+    }
+
     internal InspectorSection(EditorWorkspace workspace, IReadOnlyList<Element> selection,
         InspectorRegistration registration, IReadOnlyList<object> targets, Arrangement? parentLayout, string title)
         : this(workspace, selection, registration, targets, parentLayout, new InspectorSectionView()) {
-        ((InspectorSectionView)Panel).SetContent(registration.Title ?? title, View!);
+        ((InspectorSectionView)Panel).SetContent(registration.Title ?? title, View!, HeaderDriverButton);
     }
 
     // A modifier's focus scope includes its header, even if it has no inspector.
@@ -69,8 +91,25 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         _targets = targets;
         _parentLayout = parentLayout;
         try {
+            if (targets.Count == 1 && targets[0] is IDrivable drivable && SelectedHosts.Count > 0) {
+                var surface = workspace.ActiveLayer.Surface;
+                bool isPlacement = parentLayout != null;
+                var entry = isPlacement
+                    ? surface.Registry[parentLayout!.GetType()]
+                    : surface.Registry[targets[0].GetType()];
+                var slots = entry.GetDriverSlots(isPlacement);
+                if (slots.Count > 0) {
+                    var button = new DriverSlotButton(drivable, slots, surface,
+                        allowHostSources: true, showBadgeCount: true, isInline: false);
+                    _driverButtons.Add(button);
+                    HeaderDriverButton = button;
+                }
+            }
             _mount = registration?.Mount(targets, this);
         } catch {
+            foreach (var button in _driverButtons)
+                button.Dispose();
+            _driverButtons.Clear();
             _lifetime.Cancel();
             _lifetime.Dispose();
             throw;
@@ -117,6 +156,9 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         if (IsFocused)
             _workspace.Focus(null);
         _lifetime.Cancel();
+        foreach (var button in _driverButtons)
+            button.Dispose();
+        _driverButtons.Clear();
         _mount?.Dispose();
         _lifetime.Dispose();
     }
