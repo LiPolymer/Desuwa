@@ -6,6 +6,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -17,6 +18,7 @@ using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
+using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -42,7 +44,14 @@ public partial class VariablesWindow : Window {
         _workspace = workspace;
         _surface = workspace.ActiveLayer.Surface;
         Dismiss.Click += (_, _) => Close();
-        Search.TextChanging += (_, _) => LayoutRows();
+        Search.TextChanging += (_, _) => {
+            ClearSearch.IsVisible = !string.IsNullOrEmpty(Search.Text);
+            LayoutRows();
+        };
+        ClearSearch.Click += (_, _) => {
+            Search.Clear();
+            Search.Focus();
+        };
         KeyDown += (_, e) => {
             if (e.Handled) return;
             if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control) {
@@ -242,13 +251,13 @@ public partial class VariablesWindow : Window {
     }
 
     void ShowUsages(SceneVariable variable, Button target) {
-        var menu = new MenuFlyout();
+        var menu = new FAMenuFlyout();
         Variables.VisitReferences((id, model, element, driver) => {
             if (id != variable.Id) return;
-            var item = new MenuItem();
+            var item = new FAMenuFlyoutItem();
             if (model is SceneVariable source) {
-                item.Header = $"变量 · {source.Name}";
-                item.Icon = new FluentIcon { Icon = FluentGlyph.Braces, FontSize = 14 };
+                item.Text = $"变量 · {source.Name}";
+                item.IconSource = new FluentIconSource { Icon = FluentGlyph.Braces };
                 item.Click += (_, _) => Reveal(source, false);
             } else if (element != null) {
                 string section = model switch {
@@ -260,8 +269,8 @@ public partial class VariablesWindow : Window {
                     var entry = _surface.Registry[model.GetType()];
                     label = entry.GetDriverSlots().FirstOrDefault(slot => slot.Id == driver.Target)?.Label ?? driver.Target;
                 }
-                item.Header = $"{element.Name} · {section} · {label}";
-                item.Icon = new FluentIcon { Icon = FluentGlyph.Link, FontSize = 14 };
+                item.Text = $"{element.Name} · {section} · {label}";
+                item.IconSource = new FluentIconSource { Icon = FluentGlyph.Link };
                 item.Click += (_, _) => {
                     _workspace.Select(element, false);
                     if (Owner is Window tools) tools.Activate();
@@ -294,7 +303,9 @@ public partial class VariablesWindow : Window {
         readonly DriverSparkline? _spark;
         readonly Border? _colorLiveSwatch;
         readonly Border _liveCard;
-        readonly Control _editor;
+        readonly Decorator _editorHost = new();
+        readonly bool _stackedEditor;
+        Control _editor;
         TextBox? _colorHex;
         ColorPicker? _colorPicker;
         DriverValue? _previous;
@@ -308,6 +319,7 @@ public partial class VariablesWindow : Window {
             _window = window;
             _variable = variable;
             _slots = [variable.CreateSlot()];
+            _stackedEditor = variable.Kind is DriverValueKind.Vector2 or DriverValueKind.Color;
             Root.Classes.Add("driverCard");
 
             _driver = new DriverSlotButton(variable, _slots, window._surface, allowHostSources: false, showBadgeCount: true, isInline: false);
@@ -325,7 +337,12 @@ public partial class VariablesWindow : Window {
             grip.PointerPressed += async (_, e) => {
                 if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
-                await VariableDrag.StartAsync(e, window._surface.Document, variable);
+                Root.Opacity = 0.45;
+                try {
+                    await VariableDrag.StartAsync(e, window._surface.Document, variable);
+                } finally {
+                    Root.Opacity = 1;
+                }
             };
 
             var kindIcon = new FluentIcon {
@@ -350,16 +367,10 @@ public partial class VariablesWindow : Window {
             };
             UpdateName();
 
-            _editor = CreateEditor();
-            _driver.AttachField(_editor);
-            _editor.VerticalAlignment = VerticalAlignment.Center;
-            AutomationProperties.SetName(_editor, $"{DriverMath.KindLabel(variable.Kind)}基础值");
-            ToolTip.SetTip(_editor, $"基础值 {variable.Unit}".Trim());
-            UpdateEditor();
+            _editor = MountEditor();
 
             _references.Classes.Add("refBadge");
-            _references.Content = "未引用";
-            _references.IsEnabled = false;
+            _references.IsVisible = false;
             _references.Click += (_, _) => window.ShowUsages(variable, _references);
             ToolTip.SetTip(_references, "查看引用位置");
 
@@ -369,15 +380,18 @@ public partial class VariablesWindow : Window {
             more.Height = 28;
             ToolTip.SetTip(more, "变量操作");
 
-            var menu = new MenuFlyout();
-            MenuItem Add(string text, FluentGlyph icon, Action action) {
-                var item = new MenuItem { Header = text, Icon = new FluentIcon { Icon = icon, FontSize = 14 } };
+            var menu = new FAMenuFlyout();
+            FAMenuFlyoutItem Add(string text, FluentGlyph icon, Action action) {
+                var item = new FAMenuFlyoutItem { Text = text, IconSource = new FluentIconSource { Icon = icon } };
                 item.Click += (_, _) => { menu.Hide(); action(); };
                 menu.Items.Add(item);
                 return item;
             }
             Add("重命名 / 分组", FluentGlyph.Tag, BeginRename);
+            if (variable.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
+                Add("范围与单位…", FluentGlyph.Options, () => OpenRangeFlyout(more));
             Add("复制", FluentGlyph.Copy, () => window.AddVariable(variable.Kind, variable));
+            menu.Items.Add(new FAMenuFlyoutSeparator());
             var delete = Add("删除", FluentGlyph.Delete, () => {
                 if (window.Variables.CountReferences().ContainsKey(variable.Id)) return;
                 window._workspace.Checkpoint();
@@ -387,16 +401,18 @@ public partial class VariablesWindow : Window {
             menu.Opening += (_, _) => {
                 bool used = window.Variables.CountReferences().ContainsKey(variable.Id);
                 delete.IsEnabled = !used;
-                delete.Header = used ? "删除（请先解除引用）" : "删除";
+                delete.Text = used ? "删除（仍有引用）" : "删除";
             };
             more.Flyout = menu;
             Root.ContextFlyout = menu;
 
             var mainRow = new Grid {
-                ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,1.05*,Auto,Auto,Auto"),
+                ColumnDefinitions = new ColumnDefinitions(_stackedEditor ? "Auto,Auto,*,Auto,Auto,Auto" : "Auto,Auto,*,1.05*,Auto,Auto,Auto"),
                 ColumnSpacing = 6
             };
-            Control[] controls = [grip, kindIcon, _nameHost, _editor, _driver, _references, more];
+            Control[] controls = _stackedEditor
+                ? [grip, kindIcon, _nameHost, _driver, _references, more]
+                : [grip, kindIcon, _nameHost, _editorHost, _driver, _references, more];
             for (int i = 0; i < controls.Length; i++) {
                 Grid.SetColumn(controls[i], i);
                 mainRow.Children.Add(controls[i]);
@@ -425,8 +441,93 @@ public partial class VariablesWindow : Window {
             };
             _liveCard.Bind(Border.BackgroundProperty, _liveCard.GetResourceObservable("ControlFillColorDefaultBrush"));
 
-            Root.Child = new StackPanel { Children = { mainRow, _liveCard } };
+            var cardBody = new StackPanel();
+            cardBody.Children.Add(mainRow);
+            if (_stackedEditor) {
+                _editorHost.Margin = new Thickness(0, 6, 0, 0);
+                cardBody.Children.Add(_editorHost);
+            }
+            cardBody.Children.Add(_liveCard);
+            Root.Child = cardBody;
             variable.PropertyChanged += OnPropertyChanged;
+        }
+
+        Control MountEditor() {
+            var editor = _editor = CreateEditor();
+            _editorHost.Child = editor;
+            _driver.AttachField(editor);
+            editor.VerticalAlignment = VerticalAlignment.Center;
+            AutomationProperties.SetName(editor, $"{DriverMath.KindLabel(_variable.Kind)}基础值");
+            ToolTip.SetTip(editor, $"基础值 {_variable.Unit}".Trim());
+            UpdateEditor();
+            return editor;
+        }
+
+        void OpenRangeFlyout(Control anchor) {
+            var unit = new TextBox { Text = _variable.Unit, PlaceholderText = "如 px、%、°", MinWidth = 0 };
+            var clamp = new ToggleSwitch { IsChecked = _variable.Clamp, OnContent = "启用", OffContent = "不限" };
+            var minBox = new ScrubNumber {
+                Label = "最小",
+                Minimum = double.NegativeInfinity, Maximum = double.PositiveInfinity,
+                SmallChange = 1, LargeChange = 10, DragStep = 1, Format = "0.###", ShowFill = false,
+                Value = _variable.Min * _variable.DisplayScale, IsEnabled = _variable.Clamp
+            };
+            var maxBox = new ScrubNumber {
+                Label = "最大",
+                Minimum = double.NegativeInfinity, Maximum = double.PositiveInfinity,
+                SmallChange = 1, LargeChange = 10, DragStep = 1, Format = "0.###", ShowFill = false,
+                Value = _variable.Max * _variable.DisplayScale, IsEnabled = _variable.Clamp
+            };
+
+            void Commit() {
+                _window._workspace.Checkpoint();
+                _variable.Unit = unit.Text?.Trim() ?? string.Empty;
+                double low = Math.Min(minBox.Value, maxBox.Value) / _variable.DisplayScale;
+                double high = Math.Max(minBox.Value, maxBox.Value) / _variable.DisplayScale;
+                if (high <= low) high = low + 1;
+                _variable.Min = low;
+                _variable.Max = high;
+                _variable.Clamp = clamp.IsChecked == true;
+                if (_variable.Clamp) {
+                    if (_variable.Kind == DriverValueKind.Vector2) {
+                        var v = _variable.Value.AsVector();
+                        _variable.Value = DriverValue.FromVector(new(Math.Clamp(v.X, low, high), Math.Clamp(v.Y, low, high)));
+                    } else if (_variable.Kind == DriverValueKind.Number) {
+                        _variable.Value = DriverValue.FromNumber(Math.Clamp(_variable.Value.AsNumber(), low, high));
+                    }
+                }
+                _window._workspace.Checkpoint();
+            }
+
+            clamp.IsCheckedChanged += (_, _) => minBox.IsEnabled = maxBox.IsEnabled = clamp.IsChecked == true;
+            var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+            var done = new Button { Content = "应用", HorizontalAlignment = HorizontalAlignment.Right };
+            done.Classes.Add("accent");
+            done.Click += (_, _) => { Commit(); flyout.Hide(); };
+
+            Grid Row(string label, Control control) {
+                var text = new TextBlock { Text = label, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("TextFillColorSecondaryBrush"));
+                Grid.SetColumn(control, 1);
+                return new Grid { ColumnDefinitions = new ColumnDefinitions("56,*"), ColumnSpacing = 8, Children = { text, control } };
+            }
+
+            var boundsRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 6 };
+            Grid.SetColumn(maxBox, 1);
+            boundsRow.Children.Add(minBox);
+            boundsRow.Children.Add(maxBox);
+
+            flyout.Content = new StackPanel {
+                Width = 248, Spacing = 8,
+                Children = {
+                    new TextBlock { Text = "范围与单位", FontSize = 13, FontWeight = FontWeight.SemiBold },
+                    Row("单位", unit),
+                    Row("限制范围", clamp),
+                    boundsRow,
+                    done
+                }
+            };
+            flyout.ShowAt(anchor);
         }
 
         void UpdateName() {
@@ -569,6 +670,15 @@ public partial class VariablesWindow : Window {
             switch (e.PropertyName) {
                 case nameof(SceneVariable.Value): UpdateEditor(); break;
                 case nameof(SceneVariable.Drivers): UpdateWatch(); break;
+                case nameof(SceneVariable.Unit):
+                case nameof(SceneVariable.Min):
+                case nameof(SceneVariable.Max):
+                case nameof(SceneVariable.Clamp):
+                    _slots[0] = _variable.CreateSlot();
+                    MountEditor();
+                    _previous = null;
+                    Sample();
+                    break;
                 case nameof(SceneVariable.Name):
                     _slots[0] = _variable.CreateSlot();
                     UpdateName();
@@ -580,8 +690,9 @@ public partial class VariablesWindow : Window {
         internal void SetReferences(int count) {
             if (_count == count) return;
             _count = count;
+            _references.IsVisible = count > 0;
             _references.IsEnabled = count > 0;
-            _references.Content = count > 0 ? $"{count} 处" : "未引用";
+            _references.Content = $"{count} 处";
         }
 
         internal void UpdateWatch() {

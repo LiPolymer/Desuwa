@@ -38,6 +38,11 @@ internal sealed partial class DriverSlotButton {
     bool _highlight;
 
     internal void AttachField(Control field) {
+        if (_field != null) {
+            _field.PointerEntered -= OnFieldHover;
+            _field.PointerExited -= OnFieldHover;
+            if (_slots[0].Kind != DriverValueKind.Vector2) StopListening(_field);
+        }
         _field = field;
         field.PointerEntered += OnFieldHover;
         field.PointerExited += OnFieldHover;
