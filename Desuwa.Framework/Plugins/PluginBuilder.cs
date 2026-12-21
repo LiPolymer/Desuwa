@@ -93,8 +93,10 @@ public sealed class PluginBuilder {
         }
         ids.Clear();
         foreach (var stack in descriptor.Stacks)
-            if (string.IsNullOrWhiteSpace(stack.Id) || !ids.Add(stack.Id) || stack.MaxCount is <= 0)
+            if (string.IsNullOrWhiteSpace(stack.Id) || stack.Id.StartsWith('$') || !ids.Add(stack.Id) || stack.MaxCount is <= 0)
                 throw new ArgumentException($"Invalid driver stack '{stack.Id}'.", nameof(descriptor));
+        if (descriptor.TransparentStack is { } transparent && !ids.Contains(transparent))
+            throw new ArgumentException($"Missing transparent stack '{transparent}'.", nameof(descriptor));
         DriverSources.Add(new DelegateDriverSourceFactory(descriptor, factory));
     }
 

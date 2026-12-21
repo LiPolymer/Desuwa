@@ -121,6 +121,7 @@ internal sealed partial class DriverEngine : IDisposable {
     readonly HashSet<Guid> _demandedVars = [];
     readonly HashSet<Guid> _pendingVars = [];
     readonly HashSet<string> _wantedSources = new(StringComparer.Ordinal);
+    readonly Action<ValueDriver> _markDriver;
     Dictionary<SceneVariable, Plan> _varPlans = [];
     List<SceneVariable> _varOrder = [];
 
@@ -136,6 +137,7 @@ internal sealed partial class DriverEngine : IDisposable {
         _surface = surface;
         _document = surface.Session.Document;
         _registry = surface.Session.Registry;
+        _markDriver = MarkDriver;
 
         foreach (var factory in _registry.DriverSources.Values)
             _sources[factory.Descriptor.Id] = new SourceState(this, factory);
@@ -311,6 +313,18 @@ internal sealed partial class DriverEngine : IDisposable {
         _varOrder = DriverGraph.TopologicalOrder(_document.Variables);
     }
 
+    void MarkDriver(ValueDriver driver) {
+        if (driver.SourceId == DriverSources.Variable && driver.VariableId is { } dep) {
+            _demandedVars.Add(dep);
+            return;
+        }
+        if (!_sources.TryGetValue(driver.SourceId, out var state))
+            return;
+        if (state.Factory.Descriptor.Activity.HasFlag(PresentationActivity.Pointer))
+            _hasPointer = true;
+        _wantedSources.Add(driver.SourceId);
+    }
+
     void RefreshDemand() {
         if (_disposed)
             return;
@@ -319,34 +333,16 @@ internal sealed partial class DriverEngine : IDisposable {
         bool hadPointer = _hasPointer;
         _hasPointer = false;
 
-        void MarkSource(string sourceId) {
-            if (!_sources.TryGetValue(sourceId, out var state))
-                return;
-            var desc = state.Factory.Descriptor;
-            if (desc.LiveOnly && _surface.Session.IsPreview)
-                return;
-            if (desc.Activity.HasFlag(PresentationActivity.Pointer))
-                _hasPointer = true;
-            _wantedSources.Add(sourceId);
-        }
-
-        void Mark(ValueDriver d) {
-            if (d.SourceId == DriverSources.Variable && d.VariableId is { } dep)
-                _demandedVars.Add(dep);
-            else
-                MarkSource(d.SourceId);
-        }
-
         if (!_surface.IsPaused) {
             foreach (var id in _watchedVariables.Keys)
                 _demandedVars.Add(id);
             foreach (var binding in _bindings)
                 if (!binding.IsPausedOrSuspended && binding.HasDrivers)
-                    binding.Plan.Mark(Mark);
+                    binding.Plan.Mark(_markDriver);
             // The reverse topological pass discovers each dependency before its turn.
             for (int i = _varOrder.Count - 1; i >= 0; i--)
                 if (_demandedVars.Contains(_varOrder[i].Id))
-                    _varPlans[_varOrder[i]].Mark(Mark);
+                    _varPlans[_varOrder[i]].Mark(_markDriver);
         }
 
         foreach (var (id, state) in _sources)
@@ -550,6 +546,7 @@ internal sealed partial class DriverEngine : IDisposable {
         readonly DriverEngine _engine;
         readonly IReadOnlyDictionary<string, DriverSlot>? _slots;
         readonly Action _apply;
+        Action<ValueDriver>? _markHover;
         readonly bool _isHostOwnedBorder;
 
         bool _suspended;
@@ -661,7 +658,7 @@ internal sealed partial class DriverEngine : IDisposable {
             UsesVariables = Plan.UsesVariables;
             _hasHover = false;
             if (HasDrivers)
-                Plan.Mark(driver => _hasHover |= _engine._registry.FindDriverSource(driver.SourceId)?.Scope == DriverSourceScope.Host);
+                Plan.Mark(_markHover ??= driver => _hasHover |= _engine._registry.FindDriverSource(driver.SourceId)?.Scope == DriverSourceScope.Host);
             UpdateHoverSubscription(_hasHover && !IsPausedOrSuspended);
         }
 

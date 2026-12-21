@@ -13,7 +13,7 @@ internal static class AudioDriverSources {
             new DriverSourceDescriptor(
                 EnergyId, "音频能量", DriverSourceScope.Surface,
                 DriverValueKind.Number,
-                PresentationActivity.Animated, LiveOnly: true, Icon: "SoundWaveCircle", PreferInline: true, Category: "信号"),
+                PresentationActivity.Animated, LiveOnly: true, Icon: "SoundWaveCircle", Category: "信号"),
             static surface => new AudioSourceInstance(
                 surface.Root.Services.GetService(typeof(AudioCaptureService)) as AudioCaptureService,
                 bassOnly: false));
@@ -22,7 +22,7 @@ internal static class AudioDriverSources {
             new DriverSourceDescriptor(
                 BassId, "音频低频", DriverSourceScope.Surface,
                 DriverValueKind.Number,
-                PresentationActivity.Animated, LiveOnly: true, Icon: "SoundWaveCircle", PreferInline: true, Category: "信号"),
+                PresentationActivity.Animated, LiveOnly: true, Icon: "SoundWaveCircle", Category: "信号"),
             static surface => new AudioSourceInstance(
                 surface.Root.Services.GetService(typeof(AudioCaptureService)) as AudioCaptureService,
                 bassOnly: true));

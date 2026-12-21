@@ -10,7 +10,8 @@ public sealed record DriverChoice(string Id, string Label);
 public sealed record DriverParameter(string Id, string Label, DriverValue Default,
     double Min = -DriverMath.MaxAmount, double Max = DriverMath.MaxAmount, double Step = .1,
     ImmutableArray<DriverChoice> Choices = default, Func<ValueDriver, bool>? Visible = null,
-    Func<ValueDriver, bool>? UseSlotUnits = null, double DisplayScale = 1, Func<ValueDriver, bool>? IsOffset = null) {
+    Func<ValueDriver, bool>? UseSlotUnits = null, double DisplayScale = 1, bool Drivable = false) {
+    public string StackId { get; } = "$" + Id;
     public ImmutableArray<DriverChoice> Choices { get; init; } = Choices.IsDefault ? [] : Choices;
     public bool Accepts(DriverValue value) {
         if (value.Kind != Default.Kind) return false;
@@ -23,24 +24,23 @@ public sealed record DriverParameter(string Id, string Label, DriverValue Defaul
 }
 
 public sealed record DriverStackSlot(string Id, string Label, DriverValueKind InputKind, DriverValueKind OutputKind,
-    int? MaxCount = null, bool InlineSingleChild = false, bool AllowRangeWrapping = false,
-    Func<ValueDriver, bool>? CanUnwrap = null, bool AlwaysEvaluate = false,
-    Func<ValueDriver, bool>? InlineSlotUnits = null);
+    int? MaxCount = null, bool AllowRangeWrapping = false,
+    Func<ValueDriver, bool>? CanUnwrap = null, bool AlwaysEvaluate = false);
 
 /// <summary>Null InputKind accepts any accumulator. Only the declared output crosses the operation boundary.</summary>
 public sealed record DriverSourceDescriptor(
     string Id, string Label, DriverSourceScope Scope, DriverValueKind OutputKind,
     PresentationActivity Activity, bool LiveOnly = false, DriverValueKind? InputKind = null,
-    ImmutableArray<DriverParameter> Parameters = default, string? Icon = null, string? ActiveValueLabel = null,
+    ImmutableArray<DriverParameter> Parameters = default, string? Icon = null,
     ImmutableArray<DriverStackSlot> Stacks = default, Func<ValueDriver, bool>? Bypass = null,
     Func<DriverSlot, ValueDriver, ValueDriver>? Initialize = null,
-    Func<DriverSlot, ValueDriver, ValueDriver>? InitializeInline = null, bool PreferInline = false,
-    string? Category = null) {
+    string? Category = null, string? TransparentStack = null, Func<DriverValueKind, bool>? SupportsInput = null) {
     public ImmutableArray<DriverParameter> Parameters { get; init; } = Parameters.IsDefault ? [] : Parameters;
     public ImmutableArray<DriverStackSlot> Stacks { get; init; } = Stacks.IsDefault ? [] : Stacks;
 }
 
 internal interface IDriverInvocation {
+    DriverValue Parameter(DriverParameter p);
     DriverValue EvaluateStack(string id, DriverValue input);
     string? Issue { get; set; }
 }
@@ -68,6 +68,7 @@ public readonly ref struct DriverSampleContext {
         NormalizedPointer = pointer;
     }
 
+    public DriverValue Parameter(DriverParameter p) => _invocation.Parameter(p);
     public DriverValue EvaluateStack(string id, DriverValue input) => _invocation.EvaluateStack(id, input);
     public void Warn(string issue) => _invocation.Issue = issue;
 }

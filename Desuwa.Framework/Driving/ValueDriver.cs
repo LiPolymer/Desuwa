@@ -6,6 +6,7 @@ namespace Desuwa.Framework.Driving;
 public sealed record ValueDriver(string Target, string SourceId) {
     public Guid Id { get; init; } = Guid.NewGuid();
     public bool Enabled { get; init; } = true;
+    public string? Name { get; init; }
     public Guid? VariableId { get; init; }
     public ImmutableDictionary<string, DriverValue> Parameters { get; init; } = ImmutableDictionary<string, DriverValue>.Empty;
     public ImmutableDictionary<string, ImmutableList<ValueDriver>> Stacks { get; init; } = ImmutableDictionary<string, ImmutableList<ValueDriver>>.Empty;
@@ -22,12 +23,17 @@ public static class DriverTree {
 
     public static IEnumerable<ValueDriver> Walk(IEnumerable<ValueDriver> drivers, bool enabledOnly = false, PluginRegistry? registry = null) {
         foreach (var driver in drivers) {
-            if (enabledOnly && (!driver.Enabled || registry?.FindDriverSource(driver.SourceId)?.Bypass?.Invoke(driver) == true))
+            var descriptor = enabledOnly ? registry?.FindDriverSource(driver.SourceId) : null;
+            if (enabledOnly && (!driver.Enabled || descriptor?.Bypass?.Invoke(driver) == true))
                 continue;
             yield return driver;
-            foreach (var stack in driver.Stacks.Values)
+            foreach (var (key, stack) in driver.Stacks) {
+                if (key.StartsWith('$') && descriptor != null &&
+                    descriptor.Parameters.FirstOrDefault(p => p.StackId == key)?.Visible?.Invoke(driver) == false)
+                    continue;
                 foreach (var child in Walk(stack, enabledOnly, registry))
                     yield return child;
+            }
         }
     }
 

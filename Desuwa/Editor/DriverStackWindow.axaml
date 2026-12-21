@@ -3,7 +3,7 @@
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         xmlns:local="using:Desuwa.Editor"
         x:Class="Desuwa.Editor.DriverStackWindow"
-        Title="Desuwa · 驱动器" Width="400" Height="520" MinWidth="350" MinHeight="340"
+        Title="Desuwa · 驱动器" Width="438" Height="656" MinWidth="380" MinHeight="480"
         WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
         CanResize="True" CanMinimize="False" CanMaximize="False"
         Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
@@ -14,7 +14,7 @@
     <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             CornerRadius="{DynamicResource OverlayCornerRadius}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-        <Grid RowDefinitions="48,Auto,Auto,*,46">
+        <Grid RowDefinitions="48,Auto,Auto,3*,8,2*,46">
             <!-- 标题栏 -->
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
@@ -43,14 +43,16 @@
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         </ContentControl>
                     </Grid>
-                    <local:DriverSparkline x:Name="Trace" Height="52" />
+                    <local:DriverSparkline x:Name="Trace" Height="40" />
                 </StackPanel>
             </Border>
 
             <!-- 堆栈工具栏 -->
             <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto,Auto" Margin="16,0,16,8" ColumnSpacing="6">
-                <TextBlock Text="驱动器堆栈" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <Button x:Name="Wrap" Grid.Column="1" Classes="tool" Padding="8,4" Height="30" Content="编组" />
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="Breadcrumbs" Orientation="Horizontal" VerticalAlignment="Center" />
+                </ScrollViewer>
+                <ToggleButton x:Name="Multi" Grid.Column="1" Padding="8,3" MinHeight="30" Content="多选" />
                 <Button x:Name="Paste" Grid.Column="2" Classes="tool" Width="30" Height="30"
                         ToolTip.Tip="粘贴驱动层" AutomationProperties.Name="粘贴驱动层">
                     <icons:FluentIcon Icon="ClipboardPaste" FontSize="15" />
@@ -64,12 +66,25 @@
             </Grid>
 
             <!-- 堆栈列表 -->
-            <ScrollViewer Grid.Row="3" x:Name="Viewport" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="Layers" Spacing="8" Margin="16,2,16,12" />
+            <ScrollViewer Grid.Row="3" x:Name="Viewport" MinHeight="90" HorizontalScrollBarVisibility="Auto">
+                <StackPanel x:Name="Layers" Spacing="2" Margin="12,2,12,6" />
+            </ScrollViewer>
+            <GridSplitter Grid.Row="4" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent">
+                <GridSplitter.Template>
+                    <ControlTemplate>
+                        <Border Background="Transparent">
+                            <Border Height="3" Width="46" CornerRadius="2" Background="{DynamicResource TextFillColorTertiaryBrush}" />
+                        </Border>
+                    </ControlTemplate>
+                </GridSplitter.Template>
+            </GridSplitter>
+            <ScrollViewer Grid.Row="5" MinHeight="92" x:Name="InspectorScroll" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="Inspector" Spacing="8" Margin="16,6,16,10" />
             </ScrollViewer>
 
             <!-- 底栏 -->
-            <Border Grid.Row="4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <Border Grid.Row="6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                 <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,0,0,0" ColumnSpacing="8">
                     <CheckBox x:Name="Pause" Content="旁路预览" FontSize="12" VerticalAlignment="Center"
                               ToolTip.Tip="临时显示基础值，不更改文档" />

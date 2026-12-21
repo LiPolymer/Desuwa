@@ -28,21 +28,44 @@ internal sealed partial class DriverEngine {
             internal readonly DriverValueKind InputKind = input, OutputKind = output;
             internal readonly StepNode[] Steps = steps;
             internal DriverSlot? Slot;
+            internal DriverParameter? Parameter;
             internal DriverValue? Input;
             internal DriverValue Output;
-            internal bool Requested, Active, Always, Invalid;
+            internal bool Requested, Active, Always, Invalid, HasEnabledSteps;
         }
 
         sealed class StepNode(Plan plan, ValueDriver driver, SourceState? source) : IDriverInvocation {
             internal readonly ValueDriver Driver = driver;
             internal readonly SourceState? Source = source;
             internal Dictionary<string, StackPlan>? Stacks;
+            internal bool HasParameters;
             internal DriverResult? Result;
+            internal bool Sampled;
             internal DriverValueKind? Expected;
+            internal Func<DriverValueKind, bool>? SupportsInput;
             internal DriverValueKind Output;
             internal string? Error;
             internal bool Skip;
             public string? Issue { get; set; }
+
+            public DriverValue Parameter(DriverParameter parameter) =>
+                HasParameters && Stacks!.TryGetValue(parameter.StackId, out var stack)
+                    ? stack.Output : Driver.Parameter(parameter);
+
+            // Resolve before calling the source: a pending branch must not advance its state with a provisional value.
+            internal void ResolveParameters() {
+                foreach (var stack in Stacks!.Values) {
+                    if (stack.Parameter is not { } definition) continue;
+                    var value = Evaluate(stack, stack.Input!.Value);
+                    if (plan.Pending || Issue != null) return;
+                    if (value.Kind == DriverValueKind.Number)
+                        stack.Output = DriverValue.FromNumber(Math.Clamp(value.AsNumber(), definition.Min, definition.Max));
+                    else if (!definition.Accepts(value)) {
+                        Issue = "参数值无效";
+                        return;
+                    }
+                }
+            }
 
             public DriverValue EvaluateStack(string id, DriverValue input) {
                 if (Issue != null || plan.Pending) return input;
@@ -50,6 +73,10 @@ internal sealed partial class DriverEngine {
                     Issue = "子栈或输入类型无效";
                     return input;
                 }
+                return Evaluate(stack, input);
+            }
+
+            DriverValue Evaluate(StackPlan stack, DriverValue input) {
                 if (stack.Requested) {
                     if (stack.Input != input) Issue = "同一子栈不能重复传入不同输入";
                     return stack.Output;
@@ -61,7 +88,7 @@ internal sealed partial class DriverEngine {
                     return stack.Output = input;
                 }
                 stack.Output = plan.Execute(stack, input, out var applied);
-                if (stack.Invalid || stack.Output.Kind != stack.OutputKind || (!applied && stack.Steps.Any(static n => !n.Skip)))
+                if (stack.Invalid || stack.Output.Kind != stack.OutputKind || (!applied && stack.HasEnabledSteps))
                     Issue = "子栈无有效输出";
                 return stack.Output;
             }
@@ -69,7 +96,7 @@ internal sealed partial class DriverEngine {
             internal void Finish() {
                 if (Stacks == null) return;
                 foreach (var stack in Stacks.Values) {
-                    if (!stack.Always && stack.Requested != stack.Active) {
+                    if (!stack.Always && stack.Requested != stack.Active && (stack.Requested || !plan.Pending)) {
                         stack.Active = stack.Requested;
                         if (!stack.Active) Clear(stack);
                         if (stack.Steps.Length != 0) plan._engine._branchesChanged = true;
@@ -93,7 +120,7 @@ internal sealed partial class DriverEngine {
                 _targets.Add(group.Key, stack);
             }
 
-            StackPlan Compile(IEnumerable<ValueDriver> drivers, DriverValueKind input, DriverValueKind output) {
+            StackPlan Compile(IEnumerable<ValueDriver> drivers, DriverValueKind input, DriverValueKind? output) {
                 var kind = input;
                 var steps = new List<StepNode>();
                 foreach (var d in drivers) {
@@ -113,23 +140,45 @@ internal sealed partial class DriverEngine {
                         }
                         node.Output = v.Kind;
                     } else if (descriptor != null) {
-                        node.Expected = descriptor.InputKind;
+                        node.Expected = descriptor.TransparentStack != null ? kind : descriptor.InputKind;
+                        node.SupportsInput = descriptor.SupportsInput;
                         if (node.Expected != null && node.Expected != kind) {
                             node.Error = $"需要{DriverMath.KindLabel(node.Expected.Value)}输入";
                             continue;
                         }
+                        if (node.SupportsInput?.Invoke(kind) == false) {
+                            node.Error = $"不支持{DriverMath.KindLabel(kind)}输入";
+                            continue;
+                        }
                         node.Output = descriptor.OutputKind;
-                        if (descriptor.Stacks.Length != 0) {
-                            HasContainers = true;
-                            node.Stacks = new(StringComparer.Ordinal);
-                            foreach (var child in descriptor.Stacks) {
-                                var list = d.Stack(child.Id);
-                                if (list.Count > child.MaxCount) node.Error = "子栈超出容量";
-                                var stack = Compile(list, child.InputKind, child.OutputKind);
-                                stack.Always = stack.Active = child.AlwaysEvaluate;
-                                node.Stacks.Add(child.Id, stack);
+                        foreach (var child in descriptor.Stacks) {
+                            var list = d.Stack(child.Id);
+                            if (list.Count > child.MaxCount) {
+                                node.Error = "子栈超出容量";
+                                break;
+                            }
+                            var transparent = descriptor.TransparentStack == child.Id;
+                            var stack = transparent ? Compile(list, kind, null) : Compile(list, child.InputKind, child.OutputKind);
+                            if (transparent) node.Output = stack.OutputKind;
+                            stack.Always = stack.Active = child.AlwaysEvaluate;
+                            (node.Stacks ??= new(StringComparer.Ordinal)).Add(child.Id, stack);
+                        }
+                        if (node.Error != null) continue;
+                        if (d.Stacks.Count != 0) {
+                            foreach (var parameter in descriptor.Parameters) {
+                                if (!parameter.Drivable || parameter.Visible?.Invoke(d) == false) continue;
+                                var id = parameter.StackId;
+                                if (!d.Stacks.TryGetValue(id, out var list) || list.Count == 0) continue;
+                                var basis = d.Parameter(parameter);
+                                var stack = Compile(list, basis.Kind, basis.Kind);
+                                stack.Always = stack.Active = true;
+                                stack.Parameter = parameter;
+                                stack.Input = basis;
+                                (node.Stacks ??= new(StringComparer.Ordinal)).Add(id, stack);
+                                node.HasParameters = true;
                             }
                         }
+                        HasContainers |= node.Stacks != null;
                     } else {
                         node.Error = "操作已缺失";
                         continue;
@@ -139,7 +188,10 @@ internal sealed partial class DriverEngine {
                         node.Result = result;
                     kind = node.Output;
                 }
-                return new(input, output, steps.ToArray()) { Invalid = kind != output };
+                return new(input, output ?? kind, steps.ToArray()) {
+                    Invalid = output != null && kind != output,
+                    HasEnabledSteps = steps.Exists(static n => !n.Skip)
+                };
             }
         }
 
@@ -158,7 +210,7 @@ internal sealed partial class DriverEngine {
         }
 
         internal bool TryRead(Guid id, out DriverResult result) {
-            if (_nodes.TryGetValue(id, out var node) && node.Result is { } last) {
+            if (_nodes.TryGetValue(id, out var node) && node.Sampled && node.Result is { } last) {
                 result = last;
                 return true;
             }
@@ -216,6 +268,8 @@ internal sealed partial class DriverEngine {
             foreach (var node in stack.Steps) {
                 var d = node.Driver;
                 if (node.Skip || !_engine.IsEnabled(_owner, d)) {
+                    if (node.Result != null && node.Stacks != null)
+                        foreach (var child in node.Stacks.Values) Clear(child);
                     node.Result = null;
                     node.Finish();
                     continue;
@@ -223,8 +277,10 @@ internal sealed partial class DriverEngine {
                 node.Issue = node.Error;
                 var output = current;
                 if (stack.Invalid) node.Issue ??= "栈输出类型不匹配";
-                else if (node.Expected != null && node.Expected != current.Kind) node.Issue ??= "输入类型不匹配";
-                if (node.Issue == null) {
+                else if (node.Expected != null && node.Expected != current.Kind || node.SupportsInput?.Invoke(current.Kind) == false)
+                    node.Issue ??= "输入类型不匹配";
+                if (node.HasParameters && node.Issue == null) node.ResolveParameters();
+                if (node.Issue == null && !Pending) {
                     if (d.VariableId is { } id && d.SourceId == DriverSources.Variable) {
                         if (_engine._pendingVars.Contains(id)) Pending = true;
                         else if (!_engine._demandedVars.Contains(id) || !_engine._varValues.TryGetValue(id, out output))
@@ -242,6 +298,7 @@ internal sealed partial class DriverEngine {
                 if (node.Issue != null) output = current;
                 else applied = true;
                 node.Result = new(current, output, node.Issue);
+                node.Sampled = true;
                 current = output;
             }
             if (current.Kind == stack.OutputKind) return current;

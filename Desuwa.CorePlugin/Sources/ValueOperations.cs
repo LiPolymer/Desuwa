@@ -9,6 +9,11 @@ namespace Desuwa.CorePlugin.Sources;
 
 internal static class ValueOperations {
     internal static void Register(PluginBuilder builder) {
+        builder.DriverSource(new("desuwa.core:group", "编组", Surface, Kind.Number, OnChange,
+            Icon: "Layer", Category: "容器", TransparentStack: "content", Stacks: [
+                new("content", "内容", Kind.Number, Kind.Number, AllowRangeWrapping: true,
+                    CanUnwrap: static d => d.Enabled && d.Stack("content").Count > 0, AlwaysEvaluate: true)
+            ]), static _ => new Group());
         Register(builder, Kind.Number, "number");
         Register(builder, Kind.Bool, "bool");
         Register(builder, Kind.Color, "color");
@@ -16,10 +21,12 @@ internal static class ValueOperations {
     }
 
     static void Register(PluginBuilder builder, Kind kind, string suffix) {
-        var value = new DriverParameter("value", "值", DefaultFor(kind), UseSlotUnits: kind == Kind.Number ? static _ => true : null);
+        var mode = BlendOperations.ModeFor(kind);
+        var value = new DriverParameter("value", "值", DefaultFor(kind),
+            UseSlotUnits: kind == Kind.Number ? d => d.Parameter(mode).AsString() is not ("multiply" or "divide" or "relativeMultiply") : null,
+            Drivable: true);
         builder.DriverSource(new("desuwa.core:value-" + suffix, "值", Surface, kind, OnChange,
-            Parameters: [value], Icon: "NumberSymbol", PreferInline: true, Category: "输入",
-            Initialize: kind == Kind.Number ? InitializeNumber : null), _ => new Literal(value));
+            InputKind: kind, Parameters: [mode, value], Icon: "NumberSymbol", Category: "输入"), _ => new Literal(mode, value));
 
         BlendOperations.Register(builder, kind, suffix);
         builder.DriverSource(new("desuwa.core:if-" + suffix, "条件分支", Surface, kind, OnChange,
@@ -30,14 +37,19 @@ internal static class ValueOperations {
             ]), static _ => new Conditional());
     }
 
-    static ValueDriver InitializeNumber(DriverSlot slot, ValueDriver d) => d with {
-        Parameters = d.Parameters.SetItem("value", FromNumber(slot.DefaultAmount))
-    };
-
-    sealed class Literal(DriverParameter value) : IDriverRuntime {
+    sealed class Literal(DriverParameter mode, DriverParameter value) : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            return context.Operation.Parameter(value);
+            return BlendOperations.Apply(context, context.Parameter(mode).AsString(), context.Parameter(value));
+        }
+
+        public void Dispose() { }
+    }
+
+    sealed class Group : IDriverRuntime {
+        public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
+            needsMore = false;
+            return context.EvaluateStack("content", context.Input);
         }
 
         public void Dispose() { }

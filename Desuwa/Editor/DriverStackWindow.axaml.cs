@@ -41,13 +41,12 @@ public partial class DriverStackWindow : Window {
 internal sealed partial class DriverSlotButton {
     DriverStackWindow? _stack;
     DriverSlot? _stackSlot;
-    int _expanded = -1;
-    readonly List<(int Index, TextBlock Output, Border? Swatch)> _outputs = [];
+    readonly List<(Guid Id, TextBlock Output, DriverParameter? Parameter, DriverParameter? Units)> _outputs = [];
+    Button? _unwrap;
     Border? _baseSwatch;
     Border? _resultSwatch;
     TextBlock? _baseColorText;
     TextBlock? _resultColorText;
-    static (DriverValueKind Kind, ValueDriver Driver)? _clipboard;
 
     internal static Border CreateColorSwatch(double width, double height, double radius = 3) {
         var fill = new Border { CornerRadius = new CornerRadius(radius) };
@@ -97,12 +96,9 @@ internal sealed partial class DriverSlotButton {
     void OpenStack(DriverSlot slot, Guid? focus = null) {
         _flyout.Hide();
         void FocusLayer() {
-            _path.Clear();
-            _expanded = focus.HasValue ? _model.Drivers.FindIndex(d => d.Id == focus) : Indices(slot).FirstOrDefault(-1);
-            if (focus.HasValue && _expanded >= 0 && Descriptor(_model.Drivers[_expanded])?.Stacks is { Length: 1 } stacks) {
-                _path.Add((focus.Value, stacks[0]));
-                _expanded = 0;
-            }
+            _focus = default;
+            SelectOnly(focus ?? Indices(slot).Select(i => _model.Drivers[i].Id).FirstOrDefault());
+            if (focus.HasValue) _expanded.Add(focus.Value);
         }
         if (_stack != null && _stackSlot == slot) {
             FocusLayer();
@@ -136,16 +132,15 @@ internal sealed partial class DriverSlotButton {
             _baseColorText = _resultColorText = null;
             window.OutputHost.Content = window.Output;
         }
-        window.Add.Click += (_, _) => ShowStackPicker(window, slot);
-        window.Wrap.Click += (_, _) => SelectRange(slot);
-        window.Paste.Click += (_, _) => {
-            if (CanPaste(slot) && _clipboard is { } copied) {
-                var layers = Layers(true);
-                _expanded = layers.Count;
-                SetLayers(layers.Add(DriverTree.Copy(copied.Driver, slot.Id)), true);
-            }
+        window.Add.Click += (_, _) => ShowStackPicker(Destination);
+        window.Paste.Click += (_, _) => Paste(Destination);
+        window.Multi.IsCheckedChanged += (_, _) => {
+            if (window.Multi.IsChecked == true) SelectOnly(Guid.Empty);
+            else if (_selection.Count > 1) SelectOnly(_selection.First());
+            RefreshStack();
         };
-        window.Activated += (_, _) => window.Paste.IsEnabled = CanPaste(slot);
+        window.KeyDown += OnTreeKey;
+        window.Activated += (_, _) => window.Paste.IsEnabled = CanPaste(Destination);
         window.Pause.IsCheckedChanged += (_, _) => _surface.SetDriverBypass(_model, slot.Id, window.Pause.IsChecked == true);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         timer.Tick += (_, _) => SampleStack(window, slot);
@@ -158,196 +153,50 @@ internal sealed partial class DriverSlotButton {
             _baseColorText = _resultColorText = null;
             _stack = null;
             _stackSlot = null;
-            _path.Clear();
+            _locations.Clear();
+            _expanded.Clear();
+            _collapsed.Clear();
+            _rows.Clear();
+            _focus = default;
+            SelectOnly(Guid.Empty);
         };
         RefreshStack();
         window.ShowBeside(owner is VariablesWindow && owner.Owner is Window tools ? tools : owner);
         timer.Start();
     }
 
-    bool CanPaste(DriverSlot slot) {
-        if (_clipboard is not { } copy || copy.Kind != (CurrentStack?.OutputKind ?? slot.Kind) ||
-            !Room(Layers(true).Count + 1))
-            return false;
-        if (_path.Count + Depth(copy.Driver) > DriverTree.MaxDepth ||
-            DriverTree.Walk(_model.Drivers).Count() + DriverTree.Walk([copy.Driver]).Count() > DriverTree.MaxNodes)
-            return false;
-        return DriverTree.Walk([copy.Driver]).All(d => !Missing(d) &&
-            (_allowHostSources || _surface.Registry.FindDriverSource(d.SourceId)?.Scope != DriverSourceScope.Host) &&
-            (d.SourceId != DriverSources.Variable || _model is not SceneVariable self ||
-             d.VariableId is { } id && !_surface.WouldCreateVariableCycle(self.Id, id)));
-    }
+    Branch Destination => _selectedBranch ?? (_selection.Count == 1 && _locations.TryGetValue(_anchor, out var loc) &&
+        _selection.Contains(_anchor) ? loc.Parent : _focus);
 
-    void ShowStackPicker(DriverStackWindow window, DriverSlot slot, int index = -1, bool insert = false) {
-        window.Layers.Children.Clear();
-        window.Viewport.Offset = default;
-        var title = Label(insert ? "在此层之前插入" : index < 0 ? "添加操作" : "更换操作", heading: true);
-        window.Layers.Children.Add(Row(ToolIcon(FluentGlyph.ChevronLeft, RefreshStack, "返回"), title));
-        var card = new Border { Padding = new Thickness(6), Child = Picker(slot, index, inStack: true, insert) };
-        card.Classes.Add("driverCard");
-        window.Layers.Children.Add(card);
+    void ShowStackPicker(Branch branch, int index = -1, bool insert = false) {
+        var window = _stack!;
+        var panel = window.Inspector;
+        panel.Children.Clear();
+        window.InspectorScroll.Offset = default;
+        string title = insert ? "在此层之前插入" : index < 0 ? $"添加至 {BranchLabel(branch)}" : "更换操作";
+        panel.Children.Add(Row(ActionRow(FluentGlyph.ChevronLeft, title, RefreshStack), Pill(DriverMath.KindLabel(StartKind(_stackSlot!, branch)))));
+        panel.Children.Add(Picker(_stackSlot!, index, true, branch, insert));
     }
 
     void RefreshStack() {
-        if (_stack is not { } window || _stackSlot is not { } slot)
-            return;
+        if (_stack is not { } window || _stackSlot is not { } slot) return;
+        IndexTree(slot);
+        window.Target.Text = TypeMismatch(_model.Drivers, slot)
+            ? $"{slot.Label} · 类型不匹配，已旁路" : $"{slot.Label} · {DriverMath.KindLabel(slot.Kind)}";
         window.Layers.Children.Clear();
         window.Footer.Children.Clear();
+        window.Inspector.Children.Clear();
+        window.Breadcrumbs.Children.Clear();
         _outputs.Clear();
-        var layers = Layers(true);
-        window.Paste.IsEnabled = CanPaste(slot);
-        window.Target.Text = CurrentStack is { } currentStack
-            ? $"{slot.Label} › {currentStack.Label} · {DriverMath.KindLabel(currentStack.OutputKind)}"
-            : $"{slot.Label} · {DriverMath.KindLabel(slot.Kind)}";
-        window.Add.IsEnabled = Room(layers.Count + 1) && _path.Count < DriverTree.MaxDepth;
-        window.Wrap.IsVisible = Available.Any(d => d.Stacks.Any(s => s.AllowRangeWrapping));
-        window.Wrap.IsEnabled = HasLayers(slot) && layers.Count > 0 && _path.Count + 1 < DriverTree.MaxDepth &&
-            DriverTree.Walk(_model.Drivers).Count() < DriverTree.MaxNodes;
-        if (_path.Count != 0)
-            window.Footer.Children.Add(ActionRow(FluentGlyph.ChevronLeft, "返回上一级", Up));
-        var indices = Indices(slot, true).ToList();
-        for (int pos = 0; pos < indices.Count; pos++) {
-            int index = indices[pos];
-            var driver = layers[index];
-            bool expanded = _expanded == index;
-            bool isFirst = pos == 0;
-            bool isLast = pos == indices.Count - 1;
-
-            var grip = new Border {
-                Background = Brushes.Transparent,
-                Cursor = new Cursor(StandardCursorType.SizeAll),
-                Padding = new Thickness(4, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new FluentIcon { Icon = FluentGlyph.ReOrderDotsVertical, FontSize = 15 }
-            };
-            ((FluentIcon)grip.Child).Classes.Add("dragGrip");
-            ToolTip.SetTip(grip, "拖动排序");
-
-            var enabled = new CheckBox {
-                IsChecked = driver.Enabled,
-                MinWidth = 0,
-                Padding = new Thickness(0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            ToolTip.SetTip(enabled, "启用此层");
-            enabled.IsCheckedChanged += (_, _) => {
-                var current = Layers(true);
-                SetLayers(current.SetItem(index, current[index] with { Enabled = enabled.IsChecked == true }), true);
-            };
-
-            var name = ActionRow(
-                Missing(driver) ? FluentGlyph.Warning : SourceGlyph((InlineChild(driver) ?? driver).SourceId),
-                Describe(driver),
-                () => {
-                    _expanded = expanded ? -1 : index;
-                    RefreshStack();
-                },
-                trailingIcon: expanded ? FluentGlyph.ChevronDown : FluentGlyph.ChevronRight,
-                secondary: !driver.Enabled);
-
-            var output = Label("", secondary: true);
-            output.FontSize = 11;
-            output.FontFamily = new FontFamily("Consolas");
-            output.MaxWidth = 86;
-            Border? outputSwatch = null;
-            Control outputHost = output;
-            if (OutputOf(driver) == DriverValueKind.Color) {
-                outputSwatch = CreateColorSwatch(14, 14, 3);
-                outputSwatch.IsVisible = false;
-                outputHost = new StackPanel {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 4,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Children = { outputSwatch, output }
-                };
-            }
-            _outputs.Add((index, output, outputSwatch));
-
-            var remove = ToolIcon(FluentGlyph.Dismiss, () => SetLayers(Layers(true).RemoveAt(index), true), "删除此层");
-
-            var header = new Grid {
-                ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto"),
-                ColumnSpacing = 4
-            };
-            Control[] headerControls = [grip, enabled, name, outputHost, remove];
-            for (int c = 0; c < headerControls.Length; c++) {
-                Grid.SetColumn(headerControls[c], c);
-                header.Children.Add(headerControls[c]);
-            }
-
-            var body = new StackPanel { Spacing = 6, Children = { header } };
-            if (expanded) {
-                body.Children.Add(Divider());
-                var ungroup = StackControls(body, index, driver);
-                if (Descriptor(driver) != null || !Missing(driver)) {
-                    body.Children.Add(Parameters(slot, index, inStack: true, ungroup));
-                } else {
-                    var warn = Label("来源不可用，已跳过此层。", secondary: true);
-                    warn.Margin = new Thickness(4, 2);
-                    body.Children.Add(warn);
-                }
-                var action = ActionRow(FluentGlyph.ArrowSwap, "更换操作", () => ShowStackPicker(window, slot, index), secondary: true);
-                var insert = ToolIcon(FluentGlyph.Add, () => ShowStackPicker(window, slot, index, true), "在此层之前插入");
-                insert.IsEnabled = window.Add.IsEnabled;
-                var copyBtn = ToolIcon(FluentGlyph.Copy, () => {
-                    _clipboard = (CurrentStack?.OutputKind ?? slot.Kind, Layers(true)[index]);
-                    window.Paste.IsEnabled = CanPaste(slot);
-                }, "复制此层");
-                var upBtn = ToolIcon(FluentGlyph.ArrowUp, () => Move(slot, index, -1), "上移");
-                upBtn.IsEnabled = !isFirst;
-                var downBtn = ToolIcon(FluentGlyph.ArrowDown, () => Move(slot, index, 1), "下移");
-                downBtn.IsEnabled = !isLast;
-                body.Children.Add(Divider());
-                body.Children.Add(Row(action, insert, copyBtn, upBtn, downBtn));
-            }
-
-            var card = new Border { Child = body, Padding = new Thickness(8, 6) };
-            card.Classes.Add("driverCard");
-            window.Layers.Children.Add(card);
-
-            grip.PointerPressed += (_, e) => {
-                if (e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) {
-                    e.Pointer.Capture(grip);
-                    card.Opacity = 0.55;
-                    e.Handled = true;
-                }
-            };
-            grip.PointerCaptureLost += (_, _) => card.Opacity = 1;
-            grip.PointerReleased += (_, e) => {
-                if (e.Pointer.Captured != grip)
-                    return;
-                e.Pointer.Capture(null);
-                var y = e.GetPosition(window.Layers).Y;
-                var target = window.Layers.Children.TakeWhile(c => c.Bounds.Bottom < y).Count();
-                Move(slot, index, Math.Min(target, _outputs.Count - 1) - _outputs.FindIndex(x => x.Index == index));
-            };
-        }
-
-        if (_outputs.Count == 0) {
-            var empty = Label("当前使用基础值，点击右上角「添加」选择来源。", secondary: true);
-            empty.HorizontalAlignment = HorizontalAlignment.Center;
-            empty.Margin = new Thickness(0, 24, 0, 0);
-            window.Layers.Children.Add(empty);
-        }
-
-        if (_path.Count == 0)
-            AddExtract(window.Footer, slot);
+        _rows.Clear();
+        _unwrap = null;
+        RenderTree(window, slot);
+        window.Paste.IsEnabled = CanPaste(Destination);
+        window.Add.IsEnabled = Room(Destination, Layers(Destination).Count + 1) && Nesting(Destination) < DriverTree.MaxDepth;
+        if (_focus == default) AddExtract(window.Footer, slot);
+        else window.Footer.Children.Add(ActionRow(FluentGlyph.ChevronLeft, "返回上一级", () => FocusBranch(_locations[_focus.Owner].Parent)));
+        RenderInspector(window, slot);
         SampleStack(window, slot);
-    }
-
-    void Move(DriverSlot slot, int index, int delta) {
-        var indices = Indices(slot, true).ToList();
-        var from = indices.IndexOf(index);
-        var to = from + delta;
-        if (delta == 0 || to < 0 || to >= indices.Count)
-            return;
-        var drivers = Layers(true).ToBuilder();
-        var moving = drivers[index];
-        for (int i = from; i != to; i += Math.Sign(delta))
-            drivers[indices[i]] = drivers[indices[i + Math.Sign(delta)]];
-        _expanded = indices[to];
-        drivers[_expanded] = moving;
-        SetLayers(drivers.ToImmutable(), true);
     }
 
     static string Display(DriverSlot slot, DriverValue value) => value.Kind switch {
@@ -356,49 +205,41 @@ internal sealed partial class DriverSlotButton {
         _ => value.AsString()
     };
 
-    DriverValue EvaluateSlot(DriverSlot slot, DriverValue basis, bool showLayers = false) {
+    DriverValue EvaluateSlot(DriverSlot slot, DriverValue basis) {
         var current = basis;
-        var layers = Layers(showLayers);
-        int layer = 0;
-        foreach (var index in Indices(slot, showLayers)) {
-            var entry = showLayers ? _outputs[layer++] : default;
-            var output = showLayers ? entry.Output : null;
-            var swatch = showLayers ? entry.Swatch : null;
-            var driver = layers[index];
-            if (!driver.Enabled || !_surface.TryGetDriverResult(_model, driver.Id, out var sample)) {
-                if (output != null)
-                    output.Text = driver.Enabled ? "—" : "停用";
-                if (swatch != null)
-                    swatch.IsVisible = false;
-                continue;
-            }
-            current = sample.Output;
-            if (output != null) {
-                output.Text = sample.Issue ?? (current.Kind == DriverValueKind.Color ? current.AsString() : $"→ {Display(slot, current)}");
-                ToolTip.SetTip(output, sample.Issue);
-            }
-            if (swatch != null && current.Kind == DriverValueKind.Color) {
-                SetSwatchColor(swatch, current.AsColor());
-                swatch.IsVisible = true;
-            }
-        }
-        return (!showLayers || _path.Count == 0) && slot.Kind == DriverValueKind.Number && slot.Clamp
-            ? DriverValue.FromNumber(Math.Clamp(current.AsNumber(), slot.Min, slot.Max))
-            : current;
+        foreach (var d in _model.Drivers)
+            if (d.Target == slot.Id && d.Enabled && _surface.TryGetDriverResult(_model, d.Id, out var sample))
+                current = sample.Output;
+        if (current.Kind != slot.Kind) return basis;
+        return slot.Kind == DriverValueKind.Number && slot.Clamp
+            ? DriverValue.FromNumber(Math.Clamp(current.AsNumber(), slot.Min, slot.Max)) : current;
     }
 
     void SampleStack(DriverStackWindow window, DriverSlot slot) {
-        var basis = slot.ReadBase?.Invoke(_model);
-        if (CurrentStack is { } child) {
-            basis = _surface.TryGetDriverResult(_model, _path[^1].Id, out var parent) && parent.Input.Kind == child.InputKind
-                ? parent.Input : DriverValue.DefaultFor(child.InputKind);
-            foreach (var item in Layers(true))
-                if (_surface.TryGetDriverResult(_model, item.Id, out var sample)) {
-                    basis = sample.Input;
-                    break;
-                }
+        foreach (var (id, output, p, units) in _outputs) {
+            string Format(DriverValue value) => units == null ? Display(slot, value) :
+                value.Kind == DriverValueKind.Number ? (value.AsNumber() * units.DisplayScale).ToString("0.###") : value.AsString();
+            var d = At(id);
+            if (p != null) {
+                var value = d.Parameter(p);
+                var text = Format(value);
+                foreach (var child in d.Stack(p.StackId))
+                    if (_surface.TryGetDriverResult(_model, child.Id, out var resultAtChild)) value = resultAtChild.Output;
+                if (value.Kind == DriverValueKind.Number)
+                    value = DriverValue.FromNumber(Math.Clamp(value.AsNumber(), p.Min, p.Max));
+                output.Text = p.Visible?.Invoke(d) == false ? "未使用" : $"{text} → {Format(value)}";
+                continue;
+            }
+            if (d.Enabled && _surface.TryGetDriverResult(_model, id, out var sample)) {
+                output.Text = sample.Issue ?? $"→ {Format(sample.Output)}";
+                ToolTip.SetTip(output, sample.Issue);
+            } else {
+                output.Text = d.Enabled ? "—" : "停用";
+                ToolTip.SetTip(output, null);
+            }
         }
-        var result = EvaluateSlot(slot, basis ?? DriverValue.DefaultFor(slot.Kind), showLayers: true);
+        var basis = slot.ReadBase?.Invoke(_model);
+        var result = EvaluateSlot(slot, basis ?? DriverValue.DefaultFor(slot.Kind));
         if (basis is not { } start) {
             window.Output.Text = "来源采样";
             return;

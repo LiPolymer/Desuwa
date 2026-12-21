@@ -100,6 +100,7 @@ internal static class DriverCodec {
                 };
                 if (target == null) obj["target"] = d.Target;
                 if (!d.Enabled) obj["enabled"] = false;
+                if (d.Name != null) obj["name"] = d.Name;
                 if (d.VariableId is { } variable) obj["variableId"] = variable;
                 if (d.Parameters.Count != 0) {
                     var args = new JsonObject();
@@ -154,6 +155,7 @@ internal static class DriverCodec {
                 var driver = new ValueDriver(target, operation) {
                     Id = clone ? Guid.NewGuid() : id,
                     Enabled = !obj.ContainsKey("enabled") || Take<bool>(obj, "enabled"),
+                    Name = obj.ContainsKey("name") ? Take<string>(obj, "name") : null,
                     VariableId = obj.ContainsKey("variableId") ? Take<Guid>(obj, "variableId") : null,
                     Parameters = args.ToImmutable(),
                     Stacks = stacks.ToImmutable()
@@ -187,6 +189,8 @@ internal static class DriverCodec {
                 if (d.Parameters.TryGetValue(parameter.Id, out var value) && !parameter.Accepts(value))
                     throw new JsonException($"Invalid {d.SourceId} parameter '{parameter.Id}'.");
             foreach (var (slotId, children) in d.Stacks) {
+                if (slotId.StartsWith('$') && descriptor.Parameters.Any(p => p.Drivable && p.StackId == slotId))
+                    continue;
                 var slot = descriptor.Stacks.FirstOrDefault(candidate => candidate.Id == slotId);
                 if (slot == null)
                     throw new JsonException($"Unknown stack '{slotId}' for '{d.SourceId}'.");

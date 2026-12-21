@@ -6,36 +6,30 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
 
 internal sealed partial class DriverSlotButton {
-    Control Parameters(DriverSlot slot, int index, bool inStack = false, Button? ungroup = null) {
-        var driver = Layers(inStack)[index];
+    Control Parameters(DriverSlot slot, int index, bool inStack = false, Branch branch = default, DriverParameter? only = null) {
+        var driver = Layers(branch)[index];
         var panel = new StackPanel { Spacing = 6, Margin = new Thickness(2, 0, 2, 2) };
-        var child = InlineChild(driver);
-        var descriptor = Descriptor(driver);
-        if (child != null) AddParameters(child, descriptor!.Stacks[0]);
-        AddParameters(driver, null);
-        return panel;
-
-        void AddParameters(ValueDriver owner, DriverStackSlot? inline) {
-            if (Descriptor(owner) is not { } source) return;
+        if (Descriptor(driver) is { } source) {
             foreach (var p in source.Parameters) {
-                if (p.Visible?.Invoke(owner) == false) continue;
-                var value = owner.Parameter(p);
+                if (only == null ? p.Visible?.Invoke(driver) == false : p != only) continue;
+                var value = driver.Parameter(p);
                 var label = p.Label;
                 void Set(DriverValue v, bool structural = false) {
-                    var layers = Layers(inStack);
-                    if (_disposed || index >= layers.Count || !ReferenceEquals(driver, layers[index])) return;
-                    var current = inline == null ? driver : driver.Stack(inline.Id)[0];
-                    if (v == current.Parameter(p) || !p.Accepts(v)) return;
-                    var next = current with { Parameters = current.Parameters.SetItem(p.Id, v) };
-                    driver = inline == null ? next : driver.WithStack(inline.Id, [next]);
-                    if (ungroup != null) ungroup.IsEnabled = CanUngroup(driver, descriptor!.Stacks[0]);
+                    if (_disposed || inStack && !_locations.ContainsKey(driver.Id)) return;
+                    var layers = Layers(branch);
+                    if (index >= layers.Count || !ReferenceEquals(driver, layers[index])) return;
+                    if (v == driver.Parameter(p) || !p.Accepts(v)) return;
+                    driver = driver with { Parameters = driver.Parameters.SetItem(p.Id, v) };
                     _editingParameter = !structural;
-                    try { SetLayers(layers.SetItem(index, driver), inStack); }
+                    try { SetLayers(layers.SetItem(index, driver), branch); }
                     finally { _editingParameter = false; }
+                    if (inStack && !structural && _unwrap != null && source.Stacks.Length == 1)
+                        _unwrap.IsEnabled = CanUngroup(driver, source.Stacks[0]);
                     if (!structural && _flyout.IsOpen && _stack != null) {
                         if (inStack) ShowSlot(slot); else RefreshStack();
                     }
@@ -53,27 +47,21 @@ internal sealed partial class DriverSlotButton {
                     editor = combo;
                 } else switch (value.Kind) {
                     case DriverValueKind.Number: {
-                        var native = slot.Kind == source.OutputKind && p.UseSlotUnits?.Invoke(owner) == true &&
-                            inline?.InlineSlotUnits?.Invoke(driver) != false;
+                        var native = slot.Kind == source.OutputKind && p.UseSlotUnits?.Invoke(driver) == true;
+                        for (var path = branch; native && path.Key != null; path = _locations[path.Owner].Parent)
+                            if (ParamOf(path) is { } operand && operand.UseSlotUnits?.Invoke(At(path.Owner)) != true)
+                                native = false;
                         var scale = native ? slot.DisplayScale : p.DisplayScale;
-                        double basis = 0, min = p.Min, max = p.Max;
-                        if (child != null && inline == null && p.IsOffset?.Invoke(owner) == true &&
-                            Descriptor(child)?.ActiveValueLabel is { } active && slot.ReadBase != null &&
-                            (!inStack || _path.Count == 0) && Indices(slot).First() == index) {
-                            label = active;
-                            basis = slot.ReadBase(_model).AsNumber();
-                            min = Math.Max(slot.Min, min + basis);
-                            max = Math.Min(slot.Max, max + basis);
-                        }
+                        double min = p.Min, max = p.Max;
                         if (native && slot.Unit != "") label += $" ({slot.Unit})";
-                        double n = basis + value.AsNumber();
+                        double n = value.AsNumber();
                         var box = new NumericUpDown {
                             Minimum = (decimal)(Math.Min(n, min) * scale), Maximum = (decimal)(Math.Max(n, max) * scale),
                             Increment = (decimal)(native ? slot.SmallChange : p.Step * scale),
                             FormatString = native ? slot.Format : "0.###", Value = (decimal)(n * scale), MinWidth = 0
                         };
                         box.ValueChanged += (_, e) => {
-                            if (e.NewValue is { } updated) Set(DriverValue.FromNumber((double)updated / scale - basis));
+                            if (e.NewValue is { } updated) Set(DriverValue.FromNumber((double)updated / scale));
                         };
                         editor = box;
                         break;
@@ -108,11 +96,26 @@ internal sealed partial class DriverSlotButton {
                         break;
                     }
                 }
+                if (p.Drivable && only == null) {
+                    var address = new Branch(driver.Id, p.StackId);
+                    var bound = driver.Stack(p.StackId).Count != 0;
+                    var drive = ToolIcon(bound ? FluentGlyph.Layer : FluentGlyph.MathFormula, () => {
+                        if (!inStack) OpenStack(slot, driver.Id);
+                        if (_stack == null || !_locations.ContainsKey(driver.Id)) return;
+                        Reveal(address);
+                        if (bound) SelectBranch(address);
+                        else ShowStackPicker(address);
+                    }, bound ? $"编辑{label}驱动" : $"驱动{label}");
+                    drive.IsEnabled = bound || !inStack || Nesting(address) < DriverTree.MaxDepth;
+                    drive.Classes.Set("accent", bound);
+                    editor = Row(editor, drive);
+                }
                 editor.HorizontalAlignment = HorizontalAlignment.Stretch;
                 Grid.SetColumn(editor, 1);
                 panel.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("88,*"), ColumnSpacing = 8,
                     Children = { Label(label, secondary: true), editor } });
             }
         }
+        return panel;
     }
 }
