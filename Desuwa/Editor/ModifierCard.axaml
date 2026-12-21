@@ -16,8 +16,8 @@
                     </Grid>
                     <ToggleSwitch Grid.Column="2" x:Name="EnableSwitch" OnContent="{x:Null}" OffContent="{x:Null}"
                                   MinWidth="0" VerticalAlignment="Center" ToolTip.Tip="启用修饰器" />
-                    <Button Grid.Column="3" x:Name="MoreButton" Background="Transparent" BorderThickness="0"
-                            Width="32" Height="32" Padding="0" HorizontalContentAlignment="Center" ToolTip.Tip="更多操作">
+                    <Button Grid.Column="3" x:Name="MoreButton" Classes="tool"
+                            Width="32" Height="32" ToolTip.Tip="更多操作">
                         <icons:FluentIcon Icon="MoreHorizontal" FontSize="16" />
                     </Button>
                 </Grid>

@@ -18,7 +18,8 @@ namespace Desuwa.Editor;
 
 public partial class ModifierStack : UserControl, IDisposable {
     readonly ScrollViewer _scroll = null!;
-    readonly List<(PluginRegistration Entry, Button Button, TextBlock Reason)> _catalog = [];
+    readonly List<(PluginRegistration Entry, Button Button, TextBlock Reason, TextBlock Group)> _catalog = [];
+    readonly List<TextBlock> _catalogHeaders = [];
     readonly DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
     bool _initialized;
     IPointer? _pointer;
@@ -80,17 +81,23 @@ public partial class ModifierStack : UserControl, IDisposable {
         if (CatalogList.Children.Count == 0) {
             var entries = Registry.Registrations.Where(entry => entry.ModifierCatalog != null);
             foreach (var group in entries.GroupBy(entry => entry.ModifierCatalog!.Category)) {
-                CatalogList.Children.Add(new TextBlock { Text = group.Key, FontSize = 12, Opacity = 0.7 });
+                var header = new TextBlock { Text = group.Key, FontSize = 12, Opacity = 0.7, Margin = new Thickness(2, 4, 0, 0) };
+                _catalogHeaders.Add(header);
+                CatalogList.Children.Add(header);
                 foreach (var entry in group)
-                    AddCatalogItem(entry);
+                    AddCatalogItem(entry, header);
             }
             if (_catalog.Count == 0)
-                CatalogList.Children.Add(new TextBlock { Text = "当前没有可添加的修饰器。" });
+                CatalogList.Children.Add(new TextBlock { Text = "暂无可添加的修饰器", FontSize = 12, Opacity = 0.75 });
         }
+        CatalogSearch.Clear();
         RefreshCatalog();
+        Dispatcher.UIThread.Post(() => CatalogSearch.Focus());
     }
 
-    void AddCatalogItem(PluginRegistration entry) {
+    void OnCatalogSearchChanged(object? sender, TextChangedEventArgs e) => FilterCatalog();
+
+    void AddCatalogItem(PluginRegistration entry, TextBlock groupHeader) {
         var catalog = entry.ModifierCatalog!;
         var icon = catalog.IconFactory?.Invoke() ?? new FluentIcon { Icon = Icon.Layer, FontSize = 16 };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("16,*"), ColumnSpacing = 8 };
@@ -108,16 +115,35 @@ public partial class ModifierStack : UserControl, IDisposable {
         var reason = new TextBlock { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
         CatalogList.Children.Add(button);
         CatalogList.Children.Add(reason);
-        _catalog.Add((entry, button, reason));
+        _catalog.Add((entry, button, reason, groupHeader));
     }
 
     void RefreshCatalog() {
-        foreach (var (entry, button, reason) in _catalog) {
+        foreach (var (entry, button, reason, _) in _catalog) {
             var issue = Registry.ModifierIssue(Element, entry);
             button.IsEnabled = issue == null;
             reason.Text = issue;
-            reason.IsVisible = issue != null;
         }
+        FilterCatalog();
+    }
+
+    void FilterCatalog() {
+        string query = CatalogSearch.Text?.Trim() ?? string.Empty;
+        foreach (var header in _catalogHeaders) header.IsVisible = false;
+        bool any = false;
+        foreach (var (entry, button, reason, group) in _catalog) {
+            var catalog = entry.ModifierCatalog!;
+            bool match = query.Length == 0
+                || catalog.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || catalog.Category.Contains(query, StringComparison.OrdinalIgnoreCase);
+            button.IsVisible = match;
+            reason.IsVisible = match && !string.IsNullOrEmpty(reason.Text);
+            if (match) {
+                group.IsVisible = true;
+                any = true;
+            }
+        }
+        CatalogEmpty.IsVisible = _catalog.Count > 0 && !any;
     }
 
     internal void Insert(PluginRegistration entry, int index, Modifier? source = null) {
