@@ -14,9 +14,10 @@ internal static class SignalOperations {
 
     internal static void Register(PluginBuilder builder) {
         builder.DriverSource(new("desuwa.core:wave", "时间波形", Surface, Number, PresentationActivity.Animated,
-            Parameters: [Period, Phase], Icon: "Pulse", Category: "信号"), static surface => new Oscillator(surface, true));
+            Parameters: [Period, Phase], Icon: "Pulse", Category: "信号", Preview: SignalPreview.Wave), static surface => new Oscillator(surface, true));
         builder.DriverSource(new("desuwa.core:spin", "匀速循环", Surface, Number, PresentationActivity.Animated,
-            Parameters: [Period], Icon: "ArrowRotateClockwise", Category: "信号"), static surface => new Oscillator(surface, false));
+            Parameters: [Period], Icon: "ArrowRotateClockwise", Category: "信号",
+            Summary: static d => $"{d.Parameter(Period)} s"), static surface => new Oscillator(surface, false));
         builder.DriverSource(new("desuwa.core:hover", "悬停", Host, Number, PresentationActivity.Pointer,
             Icon: "CursorHover", Category: "信号"), static _ => new Pointer(null));
         builder.DriverSource(new("desuwa.core:pointer-x", "鼠标 X", Surface, Number, PresentationActivity.Pointer,
@@ -24,7 +25,8 @@ internal static class SignalOperations {
         builder.DriverSource(new("desuwa.core:pointer-y", "鼠标 Y", Surface, Number, PresentationActivity.Pointer,
             Icon: "ArrowAutofitHeight", Category: "信号"), static _ => new Pointer(false));
         builder.DriverSource(new("desuwa.core:smooth", "平滑", Surface, Number, PresentationActivity.OnChange,
-            InputKind: Number, Parameters: [Time], Icon: "DataLine", Category: "处理"), static _ => new Smooth());
+            Input: Number, Parameters: [Time], Icon: "DataLine", Category: "处理",
+            Preview: SignalPreview.Bipolar), static _ => new Smooth());
     }
 
     sealed class Oscillator(SceneSurface surface, bool wave) : IDriverRuntime {

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Avalonia;
+using Avalonia.Media;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Driving;
@@ -27,14 +28,32 @@ public sealed record DriverStackSlot(string Id, string Label, DriverValueKind In
     int? MaxCount = null, bool AllowRangeWrapping = false,
     Func<ValueDriver, bool>? CanUnwrap = null, bool AlwaysEvaluate = false);
 
-/// <summary>Null InputKind accepts any accumulator. Only the declared output crosses the operation boundary.</summary>
+public readonly record struct DriverInput {
+    public bool ReadsInput { get; }
+    public DriverValueKind? Kind { get; }
+    DriverInput(DriverValueKind? kind) => (ReadsInput, Kind) = (true, kind);
+    public static DriverInput None => default;
+    public static DriverInput Any => new(null);
+    public static implicit operator DriverInput(DriverValueKind kind) => new(kind);
+    public bool Accepts(DriverValueKind kind) => Kind == null || Kind == kind;
+}
+
+public readonly record struct DriverSignature(DriverInput Input, DriverValueKind Output);
+
+/// <summary>Draw a non-interactive, clipped row preview. Samples are existing outputs, oldest first.</summary>
+public delegate void DriverPreview(DrawingContext drawing, Rect bounds, IPen pen, ValueDriver operation,
+    ReadOnlySpan<DriverValue> samples);
+
+/// <summary>Input and OutputKind describe a newly inserted operation. Resolve is evaluated on configuration changes.</summary>
 public sealed record DriverSourceDescriptor(
     string Id, string Label, DriverSourceScope Scope, DriverValueKind OutputKind,
-    PresentationActivity Activity, bool LiveOnly = false, DriverValueKind? InputKind = null,
+    PresentationActivity Activity, bool LiveOnly = false, DriverInput Input = default,
     ImmutableArray<DriverParameter> Parameters = default, string? Icon = null,
     ImmutableArray<DriverStackSlot> Stacks = default, Func<ValueDriver, bool>? Bypass = null,
     Func<DriverSlot, ValueDriver, ValueDriver>? Initialize = null,
-    string? Category = null, string? TransparentStack = null, Func<DriverValueKind, bool>? SupportsInput = null) {
+    string? Category = null, string? TransparentStack = null, Func<ValueDriver, DriverSignature>? Resolve = null,
+    Func<ValueDriver, string>? Summary = null, DriverPreview? Preview = null) {
+    public DriverSignature Signature(ValueDriver operation) => Resolve?.Invoke(operation) ?? new(Input, OutputKind);
     public ImmutableArray<DriverParameter> Parameters { get; init; } = Parameters.IsDefault ? [] : Parameters;
     public ImmutableArray<DriverStackSlot> Stacks { get; init; } = Stacks.IsDefault ? [] : Stacks;
 }
@@ -50,18 +69,20 @@ public readonly ref struct DriverSampleContext {
     readonly IDriverInvocation _invocation;
     public object Owner { get; }
     public ValueDriver Operation { get; }
-    public DriverValue Input { get; }
+    readonly DriverValue? _input;
+    public bool HasInput => _input.HasValue;
+    public DriverValue Input => _input ?? throw new InvalidOperationException("This operation declares no input.");
     public DriverValue? Previous { get; }
     public double DeltaSeconds { get; }
     public bool IsHovered { get; }
     public Point? NormalizedPointer { get; }
 
-    internal DriverSampleContext(IDriverInvocation invocation, object owner, ValueDriver operation, DriverValue input,
+    internal DriverSampleContext(IDriverInvocation invocation, object owner, ValueDriver operation, DriverValue? input,
         DriverValue? previous, double dt, bool hovered, Point? pointer) {
         _invocation = invocation;
         Owner = owner;
         Operation = operation;
-        Input = input;
+        _input = input;
         Previous = previous;
         DeltaSeconds = dt;
         IsHovered = hovered;

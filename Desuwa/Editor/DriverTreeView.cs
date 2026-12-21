@@ -32,7 +32,7 @@ internal sealed partial class DriverSlotButton {
 
     void SelectNode(Guid id, KeyModifiers modifiers) {
         _selectedBranch = null;
-        bool toggle = modifiers.HasFlag(KeyModifiers.Control) || _stack!.Multi.IsChecked == true;
+        bool toggle = modifiers.HasFlag(KeyModifiers.Control);
         var start = _rows.FindIndex(r => r.Id == _anchor);
         var end = _rows.FindIndex(r => r.Id == id);
         if (modifiers.HasFlag(KeyModifiers.Shift) && _anchor != Guid.Empty && start >= 0 && end >= 0) {
@@ -76,12 +76,11 @@ internal sealed partial class DriverSlotButton {
 
         void AddRow(Control content, int level, Guid id, Branch parent, Branch? into, bool selected) {
             var row = new Border { Margin = new Thickness(level * 18, 0, 0, 0), MinWidth = 318,
-                BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(5), Child = content };
+                BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(0, 2, 2, 2),
+                CornerRadius = new CornerRadius(5), Child = content };
             if (selected) row.Bind(Border.BackgroundProperty, row.GetResourceObservable("SubtleFillColorSecondaryBrush"));
-            if (selected || level > 0) {
-                row.BorderThickness = new Thickness(2, 0, 0, 0);
+            if (selected || level > 0)
                 row.Bind(Border.BorderBrushProperty, row.GetResourceObservable(selected ? "AccentFillColorDefaultBrush" : "DividerStrokeColorDefaultBrush"));
-            }
             _rows.Add(new(row, id, parent, into));
             window.Layers.Children.Add(row);
         }
@@ -100,12 +99,11 @@ internal sealed partial class DriverSlotButton {
                 var grip = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll),
                     Padding = new Thickness(4, 0), Child = MakeIcon(FluentGlyph.ReOrderDotsVertical, 15, true) };
                 AttachMove(grip, d.Id);
-                var enabled = new CheckBox { MinWidth = 0, Padding = default, IsChecked = d.Enabled, VerticalAlignment = VerticalAlignment.Center };
-                ToolTip.SetTip(enabled, "启用此层");
-                enabled.IsCheckedChanged += (_, _) => {
+                var enabled = ToolIcon(d.Enabled ? FluentGlyph.Eye : FluentGlyph.EyeOff, () => {
                     var live = Layers(branch);
-                    SetLayers(live.SetItem(index, live[index] with { Enabled = enabled.IsChecked == true }), branch);
-                };
+                    SetLayers(live.SetItem(index, live[index] with { Enabled = !live[index].Enabled }), branch);
+                }, d.Enabled ? "停用此层" : "启用此层");
+                enabled.Width = 26;
                 Control arrow = expandable ? Arrow(open, () => {
                     if (!_expanded.Add(d.Id)) _expanded.Remove(d.Id);
                     RefreshStack();
@@ -122,10 +120,64 @@ internal sealed partial class DriverSlotButton {
                 output.FontSize = 11;
                 output.FontFamily = new FontFamily("Consolas");
                 _outputs.Add((d.Id, output, null, Units(branch)));
-                var line = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*,Auto,Auto"), ColumnSpacing = 2 };
+                var line = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*,Auto,Auto"), ColumnSpacing = 1 };
                 void Cell(Control c) { Grid.SetColumn(c, line.Children.Count); line.Children.Add(c); }
-                Cell(grip); Cell(enabled); Cell(arrow); Cell(name); Cell(output);
-                if (into is { } childBranch) Cell(ToolIcon(FluentGlyph.Open, () => FocusBranch(childBranch), "聚焦子树"));
+                Cell(grip); Cell(enabled); Cell(arrow); Cell(name);
+                Control? summary = null;
+                if (desc?.Preview is { } draw)
+                    summary = _previousPreviews.TryGetValue(d.Id, out var previous) && previous.CanReuse(d)
+                        ? previous
+                        : new DriverRowPreview(draw, d, output.Foreground ?? Brushes.Gray) { Width = 76, Height = 20, ClipToBounds = true };
+                else if (desc?.Summary is { } describe)
+                    summary = Label(describe(d), secondary: true);
+                if (summary != null) {
+                    summary.MaxWidth = 90;
+                    summary.IsHitTestVisible = false;
+                    _summaries[d.Id] = summary;
+                    line.SizeChanged += (_, e) => summary.IsVisible = e.NewSize.Width >= 365;
+                }
+                Cell(summary ?? new Border());
+                var buttons = new StackPanel { Orientation = Orientation.Horizontal, Opacity = 0 };
+                void Tool(FluentGlyph glyph, Action command, string title) {
+                    var tool = ToolIcon(glyph, command, title);
+                    tool.Width = 26;
+                    buttons.Children.Add(tool);
+                }
+                if (into is { } childBranch) {
+                    Tool(FluentGlyph.Add, () => ShowStackPicker(childBranch), "添加子操作");
+                    Tool(FluentGlyph.Open, () => FocusBranch(childBranch), "聚焦子树");
+                }
+                Tool(FluentGlyph.MoreHorizontal, () => TreeMenu(d.Id, false), "更多操作");
+                var right = new Grid { Width = 82, Children = { output, buttons } };
+                output.HorizontalAlignment = HorizontalAlignment.Right;
+                buttons.HorizontalAlignment = HorizontalAlignment.Right;
+                Cell(right);
+                if (_overridden.TryGetValue(d.Id, out var by)) {
+                    name.Opacity = .62;
+                    ToolTip.SetTip(name, $"输出被「{by}」覆盖");
+                }
+                void Hover(bool active) {
+                    grip.Opacity = active ? 1 : 0;
+                    buttons.Opacity = active ? 1 : 0;
+                    buttons.IsHitTestVisible = active;
+                    output.Opacity = active ? 0 : 1;
+                }
+                Hover(false);
+                line.Background = Brushes.Transparent;
+                line.PointerPressed += (_, e) => {
+                    if (e.Source == line && e.GetCurrentPoint(line).Properties.IsLeftButtonPressed) {
+                        e.Handled = true;
+                        SelectNode(d.Id, e.KeyModifiers);
+                    }
+                };
+                line.PointerEntered += (_, _) => Hover(true);
+                line.PointerExited += (_, _) => Hover(line.IsKeyboardFocusWithin);
+                line.GotFocus += (_, _) => Hover(true);
+                line.LostFocus += (_, _) => Hover(line.IsPointerOver);
+                line.ContextRequested += (sender, e) => {
+                    e.Handled = true;
+                    TreeMenu(d.Id, e.TryGetPosition(line, out _));
+                };
                 AddRow(line, level, d.Id, branch, into, _selection.Contains(d.Id));
                 if (!open) continue;
                 foreach (var s in stacks) {
@@ -165,7 +217,7 @@ internal sealed partial class DriverSlotButton {
             panel.Add(Row(Label(BranchLabel(b), heading: true), ActionButton("聚焦", () => FocusBranch(b))));
             if (ParamOf(b) is { } p) {
                 panel.Add(Label("基础值 · 修改不会移除驱动", secondary: true));
-                panel.Add(Parameters(slot, loc.Index, true, loc.Parent, p));
+                    panel.Add(Parameters(slot, loc.Index, loc.Parent, p));
             }
             panel.Add(ActionRow(FluentGlyph.Add, "添加操作", () => ShowStackPicker(b)));
             return;
@@ -175,48 +227,30 @@ internal sealed partial class DriverSlotButton {
             panel.Add(Label("单击操作编辑参数，Ctrl 多选，Shift 连选。", secondary: true));
             return;
         }
-        var actions = new WrapPanel { Orientation = Orientation.Horizontal };
         if (_selection.Count == 1) {
             var id = _selection.Single();
             var loc = _locations[id];
             var d = At(id);
             var desc = Descriptor(d);
-            var header = Label(Describe(d), heading: true);
-            panel.Add(Row(header, Pill($"{DriverMath.KindLabel(loc.Input)} → {DriverMath.KindLabel(Infer(d, loc.Input))}"),
-                ToolIcon(FluentGlyph.ArrowSwap, () => ShowStackPicker(loc.Parent, loc.Index), "更换操作"),
-                ToolIcon(FluentGlyph.Add, () => ShowStackPicker(loc.Parent, loc.Index, true), "在此层之前插入"),
-                ToolIcon(FluentGlyph.Copy, CopySelection, "复制"), ToolIcon(FluentGlyph.Delete, () => Batch(null), "删除")));
-            if (desc is { Stacks.Length: > 0 }) {
-                var name = new TextBox { Text = d.Name, PlaceholderText = $"名称 · {desc.Label}", MinWidth = 0 };
-                name.Classes.Add("driverName");
-                void Rename() {
-                    if (!_locations.TryGetValue(id, out var pos)) return;
-                    var live = At(id);
-                    var next = string.IsNullOrWhiteSpace(name.Text) ? null : name.Text.Trim();
-                    if (next != live.Name) SetLayers(Layers(pos.Parent).SetItem(pos.Index, live with { Name = next }), pos.Parent);
-                }
-                name.LostFocus += (_, _) => Rename();
-                name.KeyDown += (_, e) => { if (e.Key == Key.Enter) Rename(); };
-                panel.Add(name);
-            }
+            var title = ActionRow(SourceGlyph(d.SourceId), Describe(d), () => Rename(id), tip: "重命名 (F2)");
+            title.FontWeight = FontWeight.SemiBold;
+            panel.Add(Row(title, Pill(TypeBadge(d, loc)), ToolIcon(FluentGlyph.MoreHorizontal, () => TreeMenu(id, false), "操作菜单")));
+            if (d.Name != null) panel.Add(Label(OperationLabel(d), secondary: true));
             if (Missing(d)) panel.Add(Label("存在不可用的操作或变量。", secondary: true));
-            if (desc is { Parameters.Length: > 0 }) panel.Add(Parameters(slot, loc.Index, true, loc.Parent));
-            if (desc is { Stacks.Length: 1 } && desc.Stacks[0].CanUnwrap != null) {
-                var s = desc.Stacks[0];
-                var ungroup = _unwrap = ActionButton("解组", () => Ungroup(id, s), "仅在保持计算结果时可解组");
-                ungroup.IsEnabled = CanUngroup(d, s);
-                actions.Children.Add(ungroup);
-            }
-        } else {
-            panel.Add(Label($"已选择 {_selection.Count} 层", heading: true));
-            actions.Children.Add(ActionButton("启用", () => Batch(true)));
-            actions.Children.Add(ActionButton("停用", () => Batch(false)));
-            actions.Children.Add(ActionButton("复制", CopySelection));
-            actions.Children.Add(ActionButton("删除", () => Batch(null)));
+            if (_overridden.TryGetValue(id, out var by))
+                panel.Add(Label($"输出被「{by}」覆盖，当前仍参与求值。", secondary: true));
+            if (desc is { Parameters.Length: > 0 }) panel.Add(Parameters(slot, loc.Index, loc.Parent));
+            return;
         }
+        var actions = new WrapPanel { Orientation = Orientation.Horizontal };
+        panel.Add(Label($"已选择 {_selection.Count} 层", heading: true));
+        actions.Children.Add(ActionButton("启用", () => Batch(true)));
+        actions.Children.Add(ActionButton("停用", () => Batch(false)));
+        actions.Children.Add(ActionButton("复制", CopySelection));
+        actions.Children.Add(ActionButton("删除", () => Batch(null)));
         if (!Continuous(out _, out _, out _)) panel.Add(Label("仅同一子栈内连续的操作可以编组或包裹。", secondary: true));
         foreach (var (parent, s) in Wrappers()) {
-            var text = parent.TransparentStack == s.Id ? parent.Label : $"包裹为{parent.Label}";
+            var text = WrapLabel(parent, s);
             actions.Children.Add(ActionRow(FluentGlyph.Layer, text, () => Wrap(parent, s)));
         }
         panel.Add(actions);
@@ -299,7 +333,8 @@ internal sealed partial class DriverSlotButton {
 
     void OnTreeKey(object? sender, KeyEventArgs e) {
         if (e.Handled || e.Source is TextBox || e.Source is Visual v && v.FindAncestorOfType<TextBox>() != null) return;
-        if (e.Key == Key.Delete && _selection.Count > 0) Batch(null);
+        if (e.Key == Key.F2 && _selection.Count == 1) Rename(_selection.Single());
+        else if (e.Key == Key.Delete && _selection.Count > 0) Batch(null);
         else if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
         else if (e.Key == Key.C && _selection.Count > 0) CopySelection();
         else if (e.Key == Key.V) Paste(Destination);

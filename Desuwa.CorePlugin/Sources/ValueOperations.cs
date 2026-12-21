@@ -10,7 +10,8 @@ namespace Desuwa.CorePlugin.Sources;
 internal static class ValueOperations {
     internal static void Register(PluginBuilder builder) {
         builder.DriverSource(new("desuwa.core:group", "编组", Surface, Kind.Number, OnChange,
-            Icon: "Layer", Category: "容器", TransparentStack: "content", Stacks: [
+            Input: DriverInput.Any, Icon: "Layer", Category: "容器", TransparentStack: "content",
+            Stacks: [
                 new("content", "内容", Kind.Number, Kind.Number, AllowRangeWrapping: true,
                     CanUnwrap: static d => d.Enabled && d.Stack("content").Count > 0, AlwaysEvaluate: true)
             ]), static _ => new Group());
@@ -26,11 +27,13 @@ internal static class ValueOperations {
             UseSlotUnits: kind == Kind.Number ? d => d.Parameter(mode).AsString() is not ("multiply" or "divide" or "relativeMultiply") : null,
             Drivable: true);
         builder.DriverSource(new("desuwa.core:value-" + suffix, "值", Surface, kind, OnChange,
-            InputKind: kind, Parameters: [mode, value], Icon: "NumberSymbol", Category: "输入"), _ => new Literal(mode, value));
+            Input: DriverInput.None, Parameters: [mode, value], Icon: "NumberSymbol", Category: "输入",
+            Resolve: d => new(d.Parameter(mode).AsString() == "override" ? DriverInput.None : kind, kind),
+            Summary: d => $"{BlendOperations.ModeLabel(mode, d)} {d.Parameter(value)}"), _ => new Literal(mode, value));
 
         BlendOperations.Register(builder, kind, suffix);
         builder.DriverSource(new("desuwa.core:if-" + suffix, "条件分支", Surface, kind, OnChange,
-            InputKind: kind, Icon: "BranchFork", Category: "容器", Stacks: [
+            Input: kind, Icon: "BranchFork", Category: "容器", Stacks: [
                 new("condition", "条件", Kind.Bool, Kind.Bool, AlwaysEvaluate: true),
                 new("then", "为真时", kind, kind),
                 new("else", "为假时", kind, kind)

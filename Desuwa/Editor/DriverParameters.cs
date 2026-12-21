@@ -11,7 +11,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 namespace Desuwa.Editor;
 
 internal sealed partial class DriverSlotButton {
-    Control Parameters(DriverSlot slot, int index, bool inStack = false, Branch branch = default, DriverParameter? only = null) {
+    Control Parameters(DriverSlot slot, int index, Branch branch, DriverParameter? only = null) {
         var driver = Layers(branch)[index];
         var panel = new StackPanel { Spacing = 6, Margin = new Thickness(2, 0, 2, 2) };
         if (Descriptor(driver) is { } source) {
@@ -20,7 +20,7 @@ internal sealed partial class DriverSlotButton {
                 var value = driver.Parameter(p);
                 var label = p.Label;
                 void Set(DriverValue v, bool structural = false) {
-                    if (_disposed || inStack && !_locations.ContainsKey(driver.Id)) return;
+                    if (_disposed || !_locations.ContainsKey(driver.Id)) return;
                     var layers = Layers(branch);
                     if (index >= layers.Count || !ReferenceEquals(driver, layers[index])) return;
                     if (v == driver.Parameter(p) || !p.Accepts(v)) return;
@@ -28,11 +28,7 @@ internal sealed partial class DriverSlotButton {
                     _editingParameter = !structural;
                     try { SetLayers(layers.SetItem(index, driver), branch); }
                     finally { _editingParameter = false; }
-                    if (inStack && !structural && _unwrap != null && source.Stacks.Length == 1)
-                        _unwrap.IsEnabled = CanUngroup(driver, source.Stacks[0]);
-                    if (!structural && _flyout.IsOpen && _stack != null) {
-                        if (inStack) ShowSlot(slot); else RefreshStack();
-                    }
+                    if (!structural) UpdateRowSummary(driver);
                 }
 
                 Control editor;
@@ -47,7 +43,7 @@ internal sealed partial class DriverSlotButton {
                     editor = combo;
                 } else switch (value.Kind) {
                     case DriverValueKind.Number: {
-                        var native = slot.Kind == source.OutputKind && p.UseSlotUnits?.Invoke(driver) == true;
+                        var native = slot.Kind == source.Signature(driver).Output && p.UseSlotUnits?.Invoke(driver) == true;
                         for (var path = branch; native && path.Key != null; path = _locations[path.Owner].Parent)
                             if (ParamOf(path) is { } operand && operand.UseSlotUnits?.Invoke(At(path.Owner)) != true)
                                 native = false;
@@ -100,13 +96,12 @@ internal sealed partial class DriverSlotButton {
                     var address = new Branch(driver.Id, p.StackId);
                     var bound = driver.Stack(p.StackId).Count != 0;
                     var drive = ToolIcon(bound ? FluentGlyph.Layer : FluentGlyph.MathFormula, () => {
-                        if (!inStack) OpenStack(slot, driver.Id);
                         if (_stack == null || !_locations.ContainsKey(driver.Id)) return;
                         Reveal(address);
                         if (bound) SelectBranch(address);
                         else ShowStackPicker(address);
                     }, bound ? $"编辑{label}驱动" : $"驱动{label}");
-                    drive.IsEnabled = bound || !inStack || Nesting(address) < DriverTree.MaxDepth;
+                    drive.IsEnabled = bound || Nesting(address) < DriverTree.MaxDepth;
                     drive.Classes.Set("accent", bound);
                     editor = Row(editor, drive);
                 }

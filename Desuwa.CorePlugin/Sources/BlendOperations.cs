@@ -45,7 +45,8 @@ internal static class BlendOperations {
             d.Parameter(mode).AsString() == Replace.Id && d.Parameter(Mix).AsNumber() == 1;
 
         builder.DriverSource(new("desuwa.core:blend-" + suffix, "合成", DriverSourceScope.Surface, kind, PresentationActivity.OnChange,
-            InputKind: kind, Parameters: kind == Kind.Number ? [mode, Amount, Mix] : [mode, Mix],
+            Input: kind, Parameters: kind == Kind.Number ? [mode, Amount, Mix] : [mode, Mix],
+            Summary: d => $"{ModeLabel(mode, d)} · {d.Parameter(Mix).AsNumber():0%}",
             Icon: "Layer", Category: "容器", Bypass: static d => !d.Stack(Content).Exists(static child => child.Enabled),
             Stacks: [new(Content, "内容", kind, kind, AllowRangeWrapping: true, CanUnwrap: CanUnwrap)]), _ => new Blend(mode));
     }
@@ -72,9 +73,17 @@ internal static class BlendOperations {
         public void Dispose() { }
     }
 
+    internal static string ModeLabel(DriverParameter mode, ValueDriver driver) {
+        var id = driver.Parameter(mode).AsString();
+        foreach (var choice in mode.Choices)
+            if (choice.Id == id) return choice.Label;
+        return id;
+    }
+
     internal static DriverValue Apply(in DriverSampleContext context, string mode, DriverValue operand, double amount = 1) {
+        if (mode == Replace.Id) return operand;
         var input = context.Input;
-        return mode == Replace.Id ? operand : input.Kind switch {
+        return input.Kind switch {
             Kind.Number => BlendNumber(context, mode, operand.AsNumber(), amount),
             Kind.Color => FromColor(BlendColor(mode, input.AsColor(), operand.AsColor())),
             Kind.Bool => FromBool(BlendBool(mode, input.AsBool(), operand.AsBool())),

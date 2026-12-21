@@ -63,13 +63,15 @@ internal sealed partial class DriverSlotButton {
     DriverValueKind Infer(ValueDriver d, DriverValueKind input) {
         if (!d.Enabled) return input;
         if (d.SourceId == DriverSources.Variable) return Variable(d)?.Kind ?? input;
-        if (Descriptor(d) is not { } desc || desc.Bypass?.Invoke(d) == true || !Accepts(desc, input)) return input;
-        if (desc.TransparentStack is not { } key) return desc.OutputKind;
+        if (Descriptor(d) is not { } desc || desc.Bypass?.Invoke(d) == true) return input;
+        var signature = desc.Signature(d);
+        if (!signature.Input.Accepts(input)) return input;
+        if (desc.TransparentStack is not { } key) return signature.Output;
         foreach (var child in d.Stack(key)) input = Infer(child, input);
         return input;
     }
     static bool Accepts(DriverSourceDescriptor d, DriverValueKind kind) =>
-        (d.InputKind == null || d.InputKind == kind) && d.SupportsInput?.Invoke(kind) != false;
+        d.Input.Accepts(kind);
     DriverValueKind InputAt(DriverSlot slot, int index, Branch branch) {
         var list = Layers(branch);
         var kind = StartKind(slot, branch);
@@ -257,13 +259,14 @@ internal sealed partial class DriverSlotButton {
                     continue;
                 }
                 if (desc.Bypass?.Invoke(d) == true) continue;
-                if (!Accepts(desc, input)) { invalid = true; continue; }
+                var signature = desc.Signature(d);
+                if (!signature.Input.Accepts(input)) { invalid = true; continue; }
                 foreach (var p in desc.Parameters)
                     if (p.Drivable && d.Stacks.TryGetValue(p.StackId, out var values) && p.Visible?.Invoke(d) != false)
                         Visit(values, p.Default.Kind, p.Default.Kind);
                 foreach (var s in desc.Stacks)
                     if (desc.TransparentStack != s.Id) Visit(d.Stack(s.Id), s.InputKind, s.OutputKind);
-                input = desc.TransparentStack is { } key ? Visit(d.Stack(key), input, null) : desc.OutputKind;
+                input = desc.TransparentStack is { } key ? Visit(d.Stack(key), input, null) : signature.Output;
             }
             if (expected != null && input != expected) invalid = true;
             return input;

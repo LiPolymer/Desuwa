@@ -35,7 +35,8 @@ internal static class ConversionOperations {
     internal static void Register(PluginBuilder builder) {
         void Add(string id, string label, Kind input, Kind output, ConvertValue convert, params ImmutableArray<DriverParameter> parameters) =>
             builder.DriverSource(new("desuwa.core:" + id, label, DriverSourceScope.Surface, output, PresentationActivity.OnChange,
-                InputKind: input, Parameters: parameters, Icon: "ArrowSwap", Category: "转换"), _ => new Converter(convert));
+                Input: input, Parameters: parameters, Icon: "ArrowSwap", Category: "转换",
+                Summary: _ => $"{DriverMath.KindLabel(input)} → {DriverMath.KindLabel(output)}"), _ => new Converter(convert));
 
         Add("number-to-bool", "阈值判断", Kind.Number, Kind.Bool,
             static (in DriverSampleContext d) => FromBool(d.Input.AsNumber() >= d.Parameter(Threshold).AsNumber()), Threshold);

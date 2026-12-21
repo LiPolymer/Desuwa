@@ -41,8 +41,7 @@ internal sealed partial class DriverEngine {
             internal bool HasParameters;
             internal DriverResult? Result;
             internal bool Sampled;
-            internal DriverValueKind? Expected;
-            internal Func<DriverValueKind, bool>? SupportsInput;
+            internal DriverInput Input;
             internal DriverValueKind Output;
             internal string? Error;
             internal bool Skip;
@@ -140,17 +139,13 @@ internal sealed partial class DriverEngine {
                         }
                         node.Output = v.Kind;
                     } else if (descriptor != null) {
-                        node.Expected = descriptor.TransparentStack != null ? kind : descriptor.InputKind;
-                        node.SupportsInput = descriptor.SupportsInput;
-                        if (node.Expected != null && node.Expected != kind) {
-                            node.Error = $"需要{DriverMath.KindLabel(node.Expected.Value)}输入";
+                        var signature = descriptor.Signature(d);
+                        node.Input = descriptor.TransparentStack != null ? kind : signature.Input;
+                        if (!node.Input.Accepts(kind)) {
+                            node.Error = $"需要{DriverMath.KindLabel(node.Input.Kind!.Value)}输入";
                             continue;
                         }
-                        if (node.SupportsInput?.Invoke(kind) == false) {
-                            node.Error = $"不支持{DriverMath.KindLabel(kind)}输入";
-                            continue;
-                        }
-                        node.Output = descriptor.OutputKind;
+                        node.Output = signature.Output;
                         foreach (var child in descriptor.Stacks) {
                             var list = d.Stack(child.Id);
                             if (list.Count > child.MaxCount) {
@@ -277,7 +272,7 @@ internal sealed partial class DriverEngine {
                 node.Issue = node.Error;
                 var output = current;
                 if (stack.Invalid) node.Issue ??= "栈输出类型不匹配";
-                else if (node.Expected != null && node.Expected != current.Kind || node.SupportsInput?.Invoke(current.Kind) == false)
+                else if (!node.Input.Accepts(current.Kind))
                     node.Issue ??= "输入类型不匹配";
                 if (node.HasParameters && node.Issue == null) node.ResolveParameters();
                 if (node.Issue == null && !Pending) {
@@ -286,7 +281,8 @@ internal sealed partial class DriverEngine {
                         else if (!_engine._demandedVars.Contains(id) || !_engine._varValues.TryGetValue(id, out output))
                             node.Issue = "变量不可用";
                     } else if (node.Source is { Active: true } source) {
-                        var context = new DriverSampleContext(node, _owner, d, current, node.Result is { Issue: null } last ? last.Output : null,
+                        var context = new DriverSampleContext(node, _owner, d, node.Input.ReadsInput ? current : null,
+                            node.Result is { Issue: null } last ? last.Output : null,
                             _dt, _hovered, _engine._surface.NormalizedPointer);
                         output = source.Instance.Sample(context, out var more);
                         _more |= more;

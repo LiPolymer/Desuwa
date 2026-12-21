@@ -39,7 +39,6 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     readonly FluentIcon _buttonIcon = new() { FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _buttonBadge = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
 
-    DriverSlot _slot;
     SceneVariable? _drop;
     bool _disposed;
     bool _editingParameter;
@@ -48,7 +47,6 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         bool allowHostSources = true, bool showBadgeCount = false, bool isInline = false) {
         _model = model;
         _slots = slots;
-        _slot = slots[0];
         _surface = surface;
         _document = surface.Document;
         _allowHostSources = allowHostSources;
@@ -72,12 +70,21 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             Placement = PlacementMode.BottomEdgeAlignedRight,
             Content = _scroll
         };
-        _flyout.Opening += (_, _) => ShowHome();
         _flyout.Closed += (_, _) => {
             _drop = null;
             _panel.Children.Clear();
         };
-        Flyout = _flyout;
+        Click += (_, _) => {
+            if (_slots.Count == 1 && HasLayers(_slots[0])) OpenStack(_slots[0]);
+            else {
+                ShowHome();
+                _flyout.ShowAt(this);
+            }
+        };
+        ContextRequested += (sender, e) => {
+            e.Handled = true;
+            PropertyMenu(e.TryGetPosition(this, out _));
+        };
 
         if (model is INotifyPropertyChanged notify)
             notify.PropertyChanged += OnModelChanged;
@@ -107,8 +114,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
 
     void Refresh() {
         UpdateAppearance();
-        if (_flyout.IsOpen)
-            ShowHome();
+        if (_flyout.IsOpen) _flyout.Hide();
         RefreshStack();
     }
 
@@ -118,11 +124,11 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _ => Descriptor(driver) == null || driver.Stacks.Values.Any(stack => stack.Any(Missing))
     };
 
-    string Describe(ValueDriver driver) => driver.SourceId switch {
-        DriverSources.Variable => Variable(driver) is { } v ? $"@{v.Name}" : "变量已缺失",
-        _ when !string.IsNullOrWhiteSpace(driver.Name) => driver.Name,
-        _ => _surface.Registry.FindDriverSource(driver.SourceId)?.Label ?? $"来源缺失 · {driver.SourceId}"
-    };
+    string OperationLabel(ValueDriver driver) => driver.SourceId == DriverSources.Variable
+        ? Variable(driver) is { } v ? $"@{v.Name}" : "变量已缺失"
+        : Descriptor(driver)?.Label ?? $"来源缺失 · {driver.SourceId}";
+
+    string Describe(ValueDriver driver) => string.IsNullOrWhiteSpace(driver.Name) ? OperationLabel(driver) : driver.Name;
 
     FluentGlyph SourceGlyph(string id) => id switch {
         DriverSources.Variable => FluentGlyph.Braces,
@@ -295,10 +301,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
                         () => {
                             if (count == 0)
                                 BindVariable(slot, variable, true);
-                            else {
-                                _slot = slot;
-                                ShowDropChoice(slot, variable);
-                            }
+                            else ShowDropChoice(slot, variable);
                         },
                         trailing: count == 0 ? DriverMath.KindLabel(slot.Kind) : $"{count} 层",
                         trailingIcon: FluentGlyph.ChevronRight));
@@ -320,13 +323,16 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
                 _panel.Children.Add(ActionRow(
                     count == 0 ? FluentGlyph.MathFormula : FluentGlyph.Layer,
                     slot.Label,
-                    () => ShowSlot(slot),
+                    () => {
+                        if (HasLayers(slot)) OpenStack(slot);
+                        else ShowPicker(slot);
+                    },
                     trailing: trailing,
                     trailingIcon: FluentGlyph.ChevronRight,
                     secondary: count == 0));
             }
         } else {
-            ShowSlot(_slots[0]);
+            ShowPicker(_slots[0]);
         }
     }
 
@@ -343,57 +349,10 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _panel.Children.Add(ActionRow(FluentGlyph.Add, "追加到堆栈末尾", () => BindVariable(slot, variable, false)));
     }
 
-    void ShowSlot(DriverSlot slot) {
-        _slot = slot;
+    void ShowPicker(DriverSlot slot) {
         _panel.Children.Clear();
         _scroll.Offset = default;
-        if (!HasLayers(slot)) {
-            ShowPicker(slot);
-            return;
-        }
-
-        var title = new StackPanel {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Margin = new Thickness(4, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { Label(slot.Label, heading: true), Pill(DriverMath.KindLabel(slot.Kind)) }
-        };
-        var addBtn = ToolIcon(FluentGlyph.Add, () => ShowPicker(slot), "添加驱动层");
-        _panel.Children.Add(_slots.Count > 1
-            ? Row(Row(ToolIcon(FluentGlyph.ChevronLeft, ShowHome, "返回"), title), addBtn)
-            : Row(title, addBtn));
-        _panel.Children.Add(Divider());
-
-        var indices = Indices(slot).ToList();
-        foreach (int i in indices) {
-            var driver = _model.Drivers[i];
-            var icon = Missing(driver) ? FluentGlyph.Warning : SourceGlyph(driver.SourceId);
-            var text = driver.Enabled ? Describe(driver) : $"已停用 · {Describe(driver)}";
-            var container = Descriptor(driver) is { Stacks.Length: > 0 } || driver.Stacks.Count != 0;
-            var sourceBtn = ActionRow(icon, text, () => {
-                if (container) OpenStack(slot, driver.Id);
-                else ShowPicker(slot, i);
-            }, trailingIcon: FluentGlyph.ChevronRight, tip: container ? "编辑子栈" : "更换来源", secondary: !driver.Enabled);
-            var removeBtn = ToolIcon(FluentGlyph.Dismiss, () => Remove(i), "移除此驱动");
-            var layerBody = new StackPanel { Spacing = 8, Children = { Row(sourceBtn, removeBtn) } };
-            if (indices.Count == 1 && !Missing(driver))
-                layerBody.Children.Add(Parameters(slot, i));
-            var card = new Border { Padding = new Thickness(6), Child = layerBody };
-            card.Classes.Add("driverCard");
-            _panel.Children.Add(card);
-        }
-
-        _panel.Children.Add(Divider());
-        _panel.Children.Add(ActionRow(FluentGlyph.Layer, "打开驱动器堆栈", () => OpenStack(slot),
-            trailingIcon: FluentGlyph.Open, secondary: true));
-        AddExtract(_panel, slot);
-    }
-
-    void ShowPicker(DriverSlot slot, int replace = -1) {
-        _panel.Children.Clear();
-        _scroll.Offset = default;
-        var headingText = replace >= 0 ? $"更换来源 · {slot.Label}" : $"驱动{slot.Label}";
+        var headingText = $"驱动{slot.Label}";
         var title = new StackPanel {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
@@ -401,12 +360,12 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             VerticalAlignment = VerticalAlignment.Center,
             Children = { Label(headingText, heading: true), Pill(DriverMath.KindLabel(slot.Kind)) }
         };
-        if (HasLayers(slot) || _slots.Count > 1)
+        if (_slots.Count > 1)
             _panel.Children.Add(Row(ToolIcon(FluentGlyph.ChevronLeft, ShowHome, "返回"), title));
         else
             _panel.Children.Add(title);
 
-        _panel.Children.Add(Picker(slot, replace));
+        _panel.Children.Add(Picker(slot));
         if (!HasLayers(slot)) {
             _panel.Children.Add(Divider());
             AddExtract(_panel, slot);
@@ -414,14 +373,14 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     }
 
     IEnumerable<DriverSourceDescriptor> Converters(DriverValueKind input, DriverValueKind output) =>
-        Available.Where(d => d.InputKind == input && d.OutputKind == output && input != output && d.Stacks.Length == 0);
+        Available.Where(d => d.Input.Kind == input && d.OutputKind == output && input != output && d.Stacks.Length == 0);
 
     StackPanel Picker(DriverSlot slot, int replace = -1, bool inStack = false, Branch branch = default, bool insert = false) {
         var panel = new StackPanel { Spacing = 2 };
         var input = InputAt(slot, replace, branch);
         var list = Layers(branch);
         var next = replace < 0 ? null : list.Skip(replace + (insert ? 0 : 1)).FirstOrDefault(d => d.Target == slot.Id && d.Enabled);
-        var target = next == null ? EndKind(slot, branch) : Descriptor(next)?.InputKind ?? input;
+        var target = next == null ? EndKind(slot, branch) : Descriptor(next)?.Signature(next).Input.Kind ?? input;
         var search = new TextBox { PlaceholderText = "搜索变量或操作…", Margin = new Thickness(4) };
         panel.Children.Add(search);
         var choices = new List<(Button Button, string Name, TextBlock Group)>();
@@ -445,7 +404,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
                 panel.Children.Clear();
                 panel.Children.Add(ActionRow(FluentGlyph.ChevronLeft, $"{name} · {hint}", () => {
                     if (inStack) ShowStackPicker(branch, replace, insert);
-                    else ShowPicker(slot, replace);
+                    else ShowPicker(slot);
                 }));
                 panel.Children.Add(SectionCaption("选择转换方式"));
                 foreach (var conversion in conversions)
@@ -510,7 +469,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             if (Descriptor(operation) is { Stacks.Length: > 0 }) _expanded.Add(operation.Id);
         }
         SetLayers(current.InsertRange(index, items), branch);
-        if (!inStack && _flyout.IsOpen && _slots.Count > 1) ShowSlot(slot);
+        if (!inStack && variable == null) OpenStack(slot, operation.Id);
         return true;
     }
 
@@ -522,7 +481,6 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             Choose(slot, DriverSources.Variable, -1, variable.Id, replace, false, default, false, conversion);
     }
 
-    void Remove(int index) => _model.Drivers = _model.Drivers.RemoveAt(index);
 
     public void Dispose() {
         if (_disposed)

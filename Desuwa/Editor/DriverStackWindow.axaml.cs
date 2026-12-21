@@ -42,7 +42,6 @@ internal sealed partial class DriverSlotButton {
     DriverStackWindow? _stack;
     DriverSlot? _stackSlot;
     readonly List<(Guid Id, TextBlock Output, DriverParameter? Parameter, DriverParameter? Units)> _outputs = [];
-    Button? _unwrap;
     Border? _baseSwatch;
     Border? _resultSwatch;
     TextBlock? _baseColorText;
@@ -101,8 +100,10 @@ internal sealed partial class DriverSlotButton {
             if (focus.HasValue) _expanded.Add(focus.Value);
         }
         if (_stack != null && _stackSlot == slot) {
-            FocusLayer();
-            RefreshStack();
+            if (focus.HasValue) {
+                FocusLayer();
+                RefreshStack();
+            }
             _stack.Activate();
             return;
         }
@@ -112,7 +113,7 @@ internal sealed partial class DriverSlotButton {
         var window = _stack = new DriverStackWindow();
         _stackSlot = slot;
         FocusLayer();
-        window.Target.Text = $"{slot.Label} · {DriverMath.KindLabel(slot.Kind)}";
+        window.TargetKind.Content = Pill(DriverMath.KindLabel(slot.Kind));
         window.Trace.IsVisible = slot.Kind == DriverValueKind.Number && slot.ReadBase != null;
         if (slot.Kind == DriverValueKind.Color) {
             _baseSwatch = CreateColorSwatch(16, 16, 4);
@@ -134,11 +135,6 @@ internal sealed partial class DriverSlotButton {
         }
         window.Add.Click += (_, _) => ShowStackPicker(Destination);
         window.Paste.Click += (_, _) => Paste(Destination);
-        window.Multi.IsCheckedChanged += (_, _) => {
-            if (window.Multi.IsChecked == true) SelectOnly(Guid.Empty);
-            else if (_selection.Count > 1) SelectOnly(_selection.First());
-            RefreshStack();
-        };
         window.KeyDown += OnTreeKey;
         window.Activated += (_, _) => window.Paste.IsEnabled = CanPaste(Destination);
         window.Pause.IsCheckedChanged += (_, _) => _surface.SetDriverBypass(_model, slot.Id, window.Pause.IsChecked == true);
@@ -154,6 +150,8 @@ internal sealed partial class DriverSlotButton {
             _stack = null;
             _stackSlot = null;
             _locations.Clear();
+            _summaries.Clear();
+            _overridden.Clear();
             _expanded.Clear();
             _collapsed.Clear();
             _rows.Clear();
@@ -182,15 +180,22 @@ internal sealed partial class DriverSlotButton {
         if (_stack is not { } window || _stackSlot is not { } slot) return;
         IndexTree(slot);
         window.Target.Text = TypeMismatch(_model.Drivers, slot)
-            ? $"{slot.Label} · 类型不匹配，已旁路" : $"{slot.Label} · {DriverMath.KindLabel(slot.Kind)}";
+            ? $"{slot.Label} · 类型不匹配，已旁路" : slot.Label;
         window.Layers.Children.Clear();
         window.Footer.Children.Clear();
         window.Inspector.Children.Clear();
         window.Breadcrumbs.Children.Clear();
         _outputs.Clear();
         _rows.Clear();
-        _unwrap = null;
+        foreach (var (id, control) in _summaries)
+            if (control is DriverRowPreview preview && preview.Parent is Grid grid) {
+                grid.Children.Remove(preview);
+                _previousPreviews[id] = preview;
+            }
+        _summaries.Clear();
+        FindOverrides(slot);
         RenderTree(window, slot);
+        _previousPreviews.Clear();
         window.Paste.IsEnabled = CanPaste(Destination);
         window.Add.IsEnabled = Room(Destination, Layers(Destination).Count + 1) && Nesting(Destination) < DriverTree.MaxDepth;
         if (_focus == default) AddExtract(window.Footer, slot);
@@ -230,12 +235,15 @@ internal sealed partial class DriverSlotButton {
                 output.Text = p.Visible?.Invoke(d) == false ? "未使用" : $"{text} → {Format(value)}";
                 continue;
             }
+            var preview = _summaries.GetValueOrDefault(id) as DriverRowPreview;
             if (d.Enabled && _surface.TryGetDriverResult(_model, id, out var sample)) {
                 output.Text = sample.Issue ?? $"→ {Format(sample.Output)}";
                 ToolTip.SetTip(output, sample.Issue);
+                preview?.Sample(d, sample.Issue == null ? sample.Output : null);
             } else {
                 output.Text = d.Enabled ? "—" : "停用";
                 ToolTip.SetTip(output, null);
+                preview?.Sample(d, null);
             }
         }
         var basis = slot.ReadBase?.Invoke(_model);
@@ -261,38 +269,31 @@ internal sealed partial class DriverSlotButton {
         window.Output.Text = $"{Display(slot, start)}  →  {Display(slot, result)}";
     }
 
+    bool CanExtract(DriverSlot slot) =>
+        DriverTree.Walk(_model.Drivers.Where(d => d.Target == slot.Id)).All(d => !Missing(d) &&
+            Descriptor(d)?.Scope != DriverSourceScope.Host);
+
+    void BeginExtract(Panel panel, DriverSlot slot) {
+        panel.Children.Clear();
+        var name = new TextBox {
+            Text = $"{slot.Label} {_document.Variables.Count + 1}", PlaceholderText = "变量名",
+            MinWidth = 90, MaxWidth = 148, VerticalAlignment = VerticalAlignment.Center
+        };
+        void Confirm() {
+            if (!string.IsNullOrWhiteSpace(name.Text)) Extract(slot, name.Text.Trim());
+        }
+        name.KeyDown += (_, e) => { if (e.Key == Key.Enter) Confirm(); };
+        panel.Children.Add(Row(name, ToolIcon(FluentGlyph.CheckboxChecked, Confirm, "确定"),
+            ToolIcon(FluentGlyph.Dismiss, Refresh, "取消")));
+        name.Focus();
+        name.SelectAll();
+    }
+
     void AddExtract(Panel panel, DriverSlot slot) {
-        if (slot.ReadBase == null || _model is SceneVariable)
-            return;
-        bool shared = DriverTree.Walk(_model.Drivers.Where(d => d.Target == slot.Id)).All(d => !Missing(d) &&
-            _surface.Registry.FindDriverSource(d.SourceId)?.Scope != DriverSourceScope.Host);
-        var extract = ActionRow(
-            FluentGlyph.ArrowExport,
-            HasLayers(slot) ? "提取为变量…" : "新建变量并绑定…",
-            () => {
-                panel.Children.Clear();
-                var name = new TextBox {
-                    Text = $"{slot.Label} {_document.Variables.Count + 1}",
-                    PlaceholderText = "变量名",
-                    MinWidth = 100,
-                    MaxWidth = 160,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                void Confirm() {
-                    if (!string.IsNullOrWhiteSpace(name.Text))
-                        Extract(slot, name.Text.Trim());
-                }
-                name.KeyDown += (_, e) => {
-                    if (e.Key == Key.Enter)
-                        Confirm();
-                };
-                panel.Children.Add(Row(name,
-                    ToolIcon(FluentGlyph.CheckboxChecked, Confirm, "确定"),
-                    ToolIcon(FluentGlyph.Dismiss, Refresh, "取消")));
-                name.Focus();
-                name.SelectAll();
-            },
-            secondary: true);
+        if (slot.ReadBase == null || _model is SceneVariable) return;
+        bool shared = CanExtract(slot);
+        var extract = ActionRow(FluentGlyph.ArrowExport, HasLayers(slot) ? "提取为变量…" : "新建变量并绑定…",
+            () => BeginExtract(panel, slot), secondary: true);
         extract.IsEnabled = shared;
         if (!shared)
             ToolTip.SetTip(extract, "悬停等局部来源或缺失来源不能提取为场景变量");

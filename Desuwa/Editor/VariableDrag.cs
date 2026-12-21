@@ -77,7 +77,6 @@ internal sealed partial class DriverSlotButton {
             return;
         if (compatible.Count == 1) {
             var slot = compatible[0];
-            _slot = slot;
             if (!HasLayers(slot)) {
                 BindVariable(slot, variable, replace: false);
                 return;
@@ -88,6 +87,7 @@ internal sealed partial class DriverSlotButton {
             if (_disposed || !_document.Variables.Contains(variable))
                 return;
             _drop = variable;
+            ShowHome();
             _flyout.ShowAt(this);
         });
     }
