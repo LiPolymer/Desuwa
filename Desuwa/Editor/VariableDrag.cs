@@ -68,19 +68,43 @@ internal sealed partial class DriverSlotButton {
         UpdateAppearance();
     }
 
-    void ListenForBranchDrop(Control control, Branch branch) {
+    void ListenForBranchDrop(Control control, Branch branch, Control? highlightTarget = null) =>
+        ListenForTargetDrop(control, () => branch, highlightTarget ?? control);
+
+    void ListenForViewportDrop(Control control, Border frame) =>
+        ListenForTargetDrop(control, () => _focus, frame);
+
+    void ListenForTargetDrop(Control control, Func<Branch> resolveBranch, Control highlightTarget) {
         DragDrop.SetAllowDrop(control, true);
+        void ClearHighlight() {
+            highlightTarget.Classes.Remove("varDropValid");
+            highlightTarget.Classes.Remove("varDropInvalid");
+            highlightTarget.Classes.Remove("dropTarget");
+        }
         void Handle(object? sender, DragEventArgs e) {
             if (_stackSlot is not { } slot || VariableDrag.Read(e.DataTransfer, _document) is not { } variable) return;
+            var branch = resolveBranch();
             e.Handled = true;
             bool allowed = Compatible(EndKind(slot, branch), variable) && Nesting(branch) < DriverTree.MaxDepth &&
                 Room(branch, Layers(branch).Count + 1);
             e.DragEffects &= allowed ? DragDropEffects.Copy : DragDropEffects.None;
-            if (e.RoutedEvent == DragDrop.DropEvent && e.DragEffects != DragDropEffects.None)
-                BindVariable(slot, variable, false, branch);
+            if (e.RoutedEvent == DragDrop.DropEvent) {
+                ClearHighlight();
+                if (e.DragEffects != DragDropEffects.None)
+                    BindVariable(slot, variable, false, branch);
+                return;
+            }
+            if (highlightTarget is Button) {
+                highlightTarget.Classes.Set("dropTarget", allowed);
+            } else {
+                highlightTarget.Classes.Set("varDropValid", allowed);
+                highlightTarget.Classes.Set("varDropInvalid", !allowed);
+            }
         }
+        void Leave(object? sender, DragEventArgs e) => ClearHighlight();
         control.AddHandler(DragDrop.DragEnterEvent, Handle);
         control.AddHandler(DragDrop.DragOverEvent, Handle);
+        control.AddHandler(DragDrop.DragLeaveEvent, Leave);
         control.AddHandler(DragDrop.DropEvent, Handle);
     }
 

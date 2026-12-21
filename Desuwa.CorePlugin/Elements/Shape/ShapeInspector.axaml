@@ -1,6 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:Desuwa.CorePlugin.Controls"
              xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Shape.ShapeInspector">
     <UserControl.Styles>
@@ -24,26 +23,26 @@
             </StackPanel>
         </UniformGrid>
         <editing:DriverField Slot="strokeThickness">
-            <controls:ScrubNumber x:Name="_strokeThickness" />
+            <editing:ScrubNumber x:Name="_strokeThickness" />
         </editing:DriverField>
         <StackPanel Spacing="4">
             <TextBlock Text="虚线描边" />
             <ToggleSwitch x:Name="_dashed" OnContent="开启" OffContent="关闭" AutomationProperties.Name="虚线描边" />
         </StackPanel>
         <UniformGrid x:Name="_dashRow" Columns="2" ColumnSpacing="8">
-            <controls:ScrubNumber x:Name="_dashLength" />
-            <controls:ScrubNumber x:Name="_dashGap" />
+            <editing:ScrubNumber x:Name="_dashLength" />
+            <editing:ScrubNumber x:Name="_dashGap" />
         </UniformGrid>
         <editing:DriverField x:Name="CornerRadiusRow" Slot="cornerRadius">
-            <controls:ScrubNumber x:Name="_cornerRadius" />
+            <editing:ScrubNumber x:Name="_cornerRadius" />
         </editing:DriverField>
-        <controls:ScrubNumber x:Name="_sides" />
-        <controls:ScrubNumber x:Name="_innerRadiusRatio" />
+        <editing:ScrubNumber x:Name="_sides" />
+        <editing:ScrubNumber x:Name="_innerRadiusRatio" />
         <UniformGrid x:Name="_arcRow" Columns="2" ColumnSpacing="8">
-            <controls:ScrubNumber x:Name="_startAngle" />
-            <controls:ScrubNumber x:Name="_sweepAngle" />
+            <editing:ScrubNumber x:Name="_startAngle" />
+            <editing:ScrubNumber x:Name="_sweepAngle" />
         </UniformGrid>
-        <controls:ScrubNumber x:Name="_lineAngle" />
+        <editing:ScrubNumber x:Name="_lineAngle" />
         <StackPanel x:Name="_pathSection" Spacing="6">
             <TextBlock Text="SVG 路径数据" />
             <TextBox x:Name="_pathData" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="140"

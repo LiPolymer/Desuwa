@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -41,6 +42,8 @@ internal sealed partial class DriverSlotButton {
     readonly Dictionary<Guid, Control> _summaries = [];
     readonly Dictionary<Guid, Control> _previousPreviews = [];
     readonly Dictionary<Guid, string> _overridden = [];
+    readonly HashSet<Guid> _issueNodes = [];
+    readonly HashSet<Branch> _issueBranches = [];
 
     void UpdateRowSummary(ValueDriver d) {
         if (_summaries.GetValueOrDefault(d.Id) is TextBlock text)
@@ -69,6 +72,81 @@ internal sealed partial class DriverSlotButton {
             return by;
         }
         Visit(default, null);
+    }
+
+    void FindIssues(DriverSlot slot) {
+        _issueNodes.Clear();
+        _issueBranches.Clear();
+        (DriverValueKind Output, bool HasIssue) Visit(ImmutableList<ValueDriver> list, DriverValueKind input, DriverValueKind? expected) {
+            bool branchIssue = false;
+            foreach (var d in list) {
+                if (d.Target != slot.Id) continue;
+                bool nodeIssue = Missing(d);
+                if (!d.Enabled) {
+                    if (nodeIssue) {
+                        _issueNodes.Add(d.Id);
+                        branchIssue = true;
+                    }
+                    continue;
+                }
+                if (Descriptor(d) is not { } desc) {
+                    input = Infer(d, input);
+                    if (nodeIssue) {
+                        _issueNodes.Add(d.Id);
+                        branchIssue = true;
+                    }
+                    continue;
+                }
+                if (desc.Bypass?.Invoke(d) == true) {
+                    if (nodeIssue) {
+                        _issueNodes.Add(d.Id);
+                        branchIssue = true;
+                    }
+                    continue;
+                }
+                var signature = desc.Signature(d);
+                if (!signature.Input.Accepts(input)) {
+                    _issueNodes.Add(d.Id);
+                    branchIssue = true;
+                    continue;
+                }
+                foreach (var p in desc.Parameters) {
+                    if (p.Drivable && d.Stacks.TryGetValue(p.StackId, out var values) && p.Visible?.Invoke(d) != false) {
+                        var (_, childIssue) = Visit(values, p.Default.Kind, p.Default.Kind);
+                        if (childIssue) {
+                            _issueBranches.Add(new(d.Id, p.StackId));
+                            nodeIssue = true;
+                        }
+                    }
+                }
+                foreach (var s in desc.Stacks) {
+                    if (desc.TransparentStack == s.Id) continue;
+                    var (_, childIssue) = Visit(d.Stack(s.Id), s.InputKind, s.OutputKind);
+                    if (childIssue) {
+                        _issueBranches.Add(new(d.Id, s.Id));
+                        nodeIssue = true;
+                    }
+                }
+                if (desc.TransparentStack is { } key) {
+                    var (transparentOut, childIssue) = Visit(d.Stack(key), input, null);
+                    input = transparentOut;
+                    if (childIssue) {
+                        _issueBranches.Add(new(d.Id, key));
+                        nodeIssue = true;
+                    }
+                } else {
+                    input = signature.Output;
+                }
+                if (nodeIssue) {
+                    _issueNodes.Add(d.Id);
+                    branchIssue = true;
+                }
+            }
+            if (expected != null && input != expected)
+                branchIssue = true;
+            return (input, branchIssue);
+        }
+        Visit(_model.Drivers, slot.Kind, slot.Kind);
     }
 
     string TypeBadge(ValueDriver d, Location location) {

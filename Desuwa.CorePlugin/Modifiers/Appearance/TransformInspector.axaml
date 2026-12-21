@@ -1,11 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:Desuwa.CorePlugin.Controls"
              xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Modifiers.Appearance.TransformInspector">
     <StackPanel Spacing="10">
         <editing:DriverField Slot="rotation">
-            <controls:ScrubNumber x:Name="_rotation" Label="旋转（°）" />
+            <editing:ScrubNumber x:Name="_rotation" Label="旋转（°）" />
         </editing:DriverField>
         <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
             <TextBlock Text="缩放 ×" VerticalAlignment="Center" />

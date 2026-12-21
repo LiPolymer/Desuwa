@@ -400,7 +400,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             var button = ActionRow(SourceGlyph(source), name, () => {
                 void Apply(DriverSourceDescriptor? conversion) {
                     if (!Choose(slot, source, replace, variable, false, inStack, branch, insert, conversion))
-                        panel.Children.Add(Label("子栈容量、深度或操作数量已达上限。"));
+                        panel.Children.Add(Label("已达上限", secondary: true));
                 }
                 if (conversions.Length == 0) { Apply(null); return; }
                 panel.Children.Clear();
@@ -494,8 +494,10 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         else if (choices.Length > 1) {
             var panel = nested ? _stack!.Inspector : _panel;
             panel.Children.Clear();
-            if (nested) _stack!.InspectorScroll.Offset = default;
-            else _scroll.Offset = default;
+            if (nested) {
+                _inTransientInspector = true;
+                _stack!.InspectorScroll.Offset = default;
+            } else _scroll.Offset = default;
             panel.Children.Add(SectionCaption($"{variable.Name} → {DriverMath.KindLabel(target)} · 选择转换方式"));
             foreach (var conversion in choices)
                 panel.Children.Add(ActionRow(SourceGlyph(conversion.Id), conversion.Label, () => Apply(conversion)));

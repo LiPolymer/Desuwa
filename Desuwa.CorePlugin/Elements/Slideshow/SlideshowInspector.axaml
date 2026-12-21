@@ -1,14 +1,13 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:Desuwa.CorePlugin.Controls"
              xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Slideshow.SlideshowInspector">
   <StackPanel Spacing="8">
     <editing:FilePicker x:Name="SourceField" AutomationProperties.Name="壁纸文件夹" />
     <TextBlock x:Name="CountField" FontSize="12" Opacity=".75" TextWrapping="Wrap" />
     <Button x:Name="NextField" Content="切换下一张" HorizontalAlignment="Stretch" />
-    <controls:ScrubNumber x:Name="IntervalField" Label="切换间隔（秒）" ShowFill="False" InputDigits="0" />
-    <controls:ScrubNumber x:Name="TransitionField" Label="渐变时长（毫秒）" ShowFill="False" InputDigits="0"
+    <editing:ScrubNumber x:Name="IntervalField" Label="切换间隔（秒）" ShowFill="False" InputDigits="0" />
+    <editing:ScrubNumber x:Name="TransitionField" Label="渐变时长（毫秒）" ShowFill="False" InputDigits="0"
                           SmallChange="10" LargeChange="100" />
     <CheckBox x:Name="ShuffleField"><TextBlock Text="随机顺序" TextWrapping="Wrap" /></CheckBox>
     <StackPanel Spacing="4">

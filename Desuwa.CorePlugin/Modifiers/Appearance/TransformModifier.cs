@@ -148,7 +148,7 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
 internal sealed partial class TransformInspector : AppearanceInspector<TransformModifier> {
     readonly VectorField _scale = new(TransformModifier.MinScale, TransformModifier.MaxScale, step: 0.1, allowRatio: true,
         createAxis: static label => new ScrubNumber { Label = label, LargeChange = 1, DragStep = 0.01 },
-        lockIcon: new FluentIcon { Icon = FluentGlyph.Link, FontSize = 16 });
+        lockIcon: new FluentIcon { Icon = FluentGlyph.Link, FontSize = 14 });
     readonly VectorField _offset = new(-TransformModifier.MaxOffset, TransformModifier.MaxOffset,
         createAxis: static label => new ScrubNumber { Label = label, ShowFill = false });
     readonly VectorField _origin = new(0, 1, displayScale: 100,

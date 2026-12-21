@@ -185,7 +185,7 @@ public partial class VariablesWindow : Window {
             }
         }
         EmptyHint.IsVisible = !found;
-        if (!found) EmptyHint.Text = Variables.Count == 0 ? "暂无变量。点右上角「新建」创建共享参数。" : "未找到匹配的变量。";
+        if (!found) EmptyHint.Text = Variables.Count == 0 ? "还没有变量，点右上角新建" : "没有匹配项";
     }
 
     void Reveal(SceneVariable variable, bool rename) {
@@ -321,7 +321,7 @@ public partial class VariablesWindow : Window {
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = gripIcon
             };
-            ToolTip.SetTip(grip, "拖至属性绑定此变量");
+            ToolTip.SetTip(grip, "拖到属性上绑定");
             grip.PointerPressed += async (_, e) => {
                 if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
@@ -520,16 +520,21 @@ public partial class VariablesWindow : Window {
                     };
                     return text;
                 default:
-                    var number = new NumericUpDown {
+                    bool clamped = _variable.Clamp && double.IsFinite(_variable.Min) && double.IsFinite(_variable.Max) && _variable.Max > _variable.Min;
+                    var number = new ScrubNumber {
+                        Minimum = clamped ? _variable.Min * _variable.DisplayScale : double.NegativeInfinity,
+                        Maximum = clamped ? _variable.Max * _variable.DisplayScale : double.PositiveInfinity,
+                        SmallChange = 0.1,
+                        LargeChange = 1,
+                        DragStep = 0.1,
+                        Format = "0.###",
+                        ShowFill = clamped && (_variable.Max - _variable.Min) * _variable.DisplayScale <= 1000,
                         MinWidth = 0,
-                        Increment = .1m,
-                        FormatString = "G",
-                        Padding = new Thickness(6, 2),
                         HorizontalAlignment = HorizontalAlignment.Stretch
                     };
                     number.ValueChanged += (_, e) => {
-                        if (!_updating && e.NewValue is { } value)
-                            _variable.Value = DriverValue.FromNumber((double)value / _variable.DisplayScale);
+                        if (!_updating)
+                            _variable.Value = DriverValue.FromNumber(e.NewValue / _variable.DisplayScale);
                     };
                     return number;
             }
@@ -541,13 +546,8 @@ public partial class VariablesWindow : Window {
                 var value = _variable.Value;
                 switch (_editor) {
                     case VectorField pair: pair.Value = value.AsVector(); break;
-                    case NumericUpDown number:
-                        double n = value.AsNumber() * _variable.DisplayScale;
-                        if (Math.Abs(n) < (double)decimal.MaxValue) number.Value = (decimal)n;
-                        else {
-                            number.Value = null;
-                            number.Text = n.ToString("G");
-                        }
+                    case ScrubNumber number:
+                        number.Value = value.AsNumber() * _variable.DisplayScale;
                         break;
                     case ToggleSwitch toggle: toggle.IsChecked = value.AsBool(); break;
                     case TextBox text when text.Text != value.AsString(): text.Text = value.AsString(); break;

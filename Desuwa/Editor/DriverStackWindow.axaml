@@ -66,9 +66,26 @@
             </Grid>
 
             <!-- 堆栈列表 -->
-            <ScrollViewer Grid.Row="3" x:Name="Viewport" MinHeight="90" HorizontalScrollBarVisibility="Auto">
-                <StackPanel x:Name="Layers" Spacing="2" Margin="12,2,12,6" />
-            </ScrollViewer>
+            <Grid Grid.Row="3">
+                <Border x:Name="ViewportDropFrame" IsHitTestVisible="False" Margin="6,0" CornerRadius="6" BorderThickness="0" />
+                <ScrollViewer x:Name="Viewport" MinHeight="90" HorizontalScrollBarVisibility="Auto">
+                    <Grid Margin="12,4,12,6">
+                        <StackPanel x:Name="Layers" Spacing="2" />
+                        <Canvas x:Name="DropOverlay" IsHitTestVisible="False" />
+                    </Grid>
+                </ScrollViewer>
+                <Border x:Name="DragStatus" IsHitTestVisible="False" IsVisible="False"
+                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,8"
+                        Padding="10,4" CornerRadius="6" BorderThickness="1"
+                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse x:Name="DragStatusDot" Width="6" Height="6" VerticalAlignment="Center" />
+                        <TextBlock x:Name="DragStatusText" FontSize="12" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" MaxWidth="300" />
+                    </StackPanel>
+                </Border>
+            </Grid>
             <Border Grid.Row="4" Grid.RowSpan="2" CornerRadius="10,10,0,0" IsHitTestVisible="False"
                     BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
@@ -90,7 +107,7 @@
             <Border Grid.Row="6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                 <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,0,0,0" ColumnSpacing="8">
                     <CheckBox x:Name="Pause" Content="旁路预览" FontSize="12" VerticalAlignment="Center"
-                              ToolTip.Tip="临时显示基础值，不更改文档" />
+                              ToolTip.Tip="临时预览基础值" />
                     <StackPanel Grid.Column="1" x:Name="Footer" Orientation="Horizontal"
                                 HorizontalAlignment="Right" VerticalAlignment="Center" />
                     <Border Grid.Column="2" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"

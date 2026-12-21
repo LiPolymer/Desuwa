@@ -1,6 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:Desuwa.CorePlugin.Controls"
              xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Image.ImageInspector">
     <UserControl.Styles>
@@ -31,7 +30,7 @@
     <StackPanel x:Name="AnimationSectionField" Spacing="8" IsVisible="False">
       <TextBlock x:Name="FrameInfoField" FontSize="12" Opacity=".8" TextWrapping="Wrap" />
       <CheckBox x:Name="PlayingField"><TextBlock Text="播放动图" TextWrapping="Wrap" /></CheckBox>
-      <controls:ScrubNumber x:Name="SpeedField" Label="播放速度" MinWidth="0" HorizontalAlignment="Stretch"
+      <editing:ScrubNumber x:Name="SpeedField" Label="播放速度" MinWidth="0" HorizontalAlignment="Stretch"
                             SmallChange="0.1" LargeChange="0.5" InputDigits="2" />
     </StackPanel>
   </StackPanel>

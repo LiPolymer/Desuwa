@@ -51,9 +51,12 @@ internal sealed partial class DriverSlotButton {
                                 native = false;
                         var scale = native ? slot.DisplayScale : p.DisplayScale;
                         double min = p.Min, max = p.Max;
+                        double step = native ? slot.SmallChange : p.Step * scale;
+                        if (step <= 0 || !double.IsFinite(step)) step = 0.1;
+                        var format = native ? slot.Format : "0.###";
                         if (native && slot.Unit != "") label += $" ({slot.Unit})";
                         if (value.Kind == DriverValueKind.Vector2) {
-                            var pair = new VectorField(min, max, native ? slot.SmallChange : p.Step * scale, scale) {
+                            var pair = new VectorField(min, max, step, scale, format: format) {
                                 Value = value.AsVector()
                             };
                             pair.Edited += vector => Set(DriverValue.FromVector(vector));
@@ -61,14 +64,16 @@ internal sealed partial class DriverSlotButton {
                             break;
                         }
                         double n = value.AsNumber();
-                        var box = new NumericUpDown {
-                            Minimum = (decimal)(Math.Min(n, min) * scale), Maximum = (decimal)(Math.Max(n, max) * scale),
-                            Increment = (decimal)(native ? slot.SmallChange : p.Step * scale),
-                            FormatString = native ? slot.Format : "0.###", Value = (decimal)(n * scale), MinWidth = 0
+                        double low = Math.Min(n, min) * scale;
+                        double high = Math.Max(n, max) * scale;
+                        bool finiteRange = double.IsFinite(low) && double.IsFinite(high) && high > low;
+                        var box = new ScrubNumber {
+                            Minimum = low, Maximum = high,
+                            SmallChange = step, LargeChange = step * 10, DragStep = step,
+                            Format = format, ShowFill = finiteRange && high - low <= 1000,
+                            Value = n * scale, MinWidth = 0
                         };
-                        box.ValueChanged += (_, e) => {
-                            if (e.NewValue is { } updated) Set(DriverValue.FromNumber((double)updated / scale));
-                        };
+                        box.ValueChanged += (_, e) => Set(DriverValue.FromNumber(e.NewValue / scale));
                         editor = box;
                         break;
                     }
@@ -104,15 +109,27 @@ internal sealed partial class DriverSlotButton {
                 }
                 if (p.Drivable && only == null) {
                     var address = new Branch(driver.Id, p.StackId);
-                    var bound = driver.Stack(p.StackId).Count != 0;
-                    var drive = ToolIcon(bound ? FluentGlyph.Layer : FluentGlyph.MathFormula, () => {
+                    var stack = driver.Stack(p.StackId);
+                    var bound = stack.Count != 0;
+                    var missing = bound && stack.Any(Missing);
+                    var drive = new Button {
+                        Content = MakeIcon(missing ? FluentGlyph.Warning : bound ? FluentGlyph.Layer : FluentGlyph.MathFormula, 14),
+                        Width = 28, Height = 32, MinWidth = 0, MinHeight = 0
+                    };
+                    drive.Classes.Add("driverSlot");
+                    drive.Classes.Set("active", bound && !missing);
+                    drive.Classes.Set("missing", missing);
+                    drive.IsEnabled = bound || Nesting(address) < DriverTree.MaxDepth;
+                    var tip = bound ? $"编辑{label}驱动" : $"驱动{label}";
+                    ToolTip.SetTip(drive, tip);
+                    Avalonia.Automation.AutomationProperties.SetName(drive, tip);
+                    drive.Click += (_, _) => {
                         if (_stack == null || !_locations.ContainsKey(driver.Id)) return;
                         Reveal(address);
                         if (bound) SelectBranch(address);
                         else ShowStackPicker(address);
-                    }, bound ? $"编辑{label}驱动" : $"驱动{label}");
-                    drive.IsEnabled = bound || Nesting(address) < DriverTree.MaxDepth;
-                    drive.Classes.Set("accent", bound);
+                    };
+                    ListenForBranchDrop(drive, address, drive);
                     editor = Row(editor, drive);
                 }
                 editor.HorizontalAlignment = HorizontalAlignment.Stretch;

@@ -16,12 +16,15 @@ using FluentGlyph = FluentIcons.Common.Icon;
 namespace Desuwa.Editor;
 
 public partial class DriverStackWindow : Window {
+    internal Func<bool>? EscapeHandler { get; set; }
+
     public DriverStackWindow() {
         InitializeComponent();
         Dismiss.Click += (_, _) => Close();
         KeyDown += (_, e) => {
             if (!e.Handled && e.Key == Key.Escape) {
                 e.Handled = true;
+                if (EscapeHandler?.Invoke() == true) return;
                 Close();
             }
         };
@@ -140,6 +143,8 @@ internal sealed partial class DriverSlotButton {
         window.Add.Click += (_, _) => ShowStackPicker(Destination);
         window.Paste.Click += (_, _) => Paste(Destination);
         window.KeyDown += OnTreeKey;
+        window.EscapeHandler = HandleEscape;
+        ListenForViewportDrop(window.Viewport, window.ViewportDropFrame);
         window.Activated += (_, _) => window.Paste.IsEnabled = CanPaste(Destination);
         window.Pause.IsCheckedChanged += (_, _) => _surface.SetDriverBypass(_model, slot.Id, window.Pause.IsChecked == true);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -160,6 +165,11 @@ internal sealed partial class DriverSlotButton {
             _collapsed.Clear();
             _rows.Clear();
             _focus = default;
+            _cancelDrag = null;
+            _cancelRename = null;
+            _inTransientInspector = false;
+            _issueNodes.Clear();
+            _issueBranches.Clear();
             SelectOnly(Guid.Empty);
         };
         RefreshStack();
@@ -174,18 +184,26 @@ internal sealed partial class DriverSlotButton {
         var window = _stack!;
         var panel = window.Inspector;
         panel.Children.Clear();
+        _inTransientInspector = true;
         window.InspectorScroll.Offset = default;
-        string title = insert ? "在此层之前插入" : index < 0 ? $"添加至 {BranchLabel(branch)}" : "更换操作";
+        string title = insert ? "在此层前插入" : index < 0 ? $"添加到 {BranchLabel(branch)}" : "更换操作";
         panel.Children.Add(Row(ActionRow(FluentGlyph.ChevronLeft, title, RefreshStack), Pill(DriverMath.KindLabel(StartKind(_stackSlot!, branch)))));
         panel.Children.Add(Picker(_stackSlot!, index, true, branch, insert));
     }
 
     void RefreshStack() {
         if (_stack is not { } window || _stackSlot is not { } slot) return;
+        _cancelDrag?.Invoke();
+        _cancelRename = null;
+        _inTransientInspector = false;
         IndexTree(slot);
         window.Target.Text = TypeMismatch(_model.Drivers, slot)
-            ? $"{slot.Label} · 类型不匹配，已旁路" : slot.Label;
+            ? $"{slot.Label} · 类型不匹配" : slot.Label;
         window.Layers.Children.Clear();
+        window.DropOverlay.Children.Clear();
+        window.DragStatus.IsVisible = false;
+        window.ViewportDropFrame.Classes.Remove("varDropValid");
+        window.ViewportDropFrame.Classes.Remove("varDropInvalid");
         window.Footer.Children.Clear();
         window.Inspector.Children.Clear();
         window.Breadcrumbs.Children.Clear();
@@ -198,6 +216,7 @@ internal sealed partial class DriverSlotButton {
             }
         _summaries.Clear();
         FindOverrides(slot);
+        FindIssues(slot);
         RenderTree(window, slot);
         _previousPreviews.Clear();
         window.Paste.IsEnabled = CanPaste(Destination);
@@ -303,7 +322,7 @@ internal sealed partial class DriverSlotButton {
             () => BeginExtract(panel, slot), secondary: true);
         extract.IsEnabled = shared;
         if (!shared)
-            ToolTip.SetTip(extract, "悬停等局部来源或缺失来源不能提取为场景变量");
+            ToolTip.SetTip(extract, "含局部或缺失来源，无法提取为变量");
         panel.Children.Add(extract);
     }
 

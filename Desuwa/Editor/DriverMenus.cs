@@ -95,6 +95,8 @@ internal sealed partial class DriverSlotButton {
         void Finish(bool save) {
             if (finished || window != _stack) return;
             finished = true;
+            _cancelRename = null;
+            _inTransientInspector = false;
             if (save && _locations.TryGetValue(id, out var pos)) {
                 var next = string.IsNullOrWhiteSpace(name.Text) ? null : name.Text.Trim();
                 var live = At(id);
@@ -105,6 +107,8 @@ internal sealed partial class DriverSlotButton {
             }
             RefreshStack();
         }
+        _cancelRename = () => Finish(false);
+        _inTransientInspector = true;
         name.KeyDown += (_, e) => {
             if (e.Key is not (Key.Enter or Key.Escape)) return;
             e.Handled = true;
@@ -113,7 +117,7 @@ internal sealed partial class DriverSlotButton {
         name.LostFocus += (_, _) => Dispatcher.UIThread.Post(() => Finish(true));
         panel.Children.Clear();
         panel.Children.Add(Row(name, ToolIcon(FluentGlyph.CheckboxChecked, () => Finish(true), "确认名称")));
-        panel.Children.Add(Label("留空恢复原名 · Enter 确认 · Esc 取消", secondary: true));
+        panel.Children.Add(Label("留空恢复默认名", secondary: true));
         window.InspectorScroll.Offset = default;
         Dispatcher.UIThread.Post(() => { if (!finished && name.Focus()) name.SelectAll(); });
     }

@@ -1,6 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:Desuwa.CorePlugin.Controls"
              xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Video.VideoInspector">
     <UserControl.Styles>
@@ -15,12 +14,12 @@
       <CheckBox x:Name="MutedField"><TextBlock Text="静音" TextWrapping="Wrap" /></CheckBox>
       <CheckBox x:Name="LoopField"><TextBlock Text="循环播放" TextWrapping="Wrap" /></CheckBox>
     </UniformGrid>
-    <controls:ScrubNumber x:Name="VolumeField" Label="音量（%）" Minimum="0" Maximum="100" />
+    <editing:ScrubNumber x:Name="VolumeField" Label="音量（%）" Minimum="0" Maximum="100" />
     <StackPanel Spacing="4">
       <TextBlock Text="同步组" TextWrapping="Wrap" />
       <ContentControl x:Name="GroupSlot" HorizontalContentAlignment="Stretch" MinWidth="0" />
     </StackPanel>
-    <controls:ScrubNumber x:Name="SpeedField" Label="播放速度" MinWidth="0" HorizontalAlignment="Stretch"
+    <editing:ScrubNumber x:Name="SpeedField" Label="播放速度" MinWidth="0" HorizontalAlignment="Stretch"
                           SmallChange="0.1" LargeChange="0.5" InputDigits="2" />
     <UniformGrid Classes="inspectorPair">
       <StackPanel Spacing="4">

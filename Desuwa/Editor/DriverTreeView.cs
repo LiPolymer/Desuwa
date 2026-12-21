@@ -13,8 +13,27 @@ using FluentGlyph = FluentIcons.Common.Icon;
 namespace Desuwa.Editor;
 
 internal sealed partial class DriverSlotButton {
-    sealed record TreeRow(Border View, Guid Id, Branch Parent, Branch? Into);
+    sealed record TreeRow(Border View, Guid Id, Branch Parent, Branch? Into, int Level);
     readonly List<TreeRow> _rows = [];
+    Action? _cancelDrag;
+    Action? _cancelRename;
+    bool _inTransientInspector;
+
+    bool HandleEscape() {
+        if (_cancelDrag != null) {
+            _cancelDrag();
+            return true;
+        }
+        if (_cancelRename != null) {
+            _cancelRename();
+            return true;
+        }
+        if (_inTransientInspector) {
+            RefreshStack();
+            return true;
+        }
+        return false;
+    }
 
     void FocusBranch(Branch branch) {
         _focus = branch;
@@ -75,18 +94,26 @@ internal sealed partial class DriverSlotButton {
         RenderList(_focus, 0);
         if (_rows.Count == 0) window.Layers.Children.Add(ActionRow(FluentGlyph.Add, "添加第一个操作", () => ShowStackPicker(_focus)));
 
-        void AddRow(Control content, int level, Guid id, Branch parent, Branch? into, bool selected) {
+        Border AddRow(Control content, int level, Guid id, Branch parent, Branch? into, bool selected) {
             var row = new Border { Margin = new Thickness(level * 18, 0, 0, 0), MinWidth = 318,
                 BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(0, 2, 2, 2),
                 CornerRadius = new CornerRadius(5), Child = content };
             if (selected) row.Bind(Border.BackgroundProperty, row.GetResourceObservable("SubtleFillColorSecondaryBrush"));
             if (selected || level > 0)
                 row.Bind(Border.BorderBrushProperty, row.GetResourceObservable(selected ? "AccentFillColorDefaultBrush" : "DividerStrokeColorDefaultBrush"));
-            _rows.Add(new(row, id, parent, into));
+            _rows.Add(new(row, id, parent, into, level));
             window.Layers.Children.Add(row);
+            return row;
         }
-        Button Arrow(bool open, Action toggle) => ToolIcon(open ? FluentGlyph.ChevronDown : FluentGlyph.ChevronRight,
-            toggle, open ? "折叠" : "展开");
+        Button Arrow(bool open, Action toggle, bool hasIssue = false) {
+            var button = ToolIcon(
+                open ? FluentGlyph.ChevronDown : hasIssue ? FluentGlyph.Warning : FluentGlyph.ChevronRight,
+                toggle,
+                open ? "折叠" : hasIssue ? "展开（内部有异常）" : "展开");
+            if (!open && hasIssue)
+                button.Bind(ForegroundProperty, button.GetResourceObservable("SystemFillColorCautionBrush"));
+            return button;
+        }
         void RenderList(Branch branch, int level) {
             var list = Layers(branch);
             foreach (var index in Indices(slot, branch)) {
@@ -109,7 +136,7 @@ internal sealed partial class DriverSlotButton {
                 Control arrow = expandable ? Arrow(open, () => {
                     if (!_expanded.Add(d.Id)) _expanded.Remove(d.Id);
                     RefreshStack();
-                }) : new Border { Width = 28 };
+                }, hasIssue: _issueNodes.Contains(d.Id)) : new Border { Width = 28 };
                 var modifiers = KeyModifiers.None;
                 var name = ActionRow(Missing(d) ? FluentGlyph.Warning : SourceGlyph(d.SourceId), Describe(d),
                     () => SelectNode(d.Id, modifiers), secondary: !d.Enabled);
@@ -126,20 +153,25 @@ internal sealed partial class DriverSlotButton {
                 void Cell(Control c) { Grid.SetColumn(c, line.Children.Count); line.Children.Add(c); }
                 Cell(grip); Cell(enabled); Cell(arrow); Cell(name);
                 Control? summary = null;
-                if (desc?.Preview is { } draw)
+                bool isGraphicSummary = false;
+                if (desc?.Preview is { } draw) {
                     summary = _previousPreviews.GetValueOrDefault(d.Id) is DriverRowPreview previous && previous.CanReuse(d)
                         ? previous
                         : new DriverRowPreview(draw, d, output.Foreground ?? Brushes.Gray) { Width = 76, Height = 20, ClipToBounds = true };
-                else if (desc?.Summary is { } describe)
+                    isGraphicSummary = true;
+                } else if (desc?.Summary is { } describe) {
                     summary = Label(describe(d), secondary: true);
-                else if (desc?.TransparentStack == null && unitsKind == DriverValueKind.Vector2)
+                } else if (desc?.TransparentStack == null && unitsKind == DriverValueKind.Vector2) {
                     summary = _previousPreviews.GetValueOrDefault(d.Id) as DriverSparkline ??
                         new DriverSparkline { Width = 76, Height = 26 };
+                    isGraphicSummary = true;
+                }
                 if (summary != null) {
                     summary.MaxWidth = 90;
                     summary.IsHitTestVisible = false;
                     _summaries[d.Id] = summary;
-                    line.SizeChanged += (_, e) => summary.IsVisible = e.NewSize.Width >= 365;
+                    if (isGraphicSummary)
+                        line.SizeChanged += (_, e) => summary.IsVisible = e.NewSize.Width >= 365;
                 }
                 Cell(summary ?? new Border());
                 var buttons = new StackPanel { Orientation = Orientation.Horizontal, Opacity = 0 };
@@ -159,10 +191,12 @@ internal sealed partial class DriverSlotButton {
                 Cell(right);
                 if (_overridden.TryGetValue(d.Id, out var by)) {
                     name.Opacity = .62;
-                    ToolTip.SetTip(name, $"输出被「{by}」覆盖");
+                    if (name.Content is Grid contentGrid && contentGrid.Children.Count > 1 && contentGrid.Children[1] is TextBlock labelText)
+                        labelText.TextDecorations = TextDecorations.Strikethrough;
+                    ToolTip.SetTip(name, $"已被「{by}」覆盖");
                 }
                 void Hover(bool active) {
-                    grip.Opacity = active ? 1 : 0;
+                    grip.Opacity = active ? 1 : 0.22;
                     buttons.Opacity = active ? 1 : 0;
                     buttons.IsHitTestVisible = active;
                     output.Opacity = active ? 0 : 1;
@@ -183,15 +217,22 @@ internal sealed partial class DriverSlotButton {
                     e.Handled = true;
                     TreeMenu(d.Id, e.TryGetPosition(line, out _));
                 };
-                AddRow(line, level, d.Id, branch, into, _selection.Contains(d.Id));
+                var rowView = AddRow(line, level, d.Id, branch, into, _selection.Contains(d.Id));
+                if (into is { } dropBranch)
+                    ListenForBranchDrop(rowView, dropBranch, rowView);
                 if (!open) continue;
                 foreach (var s in stacks) {
                     var address = new Branch(d.Id, s.Id);
                     if (stacks.Length == 1) {
                         RenderList(address, level + 1);
-                        var add = ActionRow(FluentGlyph.Add, $"添加至{Describe(d)}", () => ShowStackPicker(address), secondary: true);
-                        add.IsEnabled = Room(address, d.Stack(s.Id).Count + 1) && Nesting(address) < DriverTree.MaxDepth;
-                        AddRow(add, level + 1, Guid.Empty, address, address, false);
+                        if (d.Stack(s.Id).Count == 0) {
+                            var empty = Label("暂无内容", secondary: true);
+                            empty.FontSize = 12;
+                            empty.Opacity = 0.65;
+                            empty.Margin = new Thickness(12, 4, 8, 4);
+                            empty.IsHitTestVisible = false;
+                            AddRow(empty, level + 1, Guid.Empty, address, address, false);
+                        }
                     } else RenderBranch(address, s.Label, level + 1);
                 }
                 foreach (var p in parameters) RenderBranch(new(d.Id, p.StackId), p.Label, level + 1);
@@ -199,19 +240,20 @@ internal sealed partial class DriverSlotButton {
         }
         void RenderBranch(Branch b, string title, int level) {
             bool open = !_collapsed.Contains(b);
-            var toggle = Arrow(open, () => { if (!_collapsed.Add(b)) _collapsed.Remove(b); RefreshStack(); });
+            var toggle = Arrow(open, () => { if (!_collapsed.Add(b)) _collapsed.Remove(b); RefreshStack(); },
+                hasIssue: _issueBranches.Contains(b));
             var label = ActionRow(ParamOf(b) == null ? FluentGlyph.Layer : FluentGlyph.MathFormula, title, () => SelectBranch(b), secondary: true);
             var result = Label("", secondary: true);
             result.MaxWidth = 146;
             _outputs.Add((b.Owner, result, b.Key, Units(b)));
-            var add = ToolIcon(FluentGlyph.Add, () => ShowStackPicker(b), "添加至" + title);
+            var add = ToolIcon(FluentGlyph.Add, () => ShowStackPicker(b), "添加到 " + title);
             add.IsEnabled = Room(b, Layers(b).Count + 1) && Nesting(b) < DriverTree.MaxDepth;
             var line = new DockPanel();
             DockPanel.SetDock(toggle, Dock.Left);
             line.Children.Add(toggle);
             line.Children.Add(Row(label, result, add, ToolIcon(FluentGlyph.Open, () => FocusBranch(b), "聚焦子树")));
-            ListenForBranchDrop(line, b);
-            AddRow(line, level, Guid.Empty, b, b, _selectedBranch == b);
+            var rowView = AddRow(line, level, Guid.Empty, b, b, _selectedBranch == b);
+            ListenForBranchDrop(rowView, b, rowView);
             if (open) RenderList(b, level + 1);
         }
     }
@@ -222,15 +264,15 @@ internal sealed partial class DriverSlotButton {
             var loc = _locations[b.Owner];
             panel.Add(Row(Label(BranchLabel(b), heading: true), ActionButton("聚焦", () => FocusBranch(b))));
             if (ParamOf(b) is { } p) {
-                panel.Add(Label("基础值 · 修改不会移除驱动", secondary: true));
+                panel.Add(Label("基础值（驱动仍生效）", secondary: true));
                 panel.Add(Parameters(slot, loc.Index, loc.Parent, p));
             }
             panel.Add(ActionRow(FluentGlyph.Add, "添加操作", () => ShowStackPicker(b)));
             return;
         }
         if (_selection.Count == 0) {
-            panel.Add(Label("操作参数", heading: true));
-            panel.Add(Label("单击操作编辑参数，Ctrl 多选，Shift 连选。", secondary: true));
+            panel.Add(Label("参数", heading: true));
+            panel.Add(Label("点选编辑 · Ctrl 多选 · Shift 连选", secondary: true));
             return;
         }
         if (_selection.Count == 1) {
@@ -242,9 +284,9 @@ internal sealed partial class DriverSlotButton {
             title.FontWeight = FontWeight.SemiBold;
             panel.Add(Row(title, Pill(TypeBadge(d, loc)), ToolIcon(FluentGlyph.MoreHorizontal, () => TreeMenu(id, false), "操作菜单")));
             if (d.Name != null) panel.Add(Label(OperationLabel(d), secondary: true));
-            if (Missing(d)) panel.Add(Label("存在不可用的操作或变量。", secondary: true));
+            if (Missing(d)) panel.Add(Label("找不到对应操作或变量", secondary: true));
             if (_overridden.TryGetValue(id, out var by))
-                panel.Add(Label($"输出被「{by}」覆盖，当前仍参与求值。", secondary: true));
+                panel.Add(Label($"已被「{by}」覆盖", secondary: true));
             if (desc is { Parameters.Length: > 0 }) panel.Add(Parameters(slot, loc.Index, loc.Parent));
             if (desc is { Stacks.Length: > 1 }) {
                 foreach (var child in desc.Stacks) {
@@ -254,8 +296,9 @@ internal sealed partial class DriverSlotButton {
                     _outputs.Add((id, result, child.Id, Units(address)));
                     var line = Row(ActionRow(FluentGlyph.Layer, child.Label, () => SelectBranch(address)),
                         result, ToolIcon(FluentGlyph.Open, () => FocusBranch(address), $"聚焦{child.Label}"));
-                    ListenForBranchDrop(line, address);
-                    panel.Add(line);
+                    var host = new Border { CornerRadius = new CornerRadius(5), Child = line };
+                    ListenForBranchDrop(host, address, host);
+                    panel.Add(host);
                 }
             }
             return;
@@ -266,7 +309,7 @@ internal sealed partial class DriverSlotButton {
         actions.Children.Add(ActionButton("停用", () => Batch(false)));
         actions.Children.Add(ActionButton("复制", CopySelection));
         actions.Children.Add(ActionButton("删除", () => Batch(null)));
-        if (!Continuous(out _, out _, out _)) panel.Add(Label("仅同一子栈内连续的操作可以编组或包裹。", secondary: true));
+        if (!Continuous(out _, out _, out _)) panel.Add(Label("需在同一层内连选才能编组或包裹", secondary: true));
         foreach (var (parent, s) in Wrappers()) {
             var text = WrapLabel(parent, s);
             actions.Children.Add(ActionRow(FluentGlyph.Layer, text, () => Wrap(parent, s)));
@@ -277,30 +320,101 @@ internal sealed partial class DriverSlotButton {
     void AttachMove(Border grip, Guid id) {
         var window = _stack!;
         var slot = _stackSlot!;
-        Border? marker = null;
         (Branch Branch, int Index)? destination = null;
+        Border? sourceRow = null;
+        IPointer? activePointer = null;
         Point origin = default;
         bool dragging = false;
-        string title = "";
+        void ClearOverlay() => window.DropOverlay.Children.Clear();
+        void ShowStatus(string text, string brushKey) {
+            window.DragStatusText.Text = text;
+            window.DragStatusDot.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, window.DragStatusDot.GetResourceObservable(brushKey));
+            window.DragStatus.Bind(Border.BorderBrushProperty, window.DragStatus.GetResourceObservable(brushKey));
+            window.DragStatus.IsVisible = true;
+        }
         void Reset() {
-            if (marker != null) marker.Opacity = 1;
-            marker = null;
+            ClearOverlay();
+            window.DragStatus.IsVisible = false;
+            if (sourceRow != null) {
+                sourceRow.Opacity = 1;
+                sourceRow = null;
+            }
+            if (_cancelDrag != null && activePointer == null)
+                _cancelDrag = null;
             destination = null;
-            if (dragging) window.Target.Text = title;
             dragging = false;
+        }
+        void Cancel() {
+            var ptr = activePointer;
+            activePointer = null;
+            _cancelDrag = null;
+            if (ptr?.Captured == grip) ptr.Capture(null);
+            Reset();
+        }
+        void ShowDropIndicator(TreeRow? row, bool into, double lineY, int level, bool canMove, bool mismatch) {
+            ClearOverlay();
+            var brushKey = !canMove ? "SystemFillColorCriticalBrush"
+                : mismatch ? "SystemFillColorCautionBrush"
+                : "AccentFillColorDefaultBrush";
+            if (into && row != null) {
+                var bounds = row.View.Bounds;
+                var tint = new Border {
+                    CornerRadius = new CornerRadius(4),
+                    Opacity = 0.12
+                };
+                tint.Bind(Border.BackgroundProperty, tint.GetResourceObservable(brushKey));
+                var frame = new Border {
+                    Width = Math.Max(0, bounds.Width),
+                    Height = Math.Max(0, bounds.Height),
+                    CornerRadius = new CornerRadius(5),
+                    BorderThickness = new Thickness(2),
+                    Child = tint
+                };
+                frame.Bind(Border.BorderBrushProperty, frame.GetResourceObservable(brushKey));
+                Canvas.SetLeft(frame, bounds.Left);
+                Canvas.SetTop(frame, bounds.Top);
+                window.DropOverlay.Children.Add(frame);
+                return;
+            }
+            double indentX = level * 18;
+            double barWidth = Math.Max(24, window.Layers.Bounds.Width - indentX - 3);
+            var bar = new Border {
+                Width = barWidth,
+                Height = 2,
+                CornerRadius = new CornerRadius(1)
+            };
+            bar.Bind(Border.BackgroundProperty, bar.GetResourceObservable(brushKey));
+            Canvas.SetLeft(bar, indentX + 3);
+            Canvas.SetTop(bar, lineY - 1);
+            var dot = new Avalonia.Controls.Shapes.Ellipse {
+                Width = 6,
+                Height = 6
+            };
+            dot.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, dot.GetResourceObservable(brushKey));
+            Canvas.SetLeft(dot, indentX);
+            Canvas.SetTop(dot, lineY - 3);
+            window.DropOverlay.Children.Add(bar);
+            window.DropOverlay.Children.Add(dot);
         }
         grip.PointerPressed += (_, e) => {
             if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
             origin = e.GetPosition(window.Layers);
-            title = window.Target.Text ?? "";
             e.Pointer.Capture(grip);
+            if (e.Pointer.Captured == grip) {
+                activePointer = e.Pointer;
+                _cancelDrag = Cancel;
+            }
             e.Handled = true;
         };
         grip.PointerMoved += (_, e) => {
             if (e.Pointer.Captured != grip) return;
             var point = e.GetPosition(window.Layers);
             if (!dragging && Math.Abs(point.Y - origin.Y) + Math.Abs(point.X - origin.X) < 5) return;
-            dragging = true;
+            if (!dragging) {
+                dragging = true;
+                sourceRow = _rows.FirstOrDefault(r => r.Id == id)?.View;
+                if (sourceRow != null) sourceRow.Opacity = 0.4;
+            }
             var viewport = window.Viewport;
             var y = e.GetPosition(viewport).Y;
             if (y < 18 || y > viewport.Bounds.Height - 18)
@@ -308,36 +422,59 @@ internal sealed partial class DriverSlotButton {
             var row = _rows.FirstOrDefault(r => point.Y <= r.View.Bounds.Bottom);
             Branch branch = _focus;
             int index = Layers(branch).Count;
-            string action = "末尾";
+            int level = 0;
+            bool intoMode = false;
+            double lineY = (_rows.LastOrDefault()?.View.Bounds.Bottom ?? 0) + 1;
+            string action = "移到末尾";
             if (row != null) {
-                var ratio = (point.Y - row.View.Bounds.Top) / row.View.Bounds.Height;
+                var bounds = row.View.Bounds;
+                var ratio = bounds.Height > 0 ? (point.Y - bounds.Top) / bounds.Height : 0.5;
                 if (row.Into is { } into && (row.Id == Guid.Empty || ratio is > .23 and < .77)) {
                     branch = into;
                     index = Layers(branch).Count;
-                    action = "移入 " + Describe(At(branch.Owner)) + " › " + BranchLabel(branch);
-                } else {
+                    intoMode = true;
+                    action = $"移入「{Describe(At(branch.Owner))} › {BranchLabel(branch)}」";
+                } else if (row.Id != Guid.Empty) {
+                    bool after = ratio > .5;
                     branch = row.Parent;
-                    index = _locations[row.Id].Index + (ratio > .5 ? 1 : 0);
-                    action = (ratio > .5 ? "移到下方 · " : "移到上方 · ") + Describe(At(row.Id));
+                    level = row.Level;
+                    index = _locations[row.Id].Index + (after ? 1 : 0);
+                    lineY = after ? bounds.Bottom + 1 : bounds.Top - 1;
+                    action = after ? $"移到「{Describe(At(row.Id))}」下方" : $"移到「{Describe(At(row.Id))}」上方";
                 }
             }
-            if (marker != null) marker.Opacity = 1;
-            marker = row?.View;
-            if (marker != null) marker.Opacity = .5;
-            if (!CanMove(id, branch)) {
+            bool canMove = CanMove(id, branch);
+            var sourceLoc = _locations[id];
+            bool noOp = canMove && sourceLoc.Parent == branch && (index == sourceLoc.Index || index == sourceLoc.Index + 1);
+            if (!canMove) {
                 destination = null;
-                window.Target.Text = "不可移入自身或超出容量";
+                ShowDropIndicator(row, intoMode, lineY, level, canMove: false, mismatch: false);
+                ShowStatus("无法放到这里", "SystemFillColorCriticalBrush");
                 return;
             }
+            if (noOp) {
+                destination = null;
+                ClearOverlay();
+                window.DragStatus.IsVisible = false;
+                return;
+            }
+            bool mismatch = TypeMismatch(Moved(id, branch, index), slot);
+            ShowDropIndicator(row, intoMode, lineY, level, canMove: true, mismatch: mismatch);
             if (destination == (branch, index)) return;
             destination = (branch, index);
-            var preview = Moved(id, branch, index);
-            window.Target.Text = TypeMismatch(preview, slot) ? $"类型不匹配 · {action}" : action;
+            ShowStatus(mismatch ? $"类型不匹配 · {action}" : action,
+                mismatch ? "SystemFillColorCautionBrush" : "AccentFillColorDefaultBrush");
         };
-        grip.PointerCaptureLost += (_, _) => Reset();
+        grip.PointerCaptureLost += (_, _) => {
+            activePointer = null;
+            _cancelDrag = null;
+            Reset();
+        };
         grip.PointerReleased += (_, e) => {
             if (e.Pointer.Captured != grip) return;
             var target = destination;
+            activePointer = null;
+            _cancelDrag = null;
             e.Pointer.Capture(null);
             if (target is { } at) Move(id, at.Branch, at.Index);
             e.Handled = true;
