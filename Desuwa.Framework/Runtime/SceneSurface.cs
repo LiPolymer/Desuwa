@@ -102,9 +102,12 @@ public sealed class SceneSurface : Decorator, IDisposable {
 
     public bool TryGetVariableValue(Guid id, out DriverValue value) => Drivers.TryGetVariableValue(id, out value);
 
-    /// <summary>Reads the last sampled signal before combining, without activating a source or scheduling a frame.</summary>
-    public bool TryGetDriverSample(IDrivable model, int index, out DriverValue signal) =>
-        Drivers.TryGetDriverSample(model, index, out signal);
+    public double DriverCycles(object owner, Guid id, double cyclesPerSecond) =>
+        Session.DriverPhases.For(owner, id, cyclesPerSecond);
+
+    /// <summary>Reads a compiled operation's last result without waking the surface.</summary>
+    public bool TryGetDriverResult(IDrivable model, Guid operationId, out DriverResult result) =>
+        Drivers.TryGetDriverResult(model, operationId, out result);
 
     /// <summary>Temporarily bypasses a slot on this surface without changing the scene document.</summary>
     public void SetDriverBypass(IDrivable model, string slotId, bool bypass) =>

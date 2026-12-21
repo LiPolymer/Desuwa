@@ -2,12 +2,14 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Media;
+using Desuwa.Framework.Plugins;
 using static Desuwa.Framework.Scene.SceneJson;
 
 namespace Desuwa.Framework.Driving;
 
 internal static class DriverCodec {
-    internal static void WriteVariables(JsonObject root, VariableCollection variables) {
+    internal static void WriteVariables(JsonObject root, VariableCollection variables, PluginRegistry registry) {
+        DriverGraph.ValidateAcyclic(variables);
         if (variables.Count == 0) {
             root.Remove("variables");
             return;
@@ -30,13 +32,14 @@ internal static class DriverCodec {
                 if (variable.Clamp)
                     obj["clamp"] = true;
             }
-            WriteDrivers(obj, variable.Drivers);
+            WriteDrivers(obj, variable.Drivers, registry);
+            ValidateVariable(variable, registry);
             array.Add(obj);
         }
         root["variables"] = array;
     }
 
-    internal static void ReadVariables(JsonObject root, VariableCollection target, HashSet<Guid> ids) {
+    internal static void ReadVariables(JsonObject root, VariableCollection target, HashSet<Guid> ids, PluginRegistry registry) {
         if (!root.Remove("variables", out var node) || node == null)
             return;
         if (node is not JsonArray array)
@@ -61,84 +64,106 @@ internal static class DriverCodec {
                 Min = obj.ContainsKey("min") ? FiniteDouble(obj, "min") : -100,
                 Max = obj.ContainsKey("max") ? FiniteDouble(obj, "max") : 100,
                 Clamp = obj.ContainsKey("clamp") && Take<bool>(obj, "clamp"),
-                Drivers = ReadDrivers(obj)
+                Drivers = ReadDrivers(obj, registry, ids)
             };
             if (!DriverMath.IsFiniteInRange(variable.DisplayScale, 0.000001, 1_000_000))
                 throw new JsonException($"Invalid display scale for '{name}'.");
             if (variable.Min > variable.Max)
                 throw new JsonException($"Variable '{name}' has min > max.");
-            foreach (var driver in variable.Drivers) {
-                if (driver.Target != SceneVariable.ValueTarget)
-                    throw new JsonException($"Variable '{name}' has invalid driver target '{driver.Target}'.");
-                if (driver.SourceId == DriverSources.Hover)
-                    throw new JsonException($"Global variable '{name}' cannot bind host-scoped source '{DriverSources.Hover}'.");
-            }
+            ValidateVariable(variable, registry);
             target.Add(variable);
         }
         DriverGraph.ValidateAcyclic(target);
     }
 
-    internal static void WriteDrivers(JsonObject record, ImmutableList<ValueDriver> drivers) {
+    static void ValidateVariable(SceneVariable variable, PluginRegistry registry) {
+        foreach (var driver in DriverTree.Walk(variable.Drivers)) {
+            if (driver.Target != SceneVariable.ValueTarget)
+                throw new JsonException($"Variable '{variable.Name}' has invalid driver target '{driver.Target}'.");
+            if (registry.FindDriverSource(driver.SourceId)?.Scope == DriverSourceScope.Host)
+                throw new JsonException($"Global variable '{variable.Name}' cannot bind host-scoped source '{driver.SourceId}'.");
+        }
+    }
+
+    internal static void WriteDrivers(JsonObject record, ImmutableList<ValueDriver> drivers, PluginRegistry registry) {
         if (drivers.Count == 0) {
             record.Remove("drivers");
             return;
         }
-        var array = new JsonArray();
-        foreach (var driver in drivers) {
-            Validate(driver);
-            var obj = new JsonObject {
-                ["target"] = driver.Target,
-                ["source"] = driver.SourceId,
-                ["combine"] = CombineName(driver.Combine)
-            };
-            if (!driver.Enabled)
-                obj["enabled"] = false;
-            if (driver.Amount != 0)
-                obj["amount"] = driver.Amount;
-            if (driver.PeriodSeconds != 4)
-                obj["period"] = driver.PeriodSeconds;
-            if (driver.PhaseOffset != 0)
-                obj["phase"] = driver.PhaseOffset;
-            if (driver.Smoothing != 0.15)
-                obj["smoothing"] = driver.Smoothing;
-            if (driver.VariableId is { } varId)
-                obj["variableId"] = varId;
-            if (driver.ColorValue is { } color)
-                obj["color"] = DriverValue.FormatColor(color);
-            if (driver.TextValue != null)
-                obj["text"] = driver.TextValue;
-            array.Add(obj);
+        var ids = new HashSet<Guid>();
+        JsonArray Encode(ImmutableList<ValueDriver> items, int depth, string? target) {
+            var array = new JsonArray();
+            foreach (var d in items) {
+                Validate(d, ids, depth, target, registry);
+                var obj = new JsonObject {
+                    ["id"] = d.Id, ["operation"] = d.SourceId
+                };
+                if (target == null) obj["target"] = d.Target;
+                if (!d.Enabled) obj["enabled"] = false;
+                if (d.VariableId is { } variable) obj["variableId"] = variable;
+                if (d.Parameters.Count != 0) {
+                    var args = new JsonObject();
+                    foreach (var (key, value) in d.Parameters)
+                        args[key] = new JsonObject { ["kind"] = KindName(value.Kind), ["value"] = WriteValue(value, value.Kind) };
+                    obj["parameters"] = args;
+                }
+                if (d.Stacks.Count != 0) {
+                    var stacks = new JsonObject();
+                    foreach (var (key, children) in d.Stacks.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+                        stacks[key] = Encode(children, depth + 1, d.Target);
+                    obj["stacks"] = stacks;
+                }
+                array.Add(obj);
+            }
+            return array;
         }
-        record["drivers"] = array;
+        record["drivers"] = Encode(drivers, 1, null);
     }
 
-    internal static ImmutableList<ValueDriver> ReadDrivers(JsonObject record) {
-        if (!record.Remove("drivers", out var node) || node == null)
+    internal static ImmutableList<ValueDriver> ReadDrivers(JsonObject record, PluginRegistry registry, HashSet<Guid> documentIds, bool clone = false) {
+        if (!record.Remove("drivers", out var node))
             return [];
-        if (node is not JsonArray array)
-            throw new JsonException("Expected 'drivers' to be an array.");
-        if (array.Count == 0)
-            return [];
-        var list = ImmutableList.CreateBuilder<ValueDriver>();
-        foreach (var item in array) {
-            var obj = Object(item);
-            var target = Take<string>(obj, "target");
-            var sourceId = Take<string>(obj, "source");
-            var combine = obj.ContainsKey("combine") ? ParseCombine(Take<string>(obj, "combine")) : DriverCombine.Add;
-            var amount = obj.ContainsKey("amount") ? FiniteDouble(obj, "amount") : 0;
-            var period = obj.ContainsKey("period") ? FiniteDouble(obj, "period") : 4;
-            var phase = obj.ContainsKey("phase") ? FiniteDouble(obj, "phase") : 0;
-            var smoothing = obj.ContainsKey("smoothing") ? FiniteDouble(obj, "smoothing") : 0.15;
-            Guid? variableId = obj.ContainsKey("variableId") ? Take<Guid>(obj, "variableId") : null;
-            Color? color = obj.ContainsKey("color") ? ParseColor(Take<string>(obj, "color")) : null;
-            string? text = obj.ContainsKey("text") ? Take<string>(obj, "text") : null;
-            var driver = new ValueDriver(target, sourceId, combine, amount, period, phase, smoothing, variableId, color, text) {
-                Enabled = !obj.ContainsKey("enabled") || Take<bool>(obj, "enabled")
-            };
-            Validate(driver);
-            list.Add(driver);
+        var driverIds = new HashSet<Guid>();
+        ImmutableList<ValueDriver> Decode(JsonNode? data, int depth, string? parent) {
+            if (data is not JsonArray array || depth > DriverTree.MaxDepth)
+                throw new JsonException("Invalid driver stack or excessive depth.");
+            var list = ImmutableList.CreateBuilder<ValueDriver>();
+            foreach (var item in array) {
+                var obj = Object(item);
+                if (obj.ContainsKey("blend") || obj.ContainsKey("mix") || obj.ContainsKey("children") || obj.ContainsKey("amount") || obj.ContainsKey("color") || obj.ContainsKey("text"))
+                    throw new JsonException("Legacy driver fields are not supported.");
+                var id = Take<Guid>(obj, "id");
+                if (id == Guid.Empty || !documentIds.Add(id))
+                    throw new JsonException($"Duplicate or invalid operation ID '{id}'.");
+                var target = parent ?? Take<string>(obj, "target");
+                var operation = Take<string>(obj, "operation");
+                var args = ImmutableDictionary.CreateBuilder<string, DriverValue>(StringComparer.Ordinal);
+                if (obj.Remove("parameters", out var parameters)) {
+                    foreach (var (key, arg) in Object(parameters)) {
+                        var p = Object(arg);
+                        var kind = ParseKind(Take<string>(p, "kind"));
+                        if (!p.Remove("value", out var value))
+                            throw new JsonException($"Missing parameter value '{key}'.");
+                        args.Add(key, ReadValue(value, kind));
+                    }
+                }
+                var stacks = ImmutableDictionary.CreateBuilder<string, ImmutableList<ValueDriver>>(StringComparer.Ordinal);
+                if (obj.Remove("stacks", out var stackNode))
+                    foreach (var (key, value) in Object(stackNode))
+                        stacks.Add(key, Decode(value, depth + 1, target));
+                var driver = new ValueDriver(target, operation) {
+                    Id = clone ? Guid.NewGuid() : id,
+                    Enabled = !obj.ContainsKey("enabled") || Take<bool>(obj, "enabled"),
+                    VariableId = obj.ContainsKey("variableId") ? Take<Guid>(obj, "variableId") : null,
+                    Parameters = args.ToImmutable(),
+                    Stacks = stacks.ToImmutable()
+                };
+                Validate(driver, driverIds, depth, parent, registry);
+                list.Add(driver);
+            }
+            return list.ToImmutable();
         }
-        return list.ToImmutable();
+        return Decode(node, 1, null);
     }
 
     static double FiniteDouble(JsonObject obj, string key) {
@@ -148,21 +173,27 @@ internal static class DriverCodec {
         return value;
     }
 
-    static void Validate(ValueDriver driver) {
-        if (string.IsNullOrWhiteSpace(driver.Target))
-            throw new JsonException("Driver target cannot be empty.");
-        if (string.IsNullOrWhiteSpace(driver.SourceId))
-            throw new JsonException("Driver source cannot be empty.");
-        if (!DriverMath.IsFiniteInRange(driver.Amount, -DriverMath.MaxAmount, DriverMath.MaxAmount))
-            throw new JsonException($"Driver amount must be within ±{DriverMath.MaxAmount}.");
-        if (!DriverMath.IsFiniteInRange(driver.PeriodSeconds, DriverMath.MinPeriod, DriverMath.MaxPeriod))
-            throw new JsonException($"Driver period must be between {DriverMath.MinPeriod} and {DriverMath.MaxPeriod}.");
-        if (!DriverMath.IsFiniteInRange(driver.PhaseOffset, 0, DriverMath.MaxPhase))
-            throw new JsonException($"Driver phase must be between 0 and {DriverMath.MaxPhase}.");
-        if (!DriverMath.IsFiniteInRange(driver.Smoothing, 0, DriverMath.MaxSmoothing))
-            throw new JsonException($"Driver smoothing must be between 0 and {DriverMath.MaxSmoothing}.");
-        if (driver.SourceId == DriverSources.Variable && (driver.VariableId == null || driver.VariableId == Guid.Empty))
-            throw new JsonException("Variable driver requires a valid 'variableId'.");
+    static void Validate(ValueDriver d, HashSet<Guid> ids, int depth, string? parent, PluginRegistry registry) {
+        var descriptor = registry.FindDriverSource(d.SourceId);
+        if (d.Id == Guid.Empty || !ids.Add(d.Id) || ids.Count > DriverTree.MaxNodes || depth > DriverTree.MaxDepth ||
+            string.IsNullOrWhiteSpace(d.Target) || string.IsNullOrWhiteSpace(d.SourceId) || parent != null && d.Target != parent ||
+            (d.SourceId == DriverSources.Variable) != d.VariableId.HasValue || d.VariableId == Guid.Empty)
+            throw new JsonException($"Invalid operation '{d.SourceId}' on '{d.Target}'.");
+        if (d.Stacks.Keys.Any(string.IsNullOrWhiteSpace) || d.Parameters.Keys.Any(string.IsNullOrWhiteSpace) ||
+            d.SourceId == DriverSources.Variable && (d.Stacks.Count != 0 || d.Parameters.Count != 0))
+            throw new JsonException($"Invalid operation payload '{d.SourceId}'.");
+        if (descriptor != null) {
+            foreach (var parameter in descriptor.Parameters)
+                if (d.Parameters.TryGetValue(parameter.Id, out var value) && !parameter.Accepts(value))
+                    throw new JsonException($"Invalid {d.SourceId} parameter '{parameter.Id}'.");
+            foreach (var (slotId, children) in d.Stacks) {
+                var slot = descriptor.Stacks.FirstOrDefault(candidate => candidate.Id == slotId);
+                if (slot == null)
+                    throw new JsonException($"Unknown stack '{slotId}' for '{d.SourceId}'.");
+                if (slot.MaxCount is { } max && children.Count > max)
+                    throw new JsonException($"Stack '{slotId}' exceeds its maximum count.");
+            }
+        }
     }
 
     static string KindName(DriverValueKind kind) => kind switch {
@@ -206,25 +237,4 @@ internal static class DriverCodec {
             ? color
             : throw new JsonException($"Invalid color '{text}'.");
 
-    static string CombineName(DriverCombine combine) => combine switch {
-        DriverCombine.Add => "add",
-        DriverCombine.Multiply => "multiply",
-        DriverCombine.Override => "override",
-        DriverCombine.Threshold => "threshold",
-        DriverCombine.Invert => "invert",
-        DriverCombine.Lerp => "lerp",
-        DriverCombine.Select => "select",
-        _ => throw new JsonException($"Unknown driver combine '{combine}'.")
-    };
-
-    static DriverCombine ParseCombine(string name) => name switch {
-        "add" => DriverCombine.Add,
-        "multiply" => DriverCombine.Multiply,
-        "override" => DriverCombine.Override,
-        "threshold" => DriverCombine.Threshold,
-        "invert" => DriverCombine.Invert,
-        "lerp" => DriverCombine.Lerp,
-        "select" => DriverCombine.Select,
-        _ => throw new JsonException($"Invalid driver combine '{name}'.")
-    };
 }

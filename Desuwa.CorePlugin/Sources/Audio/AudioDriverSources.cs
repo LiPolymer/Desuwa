@@ -12,8 +12,8 @@ internal static class AudioDriverSources {
         builder.DriverSource(
             new DriverSourceDescriptor(
                 EnergyId, "音频能量", DriverSourceScope.Surface,
-                DriverSourceParams.Smoothing, DriverValueKind.Number,
-                PresentationActivity.Animated, LiveOnly: true),
+                DriverValueKind.Number,
+                PresentationActivity.Animated, LiveOnly: true, Icon: "SoundWaveCircle", PreferInline: true, Category: "信号"),
             static surface => new AudioSourceInstance(
                 surface.Root.Services.GetService(typeof(AudioCaptureService)) as AudioCaptureService,
                 bassOnly: false));
@@ -21,14 +21,14 @@ internal static class AudioDriverSources {
         builder.DriverSource(
             new DriverSourceDescriptor(
                 BassId, "音频低频", DriverSourceScope.Surface,
-                DriverSourceParams.Smoothing, DriverValueKind.Number,
-                PresentationActivity.Animated, LiveOnly: true),
+                DriverValueKind.Number,
+                PresentationActivity.Animated, LiveOnly: true, Icon: "SoundWaveCircle", PreferInline: true, Category: "信号"),
             static surface => new AudioSourceInstance(
                 surface.Root.Services.GetService(typeof(AudioCaptureService)) as AudioCaptureService,
                 bassOnly: true));
     }
 
-    sealed class AudioSourceInstance(AudioCaptureService? service, bool bassOnly) : IDriverSourceInstance {
+    sealed class AudioSourceInstance(AudioCaptureService? service, bool bassOnly) : IDriverRuntime {
         readonly float[] _spectrum = new float[AudioCaptureService.BandCount];
         readonly int _bassBins = Math.Max(1, AudioCaptureService.BandCount / 6);
         Action? _woke;
@@ -76,7 +76,7 @@ internal static class AudioDriverSources {
             _cachedValue = Math.Clamp(sum / _bassBins, 0, 1);
         }
 
-        public DriverValue Sample(ValueDriver driver, in DriverSampleContext context, out bool needsMore) {
+        public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = _active;
             return DriverValue.FromNumber(_cachedValue);
         }

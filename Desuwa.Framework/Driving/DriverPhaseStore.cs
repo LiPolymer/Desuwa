@@ -8,18 +8,28 @@ namespace Desuwa.Framework.Driving;
 /// Wave/Spin drivers stay phase-locked across multiple displays.
 /// </summary>
 internal sealed class DriverPhaseStore(SceneClock clock) {
-    readonly ConditionalWeakTable<object, Dictionary<int, Phase>> _phases = new();
+    readonly ConditionalWeakTable<object, Dictionary<Guid, Phase>> _phases = new();
 
-    internal Phase For(object owner, int index) {
+    internal double For(object owner, Guid id, double cyclesPerSecond) {
         var map = _phases.GetOrCreateValue(owner);
-        if (!map.TryGetValue(index, out var phase)) {
+        if (!map.TryGetValue(id, out var phase)) {
             phase = new Phase(clock);
-            map.Add(index, phase);
+            map.Add(id, phase);
         }
-        return phase;
+        phase.SetRate(cyclesPerSecond);
+        return phase.Cycles;
     }
 
-    internal sealed class Phase(SceneClock clock) {
+    internal void Prune(IDrivable owner) {
+        if (!_phases.TryGetValue(owner, out var map))
+            return;
+        var remaining = DriverTree.Walk(owner.Drivers).Select(d => d.Id).ToHashSet();
+        foreach (var id in map.Keys)
+            if (!remaining.Contains(id))
+                map.Remove(id);
+    }
+
+    sealed class Phase(SceneClock clock) {
         double _cycles, _rate;
         TimeSpan _anchor;
         bool _started;

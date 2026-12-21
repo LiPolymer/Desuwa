@@ -156,10 +156,7 @@ public sealed class PluginRegistry {
             await load(session, token);
     }
 
-    internal PluginRegistry() {
-        foreach (var source in BuiltInDriverSources.All)
-            _driverSources.Add(source.Descriptor.Id, source);
-    }
+    internal PluginRegistry() { }
 
     public IReadOnlyCollection<PluginRegistration> Registrations => _byId.Values;
     public PluginRegistration this[string id] => _byId[id];
@@ -218,7 +215,7 @@ public sealed class PluginRegistry {
         entry.WriteState(source, data);
         entry.ReadState(copy, data);
         copy.IsEnabled = source.IsEnabled;
-        copy.Drivers = source.Drivers;
+        copy.Drivers = DriverTree.Copy(source.Drivers);
         return copy;
     }
 

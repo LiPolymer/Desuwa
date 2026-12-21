@@ -6,207 +6,113 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
-using FluentIcons.Avalonia.Fluent;
-using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
 
 internal sealed partial class DriverSlotButton {
-    Control Parameters(DriverSlot slot, int index) {
-        var driver = _model.Drivers[index];
-        var source = _surface.Registry.FindDriverSource(driver.SourceId)!;
-        var kind = driver.SourceId == DriverSources.Variable ? Variable(driver)!.Kind : source.OutputKind;
+    Control Parameters(DriverSlot slot, int index, bool inStack = false, Button? ungroup = null) {
+        var driver = Layers(inStack)[index];
         var panel = new StackPanel { Spacing = 6, Margin = new Thickness(2, 0, 2, 2) };
-        var advanced = new StackPanel { Spacing = 6, Margin = new Thickness(0, 4, 0, 0), IsVisible = false };
-
-        void Edit(Func<ValueDriver, ValueDriver> update, bool structural = false) {
-            if (_disposed || index >= _model.Drivers.Count || !ReferenceEquals(driver, _model.Drivers[index]))
-                return;
-            var next = update(driver);
-            if (driver == next)
-                return;
-            driver = next;
-            _editingParameter = !structural;
-            try {
-                _model.Drivers = _model.Drivers.SetItem(index, next);
-            } finally {
-                _editingParameter = false;
-            }
-            // A quick edit can coexist with a pinned stack for the same field.
-            if (!structural && _flyout.IsOpen && _stack != null) {
-                if (TopLevel.GetTopLevel(panel) == _stack)
-                    ShowSlot(slot);
-                else
-                    RefreshStack();
-            }
-        }
-
-        static Grid FormRow(string label, Control editor) {
-            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("78,*"), ColumnSpacing = 8 };
-            var caption = Label(label, secondary: true);
-            caption.VerticalAlignment = VerticalAlignment.Center;
-            grid.Children.Add(caption);
-            Grid.SetColumn(editor, 1);
-            editor.HorizontalAlignment = HorizontalAlignment.Stretch;
-            grid.Children.Add(editor);
-            return grid;
-        }
-
-        void Number(StackPanel parent, string label, double value, double min, double max, double step,
-            Func<ValueDriver, double, ValueDriver> change, string format = "0.###") {
-            var box = new NumericUpDown {
-                Minimum = (decimal)Math.Min(value, min),
-                Maximum = (decimal)Math.Max(value, max),
-                Increment = (decimal)step,
-                FormatString = format,
-                Value = (decimal)value,
-                MinWidth = 0,
-                HorizontalAlignment = HorizontalAlignment.Stretch
-            };
-            box.ValueChanged += (_, e) => {
-                if (e.NewValue is { } n)
-                    Edit(d => change(d, (double)n));
-            };
-            parent.Children.Add(FormRow(label, box));
-        }
-
-        var modes = DriverMath.CompatibleCombines(slot.Kind, kind);
-        if (modes.Count > 1) {
-            var combo = new ComboBox {
-                ItemsSource = modes.Select(DriverMath.CombineLabel).ToArray(),
-                SelectedIndex = modes.ToList().IndexOf(driver.Combine),
-                MinWidth = 0,
-                HorizontalAlignment = HorizontalAlignment.Stretch
-            };
-            combo.SelectionChanged += (_, _) => {
-                if (combo.SelectedIndex < 0 || modes[combo.SelectedIndex] == driver.Combine)
-                    return;
-                var mode = modes[combo.SelectedIndex];
-                Edit(d => d with { Combine = mode, Amount = DriverMath.DefaultAmount(mode, slot) }, true);
-            };
-            advanced.Children.Add(FormRow("合成方式", combo));
-        }
-
-        string WithUnit(string label) => slot.Unit == "" ? label : $"{label} ({slot.Unit})";
-        switch (driver.Combine) {
-            case DriverCombine.Add:
-                var scale = slot.DisplayScale;
-                var limit = DriverMath.MaxAmount * scale;
-                if (driver.SourceId == DriverSources.Hover && slot.ReadBase != null && Indices(slot).First() == index) {
-                    var basis = slot.ReadBase(_model).AsNumber();
-                    Number(panel, WithUnit("悬停目标"), (basis + driver.Amount) * scale,
-                        Math.Max(slot.Min, basis - DriverMath.MaxAmount) * scale,
-                        Math.Min(slot.Max, basis + DriverMath.MaxAmount) * scale,
-                        slot.SmallChange,
-                        (d, n) => d with { Amount = Math.Clamp(n / scale - slot.ReadBase(_model).AsNumber(), -DriverMath.MaxAmount, DriverMath.MaxAmount) },
-                        slot.Format);
-                } else {
-                    Number(panel, WithUnit("幅度"), driver.Amount * scale,
-                        Math.Max(-limit, slot.MinAmount), Math.Min(limit, slot.MaxAmount),
-                        slot.SmallChange, (d, n) => d with { Amount = n / scale }, slot.Format);
-                }
-                break;
-            case DriverCombine.Multiply:
-                Number(panel, "增幅 (%)", driver.Amount * 100, -10000, 10000, 1, (d, n) => d with { Amount = n / 100 });
-                break;
-            case DriverCombine.Threshold:
-            case DriverCombine.Select when kind == DriverValueKind.Number:
-                Number(panel, "触发阈值", driver.Amount, -100, 100, .05, (d, n) => d with { Amount = n });
-                break;
-            case DriverCombine.Lerp: {
-                Number(panel, "混合系数", driver.Amount, -10, 10, .1, (d, n) => d with { Amount = n });
-                var currentColor = driver.ColorValue ?? Colors.DeepSkyBlue;
-                var picker = new ColorPicker {
-                    Color = currentColor,
-                    IsAlphaEnabled = true,
-                    IsAlphaVisible = true,
-                    IsHexInputVisible = true,
-                    HexInputAlphaPosition = AlphaComponentPosition.Leading,
-                    MinWidth = 0
-                };
-                var hex = new TextBox {
-                    Text = DriverValue.FormatColor(currentColor),
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 12,
-                    VerticalContentAlignment = VerticalAlignment.Center,
-                    Padding = new Thickness(8, 0),
-                    MinWidth = 0
-                };
-                ToolTip.SetTip(hex, "#RRGGBB 或 #AARRGGBB（透明度在前）");
-                bool syncing = false;
-                picker.ColorChanged += (_, e) => {
-                    if (syncing) return;
-                    syncing = true;
-                    try {
-                        hex.Text = DriverValue.FormatColor(e.NewColor);
-                        Edit(d => d with { ColorValue = e.NewColor });
-                    } finally {
-                        syncing = false;
-                    }
-                };
-                void CommitColor() {
-                    if (syncing) return;
-                    if (Color.TryParse(hex.Text, out var c)) {
-                        syncing = true;
-                        try {
-                            picker.Color = c;
-                            Edit(d => d with { ColorValue = c });
-                        } finally {
-                            syncing = false;
-                        }
-                    } else {
-                        hex.Text = DriverValue.FormatColor(driver.ColorValue ?? Colors.DeepSkyBlue);
-                    }
-                }
-                hex.LostFocus += (_, _) => CommitColor();
-                hex.KeyDown += (_, e) => {
-                    if (e.Key == Key.Enter)
-                        CommitColor();
-                };
-                var colorGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("56,*"), ColumnSpacing = 6 };
-                Grid.SetColumn(hex, 1);
-                colorGrid.Children.Add(picker);
-                colorGrid.Children.Add(hex);
-                panel.Children.Add(FormRow("目标色", colorGrid));
-                break;
-            }
-        }
-
-        if (driver.Combine == DriverCombine.Select) {
-            var text = new TextBox { Text = driver.TextValue, PlaceholderText = "触发时的文本", MinWidth = 0 };
-            text.TextChanging += (_, _) => Edit(d => d with { TextValue = text.Text ?? "" });
-            panel.Children.Add(FormRow("目标文本", text));
-        }
-
-        if (source.Parameters.HasFlag(DriverSourceParams.Period))
-            Number(panel, "周期 (秒)", driver.PeriodSeconds, DriverMath.MinPeriod, DriverMath.MaxPeriod, .5,
-                (d, n) => d with { PeriodSeconds = n });
-        if (source.Parameters.HasFlag(DriverSourceParams.Smoothing) && kind == DriverValueKind.Number)
-            Number(panel, "平滑 (秒)", driver.Smoothing, 0, DriverMath.MaxSmoothing, .05,
-                (d, n) => d with { Smoothing = n });
-        if (source.Parameters.HasFlag(DriverSourceParams.Phase))
-            Number(advanced, "相位 (°)", driver.PhaseOffset, 0, DriverMath.MaxPhase, 15,
-                (d, n) => d with { PhaseOffset = n });
-
-        if (advanced.Children.Count > 0) {
-            var chevron = MakeIcon(FluentGlyph.ChevronRight, 12, secondary: true);
-            var toggleContent = new StackPanel {
-                Orientation = Orientation.Horizontal,
-                Spacing = 5,
-                Children = { chevron, Label("高级设置", secondary: true) }
-            };
-            var toggle = new Button {
-                Content = toggleContent,
-                MinHeight = 26,
-                Padding = new Thickness(4, 2)
-            };
-            toggle.Classes.Add("driverAction");
-            toggle.Click += (_, _) => {
-                advanced.IsVisible = !advanced.IsVisible;
-                chevron.Icon = advanced.IsVisible ? FluentGlyph.ChevronDown : FluentGlyph.ChevronRight;
-            };
-            panel.Children.Add(new StackPanel { Spacing = 0, Children = { toggle, advanced } });
-        }
+        var child = InlineChild(driver);
+        var descriptor = Descriptor(driver);
+        if (child != null) AddParameters(child, descriptor!.Stacks[0]);
+        AddParameters(driver, null);
         return panel;
+
+        void AddParameters(ValueDriver owner, DriverStackSlot? inline) {
+            if (Descriptor(owner) is not { } source) return;
+            foreach (var p in source.Parameters) {
+                if (p.Visible?.Invoke(owner) == false) continue;
+                var value = owner.Parameter(p);
+                var label = p.Label;
+                void Set(DriverValue v, bool structural = false) {
+                    var layers = Layers(inStack);
+                    if (_disposed || index >= layers.Count || !ReferenceEquals(driver, layers[index])) return;
+                    var current = inline == null ? driver : driver.Stack(inline.Id)[0];
+                    if (v == current.Parameter(p) || !p.Accepts(v)) return;
+                    var next = current with { Parameters = current.Parameters.SetItem(p.Id, v) };
+                    driver = inline == null ? next : driver.WithStack(inline.Id, [next]);
+                    if (ungroup != null) ungroup.IsEnabled = CanUngroup(driver, descriptor!.Stacks[0]);
+                    _editingParameter = !structural;
+                    try { SetLayers(layers.SetItem(index, driver), inStack); }
+                    finally { _editingParameter = false; }
+                    if (!structural && _flyout.IsOpen && _stack != null) {
+                        if (inStack) ShowSlot(slot); else RefreshStack();
+                    }
+                }
+
+                Control editor;
+                if (p.Choices.Length > 0) {
+                    var combo = new ComboBox {
+                        ItemsSource = p.Choices.Select(c => c.Label).ToArray(),
+                        SelectedIndex = p.Choices.Select(c => c.Id).ToList().IndexOf(value.AsString()), MinWidth = 0
+                    };
+                    combo.SelectionChanged += (_, _) => {
+                        if (combo.SelectedIndex >= 0) Set(DriverValue.FromString(p.Choices[combo.SelectedIndex].Id), true);
+                    };
+                    editor = combo;
+                } else switch (value.Kind) {
+                    case DriverValueKind.Number: {
+                        var native = slot.Kind == source.OutputKind && p.UseSlotUnits?.Invoke(owner) == true &&
+                            inline?.InlineSlotUnits?.Invoke(driver) != false;
+                        var scale = native ? slot.DisplayScale : p.DisplayScale;
+                        double basis = 0, min = p.Min, max = p.Max;
+                        if (child != null && inline == null && p.IsOffset?.Invoke(owner) == true &&
+                            Descriptor(child)?.ActiveValueLabel is { } active && slot.ReadBase != null &&
+                            (!inStack || _path.Count == 0) && Indices(slot).First() == index) {
+                            label = active;
+                            basis = slot.ReadBase(_model).AsNumber();
+                            min = Math.Max(slot.Min, min + basis);
+                            max = Math.Min(slot.Max, max + basis);
+                        }
+                        if (native && slot.Unit != "") label += $" ({slot.Unit})";
+                        double n = basis + value.AsNumber();
+                        var box = new NumericUpDown {
+                            Minimum = (decimal)(Math.Min(n, min) * scale), Maximum = (decimal)(Math.Max(n, max) * scale),
+                            Increment = (decimal)(native ? slot.SmallChange : p.Step * scale),
+                            FormatString = native ? slot.Format : "0.###", Value = (decimal)(n * scale), MinWidth = 0
+                        };
+                        box.ValueChanged += (_, e) => {
+                            if (e.NewValue is { } updated) Set(DriverValue.FromNumber((double)updated / scale - basis));
+                        };
+                        editor = box;
+                        break;
+                    }
+                    case DriverValueKind.Bool: {
+                        var toggle = new ToggleSwitch { IsChecked = value.AsBool() };
+                        toggle.IsCheckedChanged += (_, _) => Set(DriverValue.FromBool(toggle.IsChecked == true), true);
+                        editor = toggle;
+                        break;
+                    }
+                    case DriverValueKind.Color: {
+                        var picker = new ColorPicker { Color = value.AsColor(), IsAlphaEnabled = true, IsAlphaVisible = true, MinWidth = 0 };
+                        var hex = new TextBox { Text = value.AsString(), FontFamily = new FontFamily("Consolas"), MinWidth = 0 };
+                        picker.ColorChanged += (_, e) => {
+                            hex.Text = DriverValue.FormatColor(e.NewColor);
+                            Set(DriverValue.FromColor(e.NewColor));
+                        };
+                        void Commit() {
+                            if (Color.TryParse(hex.Text, out var color)) picker.Color = color;
+                            hex.Text = DriverValue.FormatColor(picker.Color);
+                        }
+                        hex.LostFocus += (_, _) => Commit();
+                        hex.KeyDown += (_, e) => { if (e.Key == Key.Enter) Commit(); };
+                        Grid.SetColumn(hex, 1);
+                        editor = new Grid { ColumnDefinitions = new ColumnDefinitions("56,*"), ColumnSpacing = 6, Children = { picker, hex } };
+                        break;
+                    }
+                    default: {
+                        var text = new TextBox { Text = value.AsString(), MinWidth = 0 };
+                        text.TextChanging += (_, _) => Set(DriverValue.FromString(text.Text));
+                        editor = text;
+                        break;
+                    }
+                }
+                editor.HorizontalAlignment = HorizontalAlignment.Stretch;
+                Grid.SetColumn(editor, 1);
+                panel.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("88,*"), ColumnSpacing = 8,
+                    Children = { Label(label, secondary: true), editor } });
+            }
+        }
     }
 }

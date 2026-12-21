@@ -217,7 +217,7 @@ public partial class VariablesWindow : Window {
             variable.Min = copy.Min;
             variable.Max = copy.Max;
             variable.Clamp = copy.Clamp;
-            variable.Drivers = copy.Drivers;
+            variable.Drivers = DriverTree.Copy(copy.Drivers);
         }
         _workspace.Checkpoint();
         Variables.Add(variable);

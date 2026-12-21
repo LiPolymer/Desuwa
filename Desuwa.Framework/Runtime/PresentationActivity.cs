@@ -59,10 +59,7 @@ public static class SceneActivity {
         if (drivers.Count == 0)
             return PresentationActivity.Static;
         var activity = PresentationActivity.Static;
-        for (int i = 0; i < drivers.Count; i++) {
-            var driver = drivers[i];
-            if (!driver.Enabled)
-                continue;
+        foreach (var driver in DriverTree.Walk(drivers, enabledOnly: true, registry)) {
             if (driver.SourceId == DriverSources.Variable) {
                 if (vars != null && driver.VariableId is { } id && vars.TryGetValue(id, out var variable)) {
                     visited ??= [];
@@ -71,10 +68,8 @@ public static class SceneActivity {
                 }
             } else if (registry?.FindDriverSource(driver.SourceId) is { } desc) {
                 activity |= desc.Activity;
-            } else if (driver.SourceId is DriverSources.Wave or DriverSources.Spin) {
-                activity |= PresentationActivity.Animated;
-            } else if (driver.SourceId is DriverSources.Hover or DriverSources.PointerX or DriverSources.PointerY) {
-                activity |= PresentationActivity.Pointer;
+            } else {
+                activity |= PresentationActivity.Animated | PresentationActivity.Pointer;
             }
         }
         return activity;

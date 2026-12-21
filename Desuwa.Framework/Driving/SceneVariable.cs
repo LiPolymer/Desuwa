@@ -75,7 +75,7 @@ public sealed class VariableCollection : OwnedCollection<SceneVariable> {
     public void VisitReferences(Action<Guid, IDrivable, Element?, ValueDriver> visit) {
         void AddFrom(IDrivable model, Element? element) {
             if (model.Drivers.Count == 0) return;
-            foreach (var driver in model.Drivers) {
+            foreach (var driver in DriverTree.Walk(model.Drivers)) {
                 if (driver.SourceId == DriverSources.Variable && driver.VariableId is { } id)
                     visit(id, model, element, driver);
             }

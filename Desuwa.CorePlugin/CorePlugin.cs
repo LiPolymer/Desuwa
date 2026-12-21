@@ -225,6 +225,9 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .State(CountdownState.Write, CountdownState.Read)
             .Inspector<CountdownInspector>("倒计时设置");
         builder.Service(static () => new AudioCaptureService());
+        Sources.ValueOperations.Register(builder);
+        Sources.ConversionOperations.Register(builder);
+        Sources.SignalOperations.Register(builder);
         AudioDriverSources.Register(builder);
         builder.Element<AudioVisualizerElement>("audio-visualizer")
             .Catalog("音频频谱", "视觉", static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 16 })

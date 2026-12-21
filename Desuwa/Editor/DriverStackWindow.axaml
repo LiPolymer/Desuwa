@@ -48,13 +48,14 @@
             </Border>
 
             <!-- 堆栈工具栏 -->
-            <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="16,0,16,8" ColumnSpacing="6">
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto,Auto" Margin="16,0,16,8" ColumnSpacing="6">
                 <TextBlock Text="驱动器堆栈" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <Button x:Name="Paste" Grid.Column="1" Classes="tool" Width="30" Height="30"
+                <Button x:Name="Wrap" Grid.Column="1" Classes="tool" Padding="8,4" Height="30" Content="编组" />
+                <Button x:Name="Paste" Grid.Column="2" Classes="tool" Width="30" Height="30"
                         ToolTip.Tip="粘贴驱动层" AutomationProperties.Name="粘贴驱动层">
                     <icons:FluentIcon Icon="ClipboardPaste" FontSize="15" />
                 </Button>
-                <Button x:Name="Add" Grid.Column="2" Classes="accent" Padding="10,4" MinHeight="30">
+                <Button x:Name="Add" Grid.Column="3" Classes="accent" Padding="10,4" MinHeight="30">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                         <icons:FluentIcon Icon="Add" FontSize="14" VerticalAlignment="Center" />
                         <TextBlock Text="添加" FontSize="12" VerticalAlignment="Center" />

@@ -16,7 +16,7 @@ public sealed class UnsupportedSceneVersionException(int version, SceneDocument?
 }
 
 public sealed partial class SceneSerializer(PluginRegistry registry) {
-    public const int CurrentVersion = 7;
+    public const int CurrentVersion = 9;
     const int MaxDepth = 256;
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = MaxDepth };
 
@@ -24,7 +24,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         var data = Extra(document, document);
         data["schemaVersion"] = CurrentVersion;
         data["id"] = document.Id;
-        DriverCodec.WriteVariables(data, document.Variables);
+        DriverCodec.WriteVariables(data, document.Variables, registry);
         data["root"] = WriteElement(document, document.Root, 0);
         return JsonSerializer.SerializeToUtf8Bytes(data, Options);
     }
@@ -66,7 +66,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             data["type"] = entry.Id;
             entry.WriteState(model, State(data));
             if (model is IDrivable drivable)
-                DriverCodec.WriteDrivers(data, drivable.Drivers);
+                DriverCodec.WriteDrivers(data, drivable.Drivers, registry);
         }
         return data;
     }
@@ -120,13 +120,13 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return data;
     }
 
-    static JsonObject WritePlacement(SceneDocument document, Placement placement, PluginRegistration? entry, Guid? childId = null) {
+    JsonObject WritePlacement(SceneDocument document, Placement placement, PluginRegistration? entry, Guid? childId = null) {
         var record = Extra(document, placement);
         if (childId is { } id)
             record["childId"] = id;
         entry?.WriteState(placement, State(record), placement: true);
         if (entry != null)
-            DriverCodec.WriteDrivers(record, placement.Drivers);
+            DriverCodec.WriteDrivers(record, placement.Drivers, registry);
         return record;
     }
 
@@ -143,7 +143,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             if (root is not IContainer)
                 throw new JsonException("Scene root must be a container.");
             var document = new SceneDocument(root) { Id = id, Extensions = _extensions, MissingTypes = _missing };
-            DriverCodec.ReadVariables(data, document.Variables, _ids);
+            DriverCodec.ReadVariables(data, document.Variables, _ids, registry);
             Keep(document, data);
             return document;
         }
@@ -180,7 +180,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             var model = entry.Create<T>();
             entry.ReadState(model, State(data));
             if (model is IDrivable drivable)
-                drivable.Drivers = DriverCodec.ReadDrivers(data);
+                drivable.Drivers = DriverCodec.ReadDrivers(data, registry, _ids, cloneInto != null);
             return model;
         }
 
@@ -257,7 +257,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         internal void ReadPlacement(JsonObject record, Placement placement, PluginRegistration? entry) {
             entry?.ReadState(placement, State(record), placement: true);
             if (entry != null)
-                placement.Drivers = DriverCodec.ReadDrivers(record);
+                placement.Drivers = DriverCodec.ReadDrivers(record, registry, _ids, cloneInto != null);
             Keep(placement, record);
         }
     }
