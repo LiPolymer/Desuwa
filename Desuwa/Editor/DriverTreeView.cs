@@ -328,7 +328,6 @@ internal sealed partial class DriverSlotButton {
         void ClearOverlay() => window.DropOverlay.Children.Clear();
         void ShowStatus(string text, string brushKey) {
             window.DragStatusText.Text = text;
-            window.DragStatusDot.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, window.DragStatusDot.GetResourceObservable(brushKey));
             window.DragStatus.Bind(Border.BorderBrushProperty, window.DragStatus.GetResourceObservable(brushKey));
             window.DragStatus.IsVisible = true;
         }
@@ -425,7 +424,6 @@ internal sealed partial class DriverSlotButton {
             int level = 0;
             bool intoMode = false;
             double lineY = (_rows.LastOrDefault()?.View.Bounds.Bottom ?? 0) + 1;
-            string action = "移到末尾";
             if (row != null) {
                 var bounds = row.View.Bounds;
                 var ratio = bounds.Height > 0 ? (point.Y - bounds.Top) / bounds.Height : 0.5;
@@ -433,14 +431,12 @@ internal sealed partial class DriverSlotButton {
                     branch = into;
                     index = Layers(branch).Count;
                     intoMode = true;
-                    action = $"移入「{Describe(At(branch.Owner))} › {BranchLabel(branch)}」";
                 } else if (row.Id != Guid.Empty) {
                     bool after = ratio > .5;
                     branch = row.Parent;
                     level = row.Level;
                     index = _locations[row.Id].Index + (after ? 1 : 0);
                     lineY = after ? bounds.Bottom + 1 : bounds.Top - 1;
-                    action = after ? $"移到「{Describe(At(row.Id))}」下方" : $"移到「{Describe(At(row.Id))}」上方";
                 }
             }
             bool canMove = CanMove(id, branch);
@@ -462,8 +458,10 @@ internal sealed partial class DriverSlotButton {
             ShowDropIndicator(row, intoMode, lineY, level, canMove: true, mismatch: mismatch);
             if (destination == (branch, index)) return;
             destination = (branch, index);
-            ShowStatus(mismatch ? $"类型不匹配 · {action}" : action,
-                mismatch ? "SystemFillColorCautionBrush" : "AccentFillColorDefaultBrush");
+            if (mismatch)
+                ShowStatus("类型不匹配", "SystemFillColorCautionBrush");
+            else
+                window.DragStatus.IsVisible = false;
         };
         grip.PointerCaptureLost += (_, _) => {
             activePointer = null;

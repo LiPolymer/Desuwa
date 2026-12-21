@@ -87,8 +87,6 @@ public partial class ModifierCard : UserControl, IDisposable {
 
     void OnGripPressed(object? sender, PointerPressedEventArgs e) => _stack.BeginDrag(this, e);
 
-    internal void MarkDrop(Thickness thickness) => DropMark.BorderThickness = thickness;
-
     internal void Reveal(double viewportHeight) {
         if (_section.Lifetime.IsCancellationRequested)
             return;

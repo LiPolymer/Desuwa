@@ -36,7 +36,8 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
     Point _origin;
     bool _dragging;
     Drop? _drop;
-    readonly record struct Drop(HierarchyTreeItem Row, IContainer Destination, int Index, Thickness Mark);
+    readonly List<HierarchyTreeItem> _draggedRows = [];
+    readonly record struct Drop(HierarchyTreeItem Row, IContainer Destination, int Index, DropMode Mode);
 
     protected override Type StyleKeyOverride => typeof(TreeView);
 
@@ -380,13 +381,12 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         var y = row.HeaderFraction(e);
         if (row.Model is IContainer container && (row == _root || y is >= 0.25 and <= 0.75)) {
             int end = row.Items.Count;
-            return _commands.CanMove(container, end) ? new Drop(row, container, end, new Thickness(2)) : null;
+            return _commands.CanMove(container, end) ? new Drop(row, container, end, DropMode.Into) : null;
         }
         var parent = row.Model.Parent!;
         bool before = y < 0.5;
         int index = parent.Children.IndexOf(row.Model) + (before ? 0 : 1);
-        var mark = before ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2);
-        return _commands.CanMove(parent, index) ? new Drop(row, parent, index, mark) : null;
+        return _commands.CanMove(parent, index) ? new Drop(row, parent, index, before ? DropMode.Before : DropMode.After) : null;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e) {
@@ -395,13 +395,21 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
             return;
         if (!_dragging && Point.Distance(e.GetPosition(this), _origin) < 4)
             return;
-        _dragging = true;
+        if (!_dragging) {
+            _dragging = true;
+            foreach (var model in _commands.Selection) {
+                if (_rows.TryGetValue(model, out var selectedRow)) {
+                    selectedRow.SetDragging(true);
+                    _draggedRows.Add(selectedRow);
+                }
+            }
+        }
         var drop = HitDrop(e);
         if (drop != _drop) {
-            _drop?.Row.MarkDrop(default);
+            _drop?.Row.MarkDrop(DropMode.None);
             _drop = drop;
             if (drop is { } target)
-                target.Row.MarkDrop(target.Mark);
+                target.Row.MarkDrop(target.Mode);
         }
         e.Handled = true;
     }
@@ -432,8 +440,11 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         _pointer = null;
         _pressed = null;
         _dragging = false;
-        _drop?.Row.MarkDrop(default);
+        _drop?.Row.MarkDrop(DropMode.None);
         _drop = null;
+        foreach (var dragged in _draggedRows)
+            dragged.SetDragging(false);
+        _draggedRows.Clear();
         if (pointer?.Captured == this)
             pointer.Capture(null);
         if (wasPressed)

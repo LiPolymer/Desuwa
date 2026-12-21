@@ -27,6 +27,5 @@
                         Padding="10" />
             </StackPanel>
         </Border>
-        <Border x:Name="DropMark" IsHitTestVisible="False" BorderBrush="{DynamicResource AccentTextFillColorPrimaryBrush}" />
     </Grid>
 </UserControl>

@@ -23,9 +23,9 @@ public partial class ModifierStack : UserControl, IDisposable {
     bool _initialized;
     IPointer? _pointer;
     ModifierCard? _dragged;
-    ModifierCard? _marked;
     Point _origin, _cursor;
     bool _dragging;
+    bool _hasDrop;
     int _destination;
 
     internal EditorWorkspace Workspace { get; } = null!;
@@ -161,7 +161,10 @@ public partial class ModifierStack : UserControl, IDisposable {
         _cursor = e.GetPosition(_scroll);
         if (!_dragging && Point.Distance(_cursor, _origin) < 4)
             return;
-        _dragging = true;
+        if (!_dragging) {
+            _dragging = true;
+            if (_dragged != null) _dragged.Opacity = 0.4;
+        }
         UpdateDrop();
         if (ScrollStep() != 0)
             _autoScroll.Start();
@@ -187,24 +190,39 @@ public partial class ModifierStack : UserControl, IDisposable {
     }
 
     void UpdateDrop() {
-        if (!new Rect(_scroll.Bounds.Size).Contains(_cursor) || _scroll.TranslatePoint(_cursor, Cards) is not { } point ||
-            point.X < 0 || point.X > Cards.Bounds.Width || point.Y < -8 || point.Y > Cards.Bounds.Height + 8) {
-            _marked?.MarkDrop(default);
-            _marked = null;
+        DropOverlay.Children.Clear();
+        _hasDrop = false;
+        if (_dragged == null || !new Rect(_scroll.Bounds.Size).Contains(_cursor) || _scroll.TranslatePoint(_cursor, Cards) is not { } point ||
+            point.X < 0 || point.X > Cards.Bounds.Width || point.Y < -8 || point.Y > Cards.Bounds.Height + 8)
             return;
-        }
         var cards = Cards.Children;
         int boundary = 0;
         while (boundary < cards.Count && point.Y > cards[boundary].Bounds.Center.Y)
             boundary++;
-        bool end = boundary == cards.Count;
-        var target = (ModifierCard)cards[end ? boundary - 1 : boundary];
-        if (_marked != target)
-            _marked?.MarkDrop(default);
-        _marked = target;
-        _marked.MarkDrop(end ? new Thickness(0, 0, 0, 2) : new Thickness(0, 2, 0, 0));
+        int source = cards.IndexOf(_dragged);
         // The insertion boundary is measured before removing the source.
-        _destination = boundary > cards.IndexOf(_dragged!) ? boundary - 1 : boundary;
+        _destination = boundary > source ? boundary - 1 : boundary;
+        if (_destination == source)
+            return;
+        double lineY = boundary == 0 ? cards[0].Bounds.Top - 4
+            : boundary == cards.Count ? cards[^1].Bounds.Bottom + 4
+            : (cards[boundary - 1].Bounds.Bottom + cards[boundary].Bounds.Top) / 2;
+        double barWidth = Math.Max(24, Cards.Bounds.Width - 3);
+        var bar = new Border {
+            Width = barWidth,
+            Height = 2,
+            CornerRadius = new CornerRadius(1)
+        };
+        bar.Bind(Border.BackgroundProperty, bar.GetResourceObservable("AccentFillColorDefaultBrush"));
+        Canvas.SetLeft(bar, 3);
+        Canvas.SetTop(bar, lineY - 1);
+        var dot = new Avalonia.Controls.Shapes.Ellipse { Width = 6, Height = 6 };
+        dot.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, dot.GetResourceObservable("AccentFillColorDefaultBrush"));
+        Canvas.SetLeft(dot, 0);
+        Canvas.SetTop(dot, lineY - 3);
+        DropOverlay.Children.Add(bar);
+        DropOverlay.Children.Add(dot);
+        _hasDrop = true;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e) {
@@ -216,7 +234,7 @@ public partial class ModifierStack : UserControl, IDisposable {
             UpdateDrop();
         }
         int source = Cards.Children.IndexOf(_dragged!);
-        int destination = _marked == null ? -1 : _destination;
+        int destination = _hasDrop ? _destination : -1;
         ClearDrag();
         Move(source, destination);
         e.Handled = true;
@@ -239,10 +257,11 @@ public partial class ModifierStack : UserControl, IDisposable {
         _autoScroll.Stop();
         var pointer = _pointer;
         _pointer = null;
+        if (_dragged != null) _dragged.Opacity = 1;
         _dragged = null;
         _dragging = false;
-        _marked?.MarkDrop(default);
-        _marked = null;
+        _hasDrop = false;
+        DropOverlay.Children.Clear();
         if (pointer?.Captured == this)
             pointer.Capture(null);
     }
