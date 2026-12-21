@@ -96,6 +96,7 @@ internal sealed partial class AssetBrowser {
             var button = new ToggleButton { Content = line, Padding = new Thickness(10, 5),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
                 IsVisible = i != 3 };
+            button.Classes.Add("navItem");
             AutomationProperties.SetName(button, Categories[i]);
             button.Click += (_, _) => Browse(index, null);
             Smart.Children.Add(button);
