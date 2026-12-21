@@ -59,6 +59,7 @@ public static class DriverMath {
     public const double MaxAmount = 100_000;
     public static string KindLabel(DriverValueKind kind) => kind switch {
         DriverValueKind.Number => "数值",
+        DriverValueKind.Vector2 => "向量",
         DriverValueKind.Bool => "布尔",
         DriverValueKind.Color => "颜色",
         DriverValueKind.String => "文本",

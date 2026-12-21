@@ -16,6 +16,7 @@ public interface IDriverValues {
     bool HasDrivers { get; }
     bool Suspended { get; set; }
     double GetNumber(string slotId, double baseValue);
+    Vector GetVector(string slotId, Vector baseValue);
     bool GetBool(string slotId, bool baseValue);
     Color GetColor(string slotId, Color baseValue);
     string GetString(string slotId, string baseValue);
@@ -197,14 +198,14 @@ internal sealed partial class DriverEngine : IDisposable {
         return false;
     }
 
-    internal bool TryGetDriverResult(IDrivable model, Guid id, out DriverResult result) {
+    internal bool TryGetDriverResult(IDrivable model, Guid id, out DriverResult result, string? branch = null) {
         result = default;
         if (_disposed || _surface.IsPaused)
             return false;
         if (model is SceneVariable variable)
-            return _demandedVars.Contains(variable.Id) && _varPlans.TryGetValue(variable, out var plan) && plan.TryRead(id, out result);
+            return _demandedVars.Contains(variable.Id) && _varPlans.TryGetValue(variable, out var plan) && plan.TryRead(id, branch, out result);
         foreach (var binding in _bindings)
-            if (ReferenceEquals(binding.Model, model) && !binding.IsPausedOrSuspended && binding.Plan.TryRead(id, out result))
+            if (ReferenceEquals(binding.Model, model) && !binding.IsPausedOrSuspended && binding.Plan.TryRead(id, branch, out result))
                 return true;
         return false;
     }
@@ -420,9 +421,7 @@ internal sealed partial class DriverEngine : IDisposable {
     }
 
     static DriverValue ClampVariable(SceneVariable variable, DriverValue current) =>
-        variable.Kind == DriverValueKind.Number && variable.Clamp
-            ? DriverValue.FromNumber(Math.Clamp(current.AsNumber(), variable.Min, variable.Max))
-            : current;
+        variable.Clamp ? current.Clamp(variable.Min, variable.Max) : current;
 
     bool EvaluateVariables(double dtSeconds) {
         _pendingVars.Clear();
@@ -707,6 +706,13 @@ internal sealed partial class DriverEngine : IDisposable {
             if (_slots != null && _slots.TryGetValue(slotId, out var slot) && slot.Clamp)
                 value = Math.Clamp(value, slot.Min, slot.Max);
             return value;
+        }
+
+        public Vector GetVector(string slotId, Vector baseValue) {
+            var value = Evaluate(slotId, DriverValue.FromVector(baseValue));
+            if (_slots != null && _slots.TryGetValue(slotId, out var slot) && slot.Clamp)
+                value = value.Clamp(slot.Min, slot.Max);
+            return value.AsVector(baseValue);
         }
 
         public bool GetBool(string slotId, bool baseValue) =>

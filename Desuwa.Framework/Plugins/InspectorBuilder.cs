@@ -59,6 +59,13 @@ public abstract class InspectorBuilder<T, TBuilder> where T : class where TBuild
             ReadBase = readBase == null ? null : model => DriverValue.FromNumber(readBase((T)model))
         });
 
+    public TBuilder DriveVector(string id, string label, Func<T, Avalonia.Vector> readBase,
+        double min = double.NegativeInfinity, double max = double.PositiveInfinity, string unit = "",
+        double displayScale = 1, double smallChange = 1, string format = "0.##") =>
+        Drive(DriverSlot.Vector2(id, label, min, max, unit, displayScale, smallChange, format) with {
+            ReadBase = model => DriverValue.FromVector(readBase((T)model))
+        });
+
     public TBuilder DriveBool(string id, string label, Func<T, bool>? readBase = null) =>
         Drive(DriverSlot.Bool(id, label) with {
             ReadBase = readBase == null ? null : model => DriverValue.FromBool(readBase((T)model))

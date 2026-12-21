@@ -57,6 +57,9 @@
                             <MenuItem Header="数值变量" Click="OnAddNumber">
                                 <MenuItem.Icon><icons:FluentIcon Icon="NumberSymbol" FontSize="15" /></MenuItem.Icon>
                             </MenuItem>
+                            <MenuItem Header="向量变量" Click="OnAddVector">
+                                <MenuItem.Icon><icons:FluentIcon Icon="ArrowMove" FontSize="15" /></MenuItem.Icon>
+                            </MenuItem>
                             <MenuItem Header="布尔变量" Click="OnAddBool">
                                 <MenuItem.Icon><icons:FluentIcon Icon="ToggleRight" FontSize="15" /></MenuItem.Icon>
                             </MenuItem>

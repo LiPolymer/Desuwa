@@ -27,10 +27,11 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
     }
 
     internal readonly record struct Snapshot(
-        double Rotation, double ScaleX, double ScaleY, bool FlipX, bool FlipY,
-        double OffsetX, double OffsetY, double OriginX, double OriginY) {
+        double Rotation, Vector Scale, bool FlipX, bool FlipY, Vector Offset, Vector Origin) {
         internal static Snapshot From(TransformModifier m) =>
-            new(m.Rotation, m.ScaleX, m.ScaleY, m.FlipX, m.FlipY, m.OffsetX, m.OffsetY, m.OriginX, m.OriginY);
+            new(m.Rotation, m.Scale, m.FlipX, m.FlipY, m.Offset, m.Origin);
+
+        internal Point Pivot(Size size) => new Point(Origin.X * size.Width, Origin.Y * size.Height) + Offset;
     }
 
     TransformModifier _target = null!;
@@ -223,11 +224,12 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         };
         if (dx == 0 && dy == 0)
             return false;
-        if (dx != 0)
-            _target.OffsetX = Math.Clamp(Math.Round(_target.OffsetX + dx, 2), -TransformModifier.MaxOffset, TransformModifier.MaxOffset);
-        if (dy != 0)
-            _target.OffsetY = Math.Clamp(Math.Round(_target.OffsetY + dy, 2), -TransformModifier.MaxOffset, TransformModifier.MaxOffset);
+        var offset = _target.Offset;
+        _target.Offset = new Vector(Nudge(offset.X, dx), Nudge(offset.Y, dy));
         return true;
+
+        static double Nudge(double value, int delta) => delta == 0 ? value :
+            Math.Clamp(Math.Round(value + delta, 2), -TransformModifier.MaxOffset, TransformModifier.MaxOffset);
     }
 
     IBrush Brush(string key, IBrush fallback) =>
@@ -237,7 +239,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         if (target != _target)
             return;
         if (state is { } s)
-            _runtime.Preview(s.Rotation, s.ScaleX, s.ScaleY, s.FlipX, s.FlipY, s.OffsetX, s.OffsetY, s.OriginX, s.OriginY);
+            _runtime.Preview(s.Rotation, s.Scale, s.FlipX, s.FlipY, s.Offset, s.Origin);
         else
             _runtime.Update(target);
         _context.Element.InvalidatePresentation();
@@ -364,7 +366,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             _gizmo = gizmo;
             _start = start;
             _overlayToBase = overlayToBase;
-            _pivotBase = new Point(start.OriginX * size.Width + start.OffsetX, start.OriginY * size.Height + start.OffsetY);
+            _pivotBase = start.Pivot(size);
             var startBase = startOverlay.Transform(overlayToBase);
             _startAngleRad = Math.Atan2(startBase.Y - _pivotBase.Y, startBase.X - _pivotBase.X);
             _gizmo._dragging = true;
@@ -422,7 +424,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             _gizmo = gizmo;
             _start = start;
             _overlayToBase = overlayToBase;
-            _pivotBase = new Point(start.OriginX * size.Width + start.OffsetX, start.OriginY * size.Height + start.OffsetY);
+            _pivotBase = start.Pivot(size);
             var negRad = -start.Rotation * Math.PI / 180.0;
             _cosNeg = Math.Cos(negRad);
             _sinNeg = Math.Sin(negRad);
@@ -437,35 +439,36 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             return new Vector(dx * _cosNeg - dy * _sinNeg, dx * _sinNeg + dy * _cosNeg);
         }
 
-        (double ScaleX, double ScaleY) ComputeScale(GizmoPointer pointer) {
+        Vector ComputeScale(GizmoPointer pointer) {
             var current = ToUnrotatedLocal(pointer.Position.Transform(_overlayToBase));
+            var scale = _start.Scale;
             if (pointer.Modifiers.HasFlag(KeyModifiers.Shift)) {
-                var sx = Math.Abs(_startLocal.X) > 1 ? _start.ScaleX * (current.X / _startLocal.X) : _start.ScaleX;
-                var sy = Math.Abs(_startLocal.Y) > 1 ? _start.ScaleY * (current.Y / _startLocal.Y) : _start.ScaleY;
-                return (ClampScale(sx), ClampScale(sy));
+                var sx = Math.Abs(_startLocal.X) > 1 ? scale.X * (current.X / _startLocal.X) : scale.X;
+                var sy = Math.Abs(_startLocal.Y) > 1 ? scale.Y * (current.Y / _startLocal.Y) : scale.Y;
+                return new Vector(Math.Round(ClampScale(sx), 2), Math.Round(ClampScale(sy), 2));
             }
             if (_startRadius <= 1)
-                return (_start.ScaleX, _start.ScaleY);
-            var ratio = double.Hypot(current.X, current.Y) / _startRadius;
-            return (ClampScale(_start.ScaleX * ratio), ClampScale(_start.ScaleY * ratio));
+                return scale;
+            // Limit the shared factor before scaling so neither axis distorts at the bounds.
+            var ratio = Math.Clamp(double.Hypot(current.X, current.Y) / _startRadius,
+                TransformModifier.MinScale / Math.Min(scale.X, scale.Y),
+                TransformModifier.MaxScale / Math.Max(scale.X, scale.Y));
+            return new Vector(ClampScale(scale.X * ratio), ClampScale(scale.Y * ratio));
         }
 
         static double ClampScale(double value) =>
-            double.IsFinite(value) ? Math.Round(Math.Clamp(value, TransformModifier.MinScale, TransformModifier.MaxScale), 2) : 1;
+            double.IsFinite(value) ? Math.Clamp(value, TransformModifier.MinScale, TransformModifier.MaxScale) : 1;
 
         public void Update(GizmoPointer pointer) {
-            var (sx, sy) = ComputeScale(pointer);
-            var preview = _start with { ScaleX = sx, ScaleY = sy };
-            var label = Math.Abs(sx - sy) < 0.005 ? $"缩放 {sx:0.##}×" : $"缩放 {sx:0.##}× · {sy:0.##}×";
+            var scale = ComputeScale(pointer);
+            var preview = _start with { Scale = scale };
+            var label = Math.Abs(scale.X - scale.Y) < 0.005 ? $"缩放 {scale.X:0.##}×" : $"缩放 {scale.X:0.##}× · {scale.Y:0.##}×";
             _gizmo.ApplyPreview(preview, label, pointer.Position);
         }
 
         public void Complete(GizmoPointer pointer) {
-            var (sx, sy) = ComputeScale(pointer);
-            if (Snapshot.From(_gizmo._target) == _start) {
-                _gizmo._target.ScaleX = sx;
-                _gizmo._target.ScaleY = sy;
-            }
+            if (Snapshot.From(_gizmo._target) == _start)
+                _gizmo._target.Scale = ComputeScale(pointer);
             _gizmo.EndGesture();
         }
 
@@ -488,7 +491,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
             _gizmo.Refresh();
         }
 
-        (double OriginX, double OriginY, int SnapIndex) ComputeOrigin(GizmoPointer pointer) {
+        (Vector Origin, int SnapIndex) ComputeOrigin(GizmoPointer pointer) {
             var local = pointer.Position.Transform(_overlayToLocal);
             var ox = Math.Clamp(local.X / _size.Width, 0, 1);
             var oy = Math.Clamp(local.Y / _size.Height, 0, 1);
@@ -500,25 +503,22 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
                 oy = iy * 0.5;
                 snapIndex = iy * 3 + ix;
             }
-            return (Math.Round(ox, 2), Math.Round(oy, 2), snapIndex);
+            return (new Vector(Math.Round(ox, 2), Math.Round(oy, 2)), snapIndex);
         }
 
         static int SnapIndex(double value) => value < 0.25 ? 0 : value > 0.75 ? 2 : 1;
 
         public void Update(GizmoPointer pointer) {
-            var (ox, oy, snapIndex) = ComputeOrigin(pointer);
+            var (origin, snapIndex) = ComputeOrigin(pointer);
             _gizmo._frame.SetSnapIndex(snapIndex);
-            var preview = _start with { OriginX = ox, OriginY = oy };
-            var label = snapIndex >= 0 ? $"中心 {ox * 100:0}% · {oy * 100:0}% · 吸附" : $"中心 {ox * 100:0}% · {oy * 100:0}%";
+            var preview = _start with { Origin = origin };
+            var label = $"中心 {origin.X * 100:0}% · {origin.Y * 100:0}%{(snapIndex >= 0 ? " · 吸附" : "")}";
             _gizmo.ApplyPreview(preview, label, pointer.Position);
         }
 
         public void Complete(GizmoPointer pointer) {
-            var (ox, oy, _) = ComputeOrigin(pointer);
-            if (Snapshot.From(_gizmo._target) == _start) {
-                _gizmo._target.OriginX = ox;
-                _gizmo._target.OriginY = oy;
-            }
+            if (Snapshot.From(_gizmo._target) == _start)
+                _gizmo._target.Origin = ComputeOrigin(pointer).Origin;
             _gizmo.EndGesture();
         }
 

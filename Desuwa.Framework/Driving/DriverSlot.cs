@@ -49,6 +49,12 @@ public sealed record DriverSlot(
             smallChange, largeChange, dragStep, format);
     }
 
+    public static DriverSlot Vector2(string id, string label, double min = double.NegativeInfinity,
+        double max = double.PositiveInfinity, string unit = "", double displayScale = 1,
+        double smallChange = 1, string format = "0.##") =>
+        Number(id, label, min, max, unit, displayScale: displayScale, smallChange: smallChange, format: format)
+            with { Kind = DriverValueKind.Vector2 };
+
     public static DriverSlot Bool(string id, string label) {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(label);

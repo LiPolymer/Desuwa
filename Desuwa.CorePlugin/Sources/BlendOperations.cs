@@ -32,7 +32,7 @@ internal static class BlendOperations {
     static bool UsesAmount(string mode) => mode is "add" or "subtract" or "relativeMultiply";
 
     internal static DriverParameter ModeFor(Kind kind) => kind switch {
-        Kind.Number => NumberMode,
+        Kind.Number or Kind.Vector2 => NumberMode,
         Kind.Bool => BoolMode,
         Kind.Color => ColorMode,
         Kind.String => StringMode,
@@ -45,7 +45,7 @@ internal static class BlendOperations {
             d.Parameter(mode).AsString() == Replace.Id && d.Parameter(Mix).AsNumber() == 1;
 
         builder.DriverSource(new("desuwa.core:blend-" + suffix, "合成", DriverSourceScope.Surface, kind, PresentationActivity.OnChange,
-            Input: kind, Parameters: kind == Kind.Number ? [mode, Amount, Mix] : [mode, Mix],
+            Input: kind, Parameters: kind is Kind.Number or Kind.Vector2 ? [mode, Amount, Mix] : [mode, Mix],
             Summary: d => $"{ModeLabel(mode, d)} · {d.Parameter(Mix).AsNumber():0%}",
             Icon: "Layer", Category: "容器", Bypass: static d => !d.Stack(Content).Exists(static child => child.Enabled),
             Stacks: [new(Content, "内容", kind, kind, AllowRangeWrapping: true, CanUnwrap: CanUnwrap)]), _ => new Blend(mode));
@@ -65,6 +65,7 @@ internal static class BlendOperations {
                 return result;
             return input.Kind switch {
                 Kind.Number => FromNumber(input.AsNumber() * (1 - mix) + result.AsNumber() * mix),
+                Kind.Vector2 => FromVector(input.AsVector() * (1 - mix) + result.AsVector() * mix),
                 Kind.Color => FromColor(ConversionOperations.Interpolate(input.AsColor(), result.AsColor(), mix)),
                 _ => result
             };
@@ -84,7 +85,7 @@ internal static class BlendOperations {
         if (mode == Replace.Id) return operand;
         var input = context.Input;
         return input.Kind switch {
-            Kind.Number => BlendNumber(context, mode, operand.AsNumber(), amount),
+            Kind.Number or Kind.Vector2 => BlendNumeric(context, mode, operand, amount),
             Kind.Color => FromColor(BlendColor(mode, input.AsColor(), operand.AsColor())),
             Kind.Bool => FromBool(BlendBool(mode, input.AsBool(), operand.AsBool())),
             Kind.String => BlendString(context, mode, operand.AsString()),
@@ -92,13 +93,8 @@ internal static class BlendOperations {
         };
     }
 
-    static DriverValue BlendNumber(in DriverSampleContext context, string mode, double y, double amount) {
-        double x = context.Input.AsNumber();
-        if (mode == "divide" && y == 0) {
-            context.Warn("除数为零，已跳过");
-            return context.Input;
-        }
-        double result = mode switch {
+    static DriverValue BlendNumeric(in DriverSampleContext context, string mode, DriverValue operand, double amount) {
+        double Compute(double x, double y) => mode switch {
             "add" => x + y * amount,
             "subtract" => x - y * amount,
             "multiply" => x * y,
@@ -108,9 +104,24 @@ internal static class BlendOperations {
             "max" => Math.Max(x, y),
             _ => x
         };
-        if (double.IsFinite(result))
-            return FromNumber(result);
-        context.Warn("计算结果溢出，已跳过");
+        bool divideByZero;
+        if (operand.Kind == Kind.Vector2) {
+            var a = context.Input.AsVector();
+            var b = operand.AsVector();
+            divideByZero = mode == "divide" && (b.X == 0 || b.Y == 0);
+            if (!divideByZero) {
+                double x = Compute(a.X, b.X), y = Compute(a.Y, b.Y);
+                if (double.IsFinite(x) && double.IsFinite(y)) return FromVector(new(x, y));
+            }
+        } else {
+            double b = operand.AsNumber();
+            divideByZero = mode == "divide" && b == 0;
+            if (!divideByZero) {
+                double result = Compute(context.Input.AsNumber(), b);
+                if (double.IsFinite(result)) return FromNumber(result);
+            }
+        }
+        context.Warn(divideByZero ? "除数为零，已跳过" : "计算结果溢出，已跳过");
         return context.Input;
     }
 

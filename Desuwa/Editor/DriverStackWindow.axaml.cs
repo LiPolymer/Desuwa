@@ -41,7 +41,7 @@ public partial class DriverStackWindow : Window {
 internal sealed partial class DriverSlotButton {
     DriverStackWindow? _stack;
     DriverSlot? _stackSlot;
-    readonly List<(Guid Id, TextBlock Output, DriverParameter? Parameter, DriverParameter? Units)> _outputs = [];
+    readonly List<(Guid Id, TextBlock Output, string? BranchKey, DriverParameter? Units)> _outputs = [];
     Border? _baseSwatch;
     Border? _resultSwatch;
     TextBlock? _baseColorText;
@@ -114,7 +114,11 @@ internal sealed partial class DriverSlotButton {
         _stackSlot = slot;
         FocusLayer();
         window.TargetKind.Content = Pill(DriverMath.KindLabel(slot.Kind));
-        window.Trace.IsVisible = slot.Kind == DriverValueKind.Number && slot.ReadBase != null;
+        window.Trace.IsVisible = slot.Kind is DriverValueKind.Number or DriverValueKind.Vector2 && slot.ReadBase != null;
+        if (slot.Kind == DriverValueKind.Vector2) {
+            window.Trace.Height = 64;
+            window.Output.FontSize = 13;
+        }
         if (slot.Kind == DriverValueKind.Color) {
             _baseSwatch = CreateColorSwatch(16, 16, 4);
             _resultSwatch = CreateColorSwatch(16, 16, 4);
@@ -188,9 +192,9 @@ internal sealed partial class DriverSlotButton {
         _outputs.Clear();
         _rows.Clear();
         foreach (var (id, control) in _summaries)
-            if (control is DriverRowPreview preview && preview.Parent is Grid grid) {
-                grid.Children.Remove(preview);
-                _previousPreviews[id] = preview;
+            if (control is DriverRowPreview or DriverSparkline && control.Parent is Grid grid) {
+                grid.Children.Remove(control);
+                _previousPreviews[id] = control;
             }
         _summaries.Clear();
         FindOverrides(slot);
@@ -206,6 +210,7 @@ internal sealed partial class DriverSlotButton {
 
     static string Display(DriverSlot slot, DriverValue value) => value.Kind switch {
         DriverValueKind.Number when slot.Kind == value.Kind => (value.AsNumber() * slot.DisplayScale).ToString(slot.Format) + slot.Unit,
+        DriverValueKind.Vector2 when slot.Kind == value.Kind => value.FormatVector(slot.DisplayScale, slot.Format) + slot.Unit,
         DriverValueKind.Bool => value.AsBool() ? "开" : "关",
         _ => value.AsString()
     };
@@ -216,34 +221,38 @@ internal sealed partial class DriverSlotButton {
             if (d.Target == slot.Id && d.Enabled && _surface.TryGetDriverResult(_model, d.Id, out var sample))
                 current = sample.Output;
         if (current.Kind != slot.Kind) return basis;
-        return slot.Kind == DriverValueKind.Number && slot.Clamp
-            ? DriverValue.FromNumber(Math.Clamp(current.AsNumber(), slot.Min, slot.Max)) : current;
+        return slot.Clamp ? current.Clamp(slot.Min, slot.Max) : current;
     }
 
     void SampleStack(DriverStackWindow window, DriverSlot slot) {
-        foreach (var (id, output, p, units) in _outputs) {
-            string Format(DriverValue value) => units == null ? Display(slot, value) :
-                value.Kind == DriverValueKind.Number ? (value.AsNumber() * units.DisplayScale).ToString("0.###") : value.AsString();
+        foreach (var (id, output, branchKey, units) in _outputs) {
+            string Format(DriverValue value) => units == null ? Display(slot, value) : value.Kind switch {
+                DriverValueKind.Number => (value.AsNumber() * units.DisplayScale).ToString("0.###"),
+                DriverValueKind.Vector2 => value.FormatVector(units.DisplayScale, "0.###"),
+                _ => value.AsString()
+            };
             var d = At(id);
-            if (p != null) {
-                var value = d.Parameter(p);
-                var text = Format(value);
-                foreach (var child in d.Stack(p.StackId))
-                    if (_surface.TryGetDriverResult(_model, child.Id, out var resultAtChild)) value = resultAtChild.Output;
-                if (value.Kind == DriverValueKind.Number)
-                    value = DriverValue.FromNumber(Math.Clamp(value.AsNumber(), p.Min, p.Max));
-                output.Text = p.Visible?.Invoke(d) == false ? "未使用" : $"{text} → {Format(value)}";
+            if (branchKey != null) {
+                output.Text = _surface.TryGetBranchResult(_model, id, branchKey, out var child)
+                    ? child.Issue ?? $"{Format(child.Input)} → {Format(child.Output)}" : "未使用";
+                ToolTip.SetTip(output, output.Text);
                 continue;
             }
-            var preview = _summaries.GetValueOrDefault(id) as DriverRowPreview;
+            DriverValue? value = null;
             if (d.Enabled && _surface.TryGetDriverResult(_model, id, out var sample)) {
                 output.Text = sample.Issue ?? $"→ {Format(sample.Output)}";
-                ToolTip.SetTip(output, sample.Issue);
-                preview?.Sample(d, sample.Issue == null ? sample.Output : null);
+                ToolTip.SetTip(output, sample.Issue ?? output.Text);
+                if (sample.Issue == null) value = sample.Output;
             } else {
                 output.Text = d.Enabled ? "—" : "停用";
                 ToolTip.SetTip(output, null);
-                preview?.Sample(d, null);
+            }
+            switch (_summaries.GetValueOrDefault(id)) {
+                case DriverRowPreview preview: preview.Sample(d, value); break;
+                case DriverSparkline trace:
+                    if (trace.IsVisible && value is { } point) trace.Push(point);
+                    else trace.Clear();
+                    break;
             }
         }
         var basis = slot.ReadBase?.Invoke(_model);
@@ -263,9 +272,7 @@ internal sealed partial class DriverSlotButton {
                 _resultColorText.Text = result.AsString();
             return;
         }
-        window.Trace.IsVisible = result.Kind == DriverValueKind.Number && slot.ReadBase != null;
-        if (window.Trace.IsVisible)
-            window.Trace.Push(result.AsNumber());
+        if (window.Trace.IsVisible) window.Trace.Push(result);
         window.Output.Text = $"{Display(slot, start)}  →  {Display(slot, result)}";
     }
 

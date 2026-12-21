@@ -33,6 +33,8 @@ public sealed partial class SceneVariable : ObservableObject, IDrivable {
     public DriverSlot CreateSlot() {
         string label = string.IsNullOrWhiteSpace(Name) ? "变量" : Name;
         var slot = Kind switch {
+            DriverValueKind.Vector2 => DriverSlot.Vector2(ValueTarget, label, Min, Max, Unit, DisplayScale, .1)
+                with { Clamp = Clamp },
             DriverValueKind.Bool => DriverSlot.Bool(ValueTarget, label),
             DriverValueKind.Color => DriverSlot.Color(ValueTarget, label),
             DriverValueKind.String => DriverSlot.String(ValueTarget, label),

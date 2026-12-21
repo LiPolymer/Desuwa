@@ -70,6 +70,12 @@ public sealed class ElementContext {
         return values;
     }
 
+    public IDriverValues BindProperty(string slotId, Func<Vector> getBase, AvaloniaObject target, AvaloniaProperty<Vector> property) {
+        IDriverValues? values = null;
+        values = BindDrivers(() => target.SetValue(property, values!.GetVector(slotId, getBase())));
+        return values;
+    }
+
     public IDriverValues BindProperty(string slotId, Func<bool> getBase, AvaloniaObject target, AvaloniaProperty<bool> property) {
         IDriverValues? values = null;
         values = BindDrivers(() => target.SetValue(property, values!.GetBool(slotId, getBase())));

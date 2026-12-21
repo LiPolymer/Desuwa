@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
 using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
@@ -42,6 +43,7 @@ internal sealed partial class DriverSlotButton {
                     };
                     editor = combo;
                 } else switch (value.Kind) {
+                    case DriverValueKind.Vector2:
                     case DriverValueKind.Number: {
                         var native = slot.Kind == source.Signature(driver).Output && p.UseSlotUnits?.Invoke(driver) == true;
                         for (var path = branch; native && path.Key != null; path = _locations[path.Owner].Parent)
@@ -50,6 +52,14 @@ internal sealed partial class DriverSlotButton {
                         var scale = native ? slot.DisplayScale : p.DisplayScale;
                         double min = p.Min, max = p.Max;
                         if (native && slot.Unit != "") label += $" ({slot.Unit})";
+                        if (value.Kind == DriverValueKind.Vector2) {
+                            var pair = new VectorField(min, max, native ? slot.SmallChange : p.Step * scale, scale) {
+                                Value = value.AsVector()
+                            };
+                            pair.Edited += vector => Set(DriverValue.FromVector(vector));
+                            editor = pair;
+                            break;
+                        }
                         double n = value.AsNumber();
                         var box = new NumericUpDown {
                             Minimum = (decimal)(Math.Min(n, min) * scale), Maximum = (decimal)(Math.Max(n, max) * scale),

@@ -24,7 +24,7 @@ internal static class DriverCodec {
             };
             if (!string.IsNullOrEmpty(variable.Unit))
                 obj["unit"] = variable.Unit;
-            if (variable.Kind == DriverValueKind.Number) {
+            if (variable.Kind is DriverValueKind.Number or DriverValueKind.Vector2) {
                 if (variable.DisplayScale != 1)
                     obj["displayScale"] = variable.DisplayScale;
                 obj["min"] = variable.Min;
@@ -202,6 +202,7 @@ internal static class DriverCodec {
 
     static string KindName(DriverValueKind kind) => kind switch {
         DriverValueKind.Number => "number",
+        DriverValueKind.Vector2 => "vector2",
         DriverValueKind.Bool => "bool",
         DriverValueKind.Color => "color",
         DriverValueKind.String => "string",
@@ -210,6 +211,7 @@ internal static class DriverCodec {
 
     static DriverValueKind ParseKind(string name) => name switch {
         "number" => DriverValueKind.Number,
+        "vector2" => DriverValueKind.Vector2,
         "bool" => DriverValueKind.Bool,
         "color" => DriverValueKind.Color,
         "string" => DriverValueKind.String,
@@ -218,6 +220,7 @@ internal static class DriverCodec {
 
     static JsonNode WriteValue(DriverValue value, DriverValueKind kind) => kind switch {
         DriverValueKind.Number => JsonValue.Create(value.AsNumber()),
+        DriverValueKind.Vector2 => new JsonObject { ["x"] = value.AsVector().X, ["y"] = value.AsVector().Y },
         DriverValueKind.Bool => JsonValue.Create(value.AsBool()),
         DriverValueKind.Color => JsonValue.Create(DriverValue.FormatColor(value.AsColor())),
         DriverValueKind.String => JsonValue.Create(value.AsString()),
@@ -225,6 +228,10 @@ internal static class DriverCodec {
     };
 
     static DriverValue ReadValue(JsonNode? node, DriverValueKind kind) {
+        if (kind == DriverValueKind.Vector2) {
+            var pair = Object(node);
+            return DriverValue.FromVector(new(FiniteDouble(pair, "x"), FiniteDouble(pair, "y")));
+        }
         if (node is not JsonValue value)
             throw new JsonException($"Expected scalar value for '{kind}'.");
         return kind switch {

@@ -2,11 +2,13 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Desuwa.Framework.Driving;
 
 namespace Desuwa.Editor;
 
 internal sealed class DriverSparkline : Control {
     readonly double[] _samples = new double[48];
+    double[]? _vertical;
     int _next, _count;
     Pen? _linePen;
     Pen? _gridPen;
@@ -24,12 +26,12 @@ internal sealed class DriverSparkline : Control {
         };
     }
 
-    internal void Push(double value) {
-        if (!double.IsFinite(value)) {
-            Clear();
-            return;
-        }
-        _samples[_next] = value;
+    internal void Push(DriverValue value) {
+        if (value.Kind == DriverValueKind.Vector2) {
+            var point = value.AsVector();
+            _samples[_next] = point.X;
+            (_vertical ??= new double[_samples.Length])[_next] = point.Y;
+        } else _samples[_next] = value.AsNumber();
         _next = (_next + 1) % _samples.Length;
         _count = Math.Min(_count + 1, _samples.Length);
         InvalidateVisual();
@@ -64,6 +66,31 @@ internal sealed class DriverSparkline : Control {
         };
     }
 
+    void DrawTrajectory(DrawingContext context, double width, double height, double[] vertical) {
+        var center = new Point(width / 2, height / 2);
+        context.DrawLine(_gridPen!, new Point(center.X, 0), new Point(center.X, height));
+        context.DrawLine(_gridPen!, new Point(0, center.Y), new Point(width, center.Y));
+        if (_count == 0) return;
+        double xMax = 1, yMax = 1;
+        for (int i = 0; i < _count; i++) {
+            xMax = Math.Max(xMax, Math.Abs(_samples[i]));
+            yMax = Math.Max(yMax, Math.Abs(vertical[i]));
+        }
+        // Equal DIP scale on both axes keeps circles round; positive Y points down like the canvas.
+        double scale = Math.Min((center.X - 3) / xMax, (center.Y - 3) / yMax);
+        var last = center;
+        for (int i = 0; i < _count; i++) {
+            int index = (_next + _samples.Length - _count + i) % _samples.Length;
+            var point = center + new Vector(_samples[index] * scale, vertical[index] * scale);
+            if (i > 0) {
+                using var fade = context.PushOpacity((double)i / _count);
+                context.DrawLine(_linePen!, last, point);
+            }
+            last = point;
+        }
+        context.DrawEllipse(_dotBrush, null, last, 2.5, 2.5);
+    }
+
     public override void Render(DrawingContext context) {
         double width = Bounds.Width;
         double height = Bounds.Height;
@@ -71,6 +98,10 @@ internal sealed class DriverSparkline : Control {
             return;
 
         EnsureResources();
+        if (_vertical != null) {
+            DrawTrajectory(context, width, height, _vertical);
+            return;
+        }
         double midY = Math.Round(height / 2) + 0.5;
         context.DrawLine(_gridPen!, new Point(0, midY), new Point(width, midY));
 

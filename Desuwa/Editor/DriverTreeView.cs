@@ -47,6 +47,12 @@ internal sealed partial class DriverSlotButton {
         RefreshStack();
     }
 
+    DriverParameter? Units(Branch branch) {
+        for (var b = branch; b.Key != null; b = _locations[b.Owner].Parent)
+            if (ParamOf(b) is { } p && p.UseSlotUnits?.Invoke(At(b.Owner)) != true) return p;
+        return null;
+    }
+
     void RenderTree(DriverStackWindow window, DriverSlot slot) {
         var crumbs = window.Breadcrumbs.Children;
         if (_focus == default) crumbs.Add(Label("驱动器堆栈", heading: true));
@@ -65,11 +71,6 @@ internal sealed partial class DriverSlotButton {
                 window.Breadcrumbs.LayoutUpdated -= EndOfPath;
                 window.Breadcrumbs.Children.LastOrDefault()?.BringIntoView();
             }
-        }
-        DriverParameter? Units(Branch branch) {
-            for (var b = branch; b.Key != null; b = _locations[b.Owner].Parent)
-                if (ParamOf(b) is { } p && p.UseSlotUnits?.Invoke(At(b.Owner)) != true) return p;
-            return null;
         }
         RenderList(_focus, 0);
         if (_rows.Count == 0) window.Layers.Children.Add(ActionRow(FluentGlyph.Add, "添加第一个操作", () => ShowStackPicker(_focus)));
@@ -91,6 +92,7 @@ internal sealed partial class DriverSlotButton {
             foreach (var index in Indices(slot, branch)) {
                 var d = list[index];
                 var desc = Descriptor(d);
+                var unitsKind = Infer(d, _locations[d.Id].Input);
                 var stacks = desc?.Stacks ?? [];
                 var parameters = desc?.Parameters.Where(p => p.Drivable && d.Stack(p.StackId).Count > 0).ToArray() ?? [];
                 bool expandable = stacks.Length + parameters.Length != 0;
@@ -116,7 +118,7 @@ internal sealed partial class DriverSlotButton {
                     if (into is { } child) { FocusBranch(child); e.Handled = true; }
                 };
                 var output = Label("", secondary: true);
-                output.MaxWidth = 108;
+                output.MaxWidth = 116;
                 output.FontSize = 11;
                 output.FontFamily = new FontFamily("Consolas");
                 _outputs.Add((d.Id, output, null, Units(branch)));
@@ -125,11 +127,14 @@ internal sealed partial class DriverSlotButton {
                 Cell(grip); Cell(enabled); Cell(arrow); Cell(name);
                 Control? summary = null;
                 if (desc?.Preview is { } draw)
-                    summary = _previousPreviews.TryGetValue(d.Id, out var previous) && previous.CanReuse(d)
+                    summary = _previousPreviews.GetValueOrDefault(d.Id) is DriverRowPreview previous && previous.CanReuse(d)
                         ? previous
                         : new DriverRowPreview(draw, d, output.Foreground ?? Brushes.Gray) { Width = 76, Height = 20, ClipToBounds = true };
                 else if (desc?.Summary is { } describe)
                     summary = Label(describe(d), secondary: true);
+                else if (desc?.TransparentStack == null && unitsKind == DriverValueKind.Vector2)
+                    summary = _previousPreviews.GetValueOrDefault(d.Id) as DriverSparkline ??
+                        new DriverSparkline { Width = 76, Height = 26 };
                 if (summary != null) {
                     summary.MaxWidth = 90;
                     summary.IsHitTestVisible = false;
@@ -148,7 +153,7 @@ internal sealed partial class DriverSlotButton {
                     Tool(FluentGlyph.Open, () => FocusBranch(childBranch), "聚焦子树");
                 }
                 Tool(FluentGlyph.MoreHorizontal, () => TreeMenu(d.Id, false), "更多操作");
-                var right = new Grid { Width = 82, Children = { output, buttons } };
+                var right = new Grid { Width = unitsKind == DriverValueKind.Vector2 ? 110 : 82, Children = { output, buttons } };
                 output.HorizontalAlignment = HorizontalAlignment.Right;
                 buttons.HorizontalAlignment = HorizontalAlignment.Right;
                 Cell(right);
@@ -187,24 +192,25 @@ internal sealed partial class DriverSlotButton {
                         var add = ActionRow(FluentGlyph.Add, $"添加至{Describe(d)}", () => ShowStackPicker(address), secondary: true);
                         add.IsEnabled = Room(address, d.Stack(s.Id).Count + 1) && Nesting(address) < DriverTree.MaxDepth;
                         AddRow(add, level + 1, Guid.Empty, address, address, false);
-                    } else RenderBranch(address, s.Label, null, level + 1);
+                    } else RenderBranch(address, s.Label, level + 1);
                 }
-                foreach (var p in parameters) RenderBranch(new(d.Id, p.StackId), p.Label, p, level + 1);
+                foreach (var p in parameters) RenderBranch(new(d.Id, p.StackId), p.Label, level + 1);
             }
         }
-        void RenderBranch(Branch b, string title, DriverParameter? p, int level) {
+        void RenderBranch(Branch b, string title, int level) {
             bool open = !_collapsed.Contains(b);
             var toggle = Arrow(open, () => { if (!_collapsed.Add(b)) _collapsed.Remove(b); RefreshStack(); });
-            var label = ActionRow(p == null ? FluentGlyph.Layer : FluentGlyph.MathFormula, title, () => SelectBranch(b), secondary: true);
+            var label = ActionRow(ParamOf(b) == null ? FluentGlyph.Layer : FluentGlyph.MathFormula, title, () => SelectBranch(b), secondary: true);
             var result = Label("", secondary: true);
-            result.MaxWidth = 90;
-            if (p != null) _outputs.Add((b.Owner, result, p, Units(b)));
+            result.MaxWidth = 146;
+            _outputs.Add((b.Owner, result, b.Key, Units(b)));
             var add = ToolIcon(FluentGlyph.Add, () => ShowStackPicker(b), "添加至" + title);
             add.IsEnabled = Room(b, Layers(b).Count + 1) && Nesting(b) < DriverTree.MaxDepth;
             var line = new DockPanel();
             DockPanel.SetDock(toggle, Dock.Left);
             line.Children.Add(toggle);
             line.Children.Add(Row(label, result, add, ToolIcon(FluentGlyph.Open, () => FocusBranch(b), "聚焦子树")));
+            ListenForBranchDrop(line, b);
             AddRow(line, level, Guid.Empty, b, b, _selectedBranch == b);
             if (open) RenderList(b, level + 1);
         }
@@ -217,7 +223,7 @@ internal sealed partial class DriverSlotButton {
             panel.Add(Row(Label(BranchLabel(b), heading: true), ActionButton("聚焦", () => FocusBranch(b))));
             if (ParamOf(b) is { } p) {
                 panel.Add(Label("基础值 · 修改不会移除驱动", secondary: true));
-                    panel.Add(Parameters(slot, loc.Index, loc.Parent, p));
+                panel.Add(Parameters(slot, loc.Index, loc.Parent, p));
             }
             panel.Add(ActionRow(FluentGlyph.Add, "添加操作", () => ShowStackPicker(b)));
             return;
@@ -240,6 +246,18 @@ internal sealed partial class DriverSlotButton {
             if (_overridden.TryGetValue(id, out var by))
                 panel.Add(Label($"输出被「{by}」覆盖，当前仍参与求值。", secondary: true));
             if (desc is { Parameters.Length: > 0 }) panel.Add(Parameters(slot, loc.Index, loc.Parent));
+            if (desc is { Stacks.Length: > 1 }) {
+                foreach (var child in desc.Stacks) {
+                    var address = new Branch(id, child.Id);
+                    var result = Label("", secondary: true);
+                    result.MaxWidth = 180;
+                    _outputs.Add((id, result, child.Id, Units(address)));
+                    var line = Row(ActionRow(FluentGlyph.Layer, child.Label, () => SelectBranch(address)),
+                        result, ToolIcon(FluentGlyph.Open, () => FocusBranch(address), $"聚焦{child.Label}"));
+                    ListenForBranchDrop(line, address);
+                    panel.Add(line);
+                }
+            }
             return;
         }
         var actions = new WrapPanel { Orientation = Orientation.Horizontal };

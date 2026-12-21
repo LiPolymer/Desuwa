@@ -16,6 +16,10 @@ public sealed record DriverParameter(string Id, string Label, DriverValue Defaul
     public ImmutableArray<DriverChoice> Choices { get; init; } = Choices.IsDefault ? [] : Choices;
     public bool Accepts(DriverValue value) {
         if (value.Kind != Default.Kind) return false;
+        if (value.Kind == DriverValueKind.Vector2) {
+            var v = value.AsVector();
+            return DriverMath.IsFiniteInRange(v.X, Min, Max) && DriverMath.IsFiniteInRange(v.Y, Min, Max);
+        }
         if (Choices.Length == 0)
             return value.Kind != DriverValueKind.Number || DriverMath.IsFiniteInRange(value.AsNumber(), Min, Max);
         foreach (var choice in Choices)

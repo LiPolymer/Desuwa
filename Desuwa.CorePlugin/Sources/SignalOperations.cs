@@ -19,14 +19,14 @@ internal static class SignalOperations {
             Parameters: [Period], Icon: "ArrowRotateClockwise", Category: "信号",
             Summary: static d => $"{d.Parameter(Period)} s"), static surface => new Oscillator(surface, false));
         builder.DriverSource(new("desuwa.core:hover", "悬停", Host, Number, PresentationActivity.Pointer,
-            Icon: "CursorHover", Category: "信号"), static _ => new Pointer(null));
-        builder.DriverSource(new("desuwa.core:pointer-x", "鼠标 X", Surface, Number, PresentationActivity.Pointer,
-            Icon: "ArrowsBidirectional", Category: "信号"), static _ => new Pointer(true));
-        builder.DriverSource(new("desuwa.core:pointer-y", "鼠标 Y", Surface, Number, PresentationActivity.Pointer,
-            Icon: "ArrowAutofitHeight", Category: "信号"), static _ => new Pointer(false));
+            Icon: "CursorHover", Category: "信号"), static _ => new Pointer(true));
+        builder.DriverSource(new("desuwa.core:pointer", "鼠标位置", Surface, Vector2, PresentationActivity.Pointer,
+            Icon: "CursorHover", Category: "信号"), static _ => new Pointer(false));
         builder.DriverSource(new("desuwa.core:smooth", "平滑", Surface, Number, PresentationActivity.OnChange,
             Input: Number, Parameters: [Time], Icon: "DataLine", Category: "处理",
             Preview: SignalPreview.Bipolar), static _ => new Smooth());
+        builder.DriverSource(new("desuwa.core:smooth-vector2", "平滑", Surface, Vector2, PresentationActivity.OnChange,
+            Input: Vector2, Parameters: [Time], Icon: "DataLine", Category: "处理"), static _ => new Smooth());
     }
 
     sealed class Oscillator(SceneSurface surface, bool wave) : IDriverRuntime {
@@ -38,12 +38,12 @@ internal static class SignalOperations {
         public void Dispose() { }
     }
 
-    sealed class Pointer(bool? horizontal) : IDriverRuntime {
+    sealed class Pointer(bool hover) : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            if (horizontal == null)
+            if (hover)
                 return FromNumber(context.IsHovered ? 1 : 0);
-            return context.NormalizedPointer is { } p ? FromNumber((horizontal.Value ? p.X : p.Y) * 2 - 1) : Zero;
+            return FromVector(context.NormalizedPointer is { } p ? new(p.X * 2 - 1, p.Y * 2 - 1) : default);
         }
         public void Dispose() { }
     }
@@ -54,8 +54,16 @@ internal static class SignalOperations {
             var seconds = context.Parameter(Time).AsNumber();
             if (seconds <= .001 || context.Previous is not { } previous)
                 return context.Input;
+            double weight = Math.Exp(-context.DeltaSeconds / seconds);
+            if (context.Input.Kind == Vector2) {
+                var vector = context.Input.AsVector();
+                var smoothed = vector * (1 - weight) + previous.AsVector() * weight;
+                var delta = vector - smoothed;
+                needsMore = delta.X * delta.X + delta.Y * delta.Y > .0005 * .0005;
+                return needsMore ? FromVector(smoothed) : context.Input;
+            }
             var target = context.Input.AsNumber();
-            var next = target + (previous.AsNumber() - target) * Math.Exp(-context.DeltaSeconds / seconds);
+            var next = target + (previous.AsNumber() - target) * weight;
             needsMore = Math.Abs(target - next) > .0005;
             return needsMore ? FromNumber(next) : context.Input;
         }

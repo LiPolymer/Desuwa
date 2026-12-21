@@ -32,12 +32,28 @@ internal static class ConversionOperations {
         new("luma", "亮度"), new("red", "红"), new("green", "绿"), new("blue", "蓝"), new("alpha", "不透明度")
     ]);
 
+    static readonly DriverParameter Axis = new("axis", "分量", FromString("x"), Choices: [
+        new("x", "X"), new("y", "Y")
+    ]);
+
     internal static void Register(PluginBuilder builder) {
         void Add(string id, string label, Kind input, Kind output, ConvertValue convert, params ImmutableArray<DriverParameter> parameters) =>
             builder.DriverSource(new("desuwa.core:" + id, label, DriverSourceScope.Surface, output, PresentationActivity.OnChange,
                 Input: input, Parameters: parameters, Icon: "ArrowSwap", Category: "转换",
                 Summary: _ => $"{DriverMath.KindLabel(input)} → {DriverMath.KindLabel(output)}"), _ => new Converter(convert));
 
+        Add("number-to-vector2", "广播", Kind.Number, Kind.Vector2, static (in DriverSampleContext d) => {
+            var n = d.Input.AsNumber();
+            return FromVector(new(n, n));
+        });
+        Add("vector2-component", "提取分量", Kind.Vector2, Kind.Number, static (in DriverSampleContext d) => {
+            var v = d.Input.AsVector();
+            return FromNumber(d.Parameter(Axis).AsString() == "x" ? v.X : v.Y);
+        }, Axis);
+        Add("vector2-length", "长度", Kind.Vector2, Kind.Number, static (in DriverSampleContext d) => {
+            var v = d.Input.AsVector();
+            return FromNumber(double.Hypot(v.X, v.Y));
+        });
         Add("number-to-bool", "阈值判断", Kind.Number, Kind.Bool,
             static (in DriverSampleContext d) => FromBool(d.Input.AsNumber() >= d.Parameter(Threshold).AsNumber()), Threshold);
         Add("bool-to-number", "布尔转数值", Kind.Bool, Kind.Number,

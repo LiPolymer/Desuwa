@@ -109,6 +109,9 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public bool TryGetDriverResult(IDrivable model, Guid operationId, out DriverResult result) =>
         Drivers.TryGetDriverResult(model, operationId, out result);
 
+    public bool TryGetBranchResult(IDrivable model, Guid operationId, string branch, out DriverResult result) =>
+        Drivers.TryGetDriverResult(model, operationId, out result, branch);
+
     /// <summary>Temporarily bypasses a slot on this surface without changing the scene document.</summary>
     public void SetDriverBypass(IDrivable model, string slotId, bool bypass) =>
         Drivers.SetDriverBypass(model, slotId, bypass);

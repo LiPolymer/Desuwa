@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia;
 using Avalonia.Media;
 
 namespace Desuwa.Framework.Driving;
@@ -7,7 +8,8 @@ public enum DriverValueKind {
     Number,
     Bool,
     Color,
-    String
+    String,
+    Vector2
 }
 
 /// <summary>
@@ -16,16 +18,16 @@ public enum DriverValueKind {
 /// </summary>
 public readonly record struct DriverValue {
     readonly double _number;
-    readonly bool _bool;
+    readonly double _y;
     readonly Color _color;
     readonly string? _string;
 
     public DriverValueKind Kind { get; }
 
-    DriverValue(DriverValueKind kind, double number = 0, bool flag = false, Color color = default, string? text = null) {
+    DriverValue(DriverValueKind kind, double number = 0, double y = 0, Color color = default, string? text = null) {
         Kind = kind;
         _number = number;
-        _bool = flag;
+        _y = y;
         _color = color;
         _string = text;
     }
@@ -40,7 +42,19 @@ public readonly record struct DriverValue {
         new(DriverValueKind.Number, number: double.IsFinite(value) ? value : 0);
 
     public static DriverValue FromBool(bool value) =>
-        new(DriverValueKind.Bool, flag: value);
+        new(DriverValueKind.Bool, number: value ? 1 : 0);
+
+    public static DriverValue FromVector(Vector value) =>
+        new(DriverValueKind.Vector2, double.IsFinite(value.X) ? value.X : 0, double.IsFinite(value.Y) ? value.Y : 0);
+
+    public Vector AsVector(Vector fallback = default) =>
+        Kind == DriverValueKind.Vector2 ? new Vector(_number, _y) : fallback;
+
+    public DriverValue Clamp(double min, double max) => Kind switch {
+        DriverValueKind.Number => FromNumber(Math.Clamp(_number, min, max)),
+        DriverValueKind.Vector2 => FromVector(new(Math.Clamp(_number, min, max), Math.Clamp(_y, min, max))),
+        _ => this
+    };
 
     public static DriverValue FromColor(Color value) =>
         new(DriverValueKind.Color, color: value);
@@ -49,6 +63,7 @@ public readonly record struct DriverValue {
         new(DriverValueKind.String, text: value ?? string.Empty);
 
     public static DriverValue DefaultFor(DriverValueKind kind) => kind switch {
+        DriverValueKind.Vector2 => FromVector(default),
         DriverValueKind.Bool => False,
         DriverValueKind.Color => White,
         DriverValueKind.String => Empty,
@@ -56,18 +71,15 @@ public readonly record struct DriverValue {
     };
 
     public double AsNumber(double fallback = 0) => Kind switch {
-        DriverValueKind.Number => _number,
-        DriverValueKind.Bool => _bool ? 1 : 0,
+        DriverValueKind.Number or DriverValueKind.Bool => _number,
         _ => fallback
     };
 
     public bool TryAsNumber(out double value) {
         switch (Kind) {
             case DriverValueKind.Number:
-                value = _number;
-                return true;
             case DriverValueKind.Bool:
-                value = _bool ? 1 : 0;
+                value = _number;
                 return true;
             default:
                 value = 0;
@@ -76,8 +88,7 @@ public readonly record struct DriverValue {
     }
 
     public bool AsBool(bool fallback = false) => Kind switch {
-        DriverValueKind.Bool => _bool,
-        DriverValueKind.Number => _number >= 0.5,
+        DriverValueKind.Bool or DriverValueKind.Number => _number >= 0.5,
         _ => fallback
     };
 
@@ -87,10 +98,14 @@ public readonly record struct DriverValue {
     public string AsString(string fallback = "") => Kind switch {
         DriverValueKind.String => _string ?? string.Empty,
         DriverValueKind.Number => _number.ToString("0.##", CultureInfo.InvariantCulture),
-        DriverValueKind.Bool => _bool ? "true" : "false",
+        DriverValueKind.Bool => AsBool() ? "true" : "false",
+        DriverValueKind.Vector2 => FormatVector(),
         DriverValueKind.Color => FormatColor(_color),
         _ => fallback
     };
+
+    public string FormatVector(double scale = 1, string format = "0.##") =>
+        $"({(_number * scale).ToString(format, CultureInfo.InvariantCulture)}, {(_y * scale).ToString(format, CultureInfo.InvariantCulture)})";
 
     public static string FormatColor(Color color) =>
         $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";

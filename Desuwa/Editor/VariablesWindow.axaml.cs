@@ -204,7 +204,7 @@ public partial class VariablesWindow : Window {
     void AddVariable(DriverValueKind kind, SceneVariable? copy = null) {
         string prefix = copy != null ? $"{copy.Name} 副本" : kind switch {
             DriverValueKind.Bool => "开关", DriverValueKind.Color => "颜色",
-            DriverValueKind.String => "文本", _ => "变量"
+            DriverValueKind.String => "文本", DriverValueKind.Vector2 => "向量", _ => "变量"
         };
         int suffix = Variables.Count + 1;
         string name;
@@ -226,6 +226,7 @@ public partial class VariablesWindow : Window {
     }
 
     void OnAddNumber(object? sender, RoutedEventArgs e) => AddVariable(DriverValueKind.Number);
+    void OnAddVector(object? sender, RoutedEventArgs e) => AddVariable(DriverValueKind.Vector2);
     void OnAddBool(object? sender, RoutedEventArgs e) => AddVariable(DriverValueKind.Bool);
     void OnAddColor(object? sender, RoutedEventArgs e) => AddVariable(DriverValueKind.Color);
     void OnAddString(object? sender, RoutedEventArgs e) => AddVariable(DriverValueKind.String);
@@ -329,6 +330,7 @@ public partial class VariablesWindow : Window {
 
             var kindIcon = new FluentIcon {
                 Icon = variable.Kind switch {
+                    DriverValueKind.Vector2 => FluentGlyph.ArrowMove,
                     DriverValueKind.Bool => FluentGlyph.ToggleRight,
                     DriverValueKind.Color => FluentGlyph.Color,
                     DriverValueKind.String => FluentGlyph.TextT,
@@ -403,8 +405,8 @@ public partial class VariablesWindow : Window {
             _output.Bind(TextBlock.ForegroundProperty, _output.GetResourceObservable("TextFillColorSecondaryBrush"));
             _output.MaxWidth = 140;
             var liveGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-            if (variable.Kind is DriverValueKind.Number or DriverValueKind.Bool) {
-                _spark = new DriverSparkline { Height = 20 };
+            if (variable.Kind is DriverValueKind.Number or DriverValueKind.Bool or DriverValueKind.Vector2) {
+                _spark = new DriverSparkline { Height = variable.Kind == DriverValueKind.Vector2 ? 42 : 20 };
                 liveGrid.Children.Add(_spark);
             } else if (variable.Kind == DriverValueKind.Color) {
                 _colorLiveSwatch = DriverSlotButton.CreateColorSwatch(double.NaN, 16, 4);
@@ -463,6 +465,11 @@ public partial class VariablesWindow : Window {
 
         Control CreateEditor() {
             switch (_variable.Kind) {
+                case DriverValueKind.Vector2:
+                    var pair = new VectorField(_variable.Clamp ? _variable.Min : double.NegativeInfinity,
+                        _variable.Clamp ? _variable.Max : double.PositiveInfinity, .1, _variable.DisplayScale);
+                    pair.Edited += v => _variable.Value = DriverValue.FromVector(v);
+                    return pair;
                 case DriverValueKind.Bool:
                     var toggle = new ToggleSwitch { MinWidth = 0, OnContent = "开", OffContent = "关" };
                     toggle.IsCheckedChanged += (_, _) => {
@@ -533,6 +540,7 @@ public partial class VariablesWindow : Window {
             try {
                 var value = _variable.Value;
                 switch (_editor) {
+                    case VectorField pair: pair.Value = value.AsVector(); break;
                     case NumericUpDown number:
                         double n = value.AsNumber() * _variable.DisplayScale;
                         if (Math.Abs(n) < (double)decimal.MaxValue) number.Value = (decimal)n;
@@ -587,14 +595,16 @@ public partial class VariablesWindow : Window {
 
         internal void Sample() {
             if (!_liveCard.IsVisible || !_window._surface.TryGetVariableValue(_variable.Id, out var value)) return;
-            _spark?.Push(value.AsNumber());
+            _spark?.Push(value);
             if (_colorLiveSwatch != null && value.Kind == DriverValueKind.Color)
                 DriverSlotButton.SetSwatchColor(_colorLiveSwatch, value.AsColor());
             if (_previous == value) return;
             _previous = value;
-            var display = value.Kind == DriverValueKind.Number
-                ? (value.AsNumber() * _variable.DisplayScale).ToString("0.##")
-                : value.AsString();
+            var display = value.Kind switch {
+                DriverValueKind.Number => (value.AsNumber() * _variable.DisplayScale).ToString("0.##"),
+                DriverValueKind.Vector2 => value.FormatVector(_variable.DisplayScale),
+                _ => value.AsString()
+            };
             _output.Text = $"{display}{_variable.Unit}";
         }
 

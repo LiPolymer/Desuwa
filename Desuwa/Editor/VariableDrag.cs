@@ -41,7 +41,8 @@ internal sealed partial class DriverSlotButton {
         _field = field;
         field.PointerEntered += OnFieldHover;
         field.PointerExited += OnFieldHover;
-        ListenForDrop(field);
+        // A scalar dropped on an axis must not silently replace both components.
+        if (_slots[0].Kind != DriverValueKind.Vector2) ListenForDrop(field);
     }
 
     void OnFieldHover(object? sender, PointerEventArgs e) => UpdateAppearance();
@@ -67,6 +68,22 @@ internal sealed partial class DriverSlotButton {
         UpdateAppearance();
     }
 
+    void ListenForBranchDrop(Control control, Branch branch) {
+        DragDrop.SetAllowDrop(control, true);
+        void Handle(object? sender, DragEventArgs e) {
+            if (_stackSlot is not { } slot || VariableDrag.Read(e.DataTransfer, _document) is not { } variable) return;
+            e.Handled = true;
+            bool allowed = Compatible(EndKind(slot, branch), variable) && Nesting(branch) < DriverTree.MaxDepth &&
+                Room(branch, Layers(branch).Count + 1);
+            e.DragEffects &= allowed ? DragDropEffects.Copy : DragDropEffects.None;
+            if (e.RoutedEvent == DragDrop.DropEvent && e.DragEffects != DragDropEffects.None)
+                BindVariable(slot, variable, false, branch);
+        }
+        control.AddHandler(DragDrop.DragEnterEvent, Handle);
+        control.AddHandler(DragDrop.DragOverEvent, Handle);
+        control.AddHandler(DragDrop.DropEvent, Handle);
+    }
+
     void OnVariableDrag(object? sender, DragEventArgs e) {
         if (_disposed || VariableDrag.Read(e.DataTransfer, _document) is not { } variable)
             return;
@@ -77,7 +94,7 @@ internal sealed partial class DriverSlotButton {
             return;
         if (compatible.Count == 1) {
             var slot = compatible[0];
-            if (!HasLayers(slot)) {
+            if (!HasLayers(slot) && !Converters(variable.Kind, slot.Kind).Skip(1).Any()) {
                 BindVariable(slot, variable, replace: false);
                 return;
             }

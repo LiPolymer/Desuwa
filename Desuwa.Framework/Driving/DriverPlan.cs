@@ -31,7 +31,8 @@ internal sealed partial class DriverEngine {
             internal DriverParameter? Parameter;
             internal DriverValue? Input;
             internal DriverValue Output;
-            internal bool Requested, Active, Always, Invalid, HasEnabledSteps;
+            internal bool Requested, Active, Always, Invalid, Sampled;
+            internal string? Issue;
         }
 
         sealed class StepNode(Plan plan, ValueDriver driver, SourceState? source) : IDriverInvocation {
@@ -57,8 +58,8 @@ internal sealed partial class DriverEngine {
                     if (stack.Parameter is not { } definition) continue;
                     var value = Evaluate(stack, stack.Input!.Value);
                     if (plan.Pending || Issue != null) return;
-                    if (value.Kind == DriverValueKind.Number)
-                        stack.Output = DriverValue.FromNumber(Math.Clamp(value.AsNumber(), definition.Min, definition.Max));
+                    if (value.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
+                        stack.Output = value.Clamp(definition.Min, definition.Max);
                     else if (!definition.Accepts(value)) {
                         Issue = "参数值无效";
                         return;
@@ -86,9 +87,8 @@ internal sealed partial class DriverEngine {
                     plan.Pending = true;
                     return stack.Output = input;
                 }
-                stack.Output = plan.Execute(stack, input, out var applied);
-                if (stack.Invalid || stack.Output.Kind != stack.OutputKind || (!applied && stack.HasEnabledSteps))
-                    Issue = "子栈无有效输出";
+                stack.Output = plan.Execute(stack, input);
+                if (!plan.Pending) Issue = stack.Issue;
                 return stack.Output;
             }
 
@@ -100,6 +100,8 @@ internal sealed partial class DriverEngine {
                         if (!stack.Active) Clear(stack);
                         if (stack.Steps.Length != 0) plan._engine._branchesChanged = true;
                     }
+                    if (stack.Always && !stack.Requested && stack.Sampled) Clear(stack);
+                    stack.Sampled = stack.Requested && !plan.Pending;
                     stack.Requested = false;
                 }
             }
@@ -183,10 +185,7 @@ internal sealed partial class DriverEngine {
                         node.Result = result;
                     kind = node.Output;
                 }
-                return new(input, output ?? kind, steps.ToArray()) {
-                    Invalid = output != null && kind != output,
-                    HasEnabledSteps = steps.Exists(static n => !n.Skip)
-                };
+                return new(input, output ?? kind, steps.ToArray()) { Invalid = output != null && kind != output };
             }
         }
 
@@ -204,13 +203,17 @@ internal sealed partial class DriverEngine {
             }
         }
 
-        internal bool TryRead(Guid id, out DriverResult result) {
-            if (_nodes.TryGetValue(id, out var node) && node.Sampled && node.Result is { } last) {
+        internal bool TryRead(Guid id, string? branch, out DriverResult result) {
+            result = default;
+            if (!_nodes.TryGetValue(id, out var node) || !node.Sampled || node.Result is not { } last) return false;
+            if (branch == null) {
                 result = last;
                 return true;
             }
-            result = default;
-            return false;
+            if (node.Stacks == null || !node.Stacks.TryGetValue(branch, out var stack) ||
+                !stack.Sampled || stack.Input is not { } input) return false;
+            result = new(input, stack.Output, stack.Issue);
+            return true;
         }
 
         internal bool Run(bool hovered, double dt, ref bool needsMore) {
@@ -222,7 +225,7 @@ internal sealed partial class DriverEngine {
             foreach (var stack in _targets.Values) {
                 var basis = _owner is SceneVariable v ? v.Value : stack.Slot?.ReadBase?.Invoke(_owner) ?? stack.Input;
                 if (basis is not { } input) continue;
-                var result = Execute(stack, input, out _);
+                var result = Execute(stack, input);
                 if (Pending) break;
                 changed |= stack.Input == null || stack.Output != result;
                 stack.Input = input;
@@ -238,7 +241,7 @@ internal sealed partial class DriverEngine {
                 _hovered = hovered;
                 _dt = 0;
                 _more = false;
-                var output = Execute(stack, basis, out _);
+                var output = Execute(stack, basis);
                 stack.Input = basis;
                 stack.Output = Pending ? basis : output;
                 if (_more || _engine._branchesChanged) _engine.EnsureTicking();
@@ -257,9 +260,9 @@ internal sealed partial class DriverEngine {
             }
         }
 
-        DriverValue Execute(StackPlan stack, DriverValue input, out bool applied) {
+        DriverValue Execute(StackPlan stack, DriverValue input) {
             var current = input;
-            applied = false;
+            stack.Issue = stack.Invalid ? "栈输出类型不匹配" : null;
             foreach (var node in stack.Steps) {
                 var d = node.Driver;
                 if (node.Skip || !_engine.IsEnabled(_owner, d)) {
@@ -291,14 +294,17 @@ internal sealed partial class DriverEngine {
                 }
                 node.Finish();
                 if (Pending) return input;
-                if (node.Issue != null) output = current;
-                else applied = true;
+                if (node.Issue != null) {
+                    // At the root, bypass only the failed step. A child failure invalidates its container.
+                    stack.Issue ??= node.Issue;
+                    output = current;
+                }
                 node.Result = new(current, output, node.Issue);
                 node.Sampled = true;
                 current = output;
             }
             if (current.Kind == stack.OutputKind) return current;
-            applied = false;
+            stack.Issue ??= "栈输出类型不匹配";
             return input;
         }
     }

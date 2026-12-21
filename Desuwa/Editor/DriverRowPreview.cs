@@ -39,7 +39,7 @@ internal sealed class DriverRowPreview(DriverPreview draw, ValueDriver operation
 
 internal sealed partial class DriverSlotButton {
     readonly Dictionary<Guid, Control> _summaries = [];
-    readonly Dictionary<Guid, DriverRowPreview> _previousPreviews = [];
+    readonly Dictionary<Guid, Control> _previousPreviews = [];
     readonly Dictionary<Guid, string> _overridden = [];
 
     void UpdateRowSummary(ValueDriver d) {
