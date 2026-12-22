@@ -16,13 +16,21 @@
             </StackPanel>
             <Button.Flyout>
                 <Flyout Opening="OnCatalogOpening">
-                    <ScrollViewer Width="226" MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="CatalogList" Spacing="4" />
-                    </ScrollViewer>
+                    <StackPanel Width="232" Spacing="6">
+                        <TextBox x:Name="CatalogSearch" PlaceholderText="搜索修饰器…" TextChanged="OnCatalogSearchChanged" />
+                        <ScrollViewer MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="CatalogList" Spacing="4" />
+                        </ScrollViewer>
+                        <TextBlock x:Name="CatalogEmpty" Text="没有匹配项" FontSize="12" IsVisible="False"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="4,2" />
+                    </StackPanel>
                 </Flyout>
             </Button.Flyout>
         </Button>
         <TextBlock x:Name="EmptyHint" Text="暂无修饰器" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        <StackPanel x:Name="Cards" Spacing="8" />
+        <Grid>
+            <StackPanel x:Name="Cards" Spacing="8" />
+            <Canvas x:Name="DropOverlay" IsHitTestVisible="False" />
+        </Grid>
     </StackPanel>
 </UserControl>

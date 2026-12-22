@@ -1,5 +1,8 @@
+using System.Collections.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Arrangements;
 
@@ -11,12 +14,15 @@ public enum ScrollAxes {
     Both = Horizontal | Vertical
 }
 
-public abstract class Arrangement : ObservableObject {
+public abstract partial class Arrangement : ObservableObject, IDrivable {
     public Guid Id { get; internal set; } = Guid.NewGuid();
+    public virtual PresentationActivity Activity => PresentationActivity.Static;
 
     // Only these axes may be measured unbounded in a scrolling container.
     // A dynamic layout raises PropertyChanged for ScrollAxes when its policy changes.
     public virtual ScrollAxes ScrollAxes => ScrollAxes.Both;
+
+    [ObservableProperty] public partial ImmutableList<ValueDriver> Drivers { get; set; } = [];
 
     internal virtual Placement? CreatePlacement() => null;
 }

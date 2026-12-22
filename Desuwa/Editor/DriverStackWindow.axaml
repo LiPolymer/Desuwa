@@ -1,0 +1,120 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+        xmlns:local="using:Desuwa.Editor"
+        x:Class="Desuwa.Editor.DriverStackWindow"
+        Title="Desuwa · 驱动器" Width="438" Height="656" MinWidth="380" MinHeight="480"
+        WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
+        CanResize="True" CanMinimize="False" CanMaximize="False"
+        Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
+        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <Window.Background>
+        <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
+    </Window.Background>
+    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            CornerRadius="{DynamicResource OverlayCornerRadius}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <Grid RowDefinitions="48,Auto,Auto,3*,16,2*,46">
+            <!-- 标题栏 -->
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="8" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
+                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Text="驱动器" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="Target" FontSize="13" MaxWidth="150" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <ContentControl x:Name="TargetKind" VerticalAlignment="Center" />
+                </StackPanel>
+                <Button x:Name="Dismiss" Grid.Column="1" Margin="0,8,8,8" Width="32" Height="32" Padding="0"
+                        Classes="tool" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                        AutomationProperties.Name="关闭驱动器" ToolTip.Tip="关闭驱动器 (Esc)">
+                    <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                </Button>
+            </Grid>
+
+            <!-- 实时输出卡片 -->
+            <Border Grid.Row="1" Margin="16,0,16,12" Padding="12,10" CornerRadius="6"
+                    Background="{DynamicResource ControlFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <TextBlock Text="实时输出" FontSize="12" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <ContentControl x:Name="OutputHost" Grid.Column="1" VerticalAlignment="Center" HorizontalContentAlignment="Right">
+                            <TextBlock x:Name="Output" FontSize="16" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </ContentControl>
+                    </Grid>
+                    <local:DriverSparkline x:Name="Trace" Height="40" />
+                </StackPanel>
+            </Border>
+
+            <!-- 堆栈工具栏 -->
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="16,0,16,8" ColumnSpacing="6">
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="Breadcrumbs" Orientation="Horizontal" VerticalAlignment="Center" />
+                </ScrollViewer>
+                <Button x:Name="Paste" Grid.Column="1" Classes="tool" Width="30" Height="30"
+                        ToolTip.Tip="粘贴驱动层" AutomationProperties.Name="粘贴驱动层">
+                    <icons:FluentIcon Icon="ClipboardPaste" FontSize="15" />
+                </Button>
+                <Button x:Name="Add" Grid.Column="2" Classes="accent" Padding="10,4" MinHeight="30">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <icons:FluentIcon Icon="Add" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock Text="添加" FontSize="12" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <!-- 堆栈列表 -->
+            <Grid Grid.Row="3">
+                <Border x:Name="ViewportDropFrame" IsHitTestVisible="False" Margin="6,0" CornerRadius="6" BorderThickness="0" />
+                <ScrollViewer x:Name="Viewport" MinHeight="90" HorizontalScrollBarVisibility="Auto">
+                    <Grid Margin="12,4,12,6">
+                        <StackPanel x:Name="Layers" Spacing="2" />
+                        <Canvas x:Name="DropOverlay" IsHitTestVisible="False" />
+                    </Grid>
+                </ScrollViewer>
+                <Border x:Name="DragStatus" IsHitTestVisible="False" IsVisible="False"
+                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,8"
+                        Padding="10,4" CornerRadius="6" BorderThickness="1"
+                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                    <TextBlock x:Name="DragStatusText" FontSize="12" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" MaxWidth="300" />
+                </Border>
+            </Grid>
+            <Border Grid.Row="4" Grid.RowSpan="2" CornerRadius="10,10,0,0" IsHitTestVisible="False"
+                    BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <GridSplitter Grid.Row="4" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent">
+                <GridSplitter.Template>
+                    <ControlTemplate>
+                        <Border Background="Transparent">
+                            <Border Height="3" Width="46" CornerRadius="2" Background="{DynamicResource TextFillColorTertiaryBrush}" />
+                        </Border>
+                    </ControlTemplate>
+                </GridSplitter.Template>
+            </GridSplitter>
+            <ScrollViewer Grid.Row="5" MinHeight="92" x:Name="InspectorScroll" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="Inspector" Spacing="8" Margin="16,6,16,10" />
+            </ScrollViewer>
+
+            <!-- 底栏 -->
+            <Border Grid.Row="6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,0,0,0" ColumnSpacing="8">
+                    <CheckBox x:Name="Pause" Content="旁路预览" FontSize="12" VerticalAlignment="Center"
+                              ToolTip.Tip="临时预览基础值" />
+                    <StackPanel Grid.Column="1" x:Name="Footer" Orientation="Horizontal"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <Border Grid.Column="2" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize"
+                            AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">
+                        <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14"
+                                          Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:Desuwa.CorePlugin.Controls"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Countdown.CountdownInspector">
     <StackPanel Spacing="10">
         <StackPanel Spacing="4">
@@ -38,7 +38,7 @@
         <Grid x:Name="VisualSection" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
             <TextBlock Text="线条粗细（DIP）" TextWrapping="Wrap" />
             <TextBlock Grid.Column="1" Text="强调色" TextWrapping="Wrap" />
-            <controls:ScrubNumber x:Name="ThicknessBox" Grid.Row="1" MinWidth="0"
+            <editing:ScrubNumber x:Name="ThicknessBox" Grid.Row="1" MinWidth="0"
                               SmallChange="0.1" LargeChange="1" ShowFill="False"
                               HorizontalAlignment="Stretch" VerticalAlignment="Center" />
             <ColorPicker x:Name="AccentColor" Grid.Row="1" Grid.Column="1" MinWidth="0" HorizontalAlignment="Left"

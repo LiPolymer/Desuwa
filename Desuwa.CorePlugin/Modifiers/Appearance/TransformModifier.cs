@@ -1,9 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
@@ -20,14 +22,11 @@ public sealed partial class TransformModifier : Modifier {
     internal const double MaxOffset = 4096;
 
     [ObservableProperty] public partial double Rotation { get; set; }
-    [ObservableProperty] public partial double ScaleX { get; set; } = 1;
-    [ObservableProperty] public partial double ScaleY { get; set; } = 1;
+    [ObservableProperty] public partial Vector Scale { get; set; } = new(1, 1);
     [ObservableProperty] public partial bool FlipX { get; set; }
     [ObservableProperty] public partial bool FlipY { get; set; }
-    [ObservableProperty] public partial double OffsetX { get; set; }
-    [ObservableProperty] public partial double OffsetY { get; set; }
-    [ObservableProperty] public partial double OriginX { get; set; } = 0.5;
-    [ObservableProperty] public partial double OriginY { get; set; } = 0.5;
+    [ObservableProperty] public partial Vector Offset { get; set; }
+    [ObservableProperty] public partial Vector Origin { get; set; } = new(0.5, 0.5);
 
     internal static void Register(PluginBuilder builder) {
         builder.Service(static () => new TransformGizmo.Previews());
@@ -36,36 +35,50 @@ public sealed partial class TransformModifier : Modifier {
             .Runtime<TransformRuntime>()
             .Gizmo<TransformGizmo>(GizmoActivation.Focused)
             .Inspector<TransformInspector>("变换")
+            .DriveNumber("rotation", "旋转", min: -MaxRotation, max: MaxRotation, unit: "°", clamp: false,
+                readBase: static model => model.Rotation,
+                minAmount: -MaxRotation, maxAmount: MaxRotation, defaultAmount: 15,
+                smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#")
+            .DriveVector("scale", "缩放", static model => model.Scale,
+                min: MinScale, max: MaxScale, unit: "×", smallChange: 0.05)
+            .DriveVector("offset", "偏移", static model => model.Offset,
+                min: -MaxOffset, max: MaxOffset, unit: "DIP", smallChange: 2, format: "0.#")
+            .DriveVector("origin", "变换中心", static model => model.Origin,
+                min: 0, max: 1, unit: "%", displayScale: 100)
+            .DriveBool("flipX", "水平翻转", static model => model.FlipX)
             .State(write: static (model, data) => {
                 data["rotation"] = Validate(model.Rotation, "rotation", -MaxRotation, MaxRotation);
-                data["scaleX"] = Validate(model.ScaleX, "scaleX", MinScale, MaxScale);
-                data["scaleY"] = Validate(model.ScaleY, "scaleY", MinScale, MaxScale);
+                data["scale"] = WriteVector(model.Scale, "scale", MinScale, MaxScale);
                 data["flipX"] = model.FlipX;
                 data["flipY"] = model.FlipY;
-                data["offsetX"] = Validate(model.OffsetX, "offsetX", -MaxOffset, MaxOffset);
-                data["offsetY"] = Validate(model.OffsetY, "offsetY", -MaxOffset, MaxOffset);
-                data["originX"] = Validate(model.OriginX, "originX", 0, 1);
-                data["originY"] = Validate(model.OriginY, "originY", 0, 1);
+                data["offset"] = WriteVector(model.Offset, "offset", -MaxOffset, MaxOffset);
+                data["origin"] = WriteVector(model.Origin, "origin", 0, 1);
             }, read: static (model, data) => {
                 var rotation = Validate(CorePlugin.Required<double>(data, "rotation"), "rotation", -MaxRotation, MaxRotation);
-                var scaleX = Validate(CorePlugin.Required<double>(data, "scaleX"), "scaleX", MinScale, MaxScale);
-                var scaleY = Validate(CorePlugin.Required<double>(data, "scaleY"), "scaleY", MinScale, MaxScale);
+                var scale = ReadVector(data, "scale", MinScale, MaxScale);
                 var flipX = CorePlugin.Required<bool>(data, "flipX");
                 var flipY = CorePlugin.Required<bool>(data, "flipY");
-                var offsetX = Validate(CorePlugin.Required<double>(data, "offsetX"), "offsetX", -MaxOffset, MaxOffset);
-                var offsetY = Validate(CorePlugin.Required<double>(data, "offsetY"), "offsetY", -MaxOffset, MaxOffset);
-                var originX = Validate(CorePlugin.Required<double>(data, "originX"), "originX", 0, 1);
-                var originY = Validate(CorePlugin.Required<double>(data, "originY"), "originY", 0, 1);
+                var offset = ReadVector(data, "offset", -MaxOffset, MaxOffset);
+                var origin = ReadVector(data, "origin", 0, 1);
                 model.Rotation = rotation;
-                model.ScaleX = scaleX;
-                model.ScaleY = scaleY;
+                model.Scale = scale;
                 model.FlipX = flipX;
                 model.FlipY = flipY;
-                model.OffsetX = offsetX;
-                model.OffsetY = offsetY;
-                model.OriginX = originX;
-                model.OriginY = originY;
+                model.Offset = offset;
+                model.Origin = origin;
             });
+    }
+
+    static JsonObject WriteVector(Vector value, string field, double min, double max) => new() {
+        ["x"] = Validate(value.X, field, min, max),
+        ["y"] = Validate(value.Y, field, min, max)
+    };
+
+    static Vector ReadVector(JsonObject data, string field, double min, double max) {
+        if (data[field] is not JsonObject value)
+            throw new JsonException($"Missing or invalid '{field}'.");
+        return new Vector(Validate(CorePlugin.Required<double>(value, "x"), field, min, max),
+            Validate(CorePlugin.Required<double>(value, "y"), field, min, max));
     }
 
     static double Validate(double value, string field, double min, double max) =>
@@ -77,6 +90,8 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
     readonly RotateTransform _rotate = new();
     readonly TranslateTransform _translate = new();
     readonly TransformGroup _group;
+    TransformModifier? _model;
+    IDriverValues? _drivers;
 
     public TransformRuntime() {
         _group = new TransformGroup {
@@ -85,33 +100,59 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
     }
 
     public Decorator Mount(TransformModifier model, ModifierContext context) {
+        _model = model;
         RenderTransform = _group;
+        _drivers = context.BindDrivers(ApplyEvaluated);
         return this;
     }
 
-    public void Update(TransformModifier model) =>
-        Apply(model.Rotation, model.ScaleX, model.ScaleY, model.FlipX, model.FlipY,
-            model.OffsetX, model.OffsetY, model.OriginX, model.OriginY);
-
-    internal void Preview(double rotation, double scaleX, double scaleY, bool flipX, bool flipY,
-        double offsetX, double offsetY, double originX, double originY) =>
-        Apply(rotation, scaleX, scaleY, flipX, flipY, offsetX, offsetY, originX, originY);
-
-    void Apply(double rotation, double scaleX, double scaleY, bool flipX, bool flipY,
-        double offsetX, double offsetY, double originX, double originY) {
-        RenderTransformOrigin = new RelativePoint(originX, originY, RelativeUnit.Relative);
-        _scale.ScaleX = scaleX * (flipX ? -1 : 1);
-        _scale.ScaleY = scaleY * (flipY ? -1 : 1);
-        _rotate.Angle = rotation;
-        _translate.X = offsetX;
-        _translate.Y = offsetY;
+    public void Update(TransformModifier model) {
+        _model = model;
+        if (_drivers != null)
+            _drivers.Suspended = false;
+        ApplyEvaluated();
     }
 
-    public void Unmount() => RenderTransform = null;
+    internal void Preview(double rotation, Vector scale, bool flipX, bool flipY, Vector offset, Vector origin) {
+        if (_drivers != null)
+            _drivers.Suspended = true;
+        Apply(rotation, scale, flipX, flipY, offset, origin);
+    }
+
+    void ApplyEvaluated() {
+        if (_model is not { } model)
+            return;
+        Apply(_drivers?.GetNumber("rotation", model.Rotation) ?? model.Rotation,
+            _drivers?.GetVector("scale", model.Scale) ?? model.Scale,
+            _drivers?.GetBool("flipX", model.FlipX) ?? model.FlipX, model.FlipY,
+            _drivers?.GetVector("offset", model.Offset) ?? model.Offset,
+            _drivers?.GetVector("origin", model.Origin) ?? model.Origin);
+    }
+
+    void Apply(double rotation, Vector scale, bool flipX, bool flipY, Vector offset, Vector origin) {
+        RenderTransformOrigin = new RelativePoint(origin.X, origin.Y, RelativeUnit.Relative);
+        _scale.ScaleX = flipX ? -scale.X : scale.X;
+        _scale.ScaleY = flipY ? -scale.Y : scale.Y;
+        _rotate.Angle = rotation;
+        _translate.X = offset.X;
+        _translate.Y = offset.Y;
+    }
+
+    public void Unmount() {
+        _drivers = null;
+        _model = null;
+        RenderTransform = null;
+    }
 }
 
 internal sealed partial class TransformInspector : AppearanceInspector<TransformModifier> {
-    readonly ScrubNumber _scaleX, _scaleY, _offsetX, _offsetY, _originX, _originY;
+    readonly VectorField _scale = new(TransformModifier.MinScale, TransformModifier.MaxScale, step: 0.1, allowRatio: true,
+        createAxis: static label => new ScrubNumber { Label = label, LargeChange = 1, DragStep = 0.01 },
+        lockIcon: new FluentIcon { Icon = FluentGlyph.Link, FontSize = 14 });
+    readonly VectorField _offset = new(-TransformModifier.MaxOffset, TransformModifier.MaxOffset,
+        createAxis: static label => new ScrubNumber { Label = label, ShowFill = false });
+    readonly VectorField _origin = new(0, 1, displayScale: 100,
+        createAxis: static label => new ScrubNumber { Label = label });
 
     public TransformInspector() {
         InitializeComponent();
@@ -122,24 +163,20 @@ internal sealed partial class TransformInspector : AppearanceInspector<Transform
                 model.Rotation = e.NewValue;
         };
 
-        _scaleX = AxisField("水平缩放", TransformModifier.MinScale, TransformModifier.MaxScale, (m, v) => {
-            m.ScaleX = v;
-            if (_lockScale.IsChecked == true)
-                m.ScaleY = v;
-        });
-
-        _scaleY = AxisField("垂直缩放", TransformModifier.MinScale, TransformModifier.MaxScale, (m, v) => {
-            m.ScaleY = v;
-            if (_lockScale.IsChecked == true)
-                m.ScaleX = v;
-        });
-        _scaleX.SmallChange = _scaleY.SmallChange = 0.1;
-        _scaleX.LargeChange = _scaleY.LargeChange = 1;
-        _scaleX.DragStep = _scaleY.DragStep = 0.01;
-
-        _lockScale.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target && _lockScale.IsChecked == true)
-                target.ScaleY = target.ScaleX;
+        ScaleHost.Children.Add(_scale);
+        OffsetHost.Children.Add(_offset);
+        OriginHost.Children.Add(_origin);
+        _scale.Edited += value => {
+            if (Editing is { } target)
+                target.Scale = value;
+        };
+        _offset.Edited += value => {
+            if (Editing is { } target)
+                target.Offset = value;
+        };
+        _origin.Edited += value => {
+            if (Editing is { } target)
+                target.Origin = value;
         };
         _flipX.IsCheckedChanged += (_, _) => {
             if (Editing is { } target)
@@ -150,51 +187,29 @@ internal sealed partial class TransformInspector : AppearanceInspector<Transform
                 target.FlipY = _flipY.IsChecked == true;
         };
 
-        _offsetX = AxisField("水平偏移（DIP）", -TransformModifier.MaxOffset, TransformModifier.MaxOffset, static (m, v) => m.OffsetX = v);
-        _offsetY = AxisField("垂直偏移（DIP）", -TransformModifier.MaxOffset, TransformModifier.MaxOffset, static (m, v) => m.OffsetY = v);
-        _offsetX.ShowFill = _offsetY.ShowFill = false;
-        _originX = AxisField("中心 X（%）", 0, 100, static (m, v) => m.OriginX = v / 100);
-        _originY = AxisField("中心 Y（%）", 0, 100, static (m, v) => m.OriginY = v / 100);
-
         ResetButton.Click += (_, _) => {
             if (Editing is not { } target)
                 return;
             target.Rotation = 0;
-            target.ScaleX = 1;
-            target.ScaleY = 1;
+            target.Scale = new Vector(1, 1);
             target.FlipX = false;
             target.FlipY = false;
-            target.OffsetX = 0;
-            target.OffsetY = 0;
-            target.OriginX = 0.5;
-            target.OriginY = 0.5;
+            target.Offset = default;
+            target.Origin = new Vector(0.5, 0.5);
         };
-
-        ScaleXHost.Child = _scaleX;
-        ScaleYHost.Child = _scaleY;
-        OffsetXHost.Child = _offsetX;
-        OffsetYHost.Child = _offsetY;
-        OriginXHost.Child = _originX;
-        OriginYHost.Child = _originY;
     }
 
-    ScrubNumber AxisField(string label, double min, double max, Action<TransformModifier, double> commit) =>
-        ScrubField(label, min, max, commit, inlineLabel: false);
-
     public override void Mount(TransformModifier target, InspectorContext context) {
-        _lockScale.IsChecked = target.ScaleX == target.ScaleY;
+        _scale.IsRatioLocked = target.Scale.X == target.Scale.Y;
         base.Mount(target, context);
     }
 
     protected override void ShowValues(TransformModifier target) {
         _rotation.Value = target.Rotation;
-        _scaleX.Value = target.ScaleX;
-        _scaleY.Value = target.ScaleY;
+        _scale.Value = target.Scale;
         _flipX.IsChecked = target.FlipX;
         _flipY.IsChecked = target.FlipY;
-        _offsetX.Value = target.OffsetX;
-        _offsetY.Value = target.OffsetY;
-        _originX.Value = target.OriginX * 100;
-        _originY.Value = target.OriginY * 100;
+        _offset.Value = target.Offset;
+        _origin.Value = target.Origin;
     }
 }

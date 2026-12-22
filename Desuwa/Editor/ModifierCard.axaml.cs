@@ -25,7 +25,8 @@ public partial class ModifierCard : UserControl, IDisposable {
         var title = stack.Registry.ModifierName(model);
         var inspector = _entry.GetInspector(false);
         _section = new InspectorSection(stack.Workspace, stack.Selection, inspector, [model], null, this);
-        Body.Child = _section.View ?? new TextBlock { Text = "没有可编辑的参数。", Opacity = 0.75, FontSize = 12 };
+        _section.AttachHeaderButton(TitleRow);
+        Body.Child = _section.View ?? new TextBlock { Text = "无可编辑参数", Opacity = 0.75, FontSize = 12 };
         Body.IsVisible = expanded && inspector != null;
         Heading.Child = InspectorSection.Disclosure(title, Body, _entry.ModifierCatalog?.IconFactory?.Invoke());
         AutomationProperties.SetName(this, title);
@@ -85,8 +86,6 @@ public partial class ModifierCard : UserControl, IDisposable {
     }
 
     void OnGripPressed(object? sender, PointerPressedEventArgs e) => _stack.BeginDrag(this, e);
-
-    internal void MarkDrop(Thickness thickness) => DropMark.BorderThickness = thickness;
 
     internal void Reveal(double viewportHeight) {
         if (_section.Lifetime.IsCancellationRequested)

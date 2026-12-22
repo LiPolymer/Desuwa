@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using IContainer = Desuwa.Framework.Elements.IContainer;
@@ -24,6 +25,9 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
         if (!_rebuild)
             return;
         Unsubscribe();
+        WatchCollection(document.Variables);
+        foreach (var variable in document.Variables)
+            Watch(variable);
         WatchElement(document.Root);
         _rebuild = false;
     }
@@ -97,6 +101,8 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
                 children.Changing -= BeforeCollectionChange;
             } else if (collection is ModifierCollection modifiers) {
                 modifiers.Changing -= BeforeCollectionChange;
+            } else if (collection is VariableCollection variables) {
+                variables.Changing -= BeforeCollectionChange;
             }
         }
         _models.Clear();

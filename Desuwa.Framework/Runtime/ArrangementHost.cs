@@ -58,7 +58,7 @@ public sealed class ArrangementHost : Decorator {
 
     void MountPresenter(ElementContext context, IContainer container) {
         var arrangement = container.Arrangement;
-        _presenter = context.Surface.Session.Registry[arrangement.GetType()].CreatePresenter(arrangement);
+        _presenter = context.Surface.Session.Registry[arrangement.GetType()].CreatePresenter(arrangement, context);
         Reconcile(context, container.Children);
         Child = _presenter.Panel;
     }

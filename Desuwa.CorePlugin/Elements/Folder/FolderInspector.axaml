@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:folder="using:Desuwa.CorePlugin.Elements.Folder"
-             xmlns:controls="using:Desuwa.CorePlugin.Controls"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Folder.FolderInspector"
              x:DataType="folder:FolderViewElement">
     <StackPanel Spacing="10">
@@ -37,7 +37,7 @@
                       SelectedItem="{Binding Descending, Mode=TwoWay}" />
         </Grid>
         <StackPanel x:Name="DesktopSettings" Spacing="6">
-            <controls:ScrubNumber Label="桌面图标大小（DIP）" Minimum="16" Maximum="256"
+            <editing:ScrubNumber Label="桌面图标大小（DIP）" Minimum="16" Maximum="256"
                                   ShowFill="False" LargeChange="8" InputDigits="0"
                                   Value="{Binding IconSize, Mode=TwoWay}" />
             <StackPanel x:Name="ManualSettings" Spacing="4">

@@ -3,10 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -22,6 +23,9 @@ public sealed partial class BlurModifier : Modifier {
             .Catalog("高斯模糊", "外观", static () => new FluentIcon { Icon = FluentGlyph.Blur, FontSize = 16 })
             .Runtime<BlurRuntime>()
             .Inspector<BlurInspector>("高斯模糊")
+            .DriveNumber("radius", "模糊半径", min: 0, max: MaxRadius, unit: "px", readBase: static model => model.Radius,
+                minAmount: -MaxRadius, maxAmount: MaxRadius, defaultAmount: 8,
+                smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#")
             .State(write: static (model, data) => data["radius"] = ValidateRadius(model.Radius),
                 read: static (model, data) => model.Radius = ValidateRadius(CorePlugin.Required<double>(data, "radius")));
     }
@@ -34,21 +38,39 @@ public sealed partial class BlurModifier : Modifier {
 
 internal sealed class BlurRuntime : Decorator, IModifierRuntime<BlurModifier> {
     BlurEffect? _effect;
+    BlurModifier? _model;
+    IDriverValues? _drivers;
 
-    public Decorator Mount(BlurModifier model, ModifierContext context) => this;
+    public Decorator Mount(BlurModifier model, ModifierContext context) {
+        _model = model;
+        _drivers = context.BindDrivers(Apply);
+        return this;
+    }
 
     public void Update(BlurModifier model) {
-        if (model.Radius <= 0) {
+        _model = model;
+        Apply();
+    }
+
+    void Apply() {
+        if (_model == null)
+            return;
+        double radius = _drivers != null ? _drivers.GetNumber("radius", _model.Radius) : _model.Radius;
+        if (radius <= 0) {
             Effect = null;
             return;
         }
         _effect ??= new BlurEffect();
-        _effect.Radius = model.Radius;
+        _effect.Radius = radius;
         if (!ReferenceEquals(Effect, _effect))
             Effect = _effect;
     }
 
-    public void Unmount() => Effect = null;
+    public void Unmount() {
+        _drivers = null;
+        _model = null;
+        Effect = null;
+    }
 }
 
 internal sealed class BlurInspector : AppearanceInspector<BlurModifier> {
@@ -59,8 +81,7 @@ internal sealed class BlurInspector : AppearanceInspector<BlurModifier> {
             static (model, value) => model.Radius = value);
         _radius.SmallChange = 1;
         _radius.LargeChange = 5;
-        Content = _radius;
+        Content = new DriverField("radius", _radius);
     }
-
     protected override void ShowValues(BlurModifier target) => _radius.Value = target.Radius;
 }

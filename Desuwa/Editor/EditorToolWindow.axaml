@@ -34,24 +34,31 @@
                     <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Text="场景树" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                 </StackPanel>
-                <ToggleButton x:Name="AssetsButton" Content="素材库" HorizontalAlignment="Right" Margin="0,0,12,0"
-                              ToolTip.Tip="显示或隐藏素材库，可将素材拖到桌面或文件选择框" />
+                <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <ToggleButton x:Name="VariablesButton" Classes="tool"
+                                  AutomationProperties.Name="变量"
+                                  ToolTip.Tip="场景变量">
+                        <icons:FluentIcon Icon="Braces" FontSize="16" />
+                    </ToggleButton>
+                    <ToggleButton x:Name="AssetsButton" Classes="tool"
+                                  AutomationProperties.Name="素材库"
+                                  ToolTip.Tip="素材库">
+                        <icons:FluentIcon Icon="ImageMultiple" FontSize="16" />
+                    </ToggleButton>
+                </StackPanel>
                 <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto">
                     <Border Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
                         <TextBlock Margin="12,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                     </Border>
-                    <Button x:Name="UndoButton" Grid.Column="1" Width="32" Height="32" Padding="0"
-                            Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center"
+                    <Button x:Name="UndoButton" Grid.Column="1" Classes="tool" Width="32" Height="32"
                             AutomationProperties.Name="撤销" ToolTip.Tip="撤销 (Ctrl+Z)">
                         <icons:FluentIcon Icon="ArrowUndo" FontSize="16" />
                     </Button>
-                    <Button x:Name="RedoButton" Grid.Column="2" Width="32" Height="32" Padding="0"
-                            Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center"
+                    <Button x:Name="RedoButton" Grid.Column="2" Classes="tool" Width="32" Height="32"
                             AutomationProperties.Name="重做" ToolTip.Tip="重做 (Ctrl+Y / Ctrl+Shift+Z)">
                         <icons:FluentIcon Icon="ArrowRedo" FontSize="16" />
                     </Button>
-                    <Button Grid.Column="3" Margin="0,8,8,8" Width="32" Height="32" Padding="0"
-                            Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center"
+                    <Button Grid.Column="3" Margin="0,8,8,8" Classes="tool" Width="32" Height="32"
                             AutomationProperties.Name="收折编辑器" ToolTip.Tip="收折编辑器" Click="OnToggleCollapseClick">
                         <icons:FluentIcon Icon="ChevronUp" FontSize="16" />
                     </Button>
@@ -183,8 +190,7 @@
                         </StackPanel>
                     </Button>
                     <Button Classes="accent" Content="完成" Click="OnFinishClick" />
-                    <Button Width="32" Height="32" Padding="0" Background="Transparent" BorderThickness="0"
-                            HorizontalContentAlignment="Center"
+                    <Button Classes="tool" Width="32" Height="32"
                             AutomationProperties.Name="展开编辑器" ToolTip.Tip="展开编辑器" Click="OnToggleCollapseClick">
                         <icons:FluentIcon Icon="ChevronDown" FontSize="16" />
                     </Button>

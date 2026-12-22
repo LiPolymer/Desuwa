@@ -8,9 +8,9 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 
-namespace Desuwa.CorePlugin.Controls;
+namespace Desuwa.Framework.Editing;
 
-internal sealed partial class ScrubNumber : RangeBase {
+public sealed partial class ScrubNumber : RangeBase {
     public static readonly StyledProperty<string?> LabelProperty =
         AvaloniaProperty.Register<ScrubNumber, string?>(nameof(Label));
     public static readonly StyledProperty<bool> ShowFillProperty =
@@ -28,12 +28,14 @@ internal sealed partial class ScrubNumber : RangeBase {
         set {
             field = value;
             _displayFormat = value + ";;0";
+            if (_readout != null) UpdateDisplay();
         }
     } = DefaultFormat;
 
     Border _surface = null!;
     Decorator _editorHost = null!;
     Viewbox _valueHost = null!;
+    TextBlock? _caption;
     TextBlock? _readout;
     ScaleTransform _fill = null!;
     IPointer? _pointer;
@@ -53,6 +55,7 @@ internal sealed partial class ScrubNumber : RangeBase {
         _surface = e.NameScope.Get<Border>("Surface");
         _editorHost = e.NameScope.Get<Decorator>("EditorHost");
         _valueHost = e.NameScope.Get<Viewbox>("ValueHost");
+        _caption = e.NameScope.Get<TextBlock>("Caption");
         _readout = e.NameScope.Get<TextBlock>("Readout");
         _fill = (ScaleTransform)e.NameScope.Get<Grid>("Fill").RenderTransform!;
         e.NameScope.Get<RepeatButton>("Decrease").Click += (_, _) => Step(-SmallChange);
@@ -74,9 +77,13 @@ internal sealed partial class ScrubNumber : RangeBase {
 
     void UpdateDisplay() {
         if (_readout == null) return;
-        Grid.SetColumn(_valueHost, string.IsNullOrEmpty(Label) ? 0 : 1);
+        bool hasLabel = !string.IsNullOrEmpty(Label);
+        if (_caption != null) _caption.IsVisible = hasLabel;
+        Grid.SetColumn(_valueHost, hasLabel ? 1 : 0);
         _readout.Text = Value.ToString(_displayFormat, CultureInfo.CurrentCulture);
-        _fill.ScaleX = ShowFill && Maximum > Minimum ? (Value - Minimum) / (Maximum - Minimum) : 0;
+        _fill.ScaleX = ShowFill && double.IsFinite(Minimum) && double.IsFinite(Maximum) && Maximum > Minimum
+            ? Math.Clamp((Value - Minimum) / (Maximum - Minimum), 0, 1)
+            : 0;
     }
 
     void SetNumber(double value) => SetCurrentValue(ValueProperty, Math.Clamp(value, Minimum, Maximum));
@@ -105,7 +112,9 @@ internal sealed partial class ScrubNumber : RangeBase {
         _travel += (x - _lastX) * (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 0.1 : 1);
         _lastX = x;
         double tick = DragStep ?? SmallChange;
-        double perDip = ShowFill ? (Maximum - Minimum) / Bounds.Width : tick;
+        if (tick <= 0 || !double.IsFinite(tick)) tick = 0.1;
+        bool fillScale = ShowFill && double.IsFinite(Minimum) && double.IsFinite(Maximum) && Maximum > Minimum && Bounds.Width > 0;
+        double perDip = fillScale ? (Maximum - Minimum) / Bounds.Width : tick;
         double ticks = Math.Round(_travel * perDip / tick);
         SetNumber(Math.Round(_startValue + ticks * tick, 10));
     }
@@ -144,8 +153,8 @@ internal sealed partial class ScrubNumber : RangeBase {
             case Key.Right or Key.Up: Step(SmallChange); break;
             case Key.PageDown: Step(-LargeChange); break;
             case Key.PageUp: Step(LargeChange); break;
-            case Key.Home: SetNumber(Minimum); break;
-            case Key.End: SetNumber(Maximum); break;
+            case Key.Home when double.IsFinite(Minimum): SetNumber(Minimum); break;
+            case Key.End when double.IsFinite(Maximum): SetNumber(Maximum); break;
             case Key.Enter or Key.F2 or Key.Space: BeginInput(); break;
             default: return;
         }

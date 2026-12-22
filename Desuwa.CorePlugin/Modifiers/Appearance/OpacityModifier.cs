@@ -1,8 +1,8 @@
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
@@ -11,8 +11,30 @@ public sealed partial class OpacityModifier : Modifier {
 }
 
 internal sealed class OpacityRuntime : Decorator, IModifierRuntime<OpacityModifier> {
-    public Decorator Mount(OpacityModifier model, ModifierContext context) => this;
-    public void Update(OpacityModifier model) => Opacity = model.Opacity;
+    OpacityModifier? _model;
+    IDriverValues? _drivers;
+
+    public Decorator Mount(OpacityModifier model, ModifierContext context) {
+        _model = model;
+        _drivers = context.BindDrivers(Apply);
+        return this;
+    }
+
+    public void Update(OpacityModifier model) {
+        _model = model;
+        Apply();
+    }
+
+    void Apply() {
+        if (_model == null)
+            return;
+        Opacity = _drivers != null ? _drivers.GetNumber("opacity", _model.Opacity) : _model.Opacity;
+    }
+
+    public void Unmount() {
+        _drivers = null;
+        _model = null;
+    }
 }
 
 internal sealed partial class OpacityInspector : AppearanceInspector<OpacityModifier> {

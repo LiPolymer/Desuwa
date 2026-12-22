@@ -2,7 +2,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         xmlns:paint="using:Desuwa.CorePlugin.Paint"
-        xmlns:controls="using:Desuwa.CorePlugin.Controls"
         xmlns:editing="using:Desuwa.Framework.Editing"
         x:Class="Desuwa.CorePlugin.Paint.BrushEditorWindow"
         Title="Desuwa · 画刷" Width="380" MaxHeight="620" SizeToContent="Height"
@@ -97,7 +96,7 @@
                             <TextBlock x:Name="PreviewHint" Classes="caption" HorizontalAlignment="Center" />
                         </Grid>
                     </Border>
-                    <controls:ScrubNumber x:Name="Alpha" Label="不透明度（%）" Format="0.###" />
+                    <editing:ScrubNumber x:Name="Alpha" Label="不透明度（%）" Format="0.###" />
                     <StackPanel x:Name="StopFields" Spacing="2">
                         <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="2">
                             <TextBlock Classes="caption" Text="色标" FontWeight="SemiBold" />
@@ -133,7 +132,7 @@
                         <TextBlock x:Name="ColorLabel" Classes="caption" Width="72" />
                         <ColorPicker x:Name="Picker" Grid.Column="1" />
                         <TextBox x:Name="ColorHex" Classes="hex" Grid.Column="2" Margin="8,0,0,0" />
-                        <controls:ScrubNumber x:Name="StopOffset" Grid.Column="3" Width="156" Margin="8,0,0,0"
+                        <editing:ScrubNumber x:Name="StopOffset" Grid.Column="3" Width="156" Margin="8,0,0,0"
                                               Label="位置 %" Format="0.###" AutomationProperties.Name="色标位置（%）" />
                     </Grid>
                     <Grid x:Name="FallbackFields" ColumnDefinitions="72,64,*">
@@ -147,14 +146,14 @@
                         <TextBlock Classes="hint" Grid.Column="1" Text="X · 宽度 %" />
                         <TextBlock Classes="hint" Grid.Column="2" Text="Y · 高度 %" />
                         <TextBlock x:Name="FirstLabel" Grid.Row="1" Classes="caption" />
-                        <controls:ScrubNumber x:Name="FirstX" Grid.Row="1" Grid.Column="1" Format="0.###" />
-                        <controls:ScrubNumber x:Name="FirstY" Grid.Row="1" Grid.Column="2" Format="0.###" />
+                        <editing:ScrubNumber x:Name="FirstX" Grid.Row="1" Grid.Column="1" Format="0.###" />
+                        <editing:ScrubNumber x:Name="FirstY" Grid.Row="1" Grid.Column="2" Format="0.###" />
                         <TextBlock x:Name="SecondLabel" Grid.Row="2" Classes="caption" />
-                        <controls:ScrubNumber x:Name="SecondX" Grid.Row="2" Grid.Column="1" Format="0.###" />
-                        <controls:ScrubNumber x:Name="SecondY" Grid.Row="2" Grid.Column="2" Format="0.###" />
+                        <editing:ScrubNumber x:Name="SecondX" Grid.Row="2" Grid.Column="1" Format="0.###" />
+                        <editing:ScrubNumber x:Name="SecondY" Grid.Row="2" Grid.Column="2" Format="0.###" />
                         <TextBlock x:Name="RadiusLabel" Grid.Row="3" Classes="caption" Text="半径" />
-                        <controls:ScrubNumber x:Name="RadiusX" Grid.Row="3" Grid.Column="1" Format="0.###" AutomationProperties.Name="水平半径（%）" />
-                        <controls:ScrubNumber x:Name="RadiusY" Grid.Row="3" Grid.Column="2" Format="0.###" AutomationProperties.Name="垂直半径（%）" />
+                        <editing:ScrubNumber x:Name="RadiusX" Grid.Row="3" Grid.Column="1" Format="0.###" AutomationProperties.Name="水平半径（%）" />
+                        <editing:ScrubNumber x:Name="RadiusY" Grid.Row="3" Grid.Column="2" Format="0.###" AutomationProperties.Name="垂直半径（%）" />
                     </Grid>
                     <StackPanel x:Name="ImageFields" Spacing="8">
                         <editing:FilePicker x:Name="ImagePicker" AutomationProperties.Name="选择图片" />
@@ -165,14 +164,14 @@
                             <ComboBox x:Name="AlignX" Grid.Row="1" Grid.Column="1" AutomationProperties.Name="水平对齐" />
                             <ComboBox x:Name="AlignY" Grid.Row="1" Grid.Column="2" AutomationProperties.Name="垂直对齐" />
                             <TextBlock Grid.Row="2" Classes="caption" Text="偏移" />
-                            <controls:ScrubNumber x:Name="ShiftX" Grid.Row="2" Grid.Column="1" Label="X %" Format="0.###" AutomationProperties.Name="水平偏移（宽度 %）" />
-                            <controls:ScrubNumber x:Name="ShiftY" Grid.Row="2" Grid.Column="2" Label="Y %" Format="0.###" AutomationProperties.Name="垂直偏移（高度 %）" />
+                            <editing:ScrubNumber x:Name="ShiftX" Grid.Row="2" Grid.Column="1" Label="X %" Format="0.###" AutomationProperties.Name="水平偏移（宽度 %）" />
+                            <editing:ScrubNumber x:Name="ShiftY" Grid.Row="2" Grid.Column="2" Label="Y %" Format="0.###" AutomationProperties.Name="垂直偏移（高度 %）" />
                         </Grid>
-                        <controls:ScrubNumber x:Name="Zoom" Label="缩放（%）" Format="0.###" />
+                        <editing:ScrubNumber x:Name="Zoom" Label="缩放（%）" Format="0.###" />
                     </StackPanel>
                     <StackPanel x:Name="AcrylicFields" Spacing="8">
-                        <controls:ScrubNumber x:Name="TintAlpha" Label="着色不透明度（%）" Format="0.###" />
-                        <controls:ScrubNumber x:Name="MaterialAlpha" Label="材质不透明度（%）" Format="0.###" />
+                        <editing:ScrubNumber x:Name="TintAlpha" Label="着色不透明度（%）" Format="0.###" />
+                        <editing:ScrubNumber x:Name="MaterialAlpha" Label="材质不透明度（%）" Format="0.###" />
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

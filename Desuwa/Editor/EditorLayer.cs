@@ -32,6 +32,7 @@ internal sealed class EditorLayer : IDisposable {
     ElementHost? _hover;
 
     internal Canvas Overlay { get; }
+    internal SceneSurface Surface => _surface;
     internal IReadOnlyList<ElementHost> SelectedHosts => _selected;
     // Inspectors may edit locked tree selections; on-canvas gestures may not.
     internal IReadOnlyList<ElementHost> ManipulableHosts => _manipulable;

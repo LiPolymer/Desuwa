@@ -80,7 +80,9 @@ internal static class Layouts {
 
         builder.Arrangement<StackArrangement>("stack")
             .Catalog("堆叠布局")
-            .Presenter(static layout => new StackArrangementPresenter(layout))
+            .Presenter(static (layout, context) => new StackArrangementPresenter(layout, context))
+            .DriveNumber("spacing", "间距", min: 0, max: MaxSpacing, unit: "DIP", defaultAmount: 8,
+                readBase: static layout => layout.Spacing)
             .State(write: static (layout, data) => {
                 data["orientation"] = layout.Orientation switch {
                     Orientation.Horizontal => "horizontal",

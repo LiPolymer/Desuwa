@@ -1,0 +1,526 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Linq;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
+
+namespace Desuwa.Editor;
+
+internal sealed partial class DriverSlotButton : Button, IDisposable {
+    protected override Type StyleKeyOverride => typeof(Button);
+
+    readonly IDrivable _model;
+    readonly IReadOnlyList<DriverSlot> _slots;
+    readonly SceneSurface _surface;
+    readonly SceneDocument _document;
+    readonly bool _allowHostSources;
+    readonly bool _showBadgeCount;
+    readonly Flyout _flyout;
+    readonly StackPanel _panel = new() { Spacing = 6, Width = 292 };
+    readonly ScrollViewer _scroll;
+    readonly StackPanel _buttonContent = new() {
+        Orientation = Orientation.Horizontal,
+        Spacing = 4,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    readonly FluentIcon _buttonIcon = new() { FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _buttonBadge = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+
+    SceneVariable? _drop;
+    bool _disposed;
+    bool _editingParameter;
+
+    internal DriverSlotButton(IDrivable model, IReadOnlyList<DriverSlot> slots, SceneSurface surface,
+        bool allowHostSources = true, bool showBadgeCount = false, bool isInline = false) {
+        _model = model;
+        _slots = slots;
+        _surface = surface;
+        _document = surface.Document;
+        _allowHostSources = allowHostSources;
+        _showBadgeCount = showBadgeCount;
+
+        Classes.Add("driverSlot");
+        Height = isInline ? 32 : 28;
+        MinWidth = isInline ? 28 : 28;
+        VerticalAlignment = VerticalAlignment.Center;
+
+        _buttonContent.Children.Add(_buttonIcon);
+        _buttonContent.Children.Add(_buttonBadge);
+        Content = _buttonContent;
+
+        _scroll = new ScrollViewer {
+            MaxHeight = 440,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = _panel
+        };
+        _flyout = new Flyout {
+            Placement = PlacementMode.BottomEdgeAlignedRight,
+            Content = _scroll
+        };
+        _flyout.Closed += (_, _) => {
+            _drop = null;
+            _panel.Children.Clear();
+        };
+        Click += (_, _) => {
+            if (_slots.Count == 1 && HasLayers(_slots[0])) OpenStack(_slots[0]);
+            else {
+                ShowHome();
+                _flyout.ShowAt(this);
+            }
+        };
+        ContextRequested += (sender, e) => {
+            e.Handled = true;
+            PropertyMenu(e.TryGetPosition(this, out _));
+        };
+
+        if (model is INotifyPropertyChanged notify)
+            notify.PropertyChanged += OnModelChanged;
+        _document.Variables.CollectionChanged += OnVariablesChanged;
+        ListenForDrop(this);
+        VariableDrag.Changed += OnDragChanged;
+        PointerEntered += OnFieldHover;
+        PointerExited += OnFieldHover;
+        UpdateAppearance();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
+        base.OnAttachedToVisualTree(e);
+        UpdateAppearance();
+    }
+
+    void OnModelChanged(object? sender, PropertyChangedEventArgs e) {
+        if (_disposed || e.PropertyName != nameof(IDrivable.Drivers) || _editingParameter)
+            return;
+        Refresh();
+    }
+
+    void OnVariablesChanged(object? sender, NotifyCollectionChangedEventArgs e) {
+        if (!_disposed)
+            Refresh();
+    }
+
+    void Refresh() {
+        UpdateAppearance();
+        if (_flyout.IsOpen) _flyout.Hide();
+        RefreshStack();
+    }
+
+    SceneVariable? Variable(ValueDriver driver) => _document.Variables.FirstOrDefault(v => v.Id == driver.VariableId);
+    bool Missing(ValueDriver driver) => driver.SourceId switch {
+        DriverSources.Variable => Variable(driver) == null,
+        _ => Descriptor(driver) == null || driver.Stacks.Values.Any(stack => stack.Any(Missing))
+    };
+
+    string OperationLabel(ValueDriver driver) => driver.SourceId == DriverSources.Variable
+        ? Variable(driver) is { } v ? $"@{v.Name}" : "变量已缺失"
+        : Descriptor(driver)?.Label ?? $"来源缺失 · {driver.SourceId}";
+
+    string Describe(ValueDriver driver) => string.IsNullOrWhiteSpace(driver.Name) ? OperationLabel(driver) : driver.Name;
+
+    FluentGlyph SourceGlyph(string id) => id switch {
+        DriverSources.Variable => FluentGlyph.Braces,
+        _ => Enum.TryParse<FluentGlyph>(_surface.Registry.FindDriverSource(id)?.Icon, out var icon)
+            ? icon : FluentGlyph.MathFormula
+    };
+
+    internal static FluentIcon MakeIcon(FluentGlyph icon, double size = 14, bool secondary = false) {
+        var glyph = new FluentIcon { Icon = icon, FontSize = size, VerticalAlignment = VerticalAlignment.Center };
+        if (secondary)
+            glyph.Bind(ForegroundProperty, glyph.GetResourceObservable("TextFillColorSecondaryBrush"));
+        return glyph;
+    }
+
+    void UpdateAppearance() {
+        var layers = _model.Drivers.Where(d => _slots.Any(s => s.Id == d.Target)).ToList();
+        bool missing = layers.Any(Missing);
+        bool active = layers.Count > 0;
+
+        _buttonIcon.Icon = missing ? FluentGlyph.Warning : layers.Count switch {
+            0 => FluentGlyph.MathFormula,
+            1 => SourceGlyph(layers[0].SourceId),
+            _ => FluentGlyph.Layer
+        };
+        bool showCount = _showBadgeCount && layers.Count > 1;
+        _buttonBadge.IsVisible = showCount;
+        if (showCount)
+            _buttonBadge.Text = layers.Count.ToString();
+
+        var label = _slots.Count == 1 ? _slots[0].Label : "属性";
+        var tip = active ? $"{label} · {string.Join("、", layers.Select(Describe))}" : $"驱动{label} · 选择来源或拖入变量";
+        AutomationProperties.SetName(this, tip);
+        if (active && _slots.Count == 1 && _slots[0].ReadBase?.Invoke(_model) is { } basis) {
+            var result = EvaluateSlot(_slots[0], basis);
+            tip += $"\n基础值 {Display(_slots[0], basis)}  →  当前 {Display(_slots[0], result)}";
+        }
+        ToolTip.SetTip(this, tip);
+
+        Classes.Set("active", active && !missing);
+        Classes.Set("missing", missing);
+        Classes.Set("dropTarget", _highlight);
+        Classes.Set("fieldHover", !active && !missing && !_highlight && _field?.IsPointerOver == true);
+    }
+
+    static TextBlock Label(string text, bool heading = false, bool secondary = false) {
+        var block = new TextBlock {
+            Text = text,
+            FontSize = heading ? 14 : 12,
+            FontWeight = heading ? FontWeight.SemiBold : FontWeight.Normal,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var key = secondary ? "TextFillColorSecondaryBrush" : "TextFillColorPrimaryBrush";
+        block.Bind(TextBlock.ForegroundProperty, block.GetResourceObservable(key));
+        return block;
+    }
+
+    static TextBlock SectionCaption(string text) {
+        var block = new TextBlock {
+            Text = text,
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            Margin = new Thickness(8, 6, 8, 2),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        block.Bind(TextBlock.ForegroundProperty, block.GetResourceObservable("TextFillColorSecondaryBrush"));
+        return block;
+    }
+
+    static Control Divider() {
+        var border = new Border();
+        border.Classes.Add("driverDivider");
+        return border;
+    }
+
+    static Control Pill(string text) {
+        var label = new TextBlock { Text = text, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("TextFillColorSecondaryBrush"));
+        var border = new Border { Child = label };
+        border.Classes.Add("driverPill");
+        return border;
+    }
+
+    static Button ToolIcon(FluentGlyph icon, Action run, string tip) {
+        var button = new Button { Content = MakeIcon(icon, 14) };
+        button.Classes.Add("tool");
+        ToolTip.SetTip(button, tip);
+        AutomationProperties.SetName(button, tip);
+        button.Click += (_, _) => run();
+        return button;
+    }
+
+    static Button ActionRow(FluentGlyph? icon, string text, Action run, string? trailing = null,
+        FluentGlyph? trailingIcon = null, string? tip = null, bool secondary = false) {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 8 };
+        if (icon is { } lead) {
+            var leadIcon = MakeIcon(lead, 15, secondary: secondary);
+            grid.Children.Add(leadIcon);
+        }
+        var label = Label(text, secondary: secondary);
+        Grid.SetColumn(label, 1);
+        grid.Children.Add(label);
+        if (!string.IsNullOrEmpty(trailing)) {
+            var right = Label(trailing, secondary: true);
+            right.FontSize = 11;
+            Grid.SetColumn(right, 2);
+            grid.Children.Add(right);
+        }
+        if (trailingIcon is { } tail) {
+            var tailIcon = MakeIcon(tail, 13, secondary: true);
+            Grid.SetColumn(tailIcon, 3);
+            grid.Children.Add(tailIcon);
+        }
+
+        var button = new Button { Content = grid };
+        button.Classes.Add("driverAction");
+        if (tip != null) {
+            ToolTip.SetTip(button, tip);
+            AutomationProperties.SetName(button, tip);
+        }
+        button.Click += (_, _) => run();
+        return button;
+    }
+
+    static Button ActionButton(string text, Action run, string? tip = null) =>
+        ActionRow(null, text, run, tip: tip);
+
+    static Grid Row(Control main, params Control[] actions) {
+        var grid = new Grid {
+            ColumnDefinitions = new ColumnDefinitions("*" + string.Concat(Enumerable.Repeat(",Auto", actions.Length))),
+            ColumnSpacing = 4
+        };
+        grid.Children.Add(main);
+        foreach (var action in actions) {
+            Grid.SetColumn(action, grid.Children.Count);
+            grid.Children.Add(action);
+        }
+        return grid;
+    }
+
+    IEnumerable<int> Indices(DriverSlot slot, Branch branch = default) {
+        var list = Layers(branch);
+        for (int i = 0; i < list.Count; i++)
+            if (list[i].Target == slot.Id)
+                yield return i;
+    }
+
+    bool HasLayers(DriverSlot slot) => _model.Drivers.Any(d => d.Target == slot.Id);
+    bool Compatible(DriverSlot slot, SceneVariable variable) => Compatible(slot.Kind, variable);
+    bool Compatible(DriverValueKind target, SceneVariable variable) =>
+        (variable.Kind == target || Converters(variable.Kind, target).Any()) &&
+        (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, variable.Id));
+
+    void ShowHome() {
+        _panel.Children.Clear();
+        _scroll.Offset = default;
+        if (_drop is { } variable && _document.Variables.Contains(variable)) {
+            var matches = _slots.Where(s => Compatible(s, variable)).ToList();
+            if (matches.Count > 1) {
+                _panel.Children.Add(new StackPanel {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    Margin = new Thickness(4, 2, 4, 4),
+                    Children = { MakeIcon(FluentGlyph.Braces, 15), Label($"将 {variable.Name} 绑定到…", heading: true) }
+                });
+                foreach (var slot in matches) {
+                    var count = Indices(slot).Count();
+                    _panel.Children.Add(ActionRow(
+                        count == 0 ? FluentGlyph.MathFormula : FluentGlyph.Layer,
+                        slot.Label,
+                        () => {
+                            if (count == 0)
+                                BindVariable(slot, variable, true);
+                            else ShowDropChoice(slot, variable);
+                        },
+                        trailing: count == 0 ? DriverMath.KindLabel(slot.Kind) : $"{count} 层",
+                        trailingIcon: FluentGlyph.ChevronRight));
+                }
+                return;
+            }
+            if (matches.Count == 1) {
+                if (HasLayers(matches[0])) ShowDropChoice(matches[0], variable);
+                else BindVariable(matches[0], variable, false);
+                return;
+            }
+        }
+        if (_slots.Count > 1) {
+            var header = Label("选择要驱动的属性", heading: true);
+            header.Margin = new Thickness(4, 2, 4, 4);
+            _panel.Children.Add(header);
+            foreach (var slot in _slots) {
+                var count = Indices(slot).Count();
+                string? trailing = count == 0 ? DriverMath.KindLabel(slot.Kind) : $"{count} 层";
+                _panel.Children.Add(ActionRow(
+                    count == 0 ? FluentGlyph.MathFormula : FluentGlyph.Layer,
+                    slot.Label,
+                    () => {
+                        if (HasLayers(slot)) OpenStack(slot);
+                        else ShowPicker(slot);
+                    },
+                    trailing: trailing,
+                    trailingIcon: FluentGlyph.ChevronRight,
+                    secondary: count == 0));
+            }
+        } else {
+            ShowPicker(_slots[0]);
+        }
+    }
+
+    void ShowDropChoice(DriverSlot slot, SceneVariable variable) {
+        _panel.Children.Clear();
+        _scroll.Offset = default;
+        _panel.Children.Add(new StackPanel {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new Thickness(4, 2, 4, 4),
+            Children = { MakeIcon(FluentGlyph.Braces, 15), Label($"{variable.Name} → {slot.Label}", heading: true) }
+        });
+        _panel.Children.Add(ActionRow(FluentGlyph.ArrowSwap, "替换该属性的全部驱动", () => BindVariable(slot, variable, true)));
+        _panel.Children.Add(ActionRow(FluentGlyph.Add, "追加到堆栈末尾", () => BindVariable(slot, variable, false)));
+    }
+
+    void ShowPicker(DriverSlot slot) {
+        _panel.Children.Clear();
+        _scroll.Offset = default;
+        var headingText = $"驱动{slot.Label}";
+        var title = new StackPanel {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { Label(headingText, heading: true), Pill(DriverMath.KindLabel(slot.Kind)) }
+        };
+        if (_slots.Count > 1)
+            _panel.Children.Add(Row(ToolIcon(FluentGlyph.ChevronLeft, ShowHome, "返回"), title));
+        else
+            _panel.Children.Add(title);
+
+        _panel.Children.Add(Picker(slot));
+        if (!HasLayers(slot)) {
+            _panel.Children.Add(Divider());
+            AddExtract(_panel, slot);
+        }
+    }
+
+    IEnumerable<DriverSourceDescriptor> Converters(DriverValueKind input, DriverValueKind output) =>
+        Available.Where(d => d.Input.Kind == input && d.OutputKind == output && input != output && d.Stacks.Length == 0);
+
+    StackPanel Picker(DriverSlot slot, int replace = -1, bool inStack = false, Branch branch = default, bool insert = false) {
+        var panel = new StackPanel { Spacing = 2 };
+        var input = InputAt(slot, replace, branch);
+        var list = Layers(branch);
+        var next = replace < 0 ? null : list.Skip(replace + (insert ? 0 : 1)).FirstOrDefault(d => d.Target == slot.Id && d.Enabled);
+        var target = next == null ? EndKind(slot, branch) : Descriptor(next)?.Signature(next).Input.Kind ?? input;
+        var search = new TextBox { PlaceholderText = "搜索变量或操作…", Margin = new Thickness(4) };
+        panel.Children.Add(search);
+        var choices = new List<(Button Button, string Name, TextBlock Group)>();
+        var sections = new Dictionary<string, TextBlock>();
+        void Offer(string source, string name, DriverValueKind kind, string category, Guid? variable = null) {
+            var conversions = kind == target ? [] : Converters(kind, target).ToArray();
+            if (kind != target && conversions.Length == 0 && !inStack) return;
+            if (!sections.TryGetValue(category, out var header)) {
+                header = SectionCaption(category);
+                sections.Add(category, header);
+                panel.Children.Add(header);
+            }
+            var hint = kind == target ? DriverMath.KindLabel(kind) : conversions.Length == 0
+                ? $"{DriverMath.KindLabel(kind)} · 类型不匹配" : $"{DriverMath.KindLabel(kind)} → {DriverMath.KindLabel(target)}";
+            var button = ActionRow(SourceGlyph(source), name, () => {
+                void Apply(DriverSourceDescriptor? conversion) {
+                    if (!Choose(slot, source, replace, variable, false, inStack, branch, insert, conversion))
+                        panel.Children.Add(Label("已达上限", secondary: true));
+                }
+                if (conversions.Length == 0) { Apply(null); return; }
+                panel.Children.Clear();
+                panel.Children.Add(ActionRow(FluentGlyph.ChevronLeft, $"{name} · {hint}", () => {
+                    if (inStack) ShowStackPicker(branch, replace, insert);
+                    else ShowPicker(slot);
+                }));
+                panel.Children.Add(SectionCaption("选择转换方式"));
+                foreach (var conversion in conversions)
+                    panel.Children.Add(ActionRow(SourceGlyph(conversion.Id), conversion.Label, () => Apply(conversion)));
+                if (inStack) panel.Children.Add(ActionButton("仅添加原始输出", () => Apply(null)));
+            }, trailing: hint, trailingIcon: conversions.Length == 0 ? null : FluentGlyph.ChevronRight);
+            choices.Add((button, name, header));
+            panel.Children.Add(button);
+        }
+
+        foreach (var v in _document.Variables)
+            if (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, v.Id))
+                Offer(DriverSources.Variable, v.Name, v.Kind, "场景变量", v.Id);
+        foreach (var group in Available.GroupBy(d => d.Category ?? "操作")) {
+            foreach (var d in group) {
+                if (!Accepts(d, input)) continue;
+                if (d.Stacks.Length != 0 && Nesting(branch) + 1 >= DriverTree.MaxDepth) continue;
+                if (d.OutputKind != target && group.Any(other => other.Label == d.Label && other.OutputKind == target && Accepts(other, input))) continue;
+                Offer(d.Id, d.Label, d.TransparentStack != null ? input : d.OutputKind, group.Key);
+            }
+        }
+        var empty = Label("没有匹配的操作", secondary: true);
+        panel.Children.Add(empty);
+        void Filter() {
+            foreach (var header in sections.Values) header.IsVisible = false;
+            var query = search.Text?.Trim() ?? "";
+            foreach (var (button, name, group) in choices) {
+                button.IsVisible = name.Contains(query, StringComparison.OrdinalIgnoreCase);
+                if (button.IsVisible) group.IsVisible = true;
+            }
+            empty.IsVisible = !sections.Values.Any(h => h.IsVisible);
+        }
+        search.TextChanged += (_, _) => Filter();
+        Filter();
+        return panel;
+    }
+
+    bool Choose(DriverSlot slot, string source, int index, Guid? variable, bool replaceAll,
+        bool inStack, Branch branch, bool insert, DriverSourceDescriptor? conversion) {
+        var list = Layers(branch);
+        var current = replaceAll ? list.RemoveAll(d => d.Target == slot.Id) : list;
+        if (variable is { } id && (!_document.Variables.Any(v => v.Id == id) ||
+            _model is SceneVariable self && _surface.WouldCreateVariableCycle(self.Id, id))) return false;
+        var operation = new ValueDriver(slot.Id, source) { VariableId = variable };
+        var context = ParamOf(branch) is { } p
+            ? new DriverSlot(slot.Id, p.Label, p.Default.Kind, Min: p.Min, Max: p.Max, DefaultAmount: 1)
+            : SlotOf(branch) is { } s && s.OutputKind != slot.Kind && Descriptor(At(branch.Owner))?.TransparentStack != s.Id
+                ? new DriverSlot(slot.Id, s.Label, s.OutputKind) : slot;
+        var descriptor = Descriptor(operation);
+        operation = descriptor?.Initialize?.Invoke(context, operation) ?? operation;
+        ImmutableList<ValueDriver> items = [operation];
+        if (conversion != null) {
+            var transform = new ValueDriver(slot.Id, conversion.Id);
+            items = items.Add(conversion.Initialize?.Invoke(context, transform) ?? transform);
+        }
+        if (index < 0) index = current.Count;
+        else if (!insert) current = current.RemoveAt(index);
+        if (!Room(branch, current.Count + items.Count) || Nesting(branch) + items.Max(Depth) > DriverTree.MaxDepth ||
+            DriverTree.Walk(_model.Drivers).Count() - DriverTree.Walk(list).Count() + DriverTree.Walk(current).Count() +
+            DriverTree.Walk(items).Count() > DriverTree.MaxNodes) return false;
+        if (inStack) {
+            Reveal(branch);
+            SelectOnly(conversion is { Parameters.Length: > 0 } ? items[^1].Id : operation.Id);
+            if (Descriptor(operation) is { Stacks.Length: > 0 }) _expanded.Add(operation.Id);
+        }
+        SetLayers(current.InsertRange(index, items), branch);
+        if (!inStack && conversion is { Parameters.Length: > 0 }) OpenStack(slot, items[^1].Id);
+        else if (!inStack && variable == null) OpenStack(slot, operation.Id);
+        return true;
+    }
+
+    void BindVariable(DriverSlot slot, SceneVariable variable, bool replace, Branch branch = default) {
+        bool nested = branch.Key != null;
+        var target = EndKind(slot, branch);
+        void Apply(DriverSourceDescriptor? conversion) {
+            if (!nested) _flyout.Hide();
+            Choose(slot, DriverSources.Variable, -1, variable.Id, replace, nested, branch, false, conversion);
+        }
+        if (variable.Kind == target) {
+            Apply(null);
+            return;
+        }
+        var choices = Converters(variable.Kind, target).ToArray();
+        if (choices.Length == 1) Apply(choices[0]);
+        else if (choices.Length > 1) {
+            var panel = nested ? _stack!.Inspector : _panel;
+            panel.Children.Clear();
+            if (nested) {
+                _inTransientInspector = true;
+                _stack!.InspectorScroll.Offset = default;
+            } else _scroll.Offset = default;
+            panel.Children.Add(SectionCaption($"{variable.Name} → {DriverMath.KindLabel(target)} · 选择转换方式"));
+            foreach (var conversion in choices)
+                panel.Children.Add(ActionRow(SourceGlyph(conversion.Id), conversion.Label, () => Apply(conversion)));
+            if (nested) panel.Children.Add(ActionButton("取消", RefreshStack));
+        }
+    }
+
+
+    public void Dispose() {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _stack?.Close();
+        _flyout.Hide();
+        _document.Variables.CollectionChanged -= OnVariablesChanged;
+        if (_model is INotifyPropertyChanged notify)
+            notify.PropertyChanged -= OnModelChanged;
+        VariableDrag.Changed -= OnDragChanged;
+        StopListening(this);
+        if (_field != null) {
+            _field.PointerEntered -= OnFieldHover;
+            _field.PointerExited -= OnFieldHover;
+            if (_slots[0].Kind != DriverValueKind.Vector2) StopListening(_field);
+        }
+    }
+}

@@ -19,9 +19,14 @@ public sealed class ArrangementBuilder<T> : InspectorBuilder<T, ArrangementBuild
 
     public ArrangementBuilder<T> Presenter(Func<T, IArrangementPresenter> factory) {
         ArgumentNullException.ThrowIfNull(factory);
+        return Presenter((layout, _) => factory(layout));
+    }
+
+    public ArrangementBuilder<T> Presenter(Func<T, ElementContext, IArrangementPresenter> factory) {
+        ArgumentNullException.ThrowIfNull(factory);
         if (Entry.Published || Entry.PresenterFactory is not null)
             throw new InvalidOperationException($"Cannot redefine the presenter for '{Entry.Id}'.");
-        Entry.PresenterFactory = layout => factory((T)layout);
+        Entry.PresenterFactory = (layout, context) => factory((T)layout, context);
         return this;
     }
 

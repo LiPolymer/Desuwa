@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -28,6 +29,7 @@ public partial class EditorToolWindow : Window {
     internal event Action? SaveRequested;
     internal event Action? FinishRequested;
     readonly HierarchyTree _tree = new();
+    readonly List<Window> _hiddenChildren = [];
     HierarchyCommands _commands = null!;
     CancellationTokenSource? _creation;
 
@@ -125,6 +127,7 @@ public partial class EditorToolWindow : Window {
             EndInput();
             AddButton.Flyout?.Hide();
             CancelCreation();
+            HideOwnedWindows();
 
             _collapsed = true;
             ExpandedRoot.IsVisible = false;
@@ -158,6 +161,43 @@ public partial class EditorToolWindow : Window {
             nextY = Math.Clamp(nextY, area.Y, Math.Max(area.Y, area.Bottom - hPx));
         }
         Position = new PixelPoint(nextX, nextY);
+        if (!collapsed)
+            RestoreOwnedWindows();
+    }
+
+    void HideOwnedWindows() {
+        ClearHiddenChildren();
+        foreach (var child in OwnedWindows.ToArray()) {
+            if (!child.IsVisible)
+                continue;
+            _hiddenChildren.Add(child);
+            child.Closed += OnHiddenChildClosed;
+            child.Hide();
+        }
+    }
+
+    void RestoreOwnedWindows() {
+        var toRestore = _hiddenChildren.ToArray();
+        ClearHiddenChildren();
+        foreach (var child in toRestore) {
+            if (!child.IsVisible)
+                child.Show(this);
+        }
+        if (toRestore.Length > 0)
+            Activate();
+    }
+
+    void OnHiddenChildClosed(object? sender, EventArgs e) {
+        if (sender is Window child) {
+            child.Closed -= OnHiddenChildClosed;
+            _hiddenChildren.Remove(child);
+        }
+    }
+
+    void ClearHiddenChildren() {
+        foreach (var child in _hiddenChildren)
+            child.Closed -= OnHiddenChildClosed;
+        _hiddenChildren.Clear();
     }
 
     void OnToggleCollapseClick(object? sender, RoutedEventArgs e) => SetCollapsed(!_collapsed);
@@ -204,6 +244,7 @@ public partial class EditorToolWindow : Window {
     }
 
     internal void Shutdown() {
+        ClearHiddenChildren();
         if (_commands != null) {
             EndInput();
             AddButton.Flyout?.Hide();

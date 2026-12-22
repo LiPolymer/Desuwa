@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Runtime;
@@ -21,13 +23,17 @@ public sealed class SceneSurface : Decorator, IDisposable {
 
     readonly Dictionary<Guid, ElementContext> _contexts = [];
     readonly ElementHost _root;
-    readonly List<ModifierContext> _observers = [];
+    readonly List<IPreviewPointerTarget> _observers = [];
     Action? _pointerChanged;
     bool _disposed;
 
     internal SceneSession Session { get; }
+    internal DriverEngine Drivers { get; }
+    public SceneDocument Document => Session.Document;
+    public PluginRegistry Registry => Session.Registry;
     public string? DisplayName { get; }
-    public ElementContext Root => _root.Context;
+    // A driver source can request services while the root host is still mounting.
+    public ElementContext Root => _root?.Context ?? _contexts[Document.Root.Id];
     public IEnumerable<ElementHost> Hosts => _contexts.Values.Select(static context => context.Host);
     public bool IsPaused => Pacer.IsPaused;
     // Observing these counters must never subscribe to FrameTick and wake an idle scene.
@@ -35,7 +41,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public bool IsFrameLoopRunning => Pacer.IsRunning;
     public Point? PointerPosition { get; private set; }
     public Point? NormalizedPointer { get; private set; }
-    public bool NeedsPointerPreview => _observers.Count != 0 || _pointerChanged != null;
+    public bool NeedsPointerPreview => _observers.Count != 0 || _pointerChanged != null || Drivers.NeedsPointer;
 
     public int TargetFps {
         get => Pacer.TargetFps;
@@ -89,9 +95,30 @@ public sealed class SceneSurface : Decorator, IDisposable {
         if (session.IsPreview)
             IsHitTestVisible = false;
         ClipToBounds = true;
+        Drivers = new DriverEngine(this);
         _root = new ElementHost(this, session.Document.Root, null);
         Child = _root;
     }
+
+    public bool TryGetVariableValue(Guid id, out DriverValue value) => Drivers.TryGetVariableValue(id, out value);
+
+    public double DriverCycles(object owner, Guid id, double cyclesPerSecond) =>
+        Session.DriverPhases.For(owner, id, cyclesPerSecond);
+
+    /// <summary>Reads a compiled operation's last result without waking the surface.</summary>
+    public bool TryGetDriverResult(IDrivable model, Guid operationId, out DriverResult result) =>
+        Drivers.TryGetDriverResult(model, operationId, out result);
+
+    public bool TryGetBranchResult(IDrivable model, Guid operationId, string branch, out DriverResult result) =>
+        Drivers.TryGetDriverResult(model, operationId, out result, branch);
+
+    /// <summary>Temporarily bypasses a slot on this surface without changing the scene document.</summary>
+    public void SetDriverBypass(IDrivable model, string slotId, bool bypass) =>
+        Drivers.SetDriverBypass(model, slotId, bypass);
+
+    public IDisposable WatchVariables(IEnumerable<Guid> ids) => Drivers.WatchVariables(ids);
+    public bool WouldCreateVariableCycle(Guid fromVariableId, Guid candidateTargetId) =>
+        Drivers.WouldCreateCycle(fromVariableId, candidateTargetId);
 
     public ElementContext? Find(Guid id) => _contexts.GetValueOrDefault(id);
     public ElementHost? FindHost(Guid id) => _contexts.TryGetValue(id, out var context) ? context.Host : null;
@@ -122,19 +149,24 @@ public sealed class SceneSurface : Decorator, IDisposable {
 
     void OnPresentationChanged() => PresentationChanged?.Invoke();
 
-    internal void Observe(ModifierContext context) {
+    internal void NotifyPointerPreviewRequirementChanged() => PointerPreviewRequirementChanged?.Invoke();
+
+    internal void ObservePointer(IPreviewPointerTarget context) {
         bool had = NeedsPointerPreview;
         _observers.Add(context);
         if (!had && NeedsPointerPreview)
             PointerPreviewRequirementChanged?.Invoke();
     }
 
-    internal void Forget(ModifierContext context) {
+    internal void ForgetPointer(IPreviewPointerTarget context) {
         bool had = NeedsPointerPreview;
         _observers.Remove(context);
         if (had && !NeedsPointerPreview)
             PointerPreviewRequirementChanged?.Invoke();
     }
+
+    internal void Observe(ModifierContext context) => ObservePointer(context);
+    internal void Forget(ModifierContext context) => ForgetPointer(context);
 
     // Only preview hover and desktop pointer coordinates when Explorer or the editor owns input.
     // Do not synthesize presses or let hover preview tunnel through another component or a clip.
@@ -156,8 +188,8 @@ public sealed class SceneSurface : Decorator, IDisposable {
         if (_observers.Count == 0)
             return;
         var hit = position is { } pos ? HitTestPointer(pos) : null;
-        foreach (var context in _observers)
-            context.PreviewPointer(hit != null && (hit == context.Layer || context.Layer.IsVisualAncestorOf(hit)));
+        foreach (var context in _observers.ToArray())
+            context.SetPreviewPointerOver(hit != null && (hit == context.Layer || context.Layer.IsVisualAncestorOf(hit)));
     }
 
     Visual? HitTestPointer(Point position) {
@@ -194,6 +226,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
         PausedChanged = null;
         PointerPreviewRequirementChanged = null;
         Session.Release(this);
+        Drivers.Dispose();
         _root.Dispose();
         Child = null;
     }

@@ -30,7 +30,7 @@ public sealed partial class ShapeInspector : UserControl, IInspector<ShapeElemen
         InitializeComponent();
         _kind.ItemsSource = KindLabels;
         _pathStretch.ItemsSource = StretchLabels;
-        FillHost.Child = _fill;
+        FillHost.Children.Add(_fill);
         StrokeHost.Child = _stroke;
         AutomationProperties.SetName(_fill, "填充画刷");
         AutomationProperties.SetName(_stroke, "描边画刷");
@@ -161,7 +161,7 @@ public sealed partial class ShapeInspector : UserControl, IInspector<ShapeElemen
             _dashRow.IsVisible = target.Dashed;
 
             _cornerRadius.Value = target.CornerRadius;
-            _cornerRadius.IsVisible = target.Kind == ShapeKind.Rectangle;
+            CornerRadiusRow.IsVisible = target.Kind == ShapeKind.Rectangle;
 
             _sides.Value = target.Sides;
             _sides.IsVisible = target.Kind is ShapeKind.Polygon or ShapeKind.Star;

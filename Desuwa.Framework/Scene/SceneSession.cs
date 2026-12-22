@@ -1,3 +1,4 @@
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
@@ -15,6 +16,7 @@ public sealed class SceneSession : IDisposable {
     public PluginRegistry Registry { get; }
     public IServiceProvider Services => _services;
     internal SceneScheduler Scheduler { get; }
+    internal DriverPhaseStore DriverPhases { get; }
     public SceneClock Clock => Scheduler.Clock;
     public int SurfaceCount => _surfaces.Count;
 
@@ -37,6 +39,7 @@ public sealed class SceneSession : IDisposable {
         Document = document;
         Registry = registry;
         Scheduler = new SceneScheduler(_surfaces);
+        DriverPhases = new DriverPhaseStore(Scheduler.Clock);
         _services = new SessionServices(registry, sharedServices);
     }
 

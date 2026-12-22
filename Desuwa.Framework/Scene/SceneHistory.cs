@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Reflection;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using IContainer = Desuwa.Framework.Elements.IContainer;
@@ -77,6 +78,9 @@ public sealed class SceneHistory {
             case ModifierCollection modifiers when !state.Stacks.ContainsKey(modifiers):
                 state.Stacks.Add(modifiers, [.. modifiers]);
                 break;
+            case VariableCollection variables when !state.Variables.ContainsKey(variables):
+                state.Variables.Add(variables, [.. variables]);
+                break;
         }
     }
 
@@ -136,8 +140,9 @@ public sealed class SceneHistory {
         internal readonly Dictionary<(object Model, string Name), (PropertyInfo Property, object? Value)> Values = [];
         internal readonly Dictionary<ElementCollection, Children> Parents = [];
         internal readonly Dictionary<ModifierCollection, Modifier[]> Stacks = [];
+        internal readonly Dictionary<VariableCollection, SceneVariable[]> Variables = [];
         List<(object Model, PropertyInfo Property, object? Value)>? _valueRepairs;
-        internal bool ChangesStructure => Parents.Count != 0 || Stacks.Count != 0 ||
+        internal bool ChangesStructure => Parents.Count != 0 || Stacks.Count != 0 || Variables.Count != 0 ||
             Values.Keys.Any(key => key.Model is IContainer && key.Name == nameof(IContainer.Arrangement));
         internal bool HasChanges => Values.Count != 0 || ChangesStructure;
 
@@ -166,6 +171,12 @@ public sealed class SceneHistory {
                 else
                     result.Stacks.Add(stack, [.. stack]);
             }
+            foreach (var (vars, order) in Variables) {
+                if (vars.SequenceEqual(order))
+                    Variables.Remove(vars);
+                else
+                    result.Variables.Add(vars, [.. vars]);
+            }
             foreach (var (items, original) in Parents) {
                 if (original.Matches(items))
                     Parents.Remove(items);
@@ -181,6 +192,8 @@ public sealed class SceneHistory {
                 DetachMissing(items, children.Order);
             foreach (var (stack, order) in Stacks)
                 DetachMissing(stack, order);
+            foreach (var (vars, order) in Variables)
+                DetachMissing(vars, order);
             foreach (var (items, children) in Parents)
                 children.RestorePlacements(items);
             foreach (var (key, (property, value)) in Values)
@@ -199,6 +212,8 @@ public sealed class SceneHistory {
                 SyncOrder(items, children.Order);
             foreach (var (stack, order) in Stacks)
                 SyncOrder(stack, order);
+            foreach (var (vars, order) in Variables)
+                SyncOrder(vars, order);
         }
 
         static void RepairValue(object model, PropertyInfo property, object? value) {

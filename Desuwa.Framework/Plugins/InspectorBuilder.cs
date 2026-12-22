@@ -1,7 +1,9 @@
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Driving;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -29,6 +31,55 @@ public abstract class InspectorBuilder<T, TBuilder> where T : class where TBuild
         Entry.AddReference(new AssetSlotBinding(name, model => get((T)model)), _placement);
         return (TBuilder)this;
     }
+
+    public TBuilder Drive(DriverSlot slot) {
+        ArgumentNullException.ThrowIfNull(slot);
+        Entry.AddDriverSlot(slot, _placement);
+        return (TBuilder)this;
+    }
+
+    public TBuilder DriveNumber(
+        string id,
+        string label,
+        double min = double.NegativeInfinity,
+        double max = double.PositiveInfinity,
+        string unit = "",
+        bool clamp = true,
+        double displayScale = 1,
+        double? minAmount = null,
+        double? maxAmount = null,
+        double defaultAmount = 10,
+        double smallChange = 1,
+        double largeChange = 10,
+        double dragStep = 0.1,
+        string format = "0.##",
+        Func<T, double>? readBase = null) =>
+        Drive(DriverSlot.Number(id, label, min, max, unit, clamp, displayScale, minAmount, maxAmount,
+            defaultAmount, smallChange, largeChange, dragStep, format) with {
+            ReadBase = readBase == null ? null : model => DriverValue.FromNumber(readBase((T)model))
+        });
+
+    public TBuilder DriveVector(string id, string label, Func<T, Avalonia.Vector> readBase,
+        double min = double.NegativeInfinity, double max = double.PositiveInfinity, string unit = "",
+        double displayScale = 1, double smallChange = 1, string format = "0.##") =>
+        Drive(DriverSlot.Vector2(id, label, min, max, unit, displayScale, smallChange, format) with {
+            ReadBase = model => DriverValue.FromVector(readBase((T)model))
+        });
+
+    public TBuilder DriveBool(string id, string label, Func<T, bool>? readBase = null) =>
+        Drive(DriverSlot.Bool(id, label) with {
+            ReadBase = readBase == null ? null : model => DriverValue.FromBool(readBase((T)model))
+        });
+
+    public TBuilder DriveColor(string id, string label, Func<T, Color>? readBase = null) =>
+        Drive(DriverSlot.Color(id, label) with {
+            ReadBase = readBase == null ? null : model => DriverValue.FromColor(readBase((T)model))
+        });
+
+    public TBuilder DriveString(string id, string label, Func<T, string>? readBase = null) =>
+        Drive(DriverSlot.String(id, label) with {
+            ReadBase = readBase == null ? null : model => DriverValue.FromString(readBase((T)model))
+        });
 
     public TBuilder State(Action<T, JsonObject> write, Action<T, JsonObject> read) {
         ArgumentNullException.ThrowIfNull(write);

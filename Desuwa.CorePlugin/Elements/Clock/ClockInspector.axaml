@@ -1,10 +1,13 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Clock.ClockInspector">
     <StackPanel Spacing="10">
         <StackPanel Spacing="4">
             <TextBlock Text="时间格式" />
-            <TextBox x:Name="FormatBox" AutomationProperties.Name="时间格式" PlaceholderText="HH:mm:ss" />
+            <editing:DriverField Slot="format">
+                <TextBox x:Name="FormatBox" AutomationProperties.Name="时间格式" PlaceholderText="HH:mm:ss" />
+            </editing:DriverField>
             <TextBlock x:Name="FormatError" IsVisible="False" FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                        Text="请输入有效的时间格式，例如 HH:mm:ss。按 Esc 还原。" />

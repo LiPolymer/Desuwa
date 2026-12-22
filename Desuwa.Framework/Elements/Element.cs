@@ -1,10 +1,12 @@
+using System.Collections.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Elements;
 
-public abstract partial class Element : ObservableObject {
+public abstract partial class Element : ObservableObject, IDrivable {
     protected Element() => Modifiers = new ModifierCollection(this);
 
     public Guid Id { get; internal set; } = Guid.NewGuid();
@@ -24,4 +26,5 @@ public abstract partial class Element : ObservableObject {
     [ObservableProperty] public partial string Name { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsEnabled { get; set; } = true;
     [ObservableProperty] public partial bool IsLocked { get; set; }
+    [ObservableProperty] public partial ImmutableList<ValueDriver> Drivers { get; set; } = [];
 }

@@ -1,8 +1,7 @@
 <RangeBase xmlns="https://github.com/avaloniaui"
            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-           xmlns:local="using:Desuwa.CorePlugin.Controls"
-           xmlns:icons="using:FluentIcons.Avalonia.Fluent"
-           x:Class="Desuwa.CorePlugin.Controls.ScrubNumber"
+           xmlns:local="using:Desuwa.Framework.Editing"
+           x:Class="Desuwa.Framework.Editing.ScrubNumber"
            Height="32" Focusable="True">
     <RangeBase.Styles>
         <Style Selector="local|ScrubNumber /template/ Border#Surface">
@@ -46,7 +45,10 @@
                         </Border>
                         <Grid ColumnDefinitions="22,*,22">
                             <RepeatButton Name="Decrease" AutomationProperties.Name="减少">
-                                <icons:FluentIcon Icon="ChevronLeft" FontSize="12" />
+                                <Path Data="M 7.5 2.5 L 4 6 L 7.5 9.5" Width="12" Height="12"
+                                      Stroke="{Binding $parent[RepeatButton].Foreground}"
+                                      StrokeThickness="1.35" StrokeLineCap="Round" StrokeJoin="Round"
+                                      VerticalAlignment="Center" HorizontalAlignment="Center" />
                             </RepeatButton>
                             <Grid Grid.Column="1" Name="Handle" Background="Transparent" Cursor="SizeWestEast"
                                   ColumnDefinitions="*,Auto">
@@ -57,7 +59,10 @@
                                 </Viewbox>
                             </Grid>
                             <RepeatButton Name="Increase" Grid.Column="2" AutomationProperties.Name="增加">
-                                <icons:FluentIcon Icon="ChevronRight" FontSize="12" />
+                                <Path Data="M 4.5 2.5 L 8 6 L 4.5 9.5" Width="12" Height="12"
+                                      Stroke="{Binding $parent[RepeatButton].Foreground}"
+                                      StrokeThickness="1.35" StrokeLineCap="Round" StrokeJoin="Round"
+                                      VerticalAlignment="Center" HorizontalAlignment="Center" />
                             </RepeatButton>
                         </Grid>
                     </Grid>

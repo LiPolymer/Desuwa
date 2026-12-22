@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 
 namespace Desuwa.Framework.Scene;
@@ -9,6 +10,7 @@ public sealed class SceneDocument {
     public IReadOnlyCollection<string> MissingTypes { get; internal init; } = [];
     internal ConditionalWeakTable<object, JsonObject> Extensions { get; init; } = new();
     public Element Root { get; }
+    public VariableCollection Variables { get; }
 
     public SceneDocument(Element root) {
         if (root is not IContainer)
@@ -18,5 +20,6 @@ public sealed class SceneDocument {
 
         root.IsDocumentRoot = true;
         Root = root;
+        Variables = new VariableCollection(this);
     }
 }

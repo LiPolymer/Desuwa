@@ -1,0 +1,345 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
+
+namespace Desuwa.Editor;
+
+public partial class DriverStackWindow : Window {
+    internal Func<bool>? EscapeHandler { get; set; }
+
+    public DriverStackWindow() {
+        InitializeComponent();
+        Dismiss.Click += (_, _) => Close();
+        KeyDown += (_, e) => {
+            if (!e.Handled && e.Key == Key.Escape) {
+                e.Handled = true;
+                if (EscapeHandler?.Invoke() == true) return;
+                Close();
+            }
+        };
+    }
+
+    void OnDrag(object? sender, PointerPressedEventArgs e) {
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            BeginMoveDrag(e);
+    }
+
+    void OnResize(object? sender, PointerPressedEventArgs e) {
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            BeginResizeDrag(WindowEdge.SouthEast, e);
+    }
+}
+
+internal sealed partial class DriverSlotButton {
+    DriverStackWindow? _stack;
+    DriverSlot? _stackSlot;
+    readonly List<(Guid Id, TextBlock Output, string? BranchKey, DriverParameter? Units)> _outputs = [];
+    Border? _baseSwatch;
+    Border? _resultSwatch;
+    TextBlock? _baseColorText;
+    TextBlock? _resultColorText;
+
+    internal static Border CreateColorSwatch(double width, double height, double radius = 3) {
+        var fill = new Border { CornerRadius = new CornerRadius(radius) };
+        var tile = new DrawingGroup {
+            Children = {
+                new GeometryDrawing {
+                    Brush = new SolidColorBrush(Color.FromRgb(220, 220, 220)),
+                    Geometry = new RectangleGeometry(new Rect(0, 0, 8, 8))
+                },
+                new GeometryDrawing {
+                    Brush = new SolidColorBrush(Color.FromRgb(185, 185, 185)),
+                    Geometry = new RectangleGeometry(new Rect(0, 0, 4, 4))
+                },
+                new GeometryDrawing {
+                    Brush = new SolidColorBrush(Color.FromRgb(185, 185, 185)),
+                    Geometry = new RectangleGeometry(new Rect(4, 4, 4, 4))
+                }
+            }
+        };
+        var frame = new Border {
+            Width = width,
+            Height = height,
+            CornerRadius = new CornerRadius(radius),
+            BorderThickness = new Thickness(1),
+            ClipToBounds = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = new DrawingBrush {
+                Drawing = tile,
+                TileMode = TileMode.Tile,
+                DestinationRect = new RelativeRect(0, 0, 8, 8, RelativeUnit.Absolute)
+            },
+            Child = fill
+        };
+        frame.Bind(Border.BorderBrushProperty, frame.GetResourceObservable("ControlStrokeColorDefaultBrush"));
+        return frame;
+    }
+
+    internal static void SetSwatchColor(Border swatch, Color color) {
+        if (swatch.Child is Border fill) {
+            if (fill.Background is SolidColorBrush brush)
+                brush.Color = color;
+            else
+                fill.Background = new SolidColorBrush(color);
+        }
+    }
+
+    void OpenStack(DriverSlot slot, Guid? focus = null) {
+        _flyout.Hide();
+        void FocusLayer() {
+            _focus = default;
+            SelectOnly(focus ?? Indices(slot).Select(i => _model.Drivers[i].Id).FirstOrDefault());
+            if (focus.HasValue) _expanded.Add(focus.Value);
+        }
+        if (_stack != null && _stackSlot == slot) {
+            if (focus.HasValue) {
+                FocusLayer();
+                RefreshStack();
+            }
+            _stack.Activate();
+            return;
+        }
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+            return;
+        _stack?.Close();
+        var window = _stack = new DriverStackWindow();
+        _stackSlot = slot;
+        FocusLayer();
+        window.TargetKind.Content = Pill(DriverMath.KindLabel(slot.Kind));
+        window.Trace.IsVisible = slot.Kind is DriverValueKind.Number or DriverValueKind.Vector2 && slot.ReadBase != null;
+        if (slot.Kind == DriverValueKind.Vector2) {
+            window.Trace.Height = 64;
+            window.Output.FontSize = 13;
+        }
+        if (slot.Kind == DriverValueKind.Color) {
+            _baseSwatch = CreateColorSwatch(16, 16, 4);
+            _resultSwatch = CreateColorSwatch(16, 16, 4);
+            _baseColorText = new TextBlock { FontSize = 12, FontFamily = new FontFamily("Consolas"), VerticalAlignment = VerticalAlignment.Center };
+            _baseColorText.Bind(TextBlock.ForegroundProperty, _baseColorText.GetResourceObservable("TextFillColorSecondaryBrush"));
+            _resultColorText = new TextBlock { FontSize = 12, FontFamily = new FontFamily("Consolas"), FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var arrow = MakeIcon(FluentGlyph.ChevronRight, 12, secondary: true);
+            window.OutputHost.Content = new StackPanel {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { _baseSwatch, _baseColorText, arrow, _resultSwatch, _resultColorText }
+            };
+        } else {
+            _baseSwatch = _resultSwatch = null;
+            _baseColorText = _resultColorText = null;
+            window.OutputHost.Content = window.Output;
+        }
+        window.Add.Click += (_, _) => ShowStackPicker(Destination);
+        window.Paste.Click += (_, _) => Paste(Destination);
+        window.KeyDown += OnTreeKey;
+        window.EscapeHandler = HandleEscape;
+        ListenForViewportDrop(window.Viewport, window.ViewportDropFrame);
+        window.Activated += (_, _) => window.Paste.IsEnabled = CanPaste(Destination);
+        window.Pause.IsCheckedChanged += (_, _) => _surface.SetDriverBypass(_model, slot.Id, window.Pause.IsChecked == true);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) => SampleStack(window, slot);
+        window.Closed += (_, _) => {
+            timer.Stop();
+            if (window.Pause.IsChecked == true)
+                _surface.SetDriverBypass(_model, slot.Id, false);
+            _outputs.Clear();
+            _baseSwatch = _resultSwatch = null;
+            _baseColorText = _resultColorText = null;
+            _stack = null;
+            _stackSlot = null;
+            _locations.Clear();
+            _summaries.Clear();
+            _overridden.Clear();
+            _expanded.Clear();
+            _collapsed.Clear();
+            _rows.Clear();
+            _focus = default;
+            _cancelDrag = null;
+            _cancelRename = null;
+            _inTransientInspector = false;
+            _issueNodes.Clear();
+            _issueBranches.Clear();
+            SelectOnly(Guid.Empty);
+        };
+        RefreshStack();
+        window.ShowBeside(owner is VariablesWindow && owner.Owner is Window tools ? tools : owner);
+        timer.Start();
+    }
+
+    Branch Destination => _selectedBranch ?? (_selection.Count == 1 && _locations.TryGetValue(_anchor, out var loc) &&
+        _selection.Contains(_anchor) ? loc.Parent : _focus);
+
+    void ShowStackPicker(Branch branch, int index = -1, bool insert = false) {
+        var window = _stack!;
+        var panel = window.Inspector;
+        panel.Children.Clear();
+        _inTransientInspector = true;
+        window.InspectorScroll.Offset = default;
+        string title = insert ? "在此层前插入" : index < 0 ? $"添加到 {BranchLabel(branch)}" : "更换操作";
+        panel.Children.Add(Row(ActionRow(FluentGlyph.ChevronLeft, title, RefreshStack), Pill(DriverMath.KindLabel(StartKind(_stackSlot!, branch)))));
+        panel.Children.Add(Picker(_stackSlot!, index, true, branch, insert));
+    }
+
+    void RefreshStack() {
+        if (_stack is not { } window || _stackSlot is not { } slot) return;
+        _cancelDrag?.Invoke();
+        _cancelRename = null;
+        _inTransientInspector = false;
+        IndexTree(slot);
+        window.Target.Text = TypeMismatch(_model.Drivers, slot)
+            ? $"{slot.Label} · 类型不匹配" : slot.Label;
+        window.Layers.Children.Clear();
+        window.DropOverlay.Children.Clear();
+        window.DragStatus.IsVisible = false;
+        window.ViewportDropFrame.Classes.Remove("varDropValid");
+        window.ViewportDropFrame.Classes.Remove("varDropInvalid");
+        window.Footer.Children.Clear();
+        window.Inspector.Children.Clear();
+        window.Breadcrumbs.Children.Clear();
+        _outputs.Clear();
+        _rows.Clear();
+        foreach (var (id, control) in _summaries)
+            if (control is DriverRowPreview or DriverSparkline && control.Parent is Grid grid) {
+                grid.Children.Remove(control);
+                _previousPreviews[id] = control;
+            }
+        _summaries.Clear();
+        FindOverrides(slot);
+        FindIssues(slot);
+        RenderTree(window, slot);
+        _previousPreviews.Clear();
+        window.Paste.IsEnabled = CanPaste(Destination);
+        window.Add.IsEnabled = Room(Destination, Layers(Destination).Count + 1) && Nesting(Destination) < DriverTree.MaxDepth;
+        if (_focus == default) AddExtract(window.Footer, slot);
+        else window.Footer.Children.Add(ActionRow(FluentGlyph.ChevronLeft, "返回上一级", () => FocusBranch(_locations[_focus.Owner].Parent)));
+        RenderInspector(window, slot);
+        SampleStack(window, slot);
+    }
+
+    static string Display(DriverSlot slot, DriverValue value) => value.Kind switch {
+        DriverValueKind.Number when slot.Kind == value.Kind => (value.AsNumber() * slot.DisplayScale).ToString(slot.Format) + slot.Unit,
+        DriverValueKind.Vector2 when slot.Kind == value.Kind => value.FormatVector(slot.DisplayScale, slot.Format) + slot.Unit,
+        DriverValueKind.Bool => value.AsBool() ? "开" : "关",
+        _ => value.AsString()
+    };
+
+    DriverValue EvaluateSlot(DriverSlot slot, DriverValue basis) {
+        var current = basis;
+        foreach (var d in _model.Drivers)
+            if (d.Target == slot.Id && d.Enabled && _surface.TryGetDriverResult(_model, d.Id, out var sample))
+                current = sample.Output;
+        if (current.Kind != slot.Kind) return basis;
+        return slot.Clamp ? current.Clamp(slot.Min, slot.Max) : current;
+    }
+
+    void SampleStack(DriverStackWindow window, DriverSlot slot) {
+        foreach (var (id, output, branchKey, units) in _outputs) {
+            string Format(DriverValue value) => units == null ? Display(slot, value) : value.Kind switch {
+                DriverValueKind.Number => (value.AsNumber() * units.DisplayScale).ToString("0.###"),
+                DriverValueKind.Vector2 => value.FormatVector(units.DisplayScale, "0.###"),
+                _ => value.AsString()
+            };
+            var d = At(id);
+            if (branchKey != null) {
+                output.Text = _surface.TryGetBranchResult(_model, id, branchKey, out var child)
+                    ? child.Issue ?? $"{Format(child.Input)} → {Format(child.Output)}" : "未使用";
+                ToolTip.SetTip(output, output.Text);
+                continue;
+            }
+            DriverValue? value = null;
+            if (d.Enabled && _surface.TryGetDriverResult(_model, id, out var sample)) {
+                output.Text = sample.Issue ?? $"→ {Format(sample.Output)}";
+                ToolTip.SetTip(output, sample.Issue ?? output.Text);
+                if (sample.Issue == null) value = sample.Output;
+            } else {
+                output.Text = d.Enabled ? "—" : "停用";
+                ToolTip.SetTip(output, null);
+            }
+            switch (_summaries.GetValueOrDefault(id)) {
+                case DriverRowPreview preview: preview.Sample(d, value); break;
+                case DriverSparkline trace:
+                    if (trace.IsVisible && value is { } point) trace.Push(point);
+                    else trace.Clear();
+                    break;
+            }
+        }
+        var basis = slot.ReadBase?.Invoke(_model);
+        var result = EvaluateSlot(slot, basis ?? DriverValue.DefaultFor(slot.Kind));
+        if (basis is not { } start) {
+            window.Output.Text = "来源采样";
+            return;
+        }
+        if (slot.Kind == DriverValueKind.Color && _baseSwatch != null && _resultSwatch != null) {
+            _baseSwatch.IsVisible = start.Kind == DriverValueKind.Color;
+            _resultSwatch.IsVisible = result.Kind == DriverValueKind.Color;
+            SetSwatchColor(_baseSwatch, start.AsColor());
+            SetSwatchColor(_resultSwatch, result.AsColor());
+            if (_baseColorText != null)
+                _baseColorText.Text = start.AsString();
+            if (_resultColorText != null)
+                _resultColorText.Text = result.AsString();
+            return;
+        }
+        if (window.Trace.IsVisible) window.Trace.Push(result);
+        window.Output.Text = $"{Display(slot, start)}  →  {Display(slot, result)}";
+    }
+
+    bool CanExtract(DriverSlot slot) =>
+        DriverTree.Walk(_model.Drivers.Where(d => d.Target == slot.Id)).All(d => !Missing(d) &&
+            Descriptor(d)?.Scope != DriverSourceScope.Host);
+
+    void BeginExtract(Panel panel, DriverSlot slot) {
+        panel.Children.Clear();
+        var name = new TextBox {
+            Text = $"{slot.Label} {_document.Variables.Count + 1}", PlaceholderText = "变量名",
+            MinWidth = 90, MaxWidth = 148, VerticalAlignment = VerticalAlignment.Center
+        };
+        void Confirm() {
+            if (!string.IsNullOrWhiteSpace(name.Text)) Extract(slot, name.Text.Trim());
+        }
+        name.KeyDown += (_, e) => { if (e.Key == Key.Enter) Confirm(); };
+        panel.Children.Add(Row(name, ToolIcon(FluentGlyph.CheckboxChecked, Confirm, "确定"),
+            ToolIcon(FluentGlyph.Dismiss, Refresh, "取消")));
+        name.Focus();
+        name.SelectAll();
+    }
+
+    void AddExtract(Panel panel, DriverSlot slot) {
+        if (slot.ReadBase == null || _model is SceneVariable) return;
+        bool shared = CanExtract(slot);
+        var extract = ActionRow(FluentGlyph.ArrowExport, HasLayers(slot) ? "提取为变量…" : "新建变量并绑定…",
+            () => BeginExtract(panel, slot), secondary: true);
+        extract.IsEnabled = shared;
+        if (!shared)
+            ToolTip.SetTip(extract, "含局部或缺失来源，无法提取为变量");
+        panel.Children.Add(extract);
+    }
+
+    void Extract(DriverSlot slot, string name) {
+        var drivers = _model.Drivers;
+        var variable = new SceneVariable {
+            Name = name,
+            Kind = slot.Kind,
+            Value = slot.ReadBase!(_model),
+            Unit = slot.Unit,
+            DisplayScale = slot.DisplayScale,
+            Clamp = slot.Clamp && double.IsFinite(slot.Min) && double.IsFinite(slot.Max),
+            Min = double.IsFinite(slot.Min) ? slot.Min : Math.Min(-100, slot.Max),
+            Max = double.IsFinite(slot.Max) ? slot.Max : Math.Max(100, slot.Min),
+            Drivers = drivers.Where(d => d.Target == slot.Id).Select(d => DriverTree.Copy(d, SceneVariable.ValueTarget)).ToImmutableList()
+        };
+        _document.Variables.Add(variable);
+        BindVariable(slot, variable, true);
+    }
+}

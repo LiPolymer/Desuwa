@@ -21,10 +21,12 @@ internal sealed class EditorSession : IDisposable {
     // The desktop service remains responsible for the panic hotkey and shell recovery.
     DesktopCoupCoordinator? _overlays;
     readonly List<EditorOverlayWindow> _windows = [];
+    readonly HashSet<Window> _observedWindows = [];
     readonly EditorWorkspace _workspace;
     readonly EditorToolWindow _tools = new();
     readonly AssetLibrary? _library;
     EditorAssetsWindow? _assets;
+    VariablesWindow? _variables;
     InspectorSession? _inspector;
     IDisposable? _windowOpened;
     readonly HierarchyCommands _commands;
@@ -41,6 +43,7 @@ internal sealed class EditorSession : IDisposable {
         _library = session.Services.GetService(typeof(AssetLibrary)) as AssetLibrary;
         _tools.AssetsButton.IsVisible = _library != null;
         _tools.AssetsButton.IsCheckedChanged += ToggleAssets;
+        _tools.VariablesButton.IsCheckedChanged += ToggleVariables;
         _tools.SaveRequested += Save;
         _tools.FinishRequested += RequestFinish;
         _workspace = new EditorWorkspace(session.Registry, session.History);
@@ -95,6 +98,19 @@ internal sealed class EditorSession : IDisposable {
         _assets.ShowFor(_library!, _tools);
     }
 
+    void ToggleVariables(object? sender, RoutedEventArgs e) {
+        if (_tools.VariablesButton.IsChecked != true) {
+            _variables?.Close();
+            return;
+        }
+        _variables = new VariablesWindow();
+        _variables.Closed += (_, _) => {
+            _variables = null;
+            _tools.VariablesButton.IsChecked = false;
+        };
+        _variables.ShowFor(_workspace, _tools);
+    }
+
     void OnAssetDrag(object? sender, DragEventArgs e) {
         e.Handled = true;
         var copy = e.DragEffects & DragDropEffects.Copy;
@@ -137,9 +153,10 @@ internal sealed class EditorSession : IDisposable {
         _windowOpened = Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => {
             // The routed event precedes assignment of Owner in Show(owner).
             Dispatcher.UIThread.Post(() => {
-                if (!_disposed && window.Owner == _tools && window != _assets) {
+                if (!_disposed && window.Owner == _tools && window != _assets && _observedWindows.Add(window)) {
                     ObserveInput(window);
                     window.KeyDown += OnPickerKeyDown;
+                    window.Closed += (_, _) => _observedWindows.Remove(window);
                 }
             }, DispatcherPriority.Loaded);
         });
@@ -320,6 +337,8 @@ internal sealed class EditorSession : IDisposable {
         _windowOpened?.Dispose();
         _tools.AssetsButton.IsCheckedChanged -= ToggleAssets;
         _assets?.Close();
+        _tools.VariablesButton.IsCheckedChanged -= ToggleVariables;
+        _variables?.Close();
         _tools.SaveRequested -= Save;
         _tools.FinishRequested -= RequestFinish;
         _tools.RemoveHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown);

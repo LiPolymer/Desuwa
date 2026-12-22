@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:Desuwa.CorePlugin.Controls"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.CorePlugin.Elements.Shape.ShapeInspector">
     <UserControl.Styles>
         <StyleInclude Source="avares://Desuwa.CorePlugin/Controls/InspectorFormStyles.axaml" />
@@ -14,31 +14,35 @@
         </StackPanel>
         <UniformGrid Classes="inspectorPair">
             <StackPanel Spacing="4">
-                <TextBlock Text="填充" />
-                <Decorator x:Name="FillHost" />
+                <TextBlock Text="填充" ToolTip.Tip="填充颜色驱动仅作用于纯色画刷" />
+                <editing:DriverField x:Name="FillHost" Slot="fillColor" />
             </StackPanel>
             <StackPanel Spacing="4">
                 <TextBlock Text="描边" />
                 <Decorator x:Name="StrokeHost" />
             </StackPanel>
         </UniformGrid>
-        <controls:ScrubNumber x:Name="_strokeThickness" />
+        <editing:DriverField Slot="strokeThickness">
+            <editing:ScrubNumber x:Name="_strokeThickness" />
+        </editing:DriverField>
         <StackPanel Spacing="4">
             <TextBlock Text="虚线描边" />
             <ToggleSwitch x:Name="_dashed" OnContent="开启" OffContent="关闭" AutomationProperties.Name="虚线描边" />
         </StackPanel>
         <UniformGrid x:Name="_dashRow" Columns="2" ColumnSpacing="8">
-            <controls:ScrubNumber x:Name="_dashLength" />
-            <controls:ScrubNumber x:Name="_dashGap" />
+            <editing:ScrubNumber x:Name="_dashLength" />
+            <editing:ScrubNumber x:Name="_dashGap" />
         </UniformGrid>
-        <controls:ScrubNumber x:Name="_cornerRadius" />
-        <controls:ScrubNumber x:Name="_sides" />
-        <controls:ScrubNumber x:Name="_innerRadiusRatio" />
+        <editing:DriverField x:Name="CornerRadiusRow" Slot="cornerRadius">
+            <editing:ScrubNumber x:Name="_cornerRadius" />
+        </editing:DriverField>
+        <editing:ScrubNumber x:Name="_sides" />
+        <editing:ScrubNumber x:Name="_innerRadiusRatio" />
         <UniformGrid x:Name="_arcRow" Columns="2" ColumnSpacing="8">
-            <controls:ScrubNumber x:Name="_startAngle" />
-            <controls:ScrubNumber x:Name="_sweepAngle" />
+            <editing:ScrubNumber x:Name="_startAngle" />
+            <editing:ScrubNumber x:Name="_sweepAngle" />
         </UniformGrid>
-        <controls:ScrubNumber x:Name="_lineAngle" />
+        <editing:ScrubNumber x:Name="_lineAngle" />
         <StackPanel x:Name="_pathSection" Spacing="6">
             <TextBlock Text="SVG 路径数据" />
             <TextBox x:Name="_pathData" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="140"

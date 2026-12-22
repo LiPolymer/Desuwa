@@ -5,9 +5,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
@@ -22,9 +24,11 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
     readonly IReadOnlyList<object> _targets;
     readonly Arrangement? _parentLayout;
     readonly InspectorMount? _mount;
+    readonly List<DriverSlotButton> _driverButtons = [];
 
     internal Control Panel { get; }
     internal Control? View => _mount?.View;
+    Control? HeaderDriverButton { get; }
     public override IReadOnlyList<Element> Selection { get; }
     public override IServiceProvider Services { get; }
     public override CancellationToken Lifetime { get; }
@@ -51,10 +55,50 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         _workspace.RequestGizmo(this, target, registration, resolve);
     public override event Action? PreviewChanged;
 
+    Control? MountDrivers(IDrivable target) {
+        var surface = _workspace.ActiveLayer.Surface;
+        var entry = surface.Registry[_parentLayout?.GetType() ?? target.GetType()];
+        var slots = entry.GetDriverSlots(placement: _parentLayout != null);
+        if (slots.Count == 0)
+            return null;
+
+        var remaining = new List<DriverSlot>(slots);
+        if (View != null)
+            Visit(View);
+        if (remaining.Count == 0)
+            return null;
+        var header = new DriverSlotButton(target, remaining, surface, showBadgeCount: true);
+        _driverButtons.Add(header);
+        return header;
+
+        // Inspect the logical tree before templates exist. Never descend into the button we add.
+        void Visit(ILogical node) {
+            if (node is DriverField field) {
+                for (int i = 0; i < remaining.Count; i++) {
+                    var slot = remaining[i];
+                    if (slot.Id != field.Slot)
+                        continue;
+                    var button = new DriverSlotButton(target, [slot], surface, isInline: true);
+                    _driverButtons.Add(button);
+                    button.AttachField(field.Editor);
+                    field.AttachButton(button);
+                    remaining.RemoveAt(i);
+                    break;
+                }
+                return;
+            }
+            foreach (var child in node.LogicalChildren) {
+                Visit(child);
+                if (remaining.Count == 0)
+                    return;
+            }
+        }
+    }
+
     internal InspectorSection(EditorWorkspace workspace, IReadOnlyList<Element> selection,
         InspectorRegistration registration, IReadOnlyList<object> targets, Arrangement? parentLayout, string title)
         : this(workspace, selection, registration, targets, parentLayout, new InspectorSectionView()) {
-        ((InspectorSectionView)Panel).SetContent(registration.Title ?? title, View!);
+        ((InspectorSectionView)Panel).SetContent(registration.Title ?? title, View!, this);
     }
 
     // A modifier's focus scope includes its header, even if it has no inspector.
@@ -70,14 +114,28 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         _parentLayout = parentLayout;
         try {
             _mount = registration?.Mount(targets, this);
+            if (targets.Count == 1 && targets[0] is IDrivable drivable)
+                HeaderDriverButton = MountDrivers(drivable);
         } catch {
+            foreach (var button in _driverButtons)
+                button.Dispose();
+            _driverButtons.Clear();
             _lifetime.Cancel();
+            _mount?.Dispose();
             _lifetime.Dispose();
             throw;
         }
         Panel.AddHandler(InputElement.PointerPressedEvent, OnPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         Panel.GotFocus += OnGotFocus;
         workspace.PreviewChanged += OnPreviewChanged;
+    }
+
+    internal void AttachHeaderButton(Grid row) {
+        if (HeaderDriverButton == null)
+            return;
+        row.ColumnSpacing = 4;
+        Grid.SetColumn(HeaderDriverButton, 1);
+        row.Children.Add(HeaderDriverButton);
     }
 
     internal static Button Disclosure(string title, Control body, Control? icon = null) =>
@@ -117,6 +175,9 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         if (IsFocused)
             _workspace.Focus(null);
         _lifetime.Cancel();
+        foreach (var button in _driverButtons)
+            button.Dispose();
+        _driverButtons.Clear();
         _mount?.Dispose();
         _lifetime.Dispose();
     }

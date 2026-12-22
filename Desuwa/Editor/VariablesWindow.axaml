@@ -1,0 +1,104 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FluentAvalonia.UI.Controls"
+        xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+        xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
+        x:Class="Desuwa.Editor.VariablesWindow"
+        Title="Desuwa · 变量" Width="520" Height="480" MinWidth="430" MinHeight="300"
+        WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
+        CanResize="True" CanMinimize="False" CanMaximize="False"
+        Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
+        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <Window.Background>
+        <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
+    </Window.Background>
+    <Window.Styles>
+        <Style Selector="ColorPicker">
+            <Setter Property="IsAlphaEnabled" Value="True" />
+            <Setter Property="IsAlphaVisible" Value="True" />
+            <Setter Property="IsHexInputVisible" Value="True" />
+            <Setter Property="HexInputAlphaPosition" Value="Leading" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="TextBox.hex">
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="ToolTip.Tip" Value="#RRGGBB 或 #AARRGGBB（透明度在前）" />
+        </Style>
+    </Window.Styles>
+    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            CornerRadius="{DynamicResource OverlayCornerRadius}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <Grid RowDefinitions="48,Auto,*,34">
+            <!-- 标题栏 -->
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
+                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Text="变量" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+                <Button x:Name="Dismiss" Grid.Column="1" Margin="0,8,8,8" Width="32" Height="32" Padding="0"
+                        Classes="tool" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                        AutomationProperties.Name="关闭变量窗口" ToolTip.Tip="关闭 (Esc)">
+                    <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                </Button>
+            </Grid>
+
+            <!-- 搜索与新建 -->
+            <Grid Grid.Row="1" Margin="16,0,16,10" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="Search" PlaceholderText="搜索名称、分组或类型" AutomationProperties.Name="搜索变量"
+                         ToolTip.Tip="Ctrl+F 搜索 · Esc 清空">
+                    <TextBox.InnerRightContent>
+                        <Button x:Name="ClearSearch" IsVisible="False" Margin="0,0,2,0"
+                                Width="26" Height="26" MinWidth="0" MinHeight="0" Padding="0"
+                                Classes="tool" VerticalAlignment="Center"
+                                AutomationProperties.Name="清除搜索" ToolTip.Tip="清除搜索 (Esc)">
+                            <icons:FluentIcon Icon="Dismiss" FontSize="12" />
+                        </Button>
+                    </TextBox.InnerRightContent>
+                </TextBox>
+                <Button x:Name="AddButton" Grid.Column="1" Classes="accent" Padding="10,4" MinHeight="32">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <icons:FluentIcon Icon="Add" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock Text="新建" FontSize="12" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <ui:FAMenuFlyout Placement="BottomEdgeAlignedRight">
+                            <ui:FAMenuFlyoutItem Text="数值变量" IconSource="{icx:FluentIconSource Icon=NumberSymbol}" Click="OnAddNumber" />
+                            <ui:FAMenuFlyoutItem Text="向量变量" IconSource="{icx:FluentIconSource Icon=ArrowMove}" Click="OnAddVector" />
+                            <ui:FAMenuFlyoutItem Text="布尔变量" IconSource="{icx:FluentIconSource Icon=ToggleRight}" Click="OnAddBool" />
+                            <ui:FAMenuFlyoutItem Text="颜色变量" IconSource="{icx:FluentIconSource Icon=Color}" Click="OnAddColor" />
+                            <ui:FAMenuFlyoutItem Text="文本变量" IconSource="{icx:FluentIconSource Icon=TextT}" Click="OnAddString" />
+                        </ui:FAMenuFlyout>
+                    </Button.Flyout>
+                </Button>
+            </Grid>
+
+            <!-- 变量列表 -->
+            <ScrollViewer Grid.Row="2" Margin="16,0,16,8" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="6">
+                    <TextBlock x:Name="EmptyHint" Text="还没有变量，点右上角新建"
+                               FontSize="12" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,28,0,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <StackPanel x:Name="VariableList" Spacing="6" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 底栏提示与缩放手柄 -->
+            <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Grid>
+                    <TextBlock Margin="16,0,30,0" FontSize="11" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                               Text="拖到属性绑定 · 双击/F2 重命名 · 「分组/名称」归类" />
+                    <Border Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize"
+                            AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">
+                        <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14"
+                                          Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

@@ -1,4 +1,8 @@
+using System.Collections.Immutable;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Runtime;
 
@@ -12,21 +16,61 @@ public enum PresentationActivity {
 }
 
 public static class SceneActivity {
-    public static PresentationActivity Get(Element root) {
+    public static PresentationActivity Get(Element root) => Get(root, null, null);
+
+    public static PresentationActivity Get(SceneDocument document, PluginRegistry registry) {
+        var vars = document.Variables.Count == 0 ? null : document.Variables.ToDictionary(static v => v.Id);
+        return Get(document.Root, registry, vars);
+    }
+
+    static PresentationActivity Get(Element root, PluginRegistry? registry, Dictionary<Guid, SceneVariable>? vars) {
         if (!root.IsEnabled)
             return PresentationActivity.Static;
 
-        var activity = root.Activity;
+        var activity = root.Activity | DriversActivity(root.Drivers, registry, vars);
         var modifiers = root.Modifiers;
         for (var i = 0; i < modifiers.Count; i++) {
             var modifier = modifiers[i];
             if (modifier.IsEnabled)
-                activity |= modifier.Activity;
+                activity |= modifier.Activity | DriversActivity(modifier.Drivers, registry, vars);
         }
         if (root is IContainer container) {
+            activity |= container.Arrangement.Activity | DriversActivity(container.Arrangement.Drivers, registry, vars);
+            Dictionary<Guid, Arrangements.Placement>? placements = null;
+            container.Children.Placements.TryGetValue(container.Arrangement, out placements);
             var children = container.Children;
-            for (var i = 0; i < children.Count; i++)
-                activity |= Get(children[i]);
+            for (var i = 0; i < children.Count; i++) {
+                var child = children[i];
+                if (!child.IsEnabled)
+                    continue;
+                if (placements != null && placements.TryGetValue(child.Id, out var placement))
+                    activity |= placement.Activity | DriversActivity(placement.Drivers, registry, vars);
+                activity |= Get(child, registry, vars);
+            }
+        }
+        return activity;
+    }
+
+    static PresentationActivity DriversActivity(
+        ImmutableList<ValueDriver> drivers,
+        PluginRegistry? registry,
+        Dictionary<Guid, SceneVariable>? vars,
+        HashSet<Guid>? visited = null) {
+        if (drivers.Count == 0)
+            return PresentationActivity.Static;
+        var activity = PresentationActivity.Static;
+        foreach (var driver in DriverTree.Walk(drivers, enabledOnly: true, registry)) {
+            if (driver.SourceId == DriverSources.Variable) {
+                if (vars != null && driver.VariableId is { } id && vars.TryGetValue(id, out var variable)) {
+                    visited ??= [];
+                    if (visited.Add(id))
+                        activity |= DriversActivity(variable.Drivers, registry, vars, visited);
+                }
+            } else if (registry?.FindDriverSource(driver.SourceId) is { } desc) {
+                activity |= desc.Activity;
+            } else {
+                activity |= PresentationActivity.Animated | PresentationActivity.Pointer;
+            }
         }
         return activity;
     }
