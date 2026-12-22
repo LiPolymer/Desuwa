@@ -24,7 +24,7 @@ internal static class ValueOperations {
             ]), static _ => new Split());
         builder.DriverSource(new("desuwa.core:vector2-scale", "数乘", Surface, Kind.Vector2, OnChange,
             Input: Kind.Vector2, Parameters: [Factor], Icon: "NumberSymbol", Category: "处理",
-            Summary: static d => $"× {d.Parameter(Factor)}"), static _ => new Scale());
+            Summary: static d => $"×{d.Parameter(Factor)}"), static _ => new Scale());
         Register(builder, Kind.Number, "number");
         Register(builder, Kind.Vector2, "vector2");
         Register(builder, Kind.Bool, "bool");
@@ -40,7 +40,7 @@ internal static class ValueOperations {
         builder.DriverSource(new("desuwa.core:value-" + suffix, "值", Surface, kind, OnChange,
             Input: DriverInput.None, Parameters: [mode, value], Icon: "NumberSymbol", Category: "输入",
             Resolve: d => new(d.Parameter(mode).AsString() == "override" ? DriverInput.None : kind, kind),
-            Summary: d => $"{BlendOperations.ModeLabel(mode, d)} {d.Parameter(value)}"), _ => new Literal(mode, value));
+            Summary: d => BlendOperations.FormatOperand(mode, d, d.Parameter(value))), _ => new Literal(mode, value));
 
         BlendOperations.Register(builder, kind, suffix);
         builder.DriverSource(new("desuwa.core:if-" + suffix, "条件分支", Surface, kind, OnChange,

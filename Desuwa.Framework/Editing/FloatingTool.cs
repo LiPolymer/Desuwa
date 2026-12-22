@@ -35,11 +35,13 @@ public static class FloatingTool {
 
         void RememberOffset(object? sender, PixelPointEventArgs e) {
             // Clamping at a screen edge must not overwrite the user's preferred offset.
-            if (!following)
+            if (!following && tool.IsVisible)
                 offset = Offset(e.Point);
         }
 
         void Follow(object? sender, PixelPointEventArgs e) {
+            if (!tool.IsVisible)
+                return;
             var scale = owner.RenderScaling;
             var target = new PixelPoint(e.Point.X + (int)Math.Round(offset.X * scale),
                 e.Point.Y + (int)Math.Round(offset.Y * scale));

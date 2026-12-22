@@ -46,7 +46,7 @@ internal static class BlendOperations {
 
         builder.DriverSource(new("desuwa.core:blend-" + suffix, "合成", DriverSourceScope.Surface, kind, PresentationActivity.OnChange,
             Input: kind, Parameters: kind is Kind.Number or Kind.Vector2 ? [mode, Amount, Mix] : [mode, Mix],
-            Summary: d => $"{ModeLabel(mode, d)} · {d.Parameter(Mix).AsNumber():0%}",
+            Summary: d => $"{ModeSymbol(mode, d, kind)} · {d.Parameter(Mix).AsNumber():0%}",
             Icon: "Layer", Category: "容器", Bypass: static d => !d.Stack(Content).Exists(static child => child.Enabled),
             Stacks: [new(Content, "内容", kind, kind, AllowRangeWrapping: true, CanUnwrap: CanUnwrap)]), _ => new Blend(mode));
     }
@@ -79,6 +79,50 @@ internal static class BlendOperations {
         foreach (var choice in mode.Choices)
             if (choice.Id == id) return choice.Label;
         return id;
+    }
+
+    internal static string ModeSymbol(DriverParameter mode, ValueDriver driver, Kind kind) {
+        var id = driver.Parameter(mode).AsString();
+        if (id == Replace.Id) return "=";
+        if (kind == Kind.Color) return ModeLabel(mode, driver);
+        return id switch {
+            "add" => "+",
+            "subtract" => "−",
+            "multiply" => "×",
+            "divide" => "÷",
+            "relativeMultiply" => "×+",
+            "min" => "min",
+            "max" => "max",
+            "invert" => "!",
+            "and" => "&",
+            "or" => "|",
+            "xor" => "^",
+            "prepend" => "←",
+            "append" => "→",
+            _ => ModeLabel(mode, driver)
+        };
+    }
+
+    internal static string FormatOperand(DriverParameter mode, ValueDriver driver, DriverValue value) {
+        var id = driver.Parameter(mode).AsString();
+        if (id == Replace.Id) return $"={value}";
+        if (value.Kind == Kind.Color) return $"{ModeLabel(mode, driver)} {value}";
+        return id switch {
+            "add" => $"+{value}",
+            "subtract" => $"−{value}",
+            "multiply" => $"×{value}",
+            "divide" => $"÷{value}",
+            "relativeMultiply" => $"×(1+{value})",
+            "min" => $"min {value}",
+            "max" => $"max {value}",
+            "invert" => $"!{value}",
+            "and" => $"& {value}",
+            "or" => $"| {value}",
+            "xor" => $"^ {value}",
+            "prepend" => $"←{value}",
+            "append" => $"→{value}",
+            _ => $"{ModeLabel(mode, driver)} {value}"
+        };
     }
 
     internal static DriverValue Apply(in DriverSampleContext context, string mode, DriverValue operand, double amount = 1) {

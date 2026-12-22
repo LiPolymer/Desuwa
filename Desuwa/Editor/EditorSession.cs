@@ -21,6 +21,7 @@ internal sealed class EditorSession : IDisposable {
     // The desktop service remains responsible for the panic hotkey and shell recovery.
     DesktopCoupCoordinator? _overlays;
     readonly List<EditorOverlayWindow> _windows = [];
+    readonly HashSet<Window> _observedWindows = [];
     readonly EditorWorkspace _workspace;
     readonly EditorToolWindow _tools = new();
     readonly AssetLibrary? _library;
@@ -152,9 +153,10 @@ internal sealed class EditorSession : IDisposable {
         _windowOpened = Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => {
             // The routed event precedes assignment of Owner in Show(owner).
             Dispatcher.UIThread.Post(() => {
-                if (!_disposed && window.Owner == _tools && window != _assets) {
+                if (!_disposed && window.Owner == _tools && window != _assets && _observedWindows.Add(window)) {
                     ObserveInput(window);
                     window.KeyDown += OnPickerKeyDown;
+                    window.Closed += (_, _) => _observedWindows.Remove(window);
                 }
             }, DispatcherPriority.Loaded);
         });
