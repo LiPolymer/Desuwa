@@ -27,8 +27,7 @@ public sealed class SystemStatsView : UserControl, IElementView<SystemStatsEleme
     }
 
     public void Mount(SystemStatsElement element, ElementContext context) {
-        _service = context.Services.GetService(typeof(SystemStatsService)) as SystemStatsService
-            ?? throw new InvalidOperationException("SystemStats requires the session SystemStatsService.");
+        _service = context.Services.Require<SystemStatsService>();
         _element = element;
         _context = context;
         _foregroundBinding = this.Bind(ForegroundProperty, this.GetResourceObservable("TextFillColorPrimaryBrush"));

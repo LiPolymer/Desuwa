@@ -18,7 +18,7 @@ public sealed class PreviewMedia : IDisposable {
 
     internal PreviewMedia() { }
 
-    static PreviewMedia For(IServiceProvider services) => (PreviewMedia)services.GetService(typeof(PreviewMedia))!;
+    static PreviewMedia For(IServiceProvider services) => services.Require<PreviewMedia>();
 
     internal static Control Image(ImageElement image, ElementContext context) {
         if (context.Purpose == ScenePurpose.Preview && (image.Activity & PresentationActivity.Animated) != 0)

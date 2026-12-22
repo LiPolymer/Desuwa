@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Runtime;
 using MediaBrushes = Avalonia.Media.Brushes;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
@@ -141,7 +142,7 @@ internal sealed class TransformGizmo : Canvas, IGizmo<TransformModifier> {
         context.BeginGesture = BeginGesture;
         context.KeyPressed = OnKeyPressed;
         context.GeometryChanged += Refresh;
-        _previews = (Previews)context.Element.Services.GetService(typeof(Previews))!;
+        _previews = context.Services.Require<Previews>();
         _previews.Changed += OnPreview;
         Refresh();
     }

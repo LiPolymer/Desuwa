@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Editing;
 
@@ -204,7 +205,7 @@ public sealed class FilePicker : UserControl {
     }
 
     static IFilePickerService? Picker(IServiceProvider services) =>
-        services.GetService(typeof(IFilePickerService)) as IFilePickerService;
+        services.Get<IFilePickerService>();
 
     public static async Task<FileReference?> PickAsync(TopLevel owner, IServiceProvider services, FileSlotType type, CancellationToken token) {
         token.ThrowIfCancellationRequested();

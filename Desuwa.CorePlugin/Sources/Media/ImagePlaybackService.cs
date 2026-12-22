@@ -13,8 +13,7 @@ internal sealed class ImagePlaybackService : IDisposable {
     readonly Dictionary<Element, ImagePlayback> _players = new(ReferenceEqualityComparer.Instance);
 
     internal static ImagePresentation Acquire(ElementContext context, Control view) {
-        var service = context.Services.GetService(typeof(ImagePlaybackService)) as ImagePlaybackService
-            ?? throw new InvalidOperationException("Images require the session ImagePlaybackService.");
+        var service = context.Services.Require<ImagePlaybackService>();
         if (!service._players.TryGetValue(context.Element, out var playback)) {
             playback = new ImagePlayback(context);
             service._players.Add(context.Element, playback);

@@ -44,7 +44,7 @@ public sealed class AudioVisualizerView : Control, IElementView<AudioVisualizerE
         _context = context;
         _fillResolver.Services = _peakResolver.Services = context.Services;
         if (IsLivePurpose(context.Purpose))
-            _service = context.Services.GetService(typeof(AudioCaptureService)) as AudioCaptureService;
+            _service = context.Services.Get<AudioCaptureService>();
 
         EnsureBufferCapacity(element.BarCount);
         element.PropertyChanged += OnElementPropertyChanged;

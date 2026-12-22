@@ -33,8 +33,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         _element = element;
         RenderOptions.SetBitmapInterpolationMode(this, element.InterpolationMode);
         _context = context;
-        _service = context.Services.GetService(typeof(VideoPlaybackService)) as VideoPlaybackService
-            ?? throw new InvalidOperationException("Video requires the session VideoPlaybackService.");
+        _service = context.Services.Require<VideoPlaybackService>();
         _playback = _service.Acquire(element, context, this);
         context.PresentationChanged += RefreshDemand;
         RefreshDemand();

@@ -179,8 +179,7 @@ public sealed class NowPlayingView : UserControl, IElementView<NowPlayingElement
         context.PausedChanged += OnPausedChanged;
 
         if (!IsPreviewPurpose(context.Purpose)) {
-            _service = context.Services.GetService(typeof(MediaSessionService)) as MediaSessionService
-                ?? throw new InvalidOperationException("NowPlaying requires the session MediaSessionService.");
+            _service = context.Services.Require<MediaSessionService>();
             UpdateServiceSubscription();
             _snapshot = _service.Current;
         } else {

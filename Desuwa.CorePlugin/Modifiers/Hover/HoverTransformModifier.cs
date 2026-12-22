@@ -5,7 +5,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
@@ -177,9 +176,7 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
             local = direct;
             return true;
         }
-        if (_context?.PointerPosition is { } surfacePoint &&
-            this.FindAncestorOfType<SceneSurface>() is { } surface &&
-            surface.TranslatePoint(surfacePoint, this) is { } translated) {
+        if (_context?.PointerPositionIn(this) is { } translated) {
             local = translated;
             return true;
         }

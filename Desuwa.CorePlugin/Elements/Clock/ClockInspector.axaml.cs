@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Clock;
 
@@ -22,8 +23,7 @@ public partial class ClockInspector : UserControl, IInspector<ClockElement> {
     }
 
     public void Mount(ClockElement target, InspectorContext context) {
-        _service = context.Services.GetService(typeof(ClockService)) as ClockService
-            ?? throw new InvalidOperationException("A clock requires the session clock service.");
+        _service = context.Services.Require<ClockService>();
         _element = target;
         SelectZone(target.TimeZoneId);
         FormatBox.Text = target.Format;

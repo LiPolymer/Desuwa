@@ -114,7 +114,7 @@ internal sealed class TypographyRuntime : Decorator, IModifierRuntime<Typography
     BrushSpec? _foreground;
 
     public Decorator Mount(TypographyModifier model, ModifierContext context) {
-        _resolver.Services = context.Element.Services;
+        _resolver.Services = context.Services;
         return this;
     }
 

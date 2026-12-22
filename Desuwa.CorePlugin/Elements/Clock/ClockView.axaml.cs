@@ -20,8 +20,7 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
     public ClockView() => InitializeComponent();
 
     public void Mount(ClockElement element, ElementContext context) {
-        _service = context.Services.GetService(typeof(ClockService)) as ClockService
-            ?? throw new InvalidOperationException("A clock requires the session clock service.");
+        _service = context.Services.Require<ClockService>();
         _element = element;
         _invalidFormat = false;
         _textStyle = TextStyle.Bind(TimeText, defaultFontFamily: DefaultFont, defaultFontSize: 44);

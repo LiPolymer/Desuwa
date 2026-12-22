@@ -43,7 +43,7 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
 
     public void Mount(ShortcutElement element, ElementContext context) {
         _element = element;
-        _icons = context.Services.GetService(typeof(FileIcons)) as FileIcons;
+        _icons = context.Services.Get<FileIcons>();
         _foregroundBinding = this.Bind(TextElement.ForegroundProperty, this.GetResourceObservable("TextFillColorPrimaryBrush"));
         _textStyle = TextStyle.Bind(_label, defaultFontSize: 12.5);
         element.PropertyChanged += OnChanged;

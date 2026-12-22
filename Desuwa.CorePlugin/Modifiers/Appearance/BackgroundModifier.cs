@@ -19,7 +19,7 @@ public sealed partial class BackgroundModifier : Modifier {
 
 internal sealed class BackgroundRuntime : BrushSurface, IModifierRuntime<BackgroundModifier> {
     public Decorator Mount(BackgroundModifier model, ModifierContext context) {
-        Services = context.Element.Services;
+        Services = context.Services;
         return this;
     }
 

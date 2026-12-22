@@ -77,7 +77,7 @@ internal sealed class VideoPlayback : IDisposable {
         _model = model;
         _services = context.Services;
         _preview = context.Purpose == ScenePurpose.Preview;
-        _groups = (VideoSyncGroups)_services.GetService(typeof(VideoSyncGroups))!;
+        _groups = _services.Require<VideoSyncGroups>();
         _clock = _groups.Join(model.SyncGroup.Trim());
         model.PropertyChanged += OnChanged;
     }

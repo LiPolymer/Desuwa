@@ -41,7 +41,7 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
         _element = element;
         _context = context;
         _fillResolver.Services = _strokeResolver.Services = context.Services;
-        _clock = context.Services.GetService(typeof(ClockService)) as ClockService;
+        _clock = context.Services.Get<ClockService>();
         element.PropertyChanged += OnElementChanged;
         UpdateClockSubscription();
         UpdateResolvedText();

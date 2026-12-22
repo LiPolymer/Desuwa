@@ -51,7 +51,7 @@ internal sealed class FadeMaskRuntime : Decorator, IModifierRuntime<FadeMaskModi
     BrushSpec? _mask;
 
     public Decorator Mount(FadeMaskModifier model, ModifierContext context) {
-        PaintSlot.Services = context.Element.Services;
+        PaintSlot.Services = context.Services;
         return this;
     }
 

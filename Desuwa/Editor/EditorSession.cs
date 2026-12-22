@@ -40,7 +40,7 @@ internal sealed class EditorSession : IDisposable {
         _session = session;
         _storage = storage;
         _tools.DataContext = storage;
-        _library = session.Services.GetService(typeof(AssetLibrary)) as AssetLibrary;
+        _library = session.Services.Get<AssetLibrary>();
         _tools.AssetsButton.IsVisible = _library != null;
         _tools.AssetsButton.IsCheckedChanged += ToggleAssets;
         _tools.VariablesButton.IsCheckedChanged += ToggleVariables;

@@ -5,7 +5,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
@@ -90,9 +89,7 @@ internal sealed class CursorSpotlightRuntime : Decorator, IModifierRuntime<Curso
     }
 
     void OnPointerChanged() {
-        if (_context?.PointerPosition is { } surfacePoint &&
-            this.FindAncestorOfType<SceneSurface>() is { } surface &&
-            surface.TranslatePoint(surfacePoint, _overlay) is { } local) {
+        if (_context?.PointerPositionIn(_overlay) is { } local) {
             _localPointer = local;
             _targetFade = 1;
         } else {
