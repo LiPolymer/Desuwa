@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
@@ -12,5 +11,5 @@ public abstract partial class Modifier : ObservableObject, IDrivable {
     public virtual PresentationActivity Activity => PresentationActivity.Static;
 
     [ObservableProperty] public partial bool IsEnabled { get; set; } = true;
-    [ObservableProperty] public partial ImmutableList<ValueDriver> Drivers { get; set; } = [];
+    public DriverStackCollection Drivers { get; } = new();
 }

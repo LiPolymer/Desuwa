@@ -1,8 +1,15 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Sources.Audio;
+
+public sealed partial class AudioDriver : Driver {
+    [ObservableProperty] public partial double Bass { get; set; }
+    [ObservableProperty] public partial double Threshold { get; set; }
+    [ObservableProperty] public partial double Gain { get; set; } = 1;
+}
 
 internal static class AudioDriverSources {
     static readonly DriverParameter Bass = new("bass", "低频占比 (%)", DriverValue.Zero, 0, 1, .01,
@@ -12,11 +19,15 @@ internal static class AudioDriverSources {
     static readonly DriverParameter Gain = new("gain", "增益 (倍)", DriverValue.FromNumber(1), 0, 20, .1, Drivable: true);
 
     internal static void Register(PluginBuilder builder) {
-        builder.DriverSource(
-            new DriverSourceDescriptor("desuwa.core:audio", "音频", DriverSourceScope.Surface, DriverValueKind.Number,
-                PresentationActivity.Animated, LiveOnly: true, Parameters: [Bass, Threshold, Gain],
-                Icon: "SoundWaveCircle", Category: "信号", Preview: SignalPreview.Envelope),
-            static surface => new AudioSourceInstance(
+        builder.Driver<AudioDriver>("audio")
+            .Catalog("音频", "信号", "SoundWaveCircle")
+            .Output(DriverValueKind.Number)
+            .Activity(PresentationActivity.Animated, liveOnly: true)
+            .Field(Bass, static d => DriverValue.FromNumber(d.Bass), static (d, v) => d.Bass = v.AsNumber())
+            .Field(Threshold, static d => DriverValue.FromNumber(d.Threshold), static (d, v) => d.Threshold = v.AsNumber())
+            .Field(Gain, static d => DriverValue.FromNumber(d.Gain), static (d, v) => d.Gain = v.AsNumber())
+            .Preview(SignalPreview.Envelope)
+            .Runtime(static (_, surface) => new AudioSourceInstance(
                 surface.Root.Services.GetService(typeof(AudioCaptureService)) as AudioCaptureService));
     }
 

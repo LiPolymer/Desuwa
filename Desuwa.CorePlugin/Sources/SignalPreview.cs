@@ -5,7 +5,7 @@ using Desuwa.Framework.Driving;
 namespace Desuwa.CorePlugin.Sources;
 
 internal static class SignalPreview {
-    internal static void Wave(DrawingContext drawing, Rect bounds, IPen pen, ValueDriver operation,
+    internal static void Wave(DrawingContext drawing, Rect bounds, IPen pen, Driver operation,
         ReadOnlySpan<DriverValue> samples) {
         var step = bounds.Width / 31;
         var previous = default(Point);
@@ -17,7 +17,7 @@ internal static class SignalPreview {
         }
     }
 
-    internal static void Envelope(DrawingContext drawing, Rect bounds, IPen pen, ValueDriver operation,
+    internal static void Envelope(DrawingContext drawing, Rect bounds, IPen pen, Driver operation,
         ReadOnlySpan<DriverValue> samples) {
         double bottom = bounds.Bottom - 2;
         double height = bounds.Height - 4;
@@ -35,7 +35,7 @@ internal static class SignalPreview {
         drawing.DrawEllipse(pen.Brush, null, new Point(right, y), 2, 2);
     }
 
-    internal static void Bipolar(DrawingContext drawing, Rect bounds, IPen pen, ValueDriver operation,
+    internal static void Bipolar(DrawingContext drawing, Rect bounds, IPen pen, Driver operation,
         ReadOnlySpan<DriverValue> samples) {
         // Keep normalized signals at a fixed scale; larger units share a rolling peak.
         double peak = 1;

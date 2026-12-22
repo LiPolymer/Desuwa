@@ -38,7 +38,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
             _workspace.Focus(this);
     }
 
-    public override IReadOnlyList<ElementHost> SelectedHosts => _workspace.ActiveLayer.SelectedHosts;
+    public override IReadOnlyList<ElementHost> SelectedHosts => Selection.Count == 0 ? [] : _workspace.ActiveLayer.SelectedHosts;
     public override Size OverlaySize => _workspace.ActiveLayer.Overlay.Bounds.Size;
     public override Matrix ParentToOverlay =>
         SelectedHosts.Count > 0 && SelectedHosts[0].GetVisualParent() is { } parent
@@ -67,7 +67,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
             Visit(View);
         if (remaining.Count == 0)
             return null;
-        var header = new DriverSlotButton(target, remaining, surface, showBadgeCount: true);
+        var header = new DriverSlotButton(target, remaining, surface, _workspace, this, showBadgeCount: true);
         _driverButtons.Add(header);
         return header;
 
@@ -78,7 +78,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
                     var slot = remaining[i];
                     if (slot.Id != field.Slot)
                         continue;
-                    var button = new DriverSlotButton(target, [slot], surface, isInline: true);
+                    var button = new DriverSlotButton(target, [slot], surface, _workspace, this, isInline: true);
                     _driverButtons.Add(button);
                     button.AttachField(field.Editor);
                     field.AttachButton(button);
@@ -107,14 +107,14 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         Panel = panel;
         _workspace = workspace;
         Selection = selection;
-        Services = SelectedHosts[0].Context.Services;
+        Services = Selection.Count == 0 ? workspace.ActiveLayer.Surface.Root.Services : SelectedHosts[0].Context.Services;
         Lifetime = _lifetime.Token;
         _registration = registration;
         _targets = targets;
         _parentLayout = parentLayout;
         try {
             _mount = registration?.Mount(targets, this);
-            if (targets.Count == 1 && targets[0] is IDrivable drivable)
+            if (targets.Count == 1 && targets[0] is IDrivable drivable and not Driver)
                 HeaderDriverButton = MountDrivers(drivable);
         } catch {
             foreach (var button in _driverButtons)

@@ -90,8 +90,10 @@ internal sealed partial class DriverSlotButton {
             if (_stackSlot is not { } slot || VariableDrag.Read(e.DataTransfer, _document) is not { } variable) return;
             var branch = resolveBranch();
             e.Handled = true;
-            bool allowed = Compatible(EndKind(slot, branch), variable) && Nesting(branch) < DriverTree.MaxDepth &&
-                Room(branch, Layers(branch).Count + 1);
+            var target = EndKind(slot, branch);
+            int count = target == variable.Kind ? 1 : 2;
+            bool allowed = Compatible(target, variable) && Nesting(branch) < DriverTree.MaxDepth &&
+                Room(branch, Layers(branch).Count + count) && NodeCount + count <= DriverTree.MaxNodes;
             e.DragEffects &= allowed ? DragDropEffects.Copy : DragDropEffects.None;
             if (e.RoutedEvent == DragDrop.DropEvent) {
                 ClearHighlight();

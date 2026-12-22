@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
@@ -22,7 +21,7 @@ public abstract partial class Arrangement : ObservableObject, IDrivable {
     // A dynamic layout raises PropertyChanged for ScrollAxes when its policy changes.
     public virtual ScrollAxes ScrollAxes => ScrollAxes.Both;
 
-    [ObservableProperty] public partial ImmutableList<ValueDriver> Drivers { get; set; } = [];
+    public DriverStackCollection Drivers { get; } = new();
 
     internal virtual Placement? CreatePlacement() => null;
 }

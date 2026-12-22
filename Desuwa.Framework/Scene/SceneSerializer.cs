@@ -16,7 +16,7 @@ public sealed class UnsupportedSceneVersionException(int version, SceneDocument?
 }
 
 public sealed partial class SceneSerializer(PluginRegistry registry) {
-    public const int CurrentVersion = 10;
+    public const int CurrentVersion = 11;
     const int MaxDepth = 256;
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = MaxDepth };
 
@@ -24,8 +24,10 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         var data = Extra(document, document);
         data["schemaVersion"] = CurrentVersion;
         data["id"] = document.Id;
-        DriverCodec.WriteVariables(data, document.Variables, registry);
-        data["root"] = WriteElement(document, document.Root, 0);
+        var context = new DriverStateContext(registry);
+        context.BeginOwner(document.Id);
+        DriverCodec.WriteVariables(data, document.Variables, registry, context);
+        data["root"] = WriteElement(document, document.Root, 0, context);
         return JsonSerializer.SerializeToUtf8Bytes(data, Options);
     }
 
@@ -56,7 +58,8 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
     static JsonObject Extra(SceneDocument document, object model) =>
         document.Extensions.TryGetValue(model, out var data) ? (JsonObject)data.DeepClone() : [];
 
-    JsonObject WriteRecord(SceneDocument document, object model, Guid id) {
+    JsonObject WriteRecord(SceneDocument document, object model, Guid id, DriverStateContext context) {
+        context.BeginOwner(id);
         var data = Extra(document, model);
         data["id"] = id;
         if (model is IMissingModel missing) {
@@ -64,17 +67,17 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         } else {
             var entry = registry[model.GetType()];
             data["type"] = entry.Id;
-            entry.WriteState(model, State(data));
-            if (model is IDrivable drivable)
-                DriverCodec.WriteDrivers(data, drivable.Drivers, registry);
+            entry.WriteState(model, State(data), context: context);
         }
+        if (model is IDrivable drivable)
+            context.WriteDrivers(data, drivable);
         return data;
     }
 
-    JsonObject WriteElement(SceneDocument document, Element element, int depth) {
+    JsonObject WriteElement(SceneDocument document, Element element, int depth, DriverStateContext context) {
         if (depth * 2 + 5 > MaxDepth)
             throw new JsonException("Scene nesting exceeds the document limit.");
-        var data = WriteRecord(document, element, element.Id);
+        var data = WriteRecord(document, element, element.Id, context);
         data["name"] = element.Name;
         data["isEnabled"] = element.IsEnabled;
         if (element.IsLocked)
@@ -83,7 +86,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             data.Remove("isLocked");
         var modifiers = new JsonArray();
         foreach (var modifier in element.Modifiers) {
-            var record = WriteRecord(document, modifier, modifier.Id);
+            var record = WriteRecord(document, modifier, modifier.Id, context);
             record["isEnabled"] = modifier is MissingModifier missing ? missing.OriginalEnabled : modifier.IsEnabled;
             modifiers.Add(record);
         }
@@ -91,13 +94,13 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         if (element is IContainer container) {
             var children = new JsonArray();
             foreach (var child in container.Children)
-                children.Add(WriteElement(document, child, depth + 1));
+                children.Add(WriteElement(document, child, depth + 1, context));
             data["children"] = children;
-            data["arrangement"] = WriteLayout(document, container, container.Arrangement);
+            data["arrangement"] = WriteLayout(document, container, container.Arrangement, context);
             JsonArray? inactive = null;
             foreach (var layout in container.Children.Placements.Keys) {
                 if (layout != container.Arrangement)
-                    (inactive ??= []).Add(WriteLayout(document, container, layout));
+                    (inactive ??= []).Add(WriteLayout(document, container, layout, context));
             }
             if (inactive != null)
                 data["inactiveArrangements"] = inactive;
@@ -105,28 +108,29 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return data;
     }
 
-    JsonObject WriteLayout(SceneDocument document, IContainer parent, Arrangement layout) {
-        var data = WriteRecord(document, layout, layout.Id);
+    JsonObject WriteLayout(SceneDocument document, IContainer parent, Arrangement layout, DriverStateContext context) {
+        var data = WriteRecord(document, layout, layout.Id, context);
         var placements = new JsonArray();
         var entry = layout is MissingArrangement ? null : registry[layout.GetType()];
         if (parent.Children.Placements.TryGetValue(layout, out var values)) {
             foreach (var child in parent.Children) {
                 if (!values.TryGetValue(child.Id, out var placement))
                     continue;
-                placements.Add(WritePlacement(document, placement, entry, child.Id));
+                placements.Add(WritePlacement(document, placement, entry, context, child.Id));
             }
         }
         data["placements"] = placements;
         return data;
     }
 
-    JsonObject WritePlacement(SceneDocument document, Placement placement, PluginRegistration? entry, Guid? childId = null) {
+    static JsonObject WritePlacement(SceneDocument document, Placement placement, PluginRegistration? entry,
+        DriverStateContext context, Guid? childId = null) {
         var record = Extra(document, placement);
         if (childId is { } id)
             record["childId"] = id;
-        entry?.WriteState(placement, State(record), placement: true);
-        if (entry != null)
-            DriverCodec.WriteDrivers(record, placement.Drivers, registry);
+        context.BeginOwner();
+        entry?.WriteState(placement, State(record), placement: true, context: context);
+        context.WriteDrivers(record, placement);
         return record;
     }
 
@@ -163,6 +167,8 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         T Model<T>(JsonObject data, Func<IMissingModel> unavailable) where T : class {
             var type = Take<string>(data, "type");
             var entry = registry.Find(type);
+            var context = new DriverStateContext(registry, _ids, cloneInto != null);
+            T model;
             if (entry == null) {
                 if (string.IsNullOrWhiteSpace(type))
                     throw new JsonException("Missing plugin type ID.");
@@ -172,15 +178,16 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
                     data["$legacyAssets"] = true;
                 var missing = unavailable();
                 missing.OriginalType = type;
-                return (T)missing;
+                model = (T)missing;
+            } else {
+                if (!typeof(T).IsAssignableFrom(entry.ModelType) || typeof(IMissingModel).IsAssignableFrom(entry.ModelType))
+                    throw new JsonException($"Unexpected type '{type}' for {typeof(T).Name}.");
+                data.Remove("$legacyAssets");
+                model = entry.Create<T>();
+                entry.ReadState(model, State(data), context: context);
             }
-            if (!typeof(T).IsAssignableFrom(entry.ModelType) || typeof(IMissingModel).IsAssignableFrom(entry.ModelType))
-                throw new JsonException($"Unexpected type '{type}' for {typeof(T).Name}.");
-            data.Remove("$legacyAssets");
-            var model = entry.Create<T>();
-            entry.ReadState(model, State(data));
             if (model is IDrivable drivable)
-                drivable.Drivers = DriverCodec.ReadDrivers(data, registry, _ids, cloneInto != null);
+                context.ReadDrivers(data, drivable);
             return model;
         }
 
@@ -255,9 +262,9 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         }
 
         internal void ReadPlacement(JsonObject record, Placement placement, PluginRegistration? entry) {
-            entry?.ReadState(placement, State(record), placement: true);
-            if (entry != null)
-                placement.Drivers = DriverCodec.ReadDrivers(record, registry, _ids, cloneInto != null);
+            var context = new DriverStateContext(registry, _ids, cloneInto != null);
+            entry?.ReadState(placement, State(record), placement: true, context: context);
+            context.ReadDrivers(record, placement);
             Keep(placement, record);
         }
     }

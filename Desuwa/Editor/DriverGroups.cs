@@ -9,7 +9,7 @@ namespace Desuwa.Editor;
 internal sealed partial class DriverSlotButton {
     // Addresses survive sorting and reparenting. An empty address denotes the host property.
     readonly record struct Branch(Guid Owner, string? Key);
-    readonly record struct Location(Branch Parent, int Index, DriverValueKind Input, int Depth);
+    readonly record struct Location(Driver Operation, Branch Parent, int Index, DriverValueKind Input, int Depth);
     readonly Dictionary<Guid, Location> _locations = [];
     readonly HashSet<Guid> _selection = [];
     readonly HashSet<Guid> _expanded = [];
@@ -17,39 +17,33 @@ internal sealed partial class DriverSlotButton {
     Guid _anchor;
     Branch _focus;
     Branch? _selectedBranch;
-    static ImmutableList<ValueDriver> _clipboard = [];
+    static ImmutableList<Driver> _clipboard = [];
+    long _countVersion = -1;
+    int _nodeCount;
 
-    DriverSourceDescriptor? Descriptor(ValueDriver d) => _surface.Registry.FindDriverSource(d.SourceId);
-    IEnumerable<DriverSourceDescriptor> Available => _surface.Registry.DriverSources.Values.Select(f => f.Descriptor)
+    int NodeCount {
+        get {
+            if (_countVersion == _model.Drivers.StructureVersion) return _nodeCount;
+            _countVersion = _model.Drivers.StructureVersion;
+            return _nodeCount = DriverTree.Walk(_model.Drivers).Count();
+        }
+    }
+
+    DriverSourceDescriptor? Descriptor(Driver d) => d is VariableDriver or MissingDriver ? null : _surface.Registry.FindDriverSource(d.SourceId);
+    IEnumerable<DriverSourceDescriptor> Available => _surface.Registry.DriverSources.Values
         .Where(d => _allowHostSources || d.Scope != DriverSourceScope.Host);
 
-    ImmutableList<ValueDriver> Layers(Branch branch, ImmutableList<ValueDriver>? root = null) {
-        if (branch.Key == null) return root ?? _model.Drivers;
-        return At(branch.Owner, root).Stack(branch.Key);
-    }
-
-    ValueDriver At(Guid id, ImmutableList<ValueDriver>? root = null) {
-        var loc = _locations[id];
-        return Layers(loc.Parent, root)[loc.Index];
-    }
-
-    ImmutableList<ValueDriver> Replace(Branch branch, ImmutableList<ValueDriver> next, ImmutableList<ValueDriver>? root = null) {
-        while (branch.Key != null) {
-            var loc = _locations[branch.Owner];
-            var parent = Layers(loc.Parent, root);
-            next = parent.SetItem(loc.Index, parent[loc.Index].WithStack(branch.Key, next));
-            branch = loc.Parent;
-        }
-        return next;
-    }
-
-    void SetLayers(ImmutableList<ValueDriver> next, Branch branch) => _model.Drivers = Replace(branch, next);
+    Driver At(Guid id) => _locations[id].Operation;
+    ImmutableList<Driver> Layers(Branch branch, DriverSlot? slot = null) => branch.Key is { } key
+        ? At(branch.Owner).Stack(key) : _model.Drivers.Get((slot ?? _stackSlot!).Id);
+    DriverStack StackFor(Branch branch, DriverSlot? slot = null) => branch.Key is { } key
+        ? At(branch.Owner).GetStack(key) : _model.Drivers.For((slot ?? _stackSlot!).Id);
     DriverStackSlot? SlotOf(Branch branch) => branch.Key == null ? null : Descriptor(At(branch.Owner))?.Stacks.FirstOrDefault(s => s.Id == branch.Key);
-    DriverParameter? ParamOf(Branch branch) => branch.Key == null ? null : Descriptor(At(branch.Owner))?.Parameters.FirstOrDefault(p => p.StackId == branch.Key);
+    DriverParameter? ParamOf(Branch branch) => branch.Key == null ? null : At(branch.Owner).GetFields().FirstOrDefault(p => p.Id == branch.Key);
     string BranchLabel(Branch branch) => ParamOf(branch)?.Label ?? SlotOf(branch)?.Label ?? _stackSlot!.Label;
     bool Room(Branch branch, int count) => SlotOf(branch)?.MaxCount is not { } max || count <= max;
     int Nesting(Branch branch) => branch.Key == null ? 0 : _locations[branch.Owner].Depth;
-    static int Depth(ValueDriver d) => 1 + d.Stacks.Values.SelectMany(s => s).Select(Depth).DefaultIfEmpty().Max();
+    static int Depth(Driver d) => 1 + d.Stacks.SelectMany(s => s.Value.Operations).Select(Depth).DefaultIfEmpty().Max();
     DriverValueKind StartKind(DriverSlot slot, Branch branch) {
         if (branch.Key == null) return slot.Kind;
         if (ParamOf(branch) is { } p) return p.Default.Kind;
@@ -60,7 +54,7 @@ internal sealed partial class DriverSlotButton {
         ParamOf(branch)?.Default.Kind ?? (Descriptor(At(branch.Owner))?.TransparentStack == branch.Key
             ? InputAt(slot, -1, branch) : SlotOf(branch)?.OutputKind ?? slot.Kind);
 
-    DriverValueKind Infer(ValueDriver d, DriverValueKind input) {
+    DriverValueKind Infer(Driver d, DriverValueKind input) {
         if (!d.Enabled) return input;
         if (d.SourceId == DriverSources.Variable) return Variable(d)?.Kind ?? input;
         if (Descriptor(d) is not { } desc || desc.Bypass?.Invoke(d) == true) return input;
@@ -73,26 +67,25 @@ internal sealed partial class DriverSlotButton {
     static bool Accepts(DriverSourceDescriptor d, DriverValueKind kind) =>
         d.Input.Accepts(kind);
     DriverValueKind InputAt(DriverSlot slot, int index, Branch branch) {
-        var list = Layers(branch);
+        var list = Layers(branch, slot);
         var kind = StartKind(slot, branch);
         for (int i = 0; i < list.Count && (index < 0 || i < index); i++)
-            if (list[i].Target == slot.Id) kind = Infer(list[i], kind);
+            kind = Infer(list[i], kind);
         return kind;
     }
 
     void IndexTree(DriverSlot slot) {
         _locations.Clear();
-        void Visit(Branch branch, ImmutableList<ValueDriver> list, int depth) {
+        void Visit(Branch branch, ImmutableList<Driver> list, int depth) {
             var input = StartKind(slot, branch);
             for (int i = 0; i < list.Count; i++) {
                 var d = list[i];
-                if (d.Target != slot.Id) continue;
-                _locations.Add(d.Id, new(branch, i, input, depth));
-                foreach (var (key, children) in d.Stacks) Visit(new(d.Id, key), children, depth + 1);
+                _locations.Add(d.Id, new(d, branch, i, input, depth));
+                foreach (var (key, children) in d.Stacks) Visit(new(d.Id, key), children.Operations, depth + 1);
                 input = Infer(d, input);
             }
         }
-        Visit(default, _model.Drivers, 1);
+        Visit(default, _model.Drivers.Get(slot.Id), 1);
         bool Invalid(Branch b) => b.Key != null && (!_locations.ContainsKey(b.Owner) || SlotOf(b) == null && ParamOf(b) == null);
         if (Invalid(_focus)) _focus = default;
         if (_selectedBranch is { } selected && (Invalid(selected) || ParamOf(selected) != null && Layers(selected).Count == 0))
@@ -123,8 +116,8 @@ internal sealed partial class DriverSlotButton {
         return false;
     }
     // A selected ancestor already includes its descendants for structural operations.
-    ImmutableList<ValueDriver> SelectedRoots() {
-        var items = ImmutableList.CreateBuilder<ValueDriver>();
+    ImmutableList<Driver> SelectedRoots() {
+        var items = ImmutableList.CreateBuilder<Driver>();
         foreach (var (id, loc) in _locations) {
             if (!_selection.Contains(id)) continue;
             var parent = loc.Parent;
@@ -133,24 +126,15 @@ internal sealed partial class DriverSlotButton {
         }
         return items.ToImmutable();
     }
-    ImmutableList<ValueDriver> EditSelected(ImmutableList<ValueDriver> items, bool? enabled) {
-        var result = items;
-        for (int i = items.Count - 1; i >= 0; i--) {
-            var d = items[i];
-            if (_selection.Contains(d.Id) && !enabled.HasValue) { result = result.RemoveAt(i); continue; }
-            var edited = _selection.Contains(d.Id) ? d with { Enabled = enabled!.Value } : d;
-            foreach (var (key, children) in d.Stacks) {
-                var updated = EditSelected(children, enabled);
-                if (updated != children) edited = edited.WithStack(key, updated);
-            }
-            if (edited != d) result = result.SetItem(i, edited);
-        }
-        return result;
-    }
     void Batch(bool? enable) {
-        var next = EditSelected(_model.Drivers, enable);
-        if (enable == null) SelectOnly(Guid.Empty);
-        _model.Drivers = next;
+        using var batch = _model.Drivers.Batch();
+        if (enable is { } value) {
+            foreach (var id in _selection) At(id).Enabled = value;
+        } else {
+            foreach (var group in SelectedRoots().GroupBy(d => d.Parent!))
+                group.Key.Operations = group.Key.Operations.RemoveAll(d => _selection.Contains(d.Id));
+            SelectOnly(Guid.Empty);
+        }
     }
     bool Continuous(out Branch parent, out int start, out int end) {
         parent = default;
@@ -162,11 +146,7 @@ internal sealed partial class DriverSlotButton {
             start = start < 0 ? loc.Index : Math.Min(start, loc.Index);
             end = Math.Max(end, loc.Index);
         }
-        if (start < 0) return false;
-        var list = Layers(parent);
-        for (int i = start; i <= end; i++)
-            if (list[i].Target == _stackSlot!.Id && !_selection.Contains(list[i].Id)) return false;
-        return true;
+        return start >= 0 && end - start + 1 == _selection.Count;
     }
 
     IEnumerable<(DriverSourceDescriptor Parent, DriverStackSlot Slot)> Wrappers() {
@@ -174,7 +154,7 @@ internal sealed partial class DriverSlotButton {
         var slot = _stackSlot!;
         var input = InputAt(slot, first, branch);
         var output = InputAt(slot, last + 1, branch);
-        if (Nesting(branch) + SelectedRoots().Max(Depth) + 1 > DriverTree.MaxDepth || DriverTree.Walk(_model.Drivers).Count() >= DriverTree.MaxNodes) yield break;
+        if (Nesting(branch) + SelectedRoots().Max(Depth) + 1 > DriverTree.MaxDepth || NodeCount >= DriverTree.MaxNodes) yield break;
         foreach (var d in Available) {
             if (!Accepts(d, input)) continue;
             foreach (var s in d.Stacks)
@@ -183,16 +163,17 @@ internal sealed partial class DriverSlotButton {
         }
     }
     void Wrap(DriverSourceDescriptor desc, DriverStackSlot s) {
-        if (!Continuous(out var branch, out var first, out _)) return;
-        var items = SelectedRoots();
-        var next = Layers(branch).RemoveAll(d => _selection.Contains(d.Id));
-        var parent = new ValueDriver(_stackSlot!.Id, desc.Id);
-        parent = (desc.Initialize?.Invoke(_stackSlot, parent) ?? parent).WithStack(s.Id, items);
+        if (!Continuous(out var branch, out var first, out var last)) return;
+        var stack = StackFor(branch);
+        var items = stack.Operations.GetRange(first, last - first + 1);
+        var parent = desc.Create(_stackSlot);
+        using var batch = _model.Drivers.Batch();
+        stack.Operations = stack.Operations.RemoveRange(first, items.Count).Insert(first, parent);
+        parent.GetStack(s.Id).Operations = items;
         SelectOnly(parent.Id);
         _expanded.Add(parent.Id);
-        SetLayers(next.Insert(first, parent), branch);
     }
-    bool CanUngroup(ValueDriver d, DriverStackSlot s) {
+    bool CanUngroup(Driver d, DriverStackSlot s) {
         var parent = _locations[d.Id].Parent;
         return d.Enabled && s.CanUnwrap?.Invoke(d) == true && Room(parent, Layers(parent).Count - 1 + d.Stack(s.Id).Count);
     }
@@ -201,59 +182,59 @@ internal sealed partial class DriverSlotButton {
         if (!CanUngroup(d, s)) return;
         var loc = _locations[id];
         var children = d.Stack(s.Id);
+        using var batch = _model.Drivers.Batch();
+        d.GetStack(s.Id).Operations = [];
+        var parent = StackFor(loc.Parent);
+        parent.Operations = parent.Operations.RemoveAt(loc.Index).InsertRange(loc.Index, children);
         SelectOnly(children.FirstOrDefault()?.Id ?? Guid.Empty);
-        SetLayers(Layers(loc.Parent).RemoveAt(loc.Index).InsertRange(loc.Index, children), loc.Parent);
     }
 
-    bool CanPaste(Branch branch) => _clipboard.Count != 0 && Room(branch, Layers(branch).Count + _clipboard.Count) &&
+    bool CanPaste(Branch branch, DriverSlot? slot = null) => _clipboard.Count != 0 && Room(branch, Layers(branch, slot).Count + _clipboard.Count) &&
         Nesting(branch) + _clipboard.Max(Depth) <= DriverTree.MaxDepth &&
-        DriverTree.Walk(_model.Drivers).Count() + DriverTree.Walk(_clipboard).Count() <= DriverTree.MaxNodes &&
+        NodeCount + DriverTree.Walk(_clipboard).Count() <= DriverTree.MaxNodes &&
         DriverTree.Walk(_clipboard).All(d => (d.VariableId is { } id ? Variable(d) != null &&
             (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, id)) :
             Descriptor(d) is { } desc && (_allowHostSources || desc.Scope != DriverSourceScope.Host)));
     void Paste(Branch branch) {
         if (!CanPaste(branch)) return;
-        var items = _clipboard.ConvertAll(d => DriverTree.Copy(d, _stackSlot!.Id));
+        var items = DriverTree.Copy(_clipboard, _surface.Registry);
         Reveal(branch);
         SelectOnly(items[0].Id);
-        SetLayers(Layers(branch).AddRange(items), branch);
+        var stack = StackFor(branch);
+        stack.Operations = stack.Operations.AddRange(items);
     }
 
     bool CanMove(Guid id, Branch to) => !Inside(to, id) && Nesting(to) + Depth(At(id)) <= DriverTree.MaxDepth &&
         (to == _locations[id].Parent || Room(to, Layers(to).Count + 1));
-    ImmutableList<ValueDriver> Moved(Guid id, Branch to, int index) {
-        var loc = _locations[id];
-        var moving = At(id);
-        var list = Layers(to);
-        ImmutableList<ValueDriver> root;
-        if (loc.Parent == to) {
-            if (index > loc.Index) index--;
-            if (index == loc.Index) return _model.Drivers;
-            root = Replace(to, list.RemoveAt(loc.Index).Insert(index, moving));
-        } else if (Nesting(to) > Nesting(loc.Parent)) {
-            // Edit the deeper side first so cached ancestor indices stay valid.
-            root = Replace(to, list.Insert(index, moving));
-            root = Replace(loc.Parent, Layers(loc.Parent, root).RemoveAt(loc.Index), root);
-        } else {
-            root = Replace(loc.Parent, Layers(loc.Parent).RemoveAt(loc.Index));
-            root = Replace(to, Layers(to, root).Insert(index, moving), root);
-        }
-        return root;
-    }
-
     void Move(Guid id, Branch to, int index) {
         if (!CanMove(id, to)) return;
-        var root = Moved(id, to, index);
+        var loc = _locations[id];
+        var source = StackFor(loc.Parent);
+        var destination = StackFor(to);
+        using var batch = _model.Drivers.Batch();
+        if (source == destination) {
+            if (index > loc.Index) index--;
+            if (index == loc.Index) return;
+            source.Operations = source.Operations.RemoveAt(loc.Index).Insert(index, loc.Operation);
+        } else {
+            source.Operations = source.Operations.RemoveAt(loc.Index);
+            destination.Operations = destination.Operations.Insert(index, loc.Operation);
+        }
         Reveal(to);
         SelectOnly(id);
-        _model.Drivers = root;
     }
 
-    bool TypeMismatch(ImmutableList<ValueDriver> root, DriverSlot slot) {
+    // Preview only the affected lists. A drag must not reparent live operations or create history.
+    bool TypeMismatch(DriverSlot slot, Location? move = null, Branch to = default, int index = 0) {
         bool invalid = false;
-        DriverValueKind Visit(ImmutableList<ValueDriver> list, DriverValueKind input, DriverValueKind? expected) {
+        DriverValueKind Visit(Branch branch, DriverValueKind input, DriverValueKind? expected) {
+            var list = Layers(branch, slot);
+            if (move is { } from) {
+                if (branch == from.Parent) list = list.RemoveAt(from.Index);
+                if (branch == to) list = list.Insert(branch == from.Parent && index > from.Index ? index - 1 : index, from.Operation);
+            }
             foreach (var d in list) {
-                if (d.Target != slot.Id || !d.Enabled) continue;
+                if (!d.Enabled) continue;
                 if (Descriptor(d) is not { } desc) {
                     input = Infer(d, input);
                     continue;
@@ -261,17 +242,17 @@ internal sealed partial class DriverSlotButton {
                 if (desc.Bypass?.Invoke(d) == true) continue;
                 var signature = desc.Signature(d);
                 if (!signature.Input.Accepts(input)) { invalid = true; continue; }
-                foreach (var p in desc.Parameters)
-                    if (p.Drivable && d.Stacks.TryGetValue(p.StackId, out var values) && p.Visible?.Invoke(d) != false)
-                        Visit(values, p.Default.Kind, p.Default.Kind);
+                foreach (var p in d.GetFields())
+                    if (p.Drivable && p.Visible?.Invoke(d) != false && (d.Stack(p.Id).Count != 0 || to == new Branch(d.Id, p.Id)))
+                        Visit(new(d.Id, p.Id), p.Default.Kind, p.Default.Kind);
                 foreach (var s in desc.Stacks)
-                    if (desc.TransparentStack != s.Id) Visit(d.Stack(s.Id), s.InputKind, s.OutputKind);
-                input = desc.TransparentStack is { } key ? Visit(d.Stack(key), input, null) : signature.Output;
+                    if (desc.TransparentStack != s.Id) Visit(new(d.Id, s.Id), s.InputKind, s.OutputKind);
+                input = desc.TransparentStack is { } key ? Visit(new(d.Id, key), input, null) : signature.Output;
             }
             if (expected != null && input != expected) invalid = true;
             return input;
         }
-        Visit(root, slot.Kind, slot.Kind);
+        Visit(default, slot.Kind, slot.Kind);
         return invalid;
     }
 }

@@ -1,10 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Layout;
-using Avalonia.Media;
+using Avalonia.LogicalTree;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using FluentGlyph = FluentIcons.Common.Icon;
@@ -12,132 +12,126 @@ using FluentGlyph = FluentIcons.Common.Icon;
 namespace Desuwa.Editor;
 
 internal sealed partial class DriverSlotButton {
-    Control Parameters(DriverSlot slot, int index, Branch branch, DriverParameter? only = null) {
-        var driver = Layers(branch)[index];
-        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(2, 0, 2, 2) };
-        if (Descriptor(driver) is { } source) {
-            foreach (var p in source.Parameters) {
-                if (only == null ? p.Visible?.Invoke(driver) == false : p != only) continue;
-                var value = driver.Parameter(p);
-                var label = p.Label;
-                void Set(DriverValue v, bool structural = false) {
-                    if (_disposed || !_locations.ContainsKey(driver.Id)) return;
-                    var layers = Layers(branch);
-                    if (index >= layers.Count || !ReferenceEquals(driver, layers[index])) return;
-                    if (v == driver.Parameter(p) || !p.Accepts(v)) return;
-                    driver = driver with { Parameters = driver.Parameters.SetItem(p.Id, v) };
-                    _editingParameter = !structural;
-                    try { SetLayers(layers.SetItem(index, driver), branch); }
-                    finally { _editingParameter = false; }
-                    if (!structural) UpdateRowSummary(driver);
-                }
+    InspectorSection? _customSection;
+    Driver? _customDriver;
+    readonly List<(DriverField Field, Button Button)> _inlineButtons = [];
 
-                Control editor;
-                if (p.Choices.Length > 0) {
-                    var combo = new ComboBox {
-                        ItemsSource = p.Choices.Select(c => c.Label).ToArray(),
-                        SelectedIndex = p.Choices.Select(c => c.Id).ToList().IndexOf(value.AsString()), MinWidth = 0
-                    };
-                    combo.SelectionChanged += (_, _) => {
-                        if (combo.SelectedIndex >= 0) Set(DriverValue.FromString(p.Choices[combo.SelectedIndex].Id), true);
-                    };
-                    editor = combo;
-                } else switch (value.Kind) {
-                    case DriverValueKind.Vector2:
-                    case DriverValueKind.Number: {
-                        var native = slot.Kind == source.Signature(driver).Output && p.UseSlotUnits?.Invoke(driver) == true;
-                        for (var path = branch; native && path.Key != null; path = _locations[path.Owner].Parent)
-                            if (ParamOf(path) is { } operand && operand.UseSlotUnits?.Invoke(At(path.Owner)) != true)
-                                native = false;
-                        var scale = native ? slot.DisplayScale : p.DisplayScale;
-                        double min = p.Min, max = p.Max;
-                        double step = native ? slot.SmallChange : p.Step * scale;
-                        if (step <= 0 || !double.IsFinite(step)) step = 0.1;
-                        var format = native ? slot.Format : "0.###";
-                        if (native && slot.Unit != "") label += $" ({slot.Unit})";
-                        if (value.Kind == DriverValueKind.Vector2) {
-                            var pair = new VectorField(min, max, step, scale, format: format) {
-                                Value = value.AsVector()
-                            };
-                            pair.Edited += vector => Set(DriverValue.FromVector(vector));
-                            editor = pair;
-                            break;
-                        }
-                        double n = value.AsNumber();
-                        double low = Math.Min(n, min) * scale;
-                        double high = Math.Max(n, max) * scale;
-                        bool finiteRange = double.IsFinite(low) && double.IsFinite(high) && high > low;
-                        var box = new ScrubNumber {
-                            Minimum = low, Maximum = high,
-                            SmallChange = step, LargeChange = step * 10, DragStep = step,
-                            Format = format, ShowFill = finiteRange && high - low <= 1000,
-                            Value = n * scale, MinWidth = 0
-                        };
-                        box.ValueChanged += (_, e) => Set(DriverValue.FromNumber(e.NewValue / scale));
-                        editor = box;
-                        break;
-                    }
-                    case DriverValueKind.Bool: {
-                        var toggle = new ToggleSwitch { IsChecked = value.AsBool() };
-                        toggle.IsCheckedChanged += (_, _) => Set(DriverValue.FromBool(toggle.IsChecked == true), true);
-                        editor = toggle;
-                        break;
-                    }
-                    case DriverValueKind.Color: {
-                        var picker = new ColorPicker { Color = value.AsColor(), IsAlphaEnabled = true, IsAlphaVisible = true, MinWidth = 0 };
-                        var hex = new TextBox { Text = value.AsString(), FontFamily = new FontFamily("Consolas"), MinWidth = 0 };
-                        picker.ColorChanged += (_, e) => {
-                            hex.Text = DriverValue.FormatColor(e.NewColor);
-                            Set(DriverValue.FromColor(e.NewColor));
-                        };
-                        void Commit() {
-                            if (Color.TryParse(hex.Text, out var color)) picker.Color = color;
-                            hex.Text = DriverValue.FormatColor(picker.Color);
-                        }
-                        hex.LostFocus += (_, _) => Commit();
-                        hex.KeyDown += (_, e) => { if (e.Key == Key.Enter) Commit(); };
-                        Grid.SetColumn(hex, 1);
-                        editor = new Grid { ColumnDefinitions = new ColumnDefinitions("56,*"), ColumnSpacing = 6, Children = { picker, hex } };
-                        break;
-                    }
-                    default: {
-                        var text = new TextBox { Text = value.AsString(), MinWidth = 0 };
-                        text.TextChanging += (_, _) => Set(DriverValue.FromString(text.Text));
-                        editor = text;
-                        break;
-                    }
-                }
-                if (p.Drivable && only == null) {
-                    var address = new Branch(driver.Id, p.StackId);
-                    var stack = driver.Stack(p.StackId);
-                    var bound = stack.Count != 0;
-                    var missing = bound && stack.Any(Missing);
-                    var drive = new Button {
-                        Content = MakeIcon(missing ? FluentGlyph.Warning : bound ? FluentGlyph.Layer : FluentGlyph.MathFormula, 14),
-                        Width = 28, Height = 32, MinWidth = 0, MinHeight = 0
-                    };
-                    drive.Classes.Add("driverSlot");
-                    drive.Classes.Set("active", bound && !missing);
-                    drive.Classes.Set("missing", missing);
-                    drive.IsEnabled = bound || Nesting(address) < DriverTree.MaxDepth;
-                    var tip = bound ? $"编辑{label}驱动" : $"驱动{label}";
-                    ToolTip.SetTip(drive, tip);
-                    Avalonia.Automation.AutomationProperties.SetName(drive, tip);
-                    drive.Click += (_, _) => {
-                        if (_stack == null || !_locations.ContainsKey(driver.Id)) return;
-                        Reveal(address);
-                        if (bound) SelectBranch(address);
-                        else ShowStackPicker(address);
-                    };
-                    ListenForBranchDrop(drive, address, drive);
-                    editor = Row(editor, drive);
-                }
-                editor.HorizontalAlignment = HorizontalAlignment.Stretch;
-                Grid.SetColumn(editor, 1);
-                panel.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("88,*"), ColumnSpacing = 8,
-                    Children = { Label(label, secondary: true), editor } });
+    void ClearInlineButtons() {
+        foreach (var (field, button) in _inlineButtons) field.Children.Remove(button);
+        _inlineButtons.Clear();
+    }
+
+    void UnmountInspector() {
+        ClearInlineButtons();
+        var section = _customSection;
+        _customSection = null;
+        _customDriver = null;
+        section?.Dispose();
+    }
+
+    void RenderParameters(DriverStackWindow window, DriverSlot slot, Driver driver) {
+        var panel = window.Inspector.Children;
+        if (_surface.Registry[driver.SourceId].GetInspector(false) is not { } registration) {
+            if (driver.GetFields().Count != 0) panel.Add(Parameters(slot, driver));
+            return;
+        }
+
+        // Keep the mounted view (and keyboard focus) across edits to its live model.
+        if (_customSection == null) {
+            var host = new Border();
+            _customSection = new InspectorSection(_workspace, _section?.Selection ?? [], registration, [driver], null, host);
+            _customDriver = driver;
+            host.Child = _customSection.View;
+            panel.Add(host);
+        }
+        ClearInlineButtons();
+        var fields = driver.GetFields().Where(p => p.Drivable && p.Visible?.Invoke(driver) != false).ToList();
+        if (fields.Count == 0) return;
+        Visit(_customSection.View!);
+        foreach (var field in fields) panel.Add(BindingRow(driver, field));
+
+        void Visit(ILogical node) {
+            if (node is DriverField field) {
+                var index = fields.FindIndex(p => p.Id == field.Slot);
+                if (index < 0) return;
+                var button = BindingButton(driver, fields[index]);
+                field.AttachButton(button);
+                _inlineButtons.Add((field, button));
+                fields.RemoveAt(index);
+                return;
+            }
+            foreach (var child in node.LogicalChildren) {
+                Visit(child);
+                if (fields.Count == 0) break;
             }
         }
+    }
+
+    Control Parameters(DriverSlot slot, Driver driver, DriverParameter? only = null) {
+        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(2, 0, 2, 2) };
+        var source = Descriptor(driver)!;
+        var branch = _locations[driver.Id].Parent;
+        foreach (var p in driver.GetFields()) {
+            if (only == null ? p.Visible?.Invoke(driver) == false : p.Id != only.Id) continue;
+            if (!p.ShowInInspector) {
+                if (p.Drivable) panel.Children.Add(BindingRow(driver, p));
+                continue;
+            }
+            var value = p.Read(driver);
+            void Set(DriverValue v, bool structural) {
+                if (_disposed || !_locations.TryGetValue(driver.Id, out var loc) || loc.Operation != driver ||
+                    v == p.Read(driver) || !p.Accepts(v)) return;
+                var version = _model.Drivers.StructureVersion;
+                _editingParameter = !structural;
+                try { p.Write(driver, v); }
+                finally { _editingParameter = false; }
+                if (structural) return;
+                if (version != _model.Drivers.StructureVersion) Refresh();
+                else UpdateRowSummary(driver);
+            }
+
+            var native = value.Kind is DriverValueKind.Number or DriverValueKind.Vector2 &&
+                slot.Kind == source.Signature(driver).Output && p.UseSlotUnits?.Invoke(driver) == true;
+            for (var path = branch; native && path.Key != null; path = _locations[path.Owner].Parent)
+                if (ParamOf(path) is { } operand && operand.UseSlotUnits?.Invoke(At(path.Owner)) != true)
+                    native = false;
+            var label = native && slot.Unit != "" ? $"{p.Label} ({slot.Unit})" : p.Label;
+            Control editor = FieldEditor.Create(p, value, Set, native ? slot : null);
+            if (p.Drivable && only == null) editor = Row(editor, BindingButton(driver, p));
+            editor.HorizontalAlignment = HorizontalAlignment.Stretch;
+            Grid.SetColumn(editor, 1);
+            panel.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("88,*"), ColumnSpacing = 8,
+                Children = { Label(label, secondary: true), editor } });
+        }
         return panel;
+    }
+
+    Control BindingRow(Driver driver, DriverParameter parameter) =>
+        Row(Label(parameter.Label, secondary: true), BindingButton(driver, parameter));
+
+    Button BindingButton(Driver driver, DriverParameter parameter) {
+        var address = new Branch(driver.Id, parameter.Id);
+        var stack = driver.Stack(parameter.Id);
+        var bound = stack.Count != 0;
+        var missing = bound && stack.Any(Missing);
+        var drive = new Button {
+            Content = MakeIcon(missing ? FluentGlyph.Warning : bound ? FluentGlyph.Layer : FluentGlyph.MathFormula, 14),
+            Width = 28, Height = 32, MinWidth = 0, MinHeight = 0
+        };
+        drive.Classes.Add("driverSlot");
+        drive.Classes.Set("active", bound && !missing);
+        drive.Classes.Set("missing", missing);
+        drive.IsEnabled = bound || Nesting(address) < DriverTree.MaxDepth;
+        var tip = bound ? $"编辑{parameter.Label}驱动" : $"驱动{parameter.Label}";
+        ToolTip.SetTip(drive, tip);
+        Avalonia.Automation.AutomationProperties.SetName(drive, tip);
+        drive.Click += (_, _) => {
+            if (_stack == null || !_locations.ContainsKey(driver.Id)) return;
+            Reveal(address);
+            if (bound) SelectBranch(address);
+            else ShowStackPicker(address);
+        };
+        ListenForBranchDrop(drive, address, drive);
+        return drive;
     }
 }

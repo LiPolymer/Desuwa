@@ -90,8 +90,9 @@ public partial class VariablesWindow : Window {
             _referencesDirty = false;
             _observer.Arm();
             var counts = Variables.CountReferences();
+            bool unknown = Variables.HasUnknownReferences();
             foreach (var (variable, row) in _rows)
-                row.SetReferences(counts.GetValueOrDefault(variable.Id));
+                row.SetReferences(counts.GetValueOrDefault(variable.Id), unknown);
         }
         if (_watchDirty) {
             _watchDirty = false;
@@ -226,7 +227,7 @@ public partial class VariablesWindow : Window {
             variable.Min = copy.Min;
             variable.Max = copy.Max;
             variable.Clamp = copy.Clamp;
-            variable.Drivers = DriverTree.Copy(copy.Drivers);
+            DriverTree.Copy(copy.Drivers, variable.Drivers, _surface.Registry);
         }
         _workspace.Checkpoint();
         Variables.Add(variable);
@@ -252,7 +253,9 @@ public partial class VariablesWindow : Window {
 
     void ShowUsages(SceneVariable variable, Button target) {
         var menu = new FAMenuFlyout();
-        Variables.VisitReferences((id, model, element, driver) => {
+        if (Variables.HasUnknownReferences())
+            menu.Items.Add(new FAMenuFlyoutItem { Text = "存在缺失来源，引用统计可能不完整", IsEnabled = false });
+        Variables.VisitReferences((id, model, element, slotId, _) => {
             if (id != variable.Id) return;
             var item = new FAMenuFlyoutItem();
             if (model is SceneVariable source) {
@@ -264,10 +267,10 @@ public partial class VariablesWindow : Window {
                     Modifier modifier => _surface.Registry.ModifierName(modifier),
                     Arrangement => "布局", Placement => "位置与尺寸", _ => "组件"
                 };
-                string label = driver.Target;
+                string label = slotId;
                 if (model is not Placement) {
                     var entry = _surface.Registry[model.GetType()];
-                    label = entry.GetDriverSlots().FirstOrDefault(slot => slot.Id == driver.Target)?.Label ?? driver.Target;
+                    label = entry.GetDriverSlots().FirstOrDefault(slot => slot.Id == slotId)?.Label ?? slotId;
                 }
                 item.Text = $"{element.Name} · {section} · {label}";
                 item.IconSource = new FluentIconSource { Icon = FluentGlyph.Link };
@@ -311,6 +314,7 @@ public partial class VariablesWindow : Window {
         DriverValue? _previous;
         bool _updating;
         int _count = -1;
+        bool _unknown;
 
         internal Border Root { get; } = new() { Padding = new Thickness(8, 7) };
         internal string Group { get; private set; } = string.Empty;
@@ -322,7 +326,7 @@ public partial class VariablesWindow : Window {
             _stackedEditor = variable.Kind is DriverValueKind.Vector2 or DriverValueKind.Color;
             Root.Classes.Add("driverCard");
 
-            _driver = new DriverSlotButton(variable, _slots, window._surface, allowHostSources: false, showBadgeCount: true, isInline: false);
+            _driver = new DriverSlotButton(variable, _slots, window._surface, window._workspace, allowHostSources: false, showBadgeCount: true);
 
             var gripIcon = new FluentIcon { Icon = FluentGlyph.ReOrderDotsVertical, FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
             gripIcon.Classes.Add("dragGrip");
@@ -401,7 +405,7 @@ public partial class VariablesWindow : Window {
             menu.Opening += (_, _) => {
                 bool used = window.Variables.CountReferences().ContainsKey(variable.Id);
                 delete.IsEnabled = !used;
-                delete.Text = used ? "删除（仍有引用）" : "删除";
+                delete.Text = used ? "删除（仍有引用）" : window.Variables.HasUnknownReferences() ? "删除（可能有未知引用）" : "删除";
             };
             more.Flyout = menu;
             Root.ContextFlyout = menu;
@@ -450,6 +454,7 @@ public partial class VariablesWindow : Window {
             cardBody.Children.Add(_liveCard);
             Root.Child = cardBody;
             variable.PropertyChanged += OnPropertyChanged;
+            variable.Drivers.Changed += UpdateWatch;
         }
 
         Control MountEditor() {
@@ -669,7 +674,6 @@ public partial class VariablesWindow : Window {
         void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) {
             switch (e.PropertyName) {
                 case nameof(SceneVariable.Value): UpdateEditor(); break;
-                case nameof(SceneVariable.Drivers): UpdateWatch(); break;
                 case nameof(SceneVariable.Unit):
                 case nameof(SceneVariable.Min):
                 case nameof(SceneVariable.Max):
@@ -687,16 +691,17 @@ public partial class VariablesWindow : Window {
             }
         }
 
-        internal void SetReferences(int count) {
-            if (_count == count) return;
+        internal void SetReferences(int count, bool unknown) {
+            if (_count == count && _unknown == unknown) return;
             _count = count;
-            _references.IsVisible = count > 0;
-            _references.IsEnabled = count > 0;
-            _references.Content = $"{count} 处";
+            _unknown = unknown;
+            _references.IsVisible = _references.IsEnabled = count > 0 || unknown;
+            _references.Content = unknown ? $"{count} 处 +" : $"{count} 处";
+            ToolTip.SetTip(_references, unknown ? "存在缺失来源，引用统计可能不完整" : "查看引用位置");
         }
 
         internal void UpdateWatch() {
-            bool visible = Root.IsVisible && _variable.Drivers.Exists(static d => d.Enabled);
+            bool visible = Root.IsVisible && _variable.Drivers.Get(SceneVariable.ValueTarget).Exists(static d => d.Enabled);
             _liveCard.IsVisible = visible;
             _window._watchDirty |= visible
                 ? _window._visibleSignals.Add(_variable.Id)
@@ -721,6 +726,7 @@ public partial class VariablesWindow : Window {
 
         public void Dispose() {
             _variable.PropertyChanged -= OnPropertyChanged;
+            _variable.Drivers.Changed -= UpdateWatch;
             _driver.Dispose();
         }
     }

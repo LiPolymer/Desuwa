@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Scene;
@@ -23,7 +22,7 @@ public sealed partial class SceneVariable : ObservableObject, IDrivable {
     [ObservableProperty] public partial double Min { get; set; } = -100;
     [ObservableProperty] public partial double Max { get; set; } = 100;
     [ObservableProperty] public partial bool Clamp { get; set; }
-    [ObservableProperty] public partial ImmutableList<ValueDriver> Drivers { get; set; } = [];
+    public DriverStackCollection Drivers { get; } = new();
 
     partial void OnKindChanged(DriverValueKind value) {
         if (Value.Kind != value)
@@ -69,18 +68,28 @@ public sealed class VariableCollection : OwnedCollection<SceneVariable> {
 
     public Dictionary<Guid, int> CountReferences() {
         var counts = new Dictionary<Guid, int>();
-        VisitReferences((id, _, _, _) => counts[id] = counts.GetValueOrDefault(id) + 1);
+        VisitReferences((id, _, _, _, _) => counts[id] = counts.GetValueOrDefault(id) + 1);
         return counts;
     }
 
     // Disabled drivers and inactive layouts are still saved and can be reactivated.
-    public void VisitReferences(Action<Guid, IDrivable, Element?, ValueDriver> visit) {
+    public void VisitReferences(Action<Guid, IDrivable, Element?, string, Driver> visit) =>
+        VisitDrivers((driver, model, element, slot) => {
+            if (driver.VariableId is { } id) visit(id, model, element, slot, driver);
+        });
+
+    public bool HasUnknownReferences() {
+        bool unknown = false;
+        VisitDrivers((driver, _, _, _) => unknown |= driver is MissingDriver);
+        return unknown;
+    }
+
+    void VisitDrivers(Action<Driver, IDrivable, Element?, string> visit) {
         void AddFrom(IDrivable model, Element? element) {
             if (model.Drivers.Count == 0) return;
-            foreach (var driver in DriverTree.Walk(model.Drivers)) {
-                if (driver.SourceId == DriverSources.Variable && driver.VariableId is { } id)
-                    visit(id, model, element, driver);
-            }
+            foreach (var (slot, stack) in model.Drivers)
+                foreach (var driver in DriverTree.Walk(stack.Operations))
+                    visit(driver, model, element, slot);
         }
 
         void Walk(Element element) {

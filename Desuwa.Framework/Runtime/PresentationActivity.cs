@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
@@ -52,7 +51,7 @@ public static class SceneActivity {
     }
 
     static PresentationActivity DriversActivity(
-        ImmutableList<ValueDriver> drivers,
+        DriverStackCollection drivers,
         PluginRegistry? registry,
         Dictionary<Guid, SceneVariable>? vars,
         HashSet<Guid>? visited = null) {

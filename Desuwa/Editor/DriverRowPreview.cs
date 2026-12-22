@@ -9,15 +9,15 @@ using Desuwa.Framework.Driving;
 namespace Desuwa.Editor;
 
 // The tree's sampler owns the clock. Drawing never instantiates or wakes a source.
-internal sealed class DriverRowPreview(DriverPreview draw, ValueDriver operation, IBrush brush) : Control {
-    internal bool CanReuse(ValueDriver d) => d.SourceId == _operation.SourceId;
+internal sealed class DriverRowPreview(DriverPreview draw, Driver operation, IBrush brush) : Control {
+    internal bool CanReuse(Driver d) => d.SourceId == _operation.SourceId;
     const int Capacity = 32;
     readonly Pen _pen = new(brush, 1.6);
     readonly DriverValue[] _history = new DriverValue[Capacity * 2];
     int _count, _head;
-    ValueDriver _operation = operation;
+    Driver _operation = operation;
 
-    internal void Sample(ValueDriver d, DriverValue? output) {
+    internal void Sample(Driver d, DriverValue? output) {
         if (!IsVisible || output == null) {
             if (_count == 0) return;
             _count = _head = 0;
@@ -45,20 +45,20 @@ internal sealed partial class DriverSlotButton {
     readonly HashSet<Guid> _issueNodes = [];
     readonly HashSet<Branch> _issueBranches = [];
 
-    void UpdateRowSummary(ValueDriver d) {
+    void UpdateRowSummary(Driver d) {
         if (_summaries.GetValueOrDefault(d.Id) is TextBlock text)
             text.Text = Descriptor(d)?.Summary?.Invoke(d);
     }
 
     // Only a later operation that explicitly ignores its input cuts the data flow.
     // Branches and parameter stacks have their own accumulators. Transparent stacks do not.
-    void FindOverrides(DriverSlot slot) {
+    void FindOverrides() {
         _overridden.Clear();
         string? Visit(Branch branch, string? by) {
             var items = Layers(branch);
             for (int i = items.Count - 1; i >= 0; i--) {
                 var d = items[i];
-                if (d.Target != slot.Id || !d.Enabled) continue;
+                if (!d.Enabled) continue;
                 var desc = Descriptor(d);
                 if (desc?.Bypass?.Invoke(d) == true || desc == null && Variable(d) == null) continue;
                 if (by != null) _overridden[d.Id] = by;
@@ -67,7 +67,7 @@ internal sealed partial class DriverSlotButton {
                     continue;
                 }
                 if (desc == null || !desc.Signature(d).Input.ReadsInput) by = Describe(d);
-                foreach (var name in d.Stacks.Keys) Visit(new(d.Id, name), null);
+                foreach (var (name, _) in d.Stacks) Visit(new(d.Id, name), null);
             }
             return by;
         }
@@ -77,10 +77,9 @@ internal sealed partial class DriverSlotButton {
     void FindIssues(DriverSlot slot) {
         _issueNodes.Clear();
         _issueBranches.Clear();
-        (DriverValueKind Output, bool HasIssue) Visit(ImmutableList<ValueDriver> list, DriverValueKind input, DriverValueKind? expected) {
+        (DriverValueKind Output, bool HasIssue) Visit(ImmutableList<Driver> list, DriverValueKind input, DriverValueKind? expected) {
             bool branchIssue = false;
             foreach (var d in list) {
-                if (d.Target != slot.Id) continue;
                 bool nodeIssue = Missing(d);
                 if (!d.Enabled) {
                     if (nodeIssue) {
@@ -110,11 +109,11 @@ internal sealed partial class DriverSlotButton {
                     branchIssue = true;
                     continue;
                 }
-                foreach (var p in desc.Parameters) {
-                    if (p.Drivable && d.Stacks.TryGetValue(p.StackId, out var values) && p.Visible?.Invoke(d) != false) {
+                foreach (var p in d.GetFields()) {
+                    if (p.Drivable && d.Stack(p.Id) is { Count: > 0 } values && p.Visible?.Invoke(d) != false) {
                         var (_, childIssue) = Visit(values, p.Default.Kind, p.Default.Kind);
                         if (childIssue) {
-                            _issueBranches.Add(new(d.Id, p.StackId));
+                            _issueBranches.Add(new(d.Id, p.Id));
                             nodeIssue = true;
                         }
                     }
@@ -146,10 +145,10 @@ internal sealed partial class DriverSlotButton {
                 branchIssue = true;
             return (input, branchIssue);
         }
-        Visit(_model.Drivers, slot.Kind, slot.Kind);
+        Visit(_model.Drivers.Get(slot.Id), slot.Kind, slot.Kind);
     }
 
-    string TypeBadge(ValueDriver d, Location location) {
+    string TypeBadge(Driver d, Location location) {
         var desc = Descriptor(d);
         var signature = desc?.Signature(d);
         var input = signature?.Input ?? DriverInput.None;

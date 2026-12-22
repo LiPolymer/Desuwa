@@ -32,6 +32,19 @@ public abstract class InspectorBuilder<T, TBuilder> where T : class where TBuild
         return (TBuilder)this;
     }
 
+    /// <summary>Declare an editor independently of the state codec. Only opt-in fields receive a driver slot.</summary>
+    public TBuilder Field(DriverParameter parameter, Func<T, DriverValue> get, Action<T, DriverValue> set) {
+        ArgumentNullException.ThrowIfNull(get);
+        ArgumentNullException.ThrowIfNull(set);
+        parameter.Validate();
+        var p = parameter with { Getter = model => get((T)model), Setter = (model, value) => set((T)model, value) };
+        Entry.AddField(p, _placement);
+        if (p.Drivable)
+            Drive(new DriverSlot(p.Id, p.Label, p.Default.Kind, Min: p.Min, Max: p.Max, DisplayScale: p.DisplayScale,
+                SmallChange: p.Step, DragStep: p.Step) { ReadBase = p.Getter });
+        return (TBuilder)this;
+    }
+
     public TBuilder Drive(DriverSlot slot) {
         ArgumentNullException.ThrowIfNull(slot);
         Entry.AddDriverSlot(slot, _placement);
@@ -81,10 +94,17 @@ public abstract class InspectorBuilder<T, TBuilder> where T : class where TBuild
             ReadBase = readBase == null ? null : model => DriverValue.FromString(readBase((T)model))
         });
 
-    public TBuilder State(Action<T, JsonObject> write, Action<T, JsonObject> read) {
+    public TBuilder State(Action<T, JsonObject, DriverStateContext> write, Action<T, JsonObject, DriverStateContext> read) {
         ArgumentNullException.ThrowIfNull(write);
         ArgumentNullException.ThrowIfNull(read);
         Entry.AddState(write, read, _placement);
+        return (TBuilder)this;
+    }
+
+    public TBuilder State(Action<T, JsonObject> write, Action<T, JsonObject> read) {
+        ArgumentNullException.ThrowIfNull(write);
+        ArgumentNullException.ThrowIfNull(read);
+        Entry.AddState<T>((model, data, _) => write(model, data), (model, data, _) => read(model, data), _placement);
         return (TBuilder)this;
     }
 

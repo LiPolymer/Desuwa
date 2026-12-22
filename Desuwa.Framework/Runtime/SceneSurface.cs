@@ -102,9 +102,6 @@ public sealed class SceneSurface : Decorator, IDisposable {
 
     public bool TryGetVariableValue(Guid id, out DriverValue value) => Drivers.TryGetVariableValue(id, out value);
 
-    public double DriverCycles(object owner, Guid id, double cyclesPerSecond) =>
-        Session.DriverPhases.For(owner, id, cyclesPerSecond);
-
     /// <summary>Reads a compiled operation's last result without waking the surface.</summary>
     public bool TryGetDriverResult(IDrivable model, Guid operationId, out DriverResult result) =>
         Drivers.TryGetDriverResult(model, operationId, out result);

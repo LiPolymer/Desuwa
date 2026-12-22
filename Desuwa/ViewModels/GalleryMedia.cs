@@ -57,7 +57,7 @@ internal sealed class GalleryMetadata {
 
     internal static MediaReference[] ReadFile(SceneFile file, PluginRegistry registry, AssetLibrary assets) {
         var document = file.Load(out _) ?? throw new IOException(file.Notice ?? "找不到场景文件。");
-        return MediaReference.Collect(registry, document.Root, assets);
+        return MediaReference.Collect(registry, document, assets);
     }
 
     // Only visible covers need a complete album fingerprint, not a library-wide missing-file check.
@@ -461,7 +461,7 @@ public sealed partial class GalleryViewModel {
                 Notice = _desktop.Notice;
             return;
         }
-        if (!missing.Replace(_library.Registry, document.Root, replacement))
+        if (!missing.Replace(_library.Registry, document, replacement))
             throw new IOException("场景中的素材已更改，请重新选择。");
         if (active) {
             if (!EnsureSaved(item.Id))
@@ -532,7 +532,7 @@ public sealed partial class GalleryViewModel {
         _desktop.GetActiveStorage(id) is { IsUnavailable: false } storage ? storage.Document : null;
 
     MediaReference[]? LiveReferences(SceneDocument? document) =>
-        document == null ? null : MediaReference.Collect(_library.Registry, document.Root, _assets);
+        document == null ? null : MediaReference.Collect(_library.Registry, document, _assets);
 
     void StopObservingMedia() {
         foreach (var observer in _observers.Values)

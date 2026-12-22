@@ -1,4 +1,5 @@
 using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -6,6 +7,16 @@ using static Desuwa.Framework.Driving.DriverValue;
 using Kind = Desuwa.Framework.Driving.DriverValueKind;
 
 namespace Desuwa.CorePlugin.Sources;
+
+public abstract partial class OperandDriver : Driver {
+    [ObservableProperty] public partial string Mode { get; set; } = "override";
+}
+
+public sealed partial class BlendDriver<T> : OperandDriver {
+    [ObservableProperty] public partial double Amount { get; set; } = 1;
+    [ObservableProperty] public partial double Mix { get; set; } = 1;
+    public DriverStack Content { get; } = new();
+}
 
 internal static class BlendOperations {
     const string Content = "content";
@@ -25,8 +36,8 @@ internal static class BlendOperations {
         Replace, new("prepend", "前置"), new("append", "追加")
     ]);
     static readonly DriverParameter Amount = new("amount", "幅度", FromNumber(1),
-        Visible: static d => UsesAmount(d.Parameter(NumberMode).AsString()),
-        UseSlotUnits: static d => d.Parameter(NumberMode).AsString() is "add" or "subtract", Drivable: true);
+        Visible: static d => UsesAmount(((OperandDriver)d).Mode),
+        UseSlotUnits: static d => ((OperandDriver)d).Mode is "add" or "subtract", Drivable: true);
     static readonly DriverParameter Mix = new("mix", "混合强度 (%)", FromNumber(1), 0, 1, .01, DisplayScale: 100, Drivable: true);
 
     static bool UsesAmount(string mode) => mode is "add" or "subtract" or "relativeMultiply";
@@ -39,26 +50,32 @@ internal static class BlendOperations {
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
-    internal static void Register(PluginBuilder builder, Kind kind, string suffix) {
+    internal static void Register<T>(PluginBuilder builder, Kind kind, string suffix) {
         var mode = ModeFor(kind);
-        bool CanUnwrap(ValueDriver d) => d.Enabled && d.Stacks.Count == 1 && d.Stack(Content).Count > 0 &&
-            d.Parameter(mode).AsString() == Replace.Id && d.Parameter(Mix).AsNumber() == 1;
+        static bool CanUnwrap(Driver d) => d is BlendDriver<T> blend && blend.Enabled &&
+            blend.Drivers.Count == 0 && blend.Content.Operations.Count > 0 &&
+            blend.Mode == Replace.Id && blend.Mix == 1;
 
-        builder.DriverSource(new("desuwa.core:blend-" + suffix, "合成", DriverSourceScope.Surface, kind, PresentationActivity.OnChange,
-            Input: kind, Parameters: kind is Kind.Number or Kind.Vector2 ? [mode, Amount, Mix] : [mode, Mix],
-            Summary: d => $"{ModeSymbol(mode, d, kind)} · {d.Parameter(Mix).AsNumber():0%}",
-            Icon: "Layer", Category: "容器", Bypass: static d => !d.Stack(Content).Exists(static child => child.Enabled),
-            Stacks: [new(Content, "内容", kind, kind, AllowRangeWrapping: true, CanUnwrap: CanUnwrap)]), _ => new Blend(mode));
+        var registration = builder.Driver<BlendDriver<T>>("blend-" + suffix)
+            .Catalog("合成", "容器", "Layer").Input(kind).Output(kind).Activity(PresentationActivity.OnChange)
+            .Field(mode, static d => FromString(d.Mode), static (d, v) => d.Mode = v.AsString());
+        if (kind is Kind.Number or Kind.Vector2)
+            registration.Field(Amount, static d => FromNumber(d.Amount), static (d, v) => d.Amount = v.AsNumber());
+        registration.Field(Mix, static d => FromNumber(d.Mix), static (d, v) => d.Mix = v.AsNumber())
+            .Summary(d => $"{ModeSymbol(mode, d.Mode, kind)} · {d.Mix:0%}")
+            .Bypass(static d => !d.Content.Operations.Exists(static child => child.Enabled))
+            .Stack(new(Content, "内容", kind, kind, AllowRangeWrapping: true, CanUnwrap: CanUnwrap), static d => d.Content)
+            .Runtime(static (_, _) => new Blend());
     }
 
-    sealed class Blend(DriverParameter modeParameter) : IDriverRuntime {
+    sealed class Blend : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
             var input = context.Input;
             double mix = context.Parameter(Mix).AsNumber();
             if (mix == 0 || mix < .5 && input.Kind is Kind.Bool or Kind.String)
                 return input;
-            var mode = context.Parameter(modeParameter).AsString();
+            var mode = context.Parameter("mode").AsString();
             double amount = UsesAmount(mode) ? context.Parameter(Amount).AsNumber() : 1;
             var result = Apply(context, mode, context.EvaluateStack(Content, input), amount);
             if (mix == 1)
@@ -74,17 +91,15 @@ internal static class BlendOperations {
         public void Dispose() { }
     }
 
-    internal static string ModeLabel(DriverParameter mode, ValueDriver driver) {
-        var id = driver.Parameter(mode).AsString();
+    static string ModeLabel(DriverParameter mode, string id) {
         foreach (var choice in mode.Choices)
             if (choice.Id == id) return choice.Label;
         return id;
     }
 
-    internal static string ModeSymbol(DriverParameter mode, ValueDriver driver, Kind kind) {
-        var id = driver.Parameter(mode).AsString();
+    static string ModeSymbol(DriverParameter mode, string id, Kind kind) {
         if (id == Replace.Id) return "=";
-        if (kind == Kind.Color) return ModeLabel(mode, driver);
+        if (kind == Kind.Color) return ModeLabel(mode, id);
         return id switch {
             "add" => "+",
             "subtract" => "−",
@@ -99,14 +114,13 @@ internal static class BlendOperations {
             "xor" => "^",
             "prepend" => "←",
             "append" => "→",
-            _ => ModeLabel(mode, driver)
+            _ => ModeLabel(mode, id)
         };
     }
 
-    internal static string FormatOperand(DriverParameter mode, ValueDriver driver, DriverValue value) {
-        var id = driver.Parameter(mode).AsString();
+    internal static string FormatOperand(DriverParameter mode, string id, DriverValue value) {
         if (id == Replace.Id) return $"={value}";
-        if (value.Kind == Kind.Color) return $"{ModeLabel(mode, driver)} {value}";
+        if (value.Kind == Kind.Color) return $"{ModeLabel(mode, id)} {value}";
         return id switch {
             "add" => $"+{value}",
             "subtract" => $"−{value}",
@@ -121,7 +135,7 @@ internal static class BlendOperations {
             "xor" => $"^ {value}",
             "prepend" => $"←{value}",
             "append" => $"→{value}",
-            _ => $"{ModeLabel(mode, driver)} {value}"
+            _ => $"{ModeLabel(mode, id)} {value}"
         };
     }
 

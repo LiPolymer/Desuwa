@@ -72,7 +72,7 @@ internal sealed partial class DriverSlotButton {
         return null;
     }
 
-    void RenderTree(DriverStackWindow window, DriverSlot slot) {
+    void RenderTree(DriverStackWindow window) {
         var crumbs = window.Breadcrumbs.Children;
         if (_focus == default) crumbs.Add(Label("驱动器堆栈", heading: true));
         else {
@@ -115,23 +115,19 @@ internal sealed partial class DriverSlotButton {
             return button;
         }
         void RenderList(Branch branch, int level) {
-            var list = Layers(branch);
-            foreach (var index in Indices(slot, branch)) {
-                var d = list[index];
+            foreach (var d in Layers(branch)) {
                 var desc = Descriptor(d);
                 var unitsKind = Infer(d, _locations[d.Id].Input);
                 var stacks = desc?.Stacks ?? [];
-                var parameters = desc?.Parameters.Where(p => p.Drivable && d.Stack(p.StackId).Count > 0).ToArray() ?? [];
+                var parameters = d.GetFields().Where(p => p.Drivable && d.Stack(p.Id).Count > 0).ToArray();
                 bool expandable = stacks.Length + parameters.Length != 0;
                 bool open = _expanded.Contains(d.Id);
                 Branch? into = stacks.Length == 1 ? new(d.Id, stacks[0].Id) : null;
                 var grip = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll),
                     Padding = new Thickness(4, 0), Child = MakeIcon(FluentGlyph.ReOrderDotsVertical, 15, true) };
                 AttachMove(grip, d.Id);
-                var enabled = ToolIcon(d.Enabled ? FluentGlyph.Eye : FluentGlyph.EyeOff, () => {
-                    var live = Layers(branch);
-                    SetLayers(live.SetItem(index, live[index] with { Enabled = !live[index].Enabled }), branch);
-                }, d.Enabled ? "停用此层" : "启用此层");
+                var enabled = ToolIcon(d.Enabled ? FluentGlyph.Eye : FluentGlyph.EyeOff,
+                    () => d.Enabled = !d.Enabled, d.Enabled ? "停用此层" : "启用此层");
                 enabled.Width = 26;
                 Control arrow = expandable ? Arrow(open, () => {
                     if (!_expanded.Add(d.Id)) _expanded.Remove(d.Id);
@@ -235,7 +231,7 @@ internal sealed partial class DriverSlotButton {
                         }
                     } else RenderBranch(address, s.Label, level + 1);
                 }
-                foreach (var p in parameters) RenderBranch(new(d.Id, p.StackId), p.Label, level + 1);
+                foreach (var p in parameters) RenderBranch(new(d.Id, p.Id), p.Label, level + 1);
             }
         }
         void RenderBranch(Branch b, string title, int level) {
@@ -261,11 +257,10 @@ internal sealed partial class DriverSlotButton {
     void RenderInspector(DriverStackWindow window, DriverSlot slot) {
         var panel = window.Inspector.Children;
         if (_selectedBranch is { } b) {
-            var loc = _locations[b.Owner];
             panel.Add(Row(Label(BranchLabel(b), heading: true), ActionButton("聚焦", () => FocusBranch(b))));
-            if (ParamOf(b) is { } p) {
+            if (ParamOf(b) is { ShowInInspector: true } p) {
                 panel.Add(Label("基础值（驱动仍生效）", secondary: true));
-                panel.Add(Parameters(slot, loc.Index, loc.Parent, p));
+                panel.Add(Parameters(slot, At(b.Owner), p));
             }
             panel.Add(ActionRow(FluentGlyph.Add, "添加操作", () => ShowStackPicker(b)));
             return;
@@ -282,12 +277,13 @@ internal sealed partial class DriverSlotButton {
             var desc = Descriptor(d);
             var title = ActionRow(SourceGlyph(d.SourceId), Describe(d), () => Rename(id), tip: "重命名 (F2)");
             title.FontWeight = FontWeight.SemiBold;
-            panel.Add(Row(title, Pill(TypeBadge(d, loc)), ToolIcon(FluentGlyph.MoreHorizontal, () => TreeMenu(id, false), "操作菜单")));
-            if (d.Name != null) panel.Add(Label(OperationLabel(d), secondary: true));
-            if (Missing(d)) panel.Add(Label("找不到对应操作或变量", secondary: true));
+            int header = 0;
+            panel.Insert(header++, Row(title, Pill(TypeBadge(d, loc)), ToolIcon(FluentGlyph.MoreHorizontal, () => TreeMenu(id, false), "操作菜单")));
+            if (d.Name != null) panel.Insert(header++, Label(OperationLabel(d), secondary: true));
+            if (Missing(d)) panel.Insert(header++, Label("找不到对应操作或变量", secondary: true));
             if (_overridden.TryGetValue(id, out var by))
-                panel.Add(Label($"已被「{by}」覆盖", secondary: true));
-            if (desc is { Parameters.Length: > 0 }) panel.Add(Parameters(slot, loc.Index, loc.Parent));
+                panel.Insert(header, Label($"已被「{by}」覆盖", secondary: true));
+            if (desc != null) RenderParameters(window, slot, d);
             if (desc is { Stacks.Length: > 1 }) {
                 foreach (var child in desc.Stacks) {
                     var address = new Branch(id, child.Id);
@@ -325,6 +321,7 @@ internal sealed partial class DriverSlotButton {
         IPointer? activePointer = null;
         Point origin = default;
         bool dragging = false;
+        bool mismatch = false;
         void ClearOverlay() => window.DropOverlay.Children.Clear();
         void ShowStatus(string text, string brushKey) {
             window.DragStatusText.Text = text;
@@ -454,7 +451,7 @@ internal sealed partial class DriverSlotButton {
                 window.DragStatus.IsVisible = false;
                 return;
             }
-            bool mismatch = TypeMismatch(Moved(id, branch, index), slot);
+            if (destination != (branch, index)) mismatch = TypeMismatch(slot, sourceLoc, branch, index);
             ShowDropIndicator(row, intoMode, lineY, level, canMove: true, mismatch: mismatch);
             if (destination == (branch, index)) return;
             destination = (branch, index);
@@ -480,7 +477,7 @@ internal sealed partial class DriverSlotButton {
     }
 
     void CopySelection() {
-        _clipboard = SelectedRoots();
+        _clipboard = DriverTree.Copy(SelectedRoots(), _surface.Registry);
         _stack!.Paste.IsEnabled = CanPaste(Destination);
     }
 

@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Text.Json;
@@ -52,7 +51,7 @@ internal static class DriverGraph {
             if (!visited.Add(current) || !map.TryGetValue(current, out var variable))
                 continue;
             foreach (var driver in DriverTree.Walk(variable.Drivers)) {
-                if (driver.SourceId == DriverSources.Variable && driver.VariableId is { } dep)
+                if (driver is VariableDriver && driver.VariableId is { } dep)
                     stack.Push(dep);
             }
         }
@@ -74,7 +73,7 @@ internal static class DriverGraph {
         foreach (var v in map.Values) {
             var seen = new HashSet<Guid>();
             foreach (var driver in DriverTree.Walk(v.Drivers)) {
-                if (driver.SourceId != DriverSources.Variable || driver.VariableId is not { } dep)
+                if (driver is not VariableDriver || driver.VariableId is not { } dep)
                     continue;
                 if (!map.ContainsKey(dep) || !seen.Add(dep))
                     continue;
@@ -112,7 +111,7 @@ internal sealed partial class DriverEngine : IDisposable {
     readonly SceneSurface _surface;
     readonly SceneDocument _document;
     readonly PluginRegistry _registry;
-    readonly Dictionary<string, SourceState> _sources = new(StringComparer.Ordinal);
+    readonly Dictionary<Driver, SourceState> _sources = new(ReferenceEqualityComparer.Instance);
     readonly List<Binding> _bindings = [];
     readonly Dictionary<Guid, int> _watchedVariables = [];
 
@@ -121,8 +120,9 @@ internal sealed partial class DriverEngine : IDisposable {
     readonly Dictionary<Guid, DriverValue> _varValues = [];
     readonly HashSet<Guid> _demandedVars = [];
     readonly HashSet<Guid> _pendingVars = [];
-    readonly HashSet<string> _wantedSources = new(StringComparer.Ordinal);
-    readonly Action<ValueDriver> _markDriver;
+    readonly HashSet<Driver> _wantedSources = new(ReferenceEqualityComparer.Instance);
+    readonly Action<Driver> _markDriver;
+    long _frame;
     Dictionary<SceneVariable, Plan> _varPlans = [];
     List<SceneVariable> _varOrder = [];
 
@@ -140,12 +140,9 @@ internal sealed partial class DriverEngine : IDisposable {
         _registry = surface.Session.Registry;
         _markDriver = MarkDriver;
 
-        foreach (var factory in _registry.DriverSources.Values)
-            _sources[factory.Descriptor.Id] = new SourceState(this, factory);
-
         _document.Variables.CollectionChanged += OnVariablesCollectionChanged;
         foreach (var variable in _document.Variables)
-            variable.PropertyChanged += OnVariablePropertyChanged;
+            Observe(variable);
         surface.PausedChanged += OnPausedChanged;
         RebuildGraph();
     }
@@ -188,7 +185,7 @@ internal sealed partial class DriverEngine : IDisposable {
     }
 
     internal bool TryGetVariableValue(Guid id, out DriverValue value) {
-        if (_demandedVars.Contains(id) && _varValues.TryGetValue(id, out value))
+        if (!_surface.IsPaused && _demandedVars.Contains(id) && !_pendingVars.Contains(id) && _varValues.TryGetValue(id, out value))
             return true;
         if (_varById.TryGetValue(id, out var variable)) {
             value = ClampVariable(variable, variable.Value);
@@ -210,8 +207,8 @@ internal sealed partial class DriverEngine : IDisposable {
         return false;
     }
 
-    bool IsEnabled(IDrivable model, ValueDriver driver) =>
-        driver.Enabled && (_bypassed.Count == 0 || !_bypassed.TryGetValue(model, out var slots) || !slots.Contains(driver.Target));
+    bool IsBypassed(IDrivable model, string target) =>
+        _bypassed.TryGetValue(model, out var slots) && slots.Contains(target);
 
     internal void SetDriverBypass(IDrivable model, string slotId, bool bypass) {
         if (_disposed)
@@ -238,29 +235,46 @@ internal sealed partial class DriverEngine : IDisposable {
     internal bool WouldCreateCycle(Guid fromVariableId, Guid candidateTargetId) =>
         DriverGraph.WouldCreateCycle(_document.Variables, fromVariableId, candidateTargetId);
 
+    void Observe(SceneVariable variable) {
+        variable.PropertyChanged += OnVariablePropertyChanged;
+        variable.Drivers.Changed += OnVariableDriversChanged;
+    }
+
+    void Unobserve(SceneVariable variable) {
+        variable.PropertyChanged -= OnVariablePropertyChanged;
+        variable.Drivers.Changed -= OnVariableDriversChanged;
+    }
+
     void OnVariablesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) {
-        if (e.OldItems != null) {
-            foreach (SceneVariable old in e.OldItems)
-                old.PropertyChanged -= OnVariablePropertyChanged;
-        }
-        if (e.NewItems != null) {
-            foreach (SceneVariable added in e.NewItems)
-                added.PropertyChanged += OnVariablePropertyChanged;
-        }
         if (e.Action == NotifyCollectionChangedAction.Reset) {
-            foreach (var v in _varById.Values)
-                v.PropertyChanged -= OnVariablePropertyChanged;
-            foreach (var v in _document.Variables)
-                v.PropertyChanged += OnVariablePropertyChanged;
+            foreach (var v in _varById.Values) Unobserve(v);
+            foreach (var v in _document.Variables) Observe(v);
+        } else {
+            if (e.OldItems != null)
+                foreach (SceneVariable old in e.OldItems) Unobserve(old);
+            if (e.NewItems != null)
+                foreach (SceneVariable added in e.NewItems) Observe(added);
         }
         RebuildGraph(typesChanged: true);
         RefreshDemand();
         Step(0);
     }
 
+    void OnVariableDriversChanged() {
+        foreach (var plan in _varPlans.Values) {
+            if (!plan.Changed) continue;
+            if (plan.RequiresCompilation()) {
+                RebuildGraph();
+                RefreshDemand();
+            } else if (!plan.Demanded) continue;
+            Step(0);
+            return;
+        }
+    }
+
     void OnVariablePropertyChanged(object? sender, PropertyChangedEventArgs e) {
-        if (e.PropertyName is nameof(SceneVariable.Drivers) or nameof(SceneVariable.Kind)) {
-            RebuildGraph(typesChanged: e.PropertyName == nameof(SceneVariable.Kind));
+        if (e.PropertyName == nameof(SceneVariable.Kind)) {
+            RebuildGraph(typesChanged: true);
             RefreshDemand();
         } else if (e.PropertyName is nameof(SceneVariable.Name) or nameof(SceneVariable.Unit) ||
                    sender is not SceneVariable variable || !_demandedVars.Contains(variable.Id)) {
@@ -305,7 +319,8 @@ internal sealed partial class DriverEngine : IDisposable {
             _varById[variable.Id] = variable;
         foreach (var variable in _document.Variables) {
             var previous = _varPlans.GetValueOrDefault(variable);
-            plans.Add(variable, !typesChanged && previous?.Drivers == variable.Drivers ? previous : new Plan(this, variable, null, previous));
+            plans.Add(variable, !typesChanged && previous != null && !previous.RequiresCompilation()
+                ? previous : new Plan(this, variable, null, previous));
         }
         if (typesChanged)
             foreach (var binding in _bindings)
@@ -314,16 +329,14 @@ internal sealed partial class DriverEngine : IDisposable {
         _varOrder = DriverGraph.TopologicalOrder(_document.Variables);
     }
 
-    void MarkDriver(ValueDriver driver) {
-        if (driver.SourceId == DriverSources.Variable && driver.VariableId is { } dep) {
+    void MarkDriver(Driver driver) {
+        if (driver is VariableDriver && driver.VariableId is { } dep) {
             _demandedVars.Add(dep);
             return;
         }
-        if (!_sources.TryGetValue(driver.SourceId, out var state))
-            return;
-        if (state.Factory.Descriptor.Activity.HasFlag(PresentationActivity.Pointer))
+        if (!_wantedSources.Add(driver)) return;
+        if (!_surface.IsPaused && _registry.FindDriverSource(driver.SourceId)?.Activity.HasFlag(PresentationActivity.Pointer) == true)
             _hasPointer = true;
-        _wantedSources.Add(driver.SourceId);
     }
 
     void RefreshDemand() {
@@ -334,20 +347,31 @@ internal sealed partial class DriverEngine : IDisposable {
         bool hadPointer = _hasPointer;
         _hasPointer = false;
 
-        if (!_surface.IsPaused) {
-            foreach (var id in _watchedVariables.Keys)
-                _demandedVars.Add(id);
-            foreach (var binding in _bindings)
-                if (!binding.IsPausedOrSuspended && binding.HasDrivers)
-                    binding.Plan.Mark(_markDriver);
-            // The reverse topological pass discovers each dependency before its turn.
-            for (int i = _varOrder.Count - 1; i >= 0; i--)
-                if (_demandedVars.Contains(_varOrder[i].Id))
-                    _varPlans[_varOrder[i]].Mark(_markDriver);
+        // Logical demand survives a surface pause. Keep the state, not its subscriptions.
+        foreach (var id in _watchedVariables.Keys)
+            _demandedVars.Add(id);
+        foreach (var binding in _bindings) {
+            if (!binding.HasDrivers) continue;
+            if (binding.DemandsDrivers) binding.Plan.Mark(_markDriver);
+            else binding.Plan.Reset();
+        }
+        // The reverse topological pass discovers each dependency before its turn.
+        for (int i = _varOrder.Count - 1; i >= 0; i--) {
+            var variable = _varOrder[i];
+            var plan = _varPlans[variable];
+            if (_demandedVars.Contains(variable.Id)) plan.Mark(_markDriver);
+            else if (plan.Demanded) {
+                _varValues.Remove(variable.Id);
+                plan.Reset();
+            }
         }
 
-        foreach (var (id, state) in _sources)
-            state.SetActive(_wantedSources.Contains(id));
+        foreach (var (driver, state) in _sources) {
+            if (!_wantedSources.Contains(driver) || !ReferenceEquals(driver.Parent, state.Parent)) {
+                _sources.Remove(driver);
+                state.Dispose();
+            } else if (_surface.IsPaused) state.SetActive(false);
+        }
 
         if (_hasPointer && !_pointerSubscribed) {
             _pointerSubscribed = true;
@@ -359,18 +383,19 @@ internal sealed partial class DriverEngine : IDisposable {
         if (hadPointer != _hasPointer)
             _surface.NotifyPointerPreviewRequirementChanged();
 
-        if (_wantedSources.Count == 0 && _demandedVars.Count == 0)
+        if (_surface.IsPaused || _wantedSources.Count == 0)
             StopTicking();
     }
 
-    void PrepareFrame(double dtSeconds) {
-        if (_wantedSources.Count == 0)
-            return;
-        var elapsed = _surface.Session.Clock.Elapsed;
-        foreach (var state in _sources.Values) {
-            if (state.Active)
-                state.Instance.PrepareFrame(elapsed, dtSeconds);
+    // Prepare only operations that are actually sampled. A branch switch can take several
+    // passes, and several bindings can consume the same operation in a single frame.
+    SourceState Runtime(Driver driver, DriverSourceDescriptor descriptor, double dt, out double delta) {
+        if (!_sources.TryGetValue(driver, out var state)) {
+            state = new SourceState(this, driver.Parent!, descriptor.CreateRuntime(driver, _surface));
+            _sources.Add(driver, state);
         }
+        delta = state.Prepare(_frame, dt);
+        return state;
     }
 
     // Mount and resume sample only this binding, without stopping another binding's clock.
@@ -383,7 +408,7 @@ internal sealed partial class DriverEngine : IDisposable {
             RefreshDemand();
         if (_surface.IsPaused || binding.IsPausedOrSuspended)
             return;
-        PrepareFrame(0);
+        _frame++;
         bool needsMore = binding.UsesVariables && EvaluateVariables(0);
         needsMore |= EvaluateBinding(binding, 0, forceApply: demandChanged);
         if (_branchesChanged)
@@ -398,6 +423,7 @@ internal sealed partial class DriverEngine : IDisposable {
         bool needsMore;
         // A plugin may change its choice on every call. Bound synchronous work even in that case.
         int passes = 0;
+        _frame++;
         // Resolve newly requested child stacks before returning to the UI. Never advance time twice.
         do {
             if (_branchesChanged) {
@@ -406,13 +432,11 @@ internal sealed partial class DriverEngine : IDisposable {
                     if (binding.Plan.HasContainers) binding.UpdateEnabledDrivers();
                 RefreshDemand();
             }
-            PrepareFrame(dtSeconds);
             needsMore = EvaluateVariables(dtSeconds);
             for (int i = 0; i < _bindings.Count; i++) {
                 var binding = _bindings[i];
                 needsMore |= EvaluateBinding(binding, dtSeconds, forceApply: ReferenceEquals(binding.Model, forceModel));
             }
-            dtSeconds = 0;
         } while (_branchesChanged && ++passes <= DriverTree.MaxDepth + _varOrder.Count);
         if (needsMore || _branchesChanged)
             EnsureTicking();
@@ -432,7 +456,8 @@ internal sealed partial class DriverEngine : IDisposable {
             if (!_demandedVars.Contains(variable.Id))
                 continue;
             var plan = _varPlans[variable];
-            plan.Run(false, dtSeconds, ref needsMore);
+            plan.Run(false, dtSeconds);
+            needsMore |= plan.NeedsMore;
             if (plan.Pending) _pendingVars.Add(variable.Id);
             else _varValues[variable.Id] = ClampVariable(variable, plan.Get(SceneVariable.ValueTarget, variable.Value));
         }
@@ -443,18 +468,17 @@ internal sealed partial class DriverEngine : IDisposable {
         if (binding.IsPausedOrSuspended || (!binding.HasDrivers && !forceApply))
             return false;
 
-        bool needsMore = false;
-        bool changed = binding.Plan.Run(binding.IsEffectivelyHovered, dtSeconds, ref needsMore);
+        bool changed = binding.Plan.Run(binding.IsEffectivelyHovered, dtSeconds);
         if (binding.Plan.Pending) {
             binding.PendingApply = true;
-            return needsMore;
+            return binding.Plan.NeedsMore;
         }
         if (changed || forceApply || binding.PendingApply) {
             binding.PendingApply = false;
             binding.InvokeApply();
             binding.Owner.InvalidatePresentation();
         }
-        return needsMore;
+        return binding.Plan.NeedsMore;
     }
 
     void RemoveBinding(Binding binding) {
@@ -489,7 +513,7 @@ internal sealed partial class DriverEngine : IDisposable {
         _surface.PausedChanged -= OnPausedChanged;
         _document.Variables.CollectionChanged -= OnVariablesCollectionChanged;
         foreach (var v in _document.Variables)
-            v.PropertyChanged -= OnVariablePropertyChanged;
+            Unobserve(v);
         foreach (var binding in _bindings.ToArray())
             binding.Dispose();
         _bindings.Clear();
@@ -498,46 +522,37 @@ internal sealed partial class DriverEngine : IDisposable {
         _sources.Clear();
     }
 
-    sealed class SourceState : IDisposable {
-        readonly DriverEngine _engine;
-        IDriverRuntime? _instance;
+    sealed class SourceState(DriverEngine engine, DriverStack parent, IDriverRuntime instance) : IDisposable {
+        internal DriverStack Parent { get; } = parent;
+        internal IDriverRuntime Instance { get; } = instance;
+        internal DriverValue? Previous;
+        TimeSpan _elapsed;
         bool _active;
+        long _prepared = -1;
 
-        internal IDriverSourceFactory Factory { get; }
-        internal bool Active => _active && _instance != null;
-        internal IDriverRuntime Instance => _instance!;
-
-        internal SourceState(DriverEngine engine, IDriverSourceFactory factory) {
-            _engine = engine;
-            Factory = factory;
+        internal double Prepare(long frame, double dt) {
+            if (_prepared == frame) return 0;
+            _prepared = frame;
+            if (!_active) {
+                SetActive(true);
+                dt = 0;
+            }
+            _elapsed += TimeSpan.FromSeconds(dt);
+            Instance.PrepareFrame(_elapsed, dt);
+            return dt;
         }
 
-        internal void SetActive(bool want) {
-            if (_active == want)
-                return;
-            if (want) {
-                if (_instance == null) {
-                    _instance = Factory.Create(_engine._surface);
-                    _instance.Woke += _engine.OnSourceWoke;
-                }
-                _active = true;
-                _instance.SetActive(true);
-            } else {
-                _active = false;
-                _instance?.SetActive(false);
-            }
+        internal void SetActive(bool active) {
+            if (_active == active) return;
+            _active = active;
+            if (active) Instance.Woke += engine.OnSourceWoke;
+            else Instance.Woke -= engine.OnSourceWoke;
+            Instance.SetActive(active);
         }
 
         public void Dispose() {
-            if (_instance == null)
-                return;
-            if (_active) {
-                _active = false;
-                _instance.SetActive(false);
-            }
-            _instance.Woke -= _engine.OnSourceWoke;
-            _instance.Dispose();
-            _instance = null;
+            SetActive(false);
+            Instance.Dispose();
         }
     }
 
@@ -545,7 +560,8 @@ internal sealed partial class DriverEngine : IDisposable {
         readonly DriverEngine _engine;
         readonly IReadOnlyDictionary<string, DriverSlot>? _slots;
         readonly Action _apply;
-        Action<ValueDriver>? _markHover;
+        Action<Driver>? _markHover;
+        long _version;
         readonly bool _isHostOwnedBorder;
 
         bool _suspended;
@@ -566,6 +582,16 @@ internal sealed partial class DriverEngine : IDisposable {
         internal bool UsesVariables { get; private set; }
         public Visual Layer => HoverLayer ?? Owner.Host;
         internal bool IsPausedOrSuspended => Disposed || _suspended || Owner.IsPaused;
+        // Surface.PausedChanged reaches the engine before the context hierarchy.
+        internal bool DemandsDrivers {
+            get {
+                if (Disposed || _suspended) return false;
+                if (!Owner.IsPaused) return true;
+                for (ElementContext? current = Owner; current != null; current = current.Parent)
+                    if (!current.Element.IsEnabled) return false;
+                return true;
+            }
+        }
         internal bool IsEffectivelyHovered => _hasHover && (_previewHovered || (HoverLayer ?? Owner.Host) is InputElement { IsPointerOver: true });
 
         public bool Suspended {
@@ -597,6 +623,7 @@ internal sealed partial class DriverEngine : IDisposable {
 
             if (model is INotifyPropertyChanged notify)
                 notify.PropertyChanged += OnModelChanged;
+            Model.Drivers.Changed += OnDriversChanged;
             owner.PausedChanged += OnOwnerPausedChanged;
             SyncDrivers();
         }
@@ -612,22 +639,21 @@ internal sealed partial class DriverEngine : IDisposable {
         }
 
         void OnModelChanged(object? sender, PropertyChangedEventArgs e) {
-            if (Disposed)
-                return;
-            if (e.PropertyName != nameof(IDrivable.Drivers)) {
-                if (HasDrivers && !_applying)
-                    _engine.RefreshBinding(this, demandChanged: false);
-                return;
-            }
-            if (Plan.Drivers == Model.Drivers)
-                return;
+            if (!Disposed && HasDrivers && !_applying)
+                _engine.RefreshBinding(this, demandChanged: false);
+        }
+
+        void OnDriversChanged() {
+            if (Disposed || _version == Model.Drivers.Version) return;
+            bool structural = Plan.RequiresCompilation();
             // A plugin may bind multiple properties to the same model. Update all
             // stacks before any apply callback observes the new driver list.
             foreach (var binding in _engine._bindings) {
-                if (ReferenceEquals(binding.Model, Model))
-                    binding.SyncDrivers();
+                if (!ReferenceEquals(binding.Model, Model)) continue;
+                if (structural) binding.SyncDrivers();
+                else binding._version = Model.Drivers.Version;
             }
-            _engine.RefreshDemand();
+            if (structural) _engine.RefreshDemand();
             _engine.Step(0, forceModel: Model);
         }
 
@@ -646,14 +672,13 @@ internal sealed partial class DriverEngine : IDisposable {
         }
 
         internal void SyncDrivers() {
-            if (Model.Drivers.Count == 0 && Plan is { Drivers.Count: > 0 })
-                _engine._surface.Session.DriverPhases.Prune(Model);
+            _version = Model.Drivers.Version;
             Plan = Model.Drivers.Count == 0 ? Plan.Empty : new Plan(_engine, Model, _slots, Plan);
             UpdateEnabledDrivers();
         }
 
         internal void UpdateEnabledDrivers() {
-            HasDrivers = Plan.Drivers.Count > 0;
+            HasDrivers = Plan != Plan.Empty;
             UsesVariables = Plan.UsesVariables;
             _hasHover = false;
             if (HasDrivers)
@@ -696,7 +721,7 @@ internal sealed partial class DriverEngine : IDisposable {
         }
 
         DriverValue Evaluate(string slotId, DriverValue baseValue) {
-            if (!HasDrivers || _suspended || Disposed)
+            if (!HasDrivers || _suspended || Disposed || Owner.IsPaused && !_engine._surface.IsPaused)
                 return baseValue;
             return Plan.Get(slotId, baseValue, IsEffectivelyHovered);
         }
@@ -730,6 +755,7 @@ internal sealed partial class DriverEngine : IDisposable {
             Disposed = true;
             UpdateHoverSubscription(false);
             Owner.PausedChanged -= OnOwnerPausedChanged;
+            Model.Drivers.Changed -= OnDriversChanged;
             if (Model is INotifyPropertyChanged notify)
                 notify.PropertyChanged -= OnModelChanged;
             _engine.RemoveBinding(this);

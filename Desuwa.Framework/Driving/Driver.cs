@@ -1,0 +1,175 @@
+using System.Collections.Immutable;
+using System.ComponentModel;
+using System.Text.Json.Nodes;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace Desuwa.Framework.Driving;
+
+public abstract class DriverModel : ObservableObject, IDrivable {
+    private protected DriverModel() => Drivers = new(this);
+    public DriverStackCollection Drivers { get; }
+    internal abstract Driver? Operation { get; }
+    internal abstract DriverStackCollection? ParentCollection { get; }
+
+    protected override void OnPropertyChanging(PropertyChangingEventArgs e) {
+        Drivers.BeforeChange(this, e);
+        base.OnPropertyChanging(e);
+    }
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e) {
+        base.OnPropertyChanged(e);
+        Drivers.Notify(e.PropertyName == nameof(Driver.Enabled));
+    }
+}
+
+public abstract partial class Driver : DriverModel {
+    DriverSourceDescriptor? _descriptor;
+    Dictionary<string, DriverStack>? _containers;
+    List<IDriverParts>? _parts;
+    IReadOnlyList<DriverParameter>? _fields;
+    Dictionary<string, DriverPart>? _byPath;
+
+    public Guid Id { get; internal set; } = Guid.NewGuid();
+    public string SourceId { get; private protected set; } = null!;
+    public virtual Guid? VariableId => null;
+    [ObservableProperty] public partial bool Enabled { get; set; } = true;
+    [ObservableProperty] public partial string? Name { get; set; }
+    public DriverStack? Parent { get; internal set; }
+    internal override Driver Operation => this;
+    internal override DriverStackCollection? ParentCollection => Parent?.Owner;
+
+    internal void Bind(DriverSourceDescriptor descriptor) {
+        SourceId = descriptor.Id;
+        _descriptor = descriptor;
+        _fields = null;
+        foreach (var slot in descriptor.Stacks) AddContainer(slot.Id, slot.Get(this));
+    }
+
+    internal void AddContainer(string key, DriverStack stack) {
+        stack.Attach(Drivers);
+        (_containers ??= new(StringComparer.Ordinal)).Add(key, stack);
+    }
+
+    public IEnumerable<KeyValuePair<string, DriverStack>> Containers => _containers ?? Enumerable.Empty<KeyValuePair<string, DriverStack>>();
+
+    public IEnumerable<KeyValuePair<string, DriverStack>> Stacks {
+        get {
+            foreach (var pair in Drivers) yield return pair;
+            foreach (var pair in Containers)
+                if (pair.Value.Operations.Count != 0) yield return pair;
+            if (_parts == null) yield break;
+            foreach (var group in _parts)
+                foreach (var part in group.Models)
+                    foreach (var (key, stack) in part.Drivers)
+                        yield return new(part.Path(key), stack);
+        }
+    }
+
+    protected DriverParts<T> CreateParts<T>(string key) where T : DriverPart {
+        DriverParameter.ValidateKey(key);
+        if (_parts?.Any(p => p.Key == key) == true) throw new ArgumentException("Duplicate local collection.", nameof(key));
+        var parts = new DriverParts<T>(this, key);
+        (_parts ??= []).Add(parts);
+        return parts;
+    }
+
+    internal void PartsChanged() {
+        _fields = null;
+        _byPath = null;
+        Drivers.Notify(true);
+    }
+
+    public IReadOnlyList<DriverParameter> GetFields() {
+        if (_fields != null) return _fields;
+        var fields = _descriptor?.Parameters ?? [];
+        if (_parts == null) return _fields = fields;
+        var all = fields.ToBuilder();
+        _byPath = new(StringComparer.Ordinal);
+        foreach (var group in _parts) {
+            foreach (var part in group.Models) {
+                _byPath.Add(part.Prefix, part);
+                foreach (var field in part.Fields) all.Add(field with { Id = part.Path(field.Id) });
+            }
+        }
+        return _fields = all.ToImmutable();
+    }
+
+    DriverStackCollection Resolve(ref string key) {
+        int split = key.LastIndexOf('/');
+        if (split < 0 || _parts == null) return Drivers;
+        GetFields();
+        var part = _byPath![key[..split]];
+        key = key[(split + 1)..];
+        return part.Drivers;
+    }
+
+    public DriverStack GetStack(string key) => _containers?.GetValueOrDefault(key) ?? Resolve(ref key).For(key);
+    public ImmutableList<Driver> Stack(string key) => _containers?.GetValueOrDefault(key)?.Operations ?? Resolve(ref key).Get(key);
+}
+
+public sealed class VariableDriver : Driver {
+    public VariableDriver(Guid variableId) {
+        SourceId = DriverSources.Variable;
+        VariableId = variableId;
+    }
+    public override Guid? VariableId { get; }
+}
+
+public sealed class MissingDriver : Driver {
+    public MissingDriver(string sourceId, JsonObject state) => (SourceId, State) = (sourceId, state);
+    public JsonObject State { get; }
+}
+
+/// <summary>Plugin-owned data, addressed within an operation by stable key, never by list position.</summary>
+public abstract class DriverPart : DriverModel {
+    protected DriverPart(string key) {
+        DriverParameter.ValidateKey(key);
+        Key = key;
+    }
+    public string Key { get; }
+    internal IDriverParts? Group { get; set; }
+    internal IDriverParts? Home { get; set; }
+    internal override Driver? Operation => Group?.Owner;
+    internal override DriverStackCollection? ParentCollection => Operation?.Drivers;
+    internal List<DriverParameter> Fields { get; } = [];
+    internal string Prefix => Group != null ? $"{Group.Key}/{Key}" : throw new InvalidOperationException("Detached part.");
+    public string Path(string field) => $"{Prefix}/{field}";
+
+    protected void Field(DriverParameter field, Func<DriverValue> read, Action<DriverValue> write) {
+        field.Validate();
+        if (Group != null || Fields.Any(p => p.Id == field.Id)) throw new InvalidOperationException("Register unique fields before attachment.");
+        Fields.Add(field with { Getter = _ => read(), Setter = (_, value) => write(value) });
+    }
+}
+
+internal interface IDriverParts {
+    Driver Owner { get; }
+    string Key { get; }
+    IEnumerable<DriverPart> Models { get; }
+}
+
+public sealed class DriverParts<T> : IDriverParts where T : DriverPart {
+    internal DriverParts(Driver owner, string key) => (Owner, Key) = (owner, key);
+    public Driver Owner { get; }
+    public string Key { get; }
+    IEnumerable<DriverPart> IDriverParts.Models => Items;
+    public ImmutableList<T> Items {
+        get;
+        set {
+            ArgumentNullException.ThrowIfNull(value);
+            if (field == value) return;
+            HashSet<string> keys = new(StringComparer.Ordinal);
+            foreach (var part in value) {
+                if (!keys.Add(part.Key) || part.Home != null && part.Home != this)
+                    throw new InvalidOperationException("Duplicate or attached driver part.");
+                if (part.Group == null && DriverTree.Walk(part.Drivers).Contains(Owner))
+                    throw new InvalidOperationException("A part cannot contain its owner.");
+            }
+            Owner.Drivers.BeforeChange(this, new(nameof(Items)));
+            foreach (var old in field) old.Group = null;
+            field = value;
+            foreach (var part in value) part.Home = part.Group = this;
+            Owner.PartsChanged();
+        }
+    } = [];
+}

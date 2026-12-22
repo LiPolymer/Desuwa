@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -7,33 +8,69 @@ using static Desuwa.Framework.Driving.DriverSourceScope;
 
 namespace Desuwa.CorePlugin.Sources;
 
+public abstract partial class OscillatorDriver : Driver {
+    [ObservableProperty] public partial double Period { get; set; } = 4;
+}
+
+public sealed partial class WaveDriver : OscillatorDriver {
+    [ObservableProperty] public partial double Phase { get; set; }
+}
+
+public sealed class SpinDriver : OscillatorDriver { }
+public sealed class HoverDriver : Driver { }
+public sealed class PointerDriver : Driver { }
+
+public sealed partial class SmoothDriver<T> : Driver {
+    [ObservableProperty] public partial double Time { get; set; } = .15;
+}
+
 internal static class SignalOperations {
     static readonly DriverParameter Period = new("period", "周期 (秒)", FromNumber(4), .1, 600, .5, Drivable: true);
     static readonly DriverParameter Phase = new("phase", "相位 (°)", Zero, 0, 360, 15, Drivable: true);
     static readonly DriverParameter Time = new("time", "平滑 (秒)", FromNumber(.15), 0, 5, .05, Drivable: true);
 
     internal static void Register(PluginBuilder builder) {
-        builder.DriverSource(new("desuwa.core:wave", "时间波形", Surface, Number, PresentationActivity.Animated,
-            Parameters: [Period, Phase], Icon: "Pulse", Category: "信号", Preview: SignalPreview.Wave), static surface => new Oscillator(surface, true));
-        builder.DriverSource(new("desuwa.core:spin", "匀速循环", Surface, Number, PresentationActivity.Animated,
-            Parameters: [Period], Icon: "ArrowRotateClockwise", Category: "信号",
-            Summary: static d => $"{d.Parameter(Period)} s"), static surface => new Oscillator(surface, false));
-        builder.DriverSource(new("desuwa.core:hover", "悬停", Host, Number, PresentationActivity.Pointer,
-            Icon: "CursorHover", Category: "信号"), static _ => new Pointer(true));
-        builder.DriverSource(new("desuwa.core:pointer", "鼠标位置", Surface, Vector2, PresentationActivity.Pointer,
-            Icon: "CursorHover", Category: "信号"), static _ => new Pointer(false));
-        builder.DriverSource(new("desuwa.core:smooth", "平滑", Surface, Number, PresentationActivity.OnChange,
-            Input: Number, Parameters: [Time], Icon: "DataLine", Category: "处理",
-            Preview: SignalPreview.Bipolar), static _ => new Smooth());
-        builder.DriverSource(new("desuwa.core:smooth-vector2", "平滑", Surface, Vector2, PresentationActivity.OnChange,
-            Input: Vector2, Parameters: [Time], Icon: "DataLine", Category: "处理"), static _ => new Smooth());
+        builder.Driver<WaveDriver>("wave")
+            .Catalog("时间波形", "信号", "Pulse").Output(Number).Activity(PresentationActivity.Animated)
+            .Field(Period, static d => FromNumber(d.Period), static (d, v) => d.Period = v.AsNumber())
+            .Field(Phase, static d => FromNumber(d.Phase), static (d, v) => d.Phase = v.AsNumber())
+            .Preview(SignalPreview.Wave)
+            .Runtime(static (_, _) => new Oscillator(true));
+        builder.Driver<SpinDriver>("spin")
+            .Catalog("匀速循环", "信号", "ArrowRotateClockwise").Output(Number).Activity(PresentationActivity.Animated)
+            .Field(Period, static d => FromNumber(d.Period), static (d, v) => d.Period = v.AsNumber())
+            .Summary(static d => $"{FromNumber(d.Period)} s")
+            .Runtime(static (_, _) => new Oscillator(false));
+        builder.Driver<HoverDriver>("hover")
+            .Catalog("悬停", "信号", "CursorHover").Scope(Host).Output(Number).Activity(PresentationActivity.Pointer)
+            .Runtime(static (_, _) => new Pointer(true));
+        builder.Driver<PointerDriver>("pointer")
+            .Catalog("鼠标位置", "信号", "CursorHover").Scope(Surface).Output(Vector2).Activity(PresentationActivity.Pointer)
+            .Runtime(static (_, _) => new Pointer(false));
+        RegisterSmooth<double>(builder, "smooth", Number).Preview(SignalPreview.Bipolar);
+        RegisterSmooth<Avalonia.Vector>(builder, "smooth-vector2", Vector2);
     }
 
-    sealed class Oscillator(SceneSurface surface, bool wave) : IDriverRuntime {
+    static DriverBuilder<SmoothDriver<T>> RegisterSmooth<T>(PluginBuilder builder, string id, DriverValueKind kind) =>
+        builder.Driver<SmoothDriver<T>>(id)
+            .Catalog("平滑", "处理", "DataLine").Input(kind).Output(kind).Activity(PresentationActivity.OnChange)
+            .Field(Time, static d => FromNumber(d.Time), static (d, v) => d.Time = v.AsNumber())
+            .Runtime(static (_, _) => new Smooth());
+
+    sealed class Oscillator(bool wave) : IDriverRuntime {
+        double _cycles, _rate;
+
+        public void SetActive(bool active) {
+            if (!active) _rate = 0;
+        }
+
+        // Advance once per surface frame at the previous sample's rate, even if sampled repeatedly.
+        public void PrepareFrame(TimeSpan elapsed, double dtSeconds) => _cycles += dtSeconds * _rate;
+
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
-            double cycles = surface.DriverCycles(context.Owner, context.Operation.Id, 1 / context.Parameter(Period).AsNumber());
+            _rate = 1 / context.Parameter(Period).AsNumber();
             needsMore = true;
-            return FromNumber(wave ? Math.Sin((cycles + context.Parameter(Phase).AsNumber() / 360) * Math.Tau) : cycles);
+            return FromNumber(wave ? Math.Sin((_cycles + context.Parameter(Phase).AsNumber() / 360) * Math.Tau) : _cycles);
         }
         public void Dispose() { }
     }

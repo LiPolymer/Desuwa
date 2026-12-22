@@ -1,5 +1,6 @@
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
@@ -34,16 +35,24 @@ public readonly struct FileSlot {
 
 public static class SceneFiles {
     // Follow the same ownership tree as the serializer, without creating default placements.
-    public static void VisitFiles(this PluginRegistry registry, Element root, Action<FileSlot> visit) =>
-        VisitReferences(registry, root, visit, null);
+    public static void VisitFiles(this PluginRegistry registry, SceneDocument document, Action<FileSlot> visit) =>
+        VisitReferences(registry, document, visit, null);
 
     // File slots include both external and managed files; the second visitor receives
     // non-file dependencies. No service, path lookup or model lifetime is involved.
-    public static void VisitReferences(this PluginRegistry registry, Element root, Action<FileSlot> file,
+    public static void VisitReferences(this PluginRegistry registry, SceneDocument document, Action<FileSlot> file,
         Action<AssetDependency>? asset) {
-        VisitElement(root);
+        VisitElement(document.Root);
+        foreach (var variable in document.Variables) VisitDrivers(document.Root, variable);
+
+        void VisitDrivers(Element owner, IDrivable model) {
+            foreach (var driver in DriverTree.Walk(model.Drivers))
+                if (registry.Find(driver.SourceId) is { DriverDescriptor: not null } registration)
+                    Visit(owner, driver, registration);
+        }
 
         void Visit(Element owner, object model, PluginRegistration entry, bool placement = false) {
+            if (model is IDrivable drivable and not Driver) VisitDrivers(owner, drivable);
             if (entry.References(placement) is not { } slots)
                 return;
             foreach (var slot in slots) {
@@ -65,10 +74,9 @@ public static class SceneFiles {
                 var entry = registry[layout.GetType()];
                 if (layout != container.Arrangement)
                     Visit(element, layout, entry);
-                if (entry.References(true) != null)
-                    foreach (var child in container.Children)
-                        if (placements.TryGetValue(child.Id, out var placement))
-                            Visit(child, placement, entry, placement: true);
+                foreach (var child in container.Children)
+                    if (placements.TryGetValue(child.Id, out var placement))
+                        Visit(child, placement, entry, placement: true);
             }
             foreach (var child in container.Children)
                 VisitElement(child);

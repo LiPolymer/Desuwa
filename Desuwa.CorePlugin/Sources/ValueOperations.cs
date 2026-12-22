@@ -1,60 +1,99 @@
+using Avalonia;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using static Desuwa.Framework.Driving.DriverValue;
-using static Desuwa.Framework.Driving.DriverSourceScope;
 using static Desuwa.Framework.Runtime.PresentationActivity;
 using Kind = Desuwa.Framework.Driving.DriverValueKind;
 
 namespace Desuwa.CorePlugin.Sources;
 
+public sealed class GroupDriver : Driver {
+    public DriverStack Content { get; } = new();
+}
+
+public sealed class SplitDriver : Driver {
+    public DriverStack X { get; } = new();
+    public DriverStack Y { get; } = new();
+}
+
+public sealed partial class ScaleDriver : Driver {
+    [ObservableProperty] public partial double Factor { get; set; } = 1;
+}
+
+public abstract partial class LiteralDriver<T>(T initial) : OperandDriver {
+    [ObservableProperty] public partial T Value { get; set; } = initial;
+}
+
+public sealed class NumberDriver() : LiteralDriver<double>(0) { }
+public sealed class VectorDriver() : LiteralDriver<Vector>(default) { }
+public sealed class BoolDriver() : LiteralDriver<bool>(false) { }
+public sealed class ColorDriver() : LiteralDriver<Color>(Colors.White) { }
+public sealed class StringDriver() : LiteralDriver<string>("") { }
+
+public sealed class ConditionalDriver<T> : Driver {
+    public DriverStack Condition { get; } = new();
+    public DriverStack Then { get; } = new();
+    public DriverStack Else { get; } = new();
+}
+
 internal static class ValueOperations {
     static readonly DriverParameter Factor = new("factor", "因子", FromNumber(1), Drivable: true);
 
     internal static void Register(PluginBuilder builder) {
-        builder.DriverSource(new("desuwa.core:group", "编组", Surface, Kind.Number, OnChange,
-            Input: DriverInput.Any, Icon: "Layer", Category: "容器", TransparentStack: "content",
-            Stacks: [
-                new("content", "内容", Kind.Number, Kind.Number, AllowRangeWrapping: true,
-                    CanUnwrap: static d => d.Enabled && d.Stack("content").Count > 0, AlwaysEvaluate: true)
-            ]), static _ => new Group());
-        builder.DriverSource(new("desuwa.core:vector2-split", "拆轴", Surface, Kind.Vector2, OnChange,
-            Input: Kind.Vector2, Icon: "BranchFork", Category: "容器", Stacks: [
-                new("x", "X", Kind.Number, Kind.Number, AlwaysEvaluate: true),
-                new("y", "Y", Kind.Number, Kind.Number, AlwaysEvaluate: true)
-            ]), static _ => new Split());
-        builder.DriverSource(new("desuwa.core:vector2-scale", "数乘", Surface, Kind.Vector2, OnChange,
-            Input: Kind.Vector2, Parameters: [Factor], Icon: "NumberSymbol", Category: "处理",
-            Summary: static d => $"×{d.Parameter(Factor)}"), static _ => new Scale());
-        Register(builder, Kind.Number, "number");
-        Register(builder, Kind.Vector2, "vector2");
-        Register(builder, Kind.Bool, "bool");
-        Register(builder, Kind.Color, "color");
-        Register(builder, Kind.String, "string");
+        builder.Driver<GroupDriver>("group")
+            .Catalog("编组", "容器", "Layer").Input(DriverInput.Any).Output(Kind.Number).Activity(OnChange)
+            .Stack(new("content", "内容", Kind.Number, Kind.Number, AllowRangeWrapping: true,
+                CanUnwrap: static d => d.Enabled && ((GroupDriver)d).Content.Operations.Count > 0, AlwaysEvaluate: true),
+                static d => d.Content)
+            .Transparent("content")
+            .Runtime(static (_, _) => new Group());
+        builder.Driver<SplitDriver>("vector2-split")
+            .Catalog("拆轴", "容器", "BranchFork").Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
+            .Stack(new("x", "X", Kind.Number, Kind.Number, AlwaysEvaluate: true), static d => d.X)
+            .Stack(new("y", "Y", Kind.Number, Kind.Number, AlwaysEvaluate: true), static d => d.Y)
+            .Runtime(static (_, _) => new Split());
+        builder.Driver<ScaleDriver>("vector2-scale")
+            .Catalog("数乘", "处理", "NumberSymbol").Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
+            .Field(Factor, static d => FromNumber(d.Factor), static (d, v) => d.Factor = v.AsNumber())
+            .Summary(static d => $"×{FromNumber(d.Factor)}")
+            .Runtime(static (_, _) => new Scale());
+        Register<double, NumberDriver>(builder, Kind.Number, "number", FromNumber, static v => v.AsNumber());
+        Register<Vector, VectorDriver>(builder, Kind.Vector2, "vector2", FromVector, static v => v.AsVector());
+        Register<bool, BoolDriver>(builder, Kind.Bool, "bool", FromBool, static v => v.AsBool());
+        Register<Color, ColorDriver>(builder, Kind.Color, "color", FromColor, static v => v.AsColor());
+        Register<string, StringDriver>(builder, Kind.String, "string", FromString, static v => v.AsString());
     }
 
-    static void Register(PluginBuilder builder, Kind kind, string suffix) {
+    static void Register<T, TDriver>(PluginBuilder builder, Kind kind, string suffix,
+        Func<T, DriverValue> pack, Func<DriverValue, T> unpack) where TDriver : LiteralDriver<T>, new() {
         var mode = BlendOperations.ModeFor(kind);
         var value = new DriverParameter("value", "值", DefaultFor(kind),
-            UseSlotUnits: kind is Kind.Number or Kind.Vector2 ? d => d.Parameter(mode).AsString() is not ("multiply" or "divide" or "relativeMultiply") : null,
-            Drivable: true);
-        builder.DriverSource(new("desuwa.core:value-" + suffix, "值", Surface, kind, OnChange,
-            Input: DriverInput.None, Parameters: [mode, value], Icon: "NumberSymbol", Category: "输入",
-            Resolve: d => new(d.Parameter(mode).AsString() == "override" ? DriverInput.None : kind, kind),
-            Summary: d => BlendOperations.FormatOperand(mode, d, d.Parameter(value))), _ => new Literal(mode, value));
+            UseSlotUnits: kind is Kind.Number or Kind.Vector2
+                ? static d => ((TDriver)d).Mode is not ("multiply" or "divide" or "relativeMultiply")
+                : null, Drivable: true);
+        builder.Driver<TDriver>("value-" + suffix)
+            .Catalog("值", "输入", "NumberSymbol").Input(DriverInput.None).Output(kind).Activity(OnChange)
+            .Field(mode, static d => FromString(d.Mode), static (d, v) => d.Mode = v.AsString())
+            .Field(value, d => pack(d.Value), (d, v) => d.Value = unpack(v))
+            .Resolve(d => new(d.Mode == "override" ? DriverInput.None : kind, kind))
+            .Summary(d => BlendOperations.FormatOperand(mode, d.Mode, pack(d.Value)))
+            .Runtime(static (_, _) => new Literal());
 
-        BlendOperations.Register(builder, kind, suffix);
-        builder.DriverSource(new("desuwa.core:if-" + suffix, "条件分支", Surface, kind, OnChange,
-            Input: kind, Icon: "BranchFork", Category: "容器", Stacks: [
-                new("condition", "条件", Kind.Bool, Kind.Bool, AlwaysEvaluate: true),
-                new("then", "为真时", kind, kind),
-                new("else", "为假时", kind, kind)
-            ]), static _ => new Conditional());
+        BlendOperations.Register<T>(builder, kind, suffix);
+        builder.Driver<ConditionalDriver<T>>("if-" + suffix)
+            .Catalog("条件分支", "容器", "BranchFork").Input(kind).Output(kind).Activity(OnChange)
+            .Stack(new("condition", "条件", Kind.Bool, Kind.Bool, AlwaysEvaluate: true), static d => d.Condition)
+            .Stack(new("then", "为真时", kind, kind), static d => d.Then)
+            .Stack(new("else", "为假时", kind, kind), static d => d.Else)
+            .Runtime(static (_, _) => new Conditional());
     }
 
-    sealed class Literal(DriverParameter mode, DriverParameter value) : IDriverRuntime {
+    sealed class Literal : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            return BlendOperations.Apply(context, context.Parameter(mode).AsString(), context.Parameter(value));
+            return BlendOperations.Apply(context, context.Parameter("mode").AsString(), context.Parameter("value"));
         }
 
         public void Dispose() { }

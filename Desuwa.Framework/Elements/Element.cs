@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Modifiers;
@@ -26,5 +25,5 @@ public abstract partial class Element : ObservableObject, IDrivable {
     [ObservableProperty] public partial string Name { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsEnabled { get; set; } = true;
     [ObservableProperty] public partial bool IsLocked { get; set; }
-    [ObservableProperty] public partial ImmutableList<ValueDriver> Drivers { get; set; } = [];
+    public DriverStackCollection Drivers { get; } = new();
 }

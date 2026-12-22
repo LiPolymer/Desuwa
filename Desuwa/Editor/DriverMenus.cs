@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Immutable;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -29,11 +28,12 @@ internal sealed partial class DriverSlotButton {
             AddCommand(menu, "添加驱动器…", () => { ShowPicker(slot); _flyout.ShowAt(this); });
             AddCommand(menu, "打开驱动器堆栈", () => OpenStack(slot));
             menu.Items.Add(new FAMenuFlyoutSeparator());
-            AddCommand(menu, "复制堆栈", () => _clipboard = _model.Drivers.FindAll(d => d.Target == slot.Id), bound);
+            AddCommand(menu, "复制堆栈", () => _clipboard = DriverTree.Copy(_model.Drivers.Get(slot.Id), _surface.Registry), bound);
             AddCommand(menu, "粘贴到末尾", () => {
-                if (CanPaste(default))
-                    _model.Drivers = _model.Drivers.AddRange(_clipboard.ConvertAll(d => DriverTree.Copy(d, slot.Id)));
-            }, CanPaste(default));
+                if (!CanPaste(default, slot)) return;
+                var stack = _model.Drivers.For(slot.Id);
+                stack.Operations = stack.Operations.AddRange(DriverTree.Copy(_clipboard, _surface.Registry));
+            }, CanPaste(default, slot));
             if (_model is not SceneVariable && slot.ReadBase != null)
                 AddCommand(menu, bound ? "提取为变量…" : "新建变量并绑定…", () => {
                     OpenStack(slot);
@@ -45,7 +45,7 @@ internal sealed partial class DriverSlotButton {
                 if (_stack != null) _stack.Pause.IsChecked = !paused;
             }, bound);
             menu.Items.Add(new FAMenuFlyoutSeparator());
-            AddCommand(menu, "清空驱动器", () => _model.Drivers = _model.Drivers.RemoveAll(d => d.Target == slot.Id), bound);
+            AddCommand(menu, "清空驱动器", () => _model.Drivers.For(slot.Id).Operations = [], bound);
         }
         menu.ShowAt(this, pointer);
     }
@@ -97,11 +97,11 @@ internal sealed partial class DriverSlotButton {
             finished = true;
             _cancelRename = null;
             _inTransientInspector = false;
-            if (save && _locations.TryGetValue(id, out var pos)) {
+            if (save && _locations.ContainsKey(id)) {
                 var next = string.IsNullOrWhiteSpace(name.Text) ? null : name.Text.Trim();
                 var live = At(id);
                 if (next != live.Name) {
-                    SetLayers(Layers(pos.Parent).SetItem(pos.Index, live with { Name = next }), pos.Parent);
+                    live.Name = next;
                     return;
                 }
             }
@@ -115,6 +115,7 @@ internal sealed partial class DriverSlotButton {
             Finish(e.Key == Key.Enter);
         };
         name.LostFocus += (_, _) => Dispatcher.UIThread.Post(() => Finish(true));
+        UnmountInspector();
         panel.Children.Clear();
         panel.Children.Add(Row(name, ToolIcon(FluentGlyph.CheckboxChecked, () => Finish(true), "确认名称")));
         panel.Children.Add(Label("留空恢复默认名", secondary: true));

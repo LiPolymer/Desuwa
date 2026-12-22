@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using Desuwa.Framework.Assets;
-using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
@@ -17,18 +16,18 @@ internal sealed record WallpaperSource(FileSceneFactory? Factory, string Name, s
 internal sealed record MediaReference(FileSlotType Type, FileReference Source, string Path) {
     internal bool Missing => Path.Length == 0 || !Type.Exists(Path);
 
-    internal static MediaReference[] Collect(PluginRegistry registry, Element root, AssetLibrary assets) {
+    internal static MediaReference[] Collect(PluginRegistry registry, SceneDocument document, AssetLibrary assets) {
         var references = new HashSet<MediaReference>();
-        registry.VisitFiles(root, slot => {
+        registry.VisitFiles(document, slot => {
             if (slot.Value is { } source)
                 references.Add(new MediaReference(slot.Type, source, assets.Resolve(source) ?? string.Empty));
         });
         return [.. references];
     }
 
-    internal bool Replace(PluginRegistry registry, Element root, FileReference replacement) {
+    internal bool Replace(PluginRegistry registry, SceneDocument document, FileReference replacement) {
         var changed = false;
-        registry.VisitFiles(root, slot => {
+        registry.VisitFiles(document, slot => {
             if (slot.Type == Type && slot.Value == Source) {
                 slot.Set(replacement);
                 changed = true;

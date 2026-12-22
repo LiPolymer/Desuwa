@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-
 namespace Desuwa.Framework.Driving;
 
 public readonly record struct DriverResult(DriverValue Input, DriverValue Output, string? Issue = null);
@@ -10,17 +8,21 @@ internal sealed partial class DriverEngine {
         Plan() {
             _owner = null!;
             _engine = null!;
-            Drivers = [];
         }
 
         readonly Dictionary<Guid, StepNode> _nodes = [];
         readonly Dictionary<string, StackPlan> _targets = new(StringComparer.Ordinal);
         readonly DriverEngine _engine;
         readonly IDrivable _owner;
-        internal ImmutableList<ValueDriver> Drivers { get; }
+        readonly long _structureVersion;
+        long _version;
+        bool _hasDynamicShape;
+        internal bool Demanded { get; private set; }
         internal bool UsesVariables { get; private set; }
         internal bool HasContainers { get; private set; }
-        bool _hovered, _more;
+        bool _hovered;
+        internal bool NeedsMore { get; private set; }
+        internal bool Changed => _owner.Drivers.Version != _version;
         internal bool Pending { get; private set; }
         double _dt;
 
@@ -35,28 +37,36 @@ internal sealed partial class DriverEngine {
             internal string? Issue;
         }
 
-        sealed class StepNode(Plan plan, ValueDriver driver, SourceState? source) : IDriverInvocation {
-            internal readonly ValueDriver Driver = driver;
-            internal readonly SourceState? Source = source;
+        sealed class StepNode(Plan plan, Driver driver, DriverSourceDescriptor? source) : IDriverInvocation {
+            internal readonly Driver Driver = driver;
+            internal readonly DriverSourceDescriptor? Source = source;
+            internal IReadOnlyList<DriverParameter> Fields = [];
             internal Dictionary<string, StackPlan>? Stacks;
             internal bool HasParameters;
             internal DriverResult? Result;
             internal bool Sampled;
+            internal DriverSignature Signature;
             internal DriverInput Input;
             internal DriverValueKind Output;
             internal string? Error;
             internal bool Skip;
             public string? Issue { get; set; }
 
-            public DriverValue Parameter(DriverParameter parameter) =>
-                HasParameters && Stacks!.TryGetValue(parameter.StackId, out var stack)
-                    ? stack.Output : Driver.Parameter(parameter);
+            public DriverValue Parameter(string id) {
+                if (HasParameters && Stacks!.TryGetValue(id, out var stack) && stack.Parameter != null)
+                    return stack.Output;
+                for (int i = 0; i < Fields.Count; i++) {
+                    var field = Fields[i];
+                    if (field.Id == id) return field.Read(Driver);
+                }
+                throw new ArgumentException($"Unknown driver field '{id}' on '{Driver.SourceId}'.", nameof(id));
+            }
 
             // Resolve before calling the source: a pending branch must not advance its state with a provisional value.
             internal void ResolveParameters() {
                 foreach (var stack in Stacks!.Values) {
                     if (stack.Parameter is not { } definition) continue;
-                    var value = Evaluate(stack, stack.Input!.Value);
+                    var value = Evaluate(stack, definition.Read(Driver));
                     if (plan.Pending || Issue != null) return;
                     if (value.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                         stack.Output = value.Clamp(definition.Min, definition.Max);
@@ -69,7 +79,7 @@ internal sealed partial class DriverEngine {
 
             public DriverValue EvaluateStack(string id, DriverValue input) {
                 if (Issue != null || plan.Pending) return input;
-                if (Stacks == null || !Stacks.TryGetValue(id, out var stack) || input.Kind != stack.InputKind) {
+                if (Stacks == null || !Stacks.TryGetValue(id, out var stack) || stack.Parameter != null || input.Kind != stack.InputKind) {
                     Issue = "子栈或输入类型无效";
                     return input;
                 }
@@ -110,38 +120,44 @@ internal sealed partial class DriverEngine {
         internal Plan(DriverEngine engine, IDrivable owner, IReadOnlyDictionary<string, DriverSlot>? slots, Plan? previous) {
             _engine = engine;
             _owner = owner;
-            Drivers = owner.Drivers;
-            if (previous is { Drivers.Count: > 0 }) engine._surface.Session.DriverPhases.Prune(owner);
-            foreach (var group in Drivers.GroupBy(d => d.Target)) {
-                var slot = slots?.GetValueOrDefault(group.Key);
+            _structureVersion = owner.Drivers.StructureVersion;
+            Demanded = previous?.Demanded == true;
+            _version = owner.Drivers.Version;
+            foreach (var (target, operations) in owner.Drivers) {
+                var slot = slots?.GetValueOrDefault(target);
                 var kind = owner is SceneVariable variable ? variable.Kind : slot?.Kind;
                 if (kind == null) continue;
-                var stack = Compile(group, kind.Value, kind.Value);
+                var stack = Compile(operations.Operations, kind.Value, kind.Value);
                 stack.Slot = slot;
-                _targets.Add(group.Key, stack);
+                _targets.Add(target, stack);
             }
 
-            StackPlan Compile(IEnumerable<ValueDriver> drivers, DriverValueKind input, DriverValueKind? output) {
+            StackPlan Compile(IEnumerable<Driver> drivers, DriverValueKind input, DriverValueKind? output) {
                 var kind = input;
                 var steps = new List<StepNode>();
                 foreach (var d in drivers) {
-                    var source = engine._sources.GetValueOrDefault(d.SourceId);
-                    var descriptor = source?.Factory.Descriptor;
-                    var node = new StepNode(this, d, source);
+                    var descriptor = d is MissingDriver ? null : engine._registry.FindDriverSource(d.SourceId);
+                    var node = new StepNode(this, d, descriptor);
+                    var old = previous?._nodes.GetValueOrDefault(d.Id);
+                    if (!ReferenceEquals(old?.Driver, d)) old = null;
                     _nodes.Add(d.Id, node);
                     steps.Add(node);
-                    UsesVariables |= d.SourceId == DriverSources.Variable;
-                    node.Skip = !d.Enabled || descriptor?.Bypass?.Invoke(d) == true ||
-                        descriptor?.LiveOnly == true && engine._surface.Session.IsPreview;
+                    UsesVariables |= d is VariableDriver;
+                    _hasDynamicShape |= descriptor?.Bypass != null || descriptor?.Resolve != null;
+                    node.Skip = Skip(node);
                     if (node.Skip) continue;
-                    if (d.SourceId == DriverSources.Variable) {
+                    if (d is VariableDriver) {
                         if (d.VariableId is not { } id || !engine._varById.TryGetValue(id, out var v)) {
                             node.Error = "变量已缺失";
                             continue;
                         }
                         node.Output = v.Kind;
                     } else if (descriptor != null) {
-                        var signature = descriptor.Signature(d);
+                        if (owner is SceneVariable && descriptor.Scope == DriverSourceScope.Host) {
+                            node.Error = "变量不能使用宿主操作";
+                            continue;
+                        }
+                        var signature = node.Signature = descriptor.Signature(d);
                         node.Input = descriptor.TransparentStack != null ? kind : signature.Input;
                         if (!node.Input.Accepts(kind)) {
                             node.Error = $"需要{DriverMath.KindLabel(node.Input.Kind!.Value)}输入";
@@ -157,44 +173,70 @@ internal sealed partial class DriverEngine {
                             var transparent = descriptor.TransparentStack == child.Id;
                             var stack = transparent ? Compile(list, kind, null) : Compile(list, child.InputKind, child.OutputKind);
                             if (transparent) node.Output = stack.OutputKind;
-                            stack.Always = stack.Active = child.AlwaysEvaluate;
+                            stack.Always = child.AlwaysEvaluate;
+                            stack.Active = stack.Always || old?.Stacks?.GetValueOrDefault(child.Id)?.Active == true;
                             (node.Stacks ??= new(StringComparer.Ordinal)).Add(child.Id, stack);
                         }
                         if (node.Error != null) continue;
-                        if (d.Stacks.Count != 0) {
-                            foreach (var parameter in descriptor.Parameters) {
-                                if (!parameter.Drivable || parameter.Visible?.Invoke(d) == false) continue;
-                                var id = parameter.StackId;
-                                if (!d.Stacks.TryGetValue(id, out var list) || list.Count == 0) continue;
-                                var basis = d.Parameter(parameter);
-                                var stack = Compile(list, basis.Kind, basis.Kind);
-                                stack.Always = stack.Active = true;
-                                stack.Parameter = parameter;
-                                stack.Input = basis;
-                                (node.Stacks ??= new(StringComparer.Ordinal)).Add(id, stack);
-                                node.HasParameters = true;
-                            }
+                        node.Fields = d.GetFields();
+                        foreach (var parameter in node.Fields) {
+                            if (!parameter.Drivable) continue;
+                            var list = d.Stack(parameter.Id);
+                            if (list.Count == 0) continue;
+                            _hasDynamicShape |= parameter.Visible != null;
+                            if (parameter.Visible?.Invoke(d) == false) continue;
+                            var stack = Compile(list, parameter.Default.Kind, parameter.Default.Kind);
+                            stack.Always = stack.Active = true;
+                            stack.Parameter = parameter;
+                            (node.Stacks ??= new(StringComparer.Ordinal)).Add(parameter.Id, stack);
+                            node.HasParameters = true;
                         }
                         HasContainers |= node.Stacks != null;
                     } else {
                         node.Error = "操作已缺失";
                         continue;
                     }
-                    if (previous != null && previous._nodes.TryGetValue(d.Id, out var old) && old.Driver.SourceId == d.SourceId &&
-                        old.Result is { Issue: null } result && result.Output.Kind == node.Output)
-                        node.Result = result;
                     kind = node.Output;
                 }
                 return new(input, output ?? kind, steps.ToArray()) { Invalid = output != null && kind != output };
             }
         }
 
-        internal void Mark(Action<ValueDriver> visit) {
-            foreach (var stack in _targets.Values) MarkStack(stack);
+        bool Skip(StepNode node) => !node.Driver.Enabled || node.Source?.Bypass?.Invoke(node.Driver) == true ||
+            node.Source?.LiveOnly == true && _engine._surface.Session.IsPreview;
+
+        // A plugin's signature, bypass or field visibility can depend on ordinary values.
+        // Snapshot only the parts that affect compilation; field values are always read live.
+        internal bool RequiresCompilation() {
+            if (this == Empty || _structureVersion != _owner.Drivers.StructureVersion) return true;
+            if (_version == _owner.Drivers.Version) return false;
+            if (_hasDynamicShape) {
+                foreach (var node in _nodes.Values) {
+                    if (node.Skip != Skip(node)) return true;
+                    if (node.Skip) continue;
+                    if (node.Source?.Resolve != null && node.Source.Signature(node.Driver) != node.Signature)
+                        return true;
+                    for (int i = 0; i < node.Fields.Count; i++) {
+                        var field = node.Fields[i];
+                        if (!field.Drivable || field.Visible == null || node.Driver.Stack(field.Id).Count == 0) continue;
+                        if (field.Visible(node.Driver) != (node.Stacks?.ContainsKey(field.Id) == true)) return true;
+                    }
+                }
+            }
+            _version = _owner.Drivers.Version;
+            return false;
+        }
+
+        internal void Mark(Action<Driver> visit) {
+            Demanded = true;
+            foreach (var (target, stack) in _targets) {
+                if (_engine.IsBypassed(_owner, target)) Clear(stack);
+                else MarkStack(stack);
+            }
             void MarkStack(StackPlan stack) {
                 if (stack.Invalid) return;
                 foreach (var node in stack.Steps) {
-                    if (node.Skip || node.Error != null || !_engine.IsEnabled(_owner, node.Driver)) continue;
+                    if (node.Skip || node.Error != null) continue;
                     visit(node.Driver);
                     if (node.Stacks != null)
                         foreach (var child in node.Stacks.Values)
@@ -205,7 +247,7 @@ internal sealed partial class DriverEngine {
 
         internal bool TryRead(Guid id, string? branch, out DriverResult result) {
             result = default;
-            if (!_nodes.TryGetValue(id, out var node) || !node.Sampled || node.Result is not { } last) return false;
+            if (Pending || !_nodes.TryGetValue(id, out var node) || !node.Sampled || node.Result is not { } last) return false;
             if (branch == null) {
                 result = last;
                 return true;
@@ -216,13 +258,14 @@ internal sealed partial class DriverEngine {
             return true;
         }
 
-        internal bool Run(bool hovered, double dt, ref bool needsMore) {
+        internal bool Run(bool hovered, double dt) {
             Pending = false;
             _hovered = hovered;
             _dt = dt;
-            _more = false;
+            NeedsMore = false;
             bool changed = false;
-            foreach (var stack in _targets.Values) {
+            foreach (var (target, stack) in _targets) {
+                if (_engine.IsBypassed(_owner, target)) continue;
                 var basis = _owner is SceneVariable v ? v.Value : stack.Slot?.ReadBase?.Invoke(_owner) ?? stack.Input;
                 if (basis is not { } input) continue;
                 var result = Execute(stack, input);
@@ -231,26 +274,34 @@ internal sealed partial class DriverEngine {
                 stack.Input = input;
                 stack.Output = result;
             }
-            needsMore |= _more;
             return changed;
         }
 
         internal DriverValue Get(string target, DriverValue basis, bool hovered = false) {
-            if (!_targets.TryGetValue(target, out var stack)) return basis;
+            if (!_targets.TryGetValue(target, out var stack) || _engine.IsBypassed(_owner, target)) return basis;
+            if (_engine._surface.IsPaused) return stack.Input.HasValue ? stack.Output : basis;
             if (stack.Input != basis) {
                 _hovered = hovered;
                 _dt = 0;
-                _more = false;
                 var output = Execute(stack, basis);
                 stack.Input = basis;
                 stack.Output = Pending ? basis : output;
-                if (_more || _engine._branchesChanged) _engine.EnsureTicking();
+                if (NeedsMore || _engine._branchesChanged) _engine.EnsureTicking();
             }
             return stack.Output;
         }
 
+        internal void Reset() {
+            Demanded = false;
+            Pending = false;
+            foreach (var stack in _targets.Values) Clear(stack);
+        }
+
         static void Clear(StackPlan stack) {
+            stack.Input = null;
+            stack.Sampled = stack.Requested = false;
             foreach (var node in stack.Steps) {
+                node.Sampled = false;
                 node.Result = null;
                 if (node.Stacks != null)
                     foreach (var child in node.Stacks.Values) {
@@ -265,13 +316,7 @@ internal sealed partial class DriverEngine {
             stack.Issue = stack.Invalid ? "栈输出类型不匹配" : null;
             foreach (var node in stack.Steps) {
                 var d = node.Driver;
-                if (node.Skip || !_engine.IsEnabled(_owner, d)) {
-                    if (node.Result != null && node.Stacks != null)
-                        foreach (var child in node.Stacks.Values) Clear(child);
-                    node.Result = null;
-                    node.Finish();
-                    continue;
-                }
+                if (node.Skip) continue;
                 node.Issue = node.Error;
                 var output = current;
                 if (stack.Invalid) node.Issue ??= "栈输出类型不匹配";
@@ -279,16 +324,19 @@ internal sealed partial class DriverEngine {
                     node.Issue ??= "输入类型不匹配";
                 if (node.HasParameters && node.Issue == null) node.ResolveParameters();
                 if (node.Issue == null && !Pending) {
-                    if (d.VariableId is { } id && d.SourceId == DriverSources.Variable) {
+                    if (d is VariableDriver && d.VariableId is { } id) {
                         if (_engine._pendingVars.Contains(id)) Pending = true;
                         else if (!_engine._demandedVars.Contains(id) || !_engine._varValues.TryGetValue(id, out output))
                             node.Issue = "变量不可用";
-                    } else if (node.Source is { Active: true } source) {
+                    } else if (node.Source is { } source) {
+                        var runtime = _engine.Runtime(d, source, _dt, out var delta);
                         var context = new DriverSampleContext(node, _owner, d, node.Input.ReadsInput ? current : null,
-                            node.Result is { Issue: null } last ? last.Output : null,
-                            _dt, _hovered, _engine._surface.NormalizedPointer);
-                        output = source.Instance.Sample(context, out var more);
-                        _more |= more;
+                            runtime.Previous is { } last && last.Kind == node.Output ? last : null,
+                            delta, _hovered, _engine._surface.NormalizedPointer);
+                        output = runtime.Instance.Sample(context, out var more);
+                        if (!Pending)
+                            runtime.Previous = node.Issue == null && output.Kind == node.Output ? output : null;
+                        NeedsMore |= more;
                     } else node.Issue = "操作未激活";
                     if (output.Kind != node.Output) node.Issue ??= "输出类型不匹配";
                 }

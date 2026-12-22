@@ -196,8 +196,21 @@ public sealed class SceneHistory {
                 DetachMissing(vars, order);
             foreach (var (items, children) in Parents)
                 children.RestorePlacements(items);
-            foreach (var (key, (property, value)) in Values)
-                property.SetValue(key.Model, value);
+            // A moved operation can be restored only after leaving its current parent.
+            List<IDisposable>? batches = null;
+            try {
+                foreach (var key in Values.Keys)
+                    if (key.Model is DriverStack { Owner: { } owner })
+                        (batches ??= []).Add(owner.Batch());
+                foreach (var key in Values.Keys)
+                    if (key.Model is DriverStack stack)
+                        stack.Operations = [];
+                foreach (var (key, (property, value)) in Values)
+                    property.SetValue(key.Model, value);
+            } finally {
+                if (batches != null)
+                    foreach (var batch in batches) batch.Dispose();
+            }
             // In a compound edit a later setter can reset an earlier value (e.g.
             // changing directory after arranging icons). Keep the captured result.
             if (Values.Count > 1) {

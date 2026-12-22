@@ -36,6 +36,10 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
         if (BeforePropertyChange != null)
             model.PropertyChanging += BeforePropertyChange;
         model.PropertyChanged += OnPropertyChanged;
+        if (model is IDrivable owner) {
+            owner.Drivers.Changing += BeforePropertyChange;
+            owner.Drivers.Changed += Changed;
+        }
         _models.Add(model);
     }
 
@@ -93,6 +97,10 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
             if (BeforePropertyChange != null)
                 model.PropertyChanging -= BeforePropertyChange;
             model.PropertyChanged -= OnPropertyChanged;
+            if (model is IDrivable owner) {
+                owner.Drivers.Changing -= BeforePropertyChange;
+                owner.Drivers.Changed -= Changed;
+            }
         }
         foreach (var collection in _collections) {
             collection.CollectionChanged -= OnCollectionChanged;

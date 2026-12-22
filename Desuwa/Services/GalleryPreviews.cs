@@ -68,7 +68,7 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
         try {
             var (document, key, cached) = await Task.Run(() => {
                 var scene = file.Load(out var bytes) ?? throw new IOException(file.Notice ?? "找不到场景。");
-                var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene.Root, assets.Library), token);
+                var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, assets.Library), token);
                 return (scene, key, _cache.Read(key));
             }, token);
             var hasMotion = SceneActivity.Get(document, Registry) != PresentationActivity.Static;

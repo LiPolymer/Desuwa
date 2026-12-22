@@ -30,7 +30,6 @@ public sealed class PluginBuilder {
     internal List<FileAssetKind> FileAssets { get; } = [];
     internal List<FileSceneFactory> FileScenes { get; } = [];
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
-    internal List<IDriverSourceFactory> DriverSources { get; } = [];
 
     public void FileAsset(string id, FileSlotType type, Func<string, CancellationToken, Task<Bitmap>> thumbnailAsync,
         Func<FileReference, Element>? createElement = null, bool isPlayable = false,
@@ -76,29 +75,7 @@ public sealed class PluginBuilder {
             throw new InvalidOperationException($"Service '{typeof(T)}' is already registered.");
     }
 
-    public void DriverSource(DriverSourceDescriptor descriptor, Func<SceneSurface, IDriverRuntime> factory) {
-        EnsureMutable();
-        ArgumentNullException.ThrowIfNull(descriptor);
-        ArgumentNullException.ThrowIfNull(factory);
-        ArgumentException.ThrowIfNullOrWhiteSpace(descriptor.Id);
-        if (descriptor.Id.StartsWith("core:", StringComparison.Ordinal))
-            throw new ArgumentException("Plugin driver source IDs cannot use the reserved 'core:' prefix.", nameof(descriptor));
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var p in descriptor.Parameters) {
-            if (string.IsNullOrWhiteSpace(p.Id) || !ids.Add(p.Id) || !p.Accepts(p.Default) ||
-                !double.IsFinite(p.Min) || !double.IsFinite(p.Max) || !double.IsFinite(p.Step) || p.Step <= 0 ||
-                !double.IsFinite(p.DisplayScale) || p.DisplayScale <= 0 ||
-                p.Choices.Any(c => string.IsNullOrWhiteSpace(c.Id)) || p.Choices.DistinctBy(c => c.Id).Count() != p.Choices.Length)
-                throw new ArgumentException($"Invalid driver parameter '{p.Id}'.", nameof(descriptor));
-        }
-        ids.Clear();
-        foreach (var stack in descriptor.Stacks)
-            if (string.IsNullOrWhiteSpace(stack.Id) || stack.Id.StartsWith('$') || !ids.Add(stack.Id) || stack.MaxCount is <= 0)
-                throw new ArgumentException($"Invalid driver stack '{stack.Id}'.", nameof(descriptor));
-        if (descriptor.TransparentStack is { } transparent && !ids.Contains(transparent))
-            throw new ArgumentException($"Missing transparent stack '{transparent}'.", nameof(descriptor));
-        DriverSources.Add(new DelegateDriverSourceFactory(descriptor, factory));
-    }
+    public DriverBuilder<T> Driver<T>(string id) where T : Driver, new() => new(Add<T>(id));
 
     PluginRegistration Add<T>(string id) where T : class, new() {
         EnsureMutable();

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 
 namespace Desuwa.Framework.Scene;
@@ -21,20 +22,21 @@ public sealed partial class SceneSerializer {
 
         var selected = sources.ToHashSet(ReferenceEqualityComparer.Instance);
         var reader = new Reader(registry, cloneInto: document);
+        var context = new DriverStateContext(registry);
         var children = parent.Children;
         var prepared = new List<SiblingCopy>(selected.Count);
         for (int index = 0; index < children.Count; index++) {
             var source = children[index];
             if (!selected.Contains(source))
                 continue;
-            var copy = reader.ReadElement(WriteElement(document, source, 0));
+            var copy = reader.ReadElement(WriteElement(document, source, 0, context));
             var placements = new List<(Arrangement Layout, Placement Value)>();
             foreach (var (layout, values) in children.Placements) {
                 if (!values.TryGetValue(source.Id, out var placement))
                     continue;
                 var value = layout.CreatePlacement() ?? throw new JsonException("Layout does not support placements.");
                 var entry = layout is MissingArrangement ? null : registry[layout.GetType()];
-                reader.ReadPlacement(WritePlacement(document, placement, entry), value, entry);
+                reader.ReadPlacement(WritePlacement(document, placement, entry, context), value, entry);
                 placements.Add((layout, value));
             }
             prepared.Add(new SiblingCopy(index, copy, placements));

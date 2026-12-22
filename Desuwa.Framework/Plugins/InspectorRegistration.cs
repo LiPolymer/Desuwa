@@ -1,4 +1,7 @@
 using Avalonia.Controls;
+using System.ComponentModel;
+using Avalonia.Layout;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 
 namespace Desuwa.Framework.Plugins;
@@ -20,6 +23,40 @@ public sealed class InspectorMount : IDisposable {
     public Control View { get; }
 
     InspectorMount(Control view) => View = view;
+
+    internal static InspectorMount CreateFields(IDrivable model, IReadOnlyList<DriverParameter> fields) {
+        var panel = new StackPanel { Spacing = 6, DataContext = model };
+        var updates = new List<Action>();
+        bool refreshing = false;
+        foreach (var field in fields) {
+            if (!field.ShowInInspector) continue;
+            var current = field.Read(model);
+            var editor = FieldEditor.Create(field, current, (value, _) => {
+                if (!refreshing && value != field.Read(model) && field.Accepts(value)) field.Write(model, value);
+            }, null, out var refresh);
+            updates.Add(() => {
+                var value = field.Read(model);
+                if (value == current) return;
+                current = value;
+                refresh(value);
+            });
+            editor.HorizontalAlignment = HorizontalAlignment.Stretch;
+            if (field.Drivable) editor = new DriverField(field.Id, editor);
+            Grid.SetColumn(editor, 1);
+            panel.Children.Add(new Grid {
+                ColumnDefinitions = new ColumnDefinitions("88,*"), ColumnSpacing = 8,
+                Children = { new TextBlock { Text = field.Label, VerticalAlignment = VerticalAlignment.Center }, editor }
+            });
+        }
+        var observable = (INotifyPropertyChanged)model;
+        void Changed(object? sender, PropertyChangedEventArgs e) {
+            refreshing = true;
+            try { foreach (var update in updates) update(); }
+            finally { refreshing = false; }
+        }
+        observable.PropertyChanged += Changed;
+        return new InspectorMount(panel) { _unmount = () => observable.PropertyChanged -= Changed };
+    }
 
     internal static InspectorMount Create<T, TControl>(T target, InspectorContext context) where TControl : Control, new() {
         var view = new TControl { DataContext = target };

@@ -25,7 +25,7 @@ internal sealed class SceneDependencies {
 
     internal static SceneDependencies Live(PluginRegistry registry, SceneDocument document) {
         // Unavailable models have no getters. Their retained state is still part of this document.
-        if (document.MissingTypes.Count != 0)
+        if (document.MissingTypes.Count != 0 || document.Variables.HasUnknownReferences())
             return Read(registry, new SceneSerializer(registry).Serialize(document), document);
         var result = new SceneDependencies();
         result.ReadSlots(registry, document, includeManaged: true);
@@ -36,7 +36,7 @@ internal sealed class SceneDependencies {
         entry?.ModifierCatalog?.Name ?? entry?.ArrangementName ?? entry?.Catalog?.Name ?? fallback;
 
     void ReadSlots(PluginRegistry registry, SceneDocument document, bool includeManaged) {
-        registry.VisitReferences(document.Root, slot => {
+        registry.VisitReferences(document, slot => {
             var site = new Site(slot.ElementId, slot.ElementName, Label(slot.Registration, slot.Type.Name));
             switch (slot.Value) {
                 case FileReference.Managed asset when includeManaged:
@@ -69,6 +69,9 @@ internal sealed class SceneDependencies {
         var result = new SceneDependencies();
         int externalCount = 0;
         ReadElement(root);
+        if (data.TryGetProperty("variables", out var variables))
+            foreach (var variable in variables.EnumerateArray())
+                ScanRecord(variable, new Site(root.GetProperty("id").GetGuid(), root.GetProperty("name").GetString() ?? "", "变量"));
         if (externalCount != 0) {
             result.ReadSlots(registry, live ?? new SceneSerializer(registry).Deserialize(bytes), includeManaged: false);
             if (result.External.Count != externalCount)
@@ -94,8 +97,7 @@ internal sealed class SceneDependencies {
             void ReadLayout(JsonElement layout) {
                 var site = ReadRecord(layout, id, name);
                 foreach (var placement in layout.GetProperty("placements").EnumerateArray()) {
-                    if (placement.TryGetProperty("state", out var state))
-                        Scan(state, site with { ElementId = placement.GetProperty("childId").GetGuid() });
+                    ScanRecord(placement, site with { ElementId = placement.GetProperty("childId").GetGuid() });
                 }
             }
         }
@@ -105,9 +107,13 @@ internal sealed class SceneDependencies {
             var site = new Site(id, name, Label(registry.Find(type), type));
             if (record.TryGetProperty("$legacyAssets", out var legacy))
                 result.Incomplete |= legacy.GetBoolean();
-            if (record.TryGetProperty("state", out var state))
-                Scan(state, site);
+            ScanRecord(record, site);
             return site;
+        }
+
+        void ScanRecord(JsonElement record, Site site) {
+            if (record.TryGetProperty("state", out var state)) Scan(state, site);
+            if (record.TryGetProperty("drivers", out var drivers)) Scan(drivers, site);
         }
 
         void Scan(JsonElement node, Site site) {

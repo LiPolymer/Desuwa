@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -99,7 +98,7 @@ internal sealed partial class DriverSlotButton {
         _flyout.Hide();
         void FocusLayer() {
             _focus = default;
-            SelectOnly(focus ?? Indices(slot).Select(i => _model.Drivers[i].Id).FirstOrDefault());
+            SelectOnly(focus ?? _model.Drivers.Get(slot.Id).FirstOrDefault()?.Id ?? Guid.Empty);
             if (focus.HasValue) _expanded.Add(focus.Value);
         }
         if (_stack != null && _stackSlot == slot) {
@@ -151,6 +150,7 @@ internal sealed partial class DriverSlotButton {
         timer.Tick += (_, _) => SampleStack(window, slot);
         window.Closed += (_, _) => {
             timer.Stop();
+            UnmountInspector();
             if (window.Pause.IsChecked == true)
                 _surface.SetDriverBypass(_model, slot.Id, false);
             _outputs.Clear();
@@ -183,6 +183,7 @@ internal sealed partial class DriverSlotButton {
     void ShowStackPicker(Branch branch, int index = -1, bool insert = false) {
         var window = _stack!;
         var panel = window.Inspector;
+        UnmountInspector();
         panel.Children.Clear();
         _inTransientInspector = true;
         window.InspectorScroll.Offset = default;
@@ -197,7 +198,7 @@ internal sealed partial class DriverSlotButton {
         _cancelRename = null;
         _inTransientInspector = false;
         IndexTree(slot);
-        window.Target.Text = TypeMismatch(_model.Drivers, slot)
+        window.Target.Text = TypeMismatch(slot)
             ? $"{slot.Label} · 类型不匹配" : slot.Label;
         window.Layers.Children.Clear();
         window.DropOverlay.Children.Clear();
@@ -205,7 +206,14 @@ internal sealed partial class DriverSlotButton {
         window.ViewportDropFrame.Classes.Remove("varDropValid");
         window.ViewportDropFrame.Classes.Remove("varDropInvalid");
         window.Footer.Children.Clear();
-        window.Inspector.Children.Clear();
+        if (_customDriver != null && (_selection.Count != 1 || !_selection.Contains(_customDriver.Id) ||
+            At(_customDriver.Id) != _customDriver)) UnmountInspector();
+        var inspector = window.Inspector.Children;
+        if (_customSection == null) inspector.Clear();
+        else {
+            for (int i = inspector.Count - 1; i >= 0; i--)
+                if (inspector[i] != _customSection.Panel) inspector.RemoveAt(i);
+        }
         window.Breadcrumbs.Children.Clear();
         _outputs.Clear();
         _rows.Clear();
@@ -215,9 +223,9 @@ internal sealed partial class DriverSlotButton {
                 _previousPreviews[id] = control;
             }
         _summaries.Clear();
-        FindOverrides(slot);
+        FindOverrides();
         FindIssues(slot);
-        RenderTree(window, slot);
+        RenderTree(window);
         _previousPreviews.Clear();
         window.Paste.IsEnabled = CanPaste(Destination);
         window.Add.IsEnabled = Room(Destination, Layers(Destination).Count + 1) && Nesting(Destination) < DriverTree.MaxDepth;
@@ -236,8 +244,8 @@ internal sealed partial class DriverSlotButton {
 
     DriverValue EvaluateSlot(DriverSlot slot, DriverValue basis) {
         var current = basis;
-        foreach (var d in _model.Drivers)
-            if (d.Target == slot.Id && d.Enabled && _surface.TryGetDriverResult(_model, d.Id, out var sample))
+        foreach (var d in _model.Drivers.Get(slot.Id))
+            if (d.Enabled && _surface.TryGetDriverResult(_model, d.Id, out var sample))
                 current = sample.Output;
         if (current.Kind != slot.Kind) return basis;
         return slot.Clamp ? current.Clamp(slot.Min, slot.Max) : current;
@@ -296,8 +304,9 @@ internal sealed partial class DriverSlotButton {
     }
 
     bool CanExtract(DriverSlot slot) =>
-        DriverTree.Walk(_model.Drivers.Where(d => d.Target == slot.Id)).All(d => !Missing(d) &&
-            Descriptor(d)?.Scope != DriverSourceScope.Host);
+        (HasLayers(slot) || NodeCount < DriverTree.MaxNodes) &&
+        DriverTree.Walk(_model.Drivers.Get(slot.Id)).All(d => d is VariableDriver
+            ? Variable(d) != null : Descriptor(d) is { Scope: not DriverSourceScope.Host });
 
     void BeginExtract(Panel panel, DriverSlot slot) {
         panel.Children.Clear();
@@ -327,7 +336,7 @@ internal sealed partial class DriverSlotButton {
     }
 
     void Extract(DriverSlot slot, string name) {
-        var drivers = _model.Drivers;
+        if (!CanExtract(slot)) return;
         var variable = new SceneVariable {
             Name = name,
             Kind = slot.Kind,
@@ -336,9 +345,10 @@ internal sealed partial class DriverSlotButton {
             DisplayScale = slot.DisplayScale,
             Clamp = slot.Clamp && double.IsFinite(slot.Min) && double.IsFinite(slot.Max),
             Min = double.IsFinite(slot.Min) ? slot.Min : Math.Min(-100, slot.Max),
-            Max = double.IsFinite(slot.Max) ? slot.Max : Math.Max(100, slot.Min),
-            Drivers = drivers.Where(d => d.Target == slot.Id).Select(d => DriverTree.Copy(d, SceneVariable.ValueTarget)).ToImmutableList()
+            Max = double.IsFinite(slot.Max) ? slot.Max : Math.Max(100, slot.Min)
         };
+        if (HasLayers(slot))
+            variable.Drivers.For(SceneVariable.ValueTarget).Operations = DriverTree.Copy(_model.Drivers.Get(slot.Id), _surface.Registry);
         _document.Variables.Add(variable);
         BindVariable(slot, variable, true);
     }

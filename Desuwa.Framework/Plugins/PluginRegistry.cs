@@ -13,7 +13,7 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.Framework.Plugins;
 
 public sealed class PluginRegistration {
-    delegate void StateCodec(object model, JsonObject data, bool writing);
+    delegate void StateCodec(object model, JsonObject data, DriverStateContext context, bool writing);
 
     readonly Func<object> _factory;
     StateCodec? _state;
@@ -21,6 +21,8 @@ public sealed class PluginRegistration {
     List<GizmoRegistration>? _gizmos;
     List<ReferenceBinding>? _references;
     List<ReferenceBinding>? _placementReferences;
+    List<DriverParameter>? _fields;
+    List<DriverParameter>? _placementFields;
     List<DriverSlot>? _driverSlots;
     List<DriverSlot>? _placementDriverSlots;
     Dictionary<string, DriverSlot>? _driverSlotMap;
@@ -37,6 +39,7 @@ public sealed class PluginRegistration {
     public Type ModelType { get; }
     public ElementCatalogEntry? Catalog { get; internal set; }
     public ModifierCatalogEntry? ModifierCatalog { get; internal set; }
+    public DriverSourceDescriptor? DriverDescriptor { get; internal set; }
     public string? ArrangementName { get; internal set; }
     public IReadOnlyList<GizmoRegistration> Gizmos { get; private set; } = [];
 
@@ -59,6 +62,32 @@ public sealed class PluginRegistration {
 
     internal List<ReferenceBinding>? References(bool placement) => placement ? _placementReferences : _references;
 
+    internal void AddField(DriverParameter field, bool placement) {
+        ref var fields = ref (placement ? ref _placementFields : ref _fields);
+        if (Published || fields?.Any(f => f.Id == field.Id) == true)
+            throw new InvalidOperationException($"Cannot redefine field '{Id}.{field.Id}'.");
+        (fields ??= []).Add(field);
+    }
+
+    public IReadOnlyList<DriverParameter> GetFields(bool placement = false) =>
+        (placement ? _placementFields : _fields) is { } fields ? fields : [];
+
+    internal void PrepareInspectors() {
+        if (DriverDescriptor is { } driver) {
+            driver.Parameters = [.. GetFields()];
+            ValidateDriver();
+            return;
+        }
+        AddDefault(_fields, false);
+        AddDefault(_placementFields, true);
+
+        void AddDefault(List<DriverParameter>? fields, bool placement) {
+            if (fields == null || !fields.Any(f => f.ShowInInspector) || GetInspector(false, placement) != null) return;
+            AddInspector(new(null, (targets, _) => InspectorMount.CreateFields((IDrivable)targets.Single(), fields)),
+                placement, false);
+        }
+    }
+
     internal void AddDriverSlot(DriverSlot slot, bool placement) {
         if (Published)
             throw new InvalidOperationException($"Cannot add a driver slot to published registration '{Id}'.");
@@ -77,13 +106,13 @@ public sealed class PluginRegistration {
     internal IReadOnlyDictionary<string, DriverSlot>? GetDriverSlotMap(bool placement = false) =>
         placement ? _placementDriverSlotMap : _driverSlotMap;
 
-    internal void AddState<T>(Action<T, JsonObject> write, Action<T, JsonObject> read, bool placement) where T : class {
+    internal void AddState<T>(Action<T, JsonObject, DriverStateContext> write, Action<T, JsonObject, DriverStateContext> read, bool placement) where T : class {
         ref var codec = ref (placement ? ref _placementState : ref _state);
         if (Published || codec is not null)
             throw new InvalidOperationException($"Cannot redefine state for '{Id}'.");
-        codec = (model, data, writing) => {
+        codec = (model, data, context, writing) => {
             try {
-                (writing ? write : read)((T)model, data);
+                (writing ? write : read)((T)model, data, context);
             } catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException
                                          or ArgumentException or KeyNotFoundException) {
                 throw new JsonException($"Invalid state for '{Id}'.", e);
@@ -91,11 +120,55 @@ public sealed class PluginRegistration {
         };
     }
 
-    internal void WriteState(object model, JsonObject data, bool placement = false) =>
-        (placement ? _placementState : _state)?.Invoke(model, data, writing: true);
+    internal void WriteState(object model, JsonObject data, DriverStateContext context, bool placement = false) {
+        if ((placement ? _placementState : _state) is { } write)
+            write(model, data, context, true);
+        else if (DriverDescriptor is { } descriptor) {
+            foreach (var field in descriptor.Parameters) {
+                if (field.Setter == null) continue;
+                var value = field.Read((Driver)model);
+                if (!field.Accepts(value)) throw new JsonException($"Invalid value for '{Id}.{field.Id}'.");
+                data[field.Id] = DriverCodec.WriteValue(value, field.Default.Kind);
+            }
+        }
+    }
 
-    internal void ReadState(object model, JsonObject data, bool placement = false) =>
-        (placement ? _placementState : _state)?.Invoke(model, data, writing: false);
+    internal void ReadState(object model, JsonObject data, DriverStateContext context, bool placement = false) {
+        if ((placement ? _placementState : _state) is { } read)
+            read(model, data, context, false);
+        else if (DriverDescriptor is { } descriptor) {
+            foreach (var field in descriptor.Parameters) {
+                if (field.Setter == null || !data.Remove(field.Id, out var node)) continue;
+                var value = DriverCodec.ReadValue(node, field.Default.Kind);
+                if (!field.Accepts(value)) throw new JsonException($"Invalid value for '{Id}.{field.Id}'.");
+                field.Write((Driver)model, value);
+            }
+            if (data.Count != 0) throw new JsonException($"Unknown field '{data.First().Key}' on '{Id}'.");
+        }
+    }
+
+    void ValidateDriver() {
+        if (DriverDescriptor is not { } d) return;
+        if (Id.StartsWith("core:", StringComparison.Ordinal) || d.Factory == null || string.IsNullOrWhiteSpace(d.Label))
+            throw new InvalidOperationException($"Invalid driver registration '{Id}'.");
+        HashSet<string> keys = new(StringComparer.Ordinal);
+        foreach (var field in d.Parameters)
+            if (!keys.Add(field.Id)) throw new InvalidOperationException($"Duplicate field '{field.Id}' on '{Id}'.");
+        foreach (var slot in GetDriverSlots()) {
+            if (d.Parameters.Any(p => p.Id == slot.Id && p.Drivable)) continue;
+            DriverParameter.ValidateKey(slot.Id);
+            if (!keys.Add(slot.Id) || slot.ReadBase == null)
+                throw new InvalidOperationException($"Driver slot '{Id}.{slot.Id}' needs a unique key and base getter.");
+            d.Parameters = d.Parameters.Add(new(slot.Id, slot.Label, DriverValue.DefaultFor(slot.Kind),
+                slot.Min, slot.Max, slot.SmallChange, DisplayScale: slot.DisplayScale, Drivable: true) {
+                ShowInInspector = false, Getter = slot.ReadBase
+            });
+        }
+        foreach (var stack in d.Stacks)
+            if (!keys.Add(stack.Id)) throw new InvalidOperationException($"Duplicate stack '{stack.Id}' on '{Id}'.");
+        if (d.TransparentStack is { } transparent && !d.Stacks.Any(s => s.Id == transparent))
+            throw new InvalidOperationException($"Unknown transparent stack '{transparent}' on '{Id}'.");
+    }
 
     internal void AddInspector(InspectorRegistration inspector, bool placement, bool multi) {
         if (Published || !(_inspectors ??= []).TryAdd((placement, multi), inspector))
@@ -130,7 +203,9 @@ public sealed class PluginRegistration {
     public T Create<T>() where T : class {
         if (!typeof(T).IsAssignableFrom(ModelType))
             throw new InvalidOperationException($"'{Id}' cannot be created as {typeof(T).Name}.");
-        return (T)_factory();
+        var model = _factory();
+        if (model is Driver driver) driver.Bind(DriverDescriptor!);
+        return (T)model;
     }
 }
 
@@ -142,14 +217,12 @@ public sealed class PluginRegistry {
     readonly List<FileAssetKind> _fileAssets = [];
     readonly List<FileSceneFactory> _fileScenes = [];
     readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
-    readonly Dictionary<string, IDriverSourceFactory> _driverSources = new(StringComparer.Ordinal);
+    readonly Dictionary<string, DriverSourceDescriptor> _driverSources = new(StringComparer.Ordinal);
 
     public IReadOnlyList<FileAssetKind> FileAssets => _fileAssets;
     public IReadOnlyList<FileSceneFactory> FileScenes => _fileScenes;
-    public IReadOnlyDictionary<string, IDriverSourceFactory> DriverSources => _driverSources;
-
-    public DriverSourceDescriptor? FindDriverSource(string id) =>
-        _driverSources.TryGetValue(id, out var factory) ? factory.Descriptor : null;
+    public IReadOnlyDictionary<string, DriverSourceDescriptor> DriverSources => _driverSources;
+    public DriverSourceDescriptor? FindDriverSource(string id) => _driverSources.GetValueOrDefault(id);
 
     public async Task PreparePreviewAsync(SceneSession session, CancellationToken token) {
         foreach (var load in _previewLoaders)
@@ -212,10 +285,14 @@ public sealed class PluginRegistry {
         var entry = this[source.GetType()];
         var copy = entry.Create<Modifier>();
         var data = new JsonObject();
-        entry.WriteState(source, data);
-        entry.ReadState(copy, data);
+        var writer = new DriverStateContext(this);
+        var reader = new DriverStateContext(this, [], clone: true);
+        var bindings = new JsonObject();
+        entry.WriteState(source, data, writer);
+        writer.WriteDrivers(bindings, source);
+        entry.ReadState(copy, data, reader);
+        reader.ReadDrivers(bindings, copy);
         copy.IsEnabled = source.IsEnabled;
-        copy.Drivers = DriverTree.Copy(source.Drivers);
         return copy;
     }
 
@@ -236,6 +313,7 @@ public sealed class PluginRegistry {
         HashSet<string> ids = new(StringComparer.Ordinal);
         HashSet<Type> types = [];
         foreach (var entry in entries) {
+            entry.PrepareInspectors();
             if (entry.ArrangementName != null && entry.PresenterFactory == null)
                 throw new InvalidOperationException($"Layout '{entry.Id}' needs a presenter.");
             if (entry.Catalog != null && entry.ViewFactory == null)
@@ -252,18 +330,12 @@ public sealed class PluginRegistry {
                 throw new InvalidOperationException($"Duplicate asset kind '{kind.Id}'.");
         }
 
-        ids.Clear();
-        foreach (var source in builder.DriverSources) {
-            var id = source.Descriptor.Id;
-            if (!ids.Add(id) || _driverSources.ContainsKey(id))
-                throw new InvalidOperationException($"Duplicate driver source '{id}'.");
-        }
-
         builder.Published = true;
         foreach (var entry in entries) {
             entry.Published = true;
             _byId.Add(entry.Id, entry);
             _byType.Add(entry.ModelType, entry);
+            if (entry.DriverDescriptor is { } descriptor) _driverSources.Add(entry.Id, descriptor);
         }
         foreach (var (type, factory) in builder.Services)
             _services.Add(type, factory);
@@ -271,7 +343,5 @@ public sealed class PluginRegistry {
         _fileAssets.AddRange(builder.FileAssets);
         _fileScenes.AddRange(builder.FileScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);
-        foreach (var source in builder.DriverSources)
-            _driverSources.Add(source.Descriptor.Id, source);
     }
 }

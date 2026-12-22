@@ -50,7 +50,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         var externalNodes = new List<(JsonObject Node, string Path)>();
         var issues = new List<string>();
         bool hasLegacy = false;
-        CollectExportReferences(sceneRoot, plugins, managedIds, externalNodes, issues, ref hasLegacy);
+        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues, ref hasLegacy);
 
         var externalPaths = externalNodes.Select(x => x.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         foreach (var id in managedIds) {
@@ -101,7 +101,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         var externalNodes = new List<(JsonObject Node, string Path)>();
         var issues = new List<string>();
         bool hasLegacy = false;
-        CollectExportReferences(sceneRoot, plugins, managedIds, externalNodes, issues, ref hasLegacy);
+        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues, ref hasLegacy);
 
         if (issues.Count != 0 && !options.AllowIncomplete)
             throw new IOException(FormatIssues("无法导出完整壁纸包：", issues));
@@ -138,7 +138,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         if (externalNodes.Count != 0) {
             var document = new SceneSerializer(scenes.Registry).Deserialize(snapshot);
             var externalTypes = new Dictionary<string, FileSlotType>(StringComparer.Ordinal);
-            scenes.Registry.VisitFiles(document.Root, slot => {
+            scenes.Registry.VisitFiles(document, slot => {
                 if (slot.Value is FileReference.External ext)
                     externalTypes.TryAdd(ext.Path, slot.Type);
             });
@@ -183,7 +183,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         if (issues.Count != 0 && !options.AllowIncomplete)
             throw new IOException(FormatIssues("无法导出完整壁纸包：", issues));
 
-        VerifyNoExternalLeft(sceneRoot, options.AllowIncomplete ? missingRefs : null);
+        VerifyNoExternalLeft(rootNode, options.AllowIncomplete ? missingRefs : null);
 
         var sceneBytes = JsonSerializer.SerializeToUtf8Bytes(rootNode, JsonOptions);
         var cover = options.CoverPng is { Length: > 0 and <= WallpaperPackage.MaxCoverBytes } ? options.CoverPng : null;
@@ -450,7 +450,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
 
         // Pure JSON AST rewrite preserves opaque state of uninstalled plugins.
         sceneNode["id"] = Guid.NewGuid().ToString("D");
-        RewriteAssetIds(sceneNode["root"] as JsonObject ?? throw new InvalidDataException("场景缺少根节点。"), remap);
+        RewriteAssetIds(sceneNode, remap);
         var rewritten = JsonSerializer.SerializeToUtf8Bytes(sceneNode, JsonOptions);
 
         // Validate final scene can be parsed by SceneSerializer (unknown plugin types become IMissingModel).
@@ -535,6 +535,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         var missingAllowed = manifest.MissingAssets?.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
         var missing = new List<string>();
         Check(root);
+        Scan(sceneNode["variables"]);
         if (missing.Count != 0)
             throw new InvalidDataException(FormatIssues("壁纸包场景引用无效：", missing));
 
@@ -556,14 +557,13 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                 CheckRecord(layout);
                 if (layout["placements"] is JsonArray placements)
                     foreach (var p in placements.OfType<JsonObject>())
-                        if (p["state"] is JsonObject state)
-                            Scan(state);
+                        CheckRecord(p);
             }
         }
 
         void CheckRecord(JsonObject record) {
-            if (record["state"] is JsonObject state)
-                Scan(state);
+            Scan(record["state"]);
+            Scan(record["drivers"]);
         }
 
         void Scan(JsonNode? node) {
@@ -596,10 +596,11 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         }
     }
 
-    static void CollectExportReferences(JsonObject root, HashSet<string> plugins, HashSet<AssetId> managed,
+    static void CollectExportReferences(JsonObject root, JsonNode? variables, HashSet<string> plugins, HashSet<AssetId> managed,
         List<(JsonObject Node, string Path)> external, List<string> issues, ref bool hasLegacy) {
         bool legacyFound = false;
         VisitElement(root);
+        Scan(variables);
         hasLegacy = legacyFound;
 
         void VisitElement(JsonObject element) {
@@ -620,9 +621,13 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                 VisitRecord(layout);
                 if (layout["placements"] is JsonArray placements)
                     foreach (var p in placements.OfType<JsonObject>())
-                        if (p["state"] is JsonObject state)
-                            Scan(state);
+                        ScanRecord(p);
             }
+        }
+
+        void ScanRecord(JsonObject record) {
+            Scan(record["state"]);
+            Scan(record["drivers"]);
         }
 
         void VisitRecord(JsonObject record) {
@@ -634,8 +639,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                 issues.Add($"组件「{type ?? "未知"}」包含旧版未标记状态（需先安装对应插件升级后导出）");
                 return;
             }
-            if (record["state"] is JsonObject state)
-                Scan(state);
+            ScanRecord(record);
         }
 
         void Scan(JsonNode? node) {
@@ -661,6 +665,9 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                     issues.Add("发现无效的 $file 路径");
                 return;
             }
+            if (obj.ContainsKey("id") && obj["operation"] is JsonValue operation &&
+                operation.TryGetValue<string>(out var operationId) && operationId != Desuwa.Framework.Driving.DriverSources.Variable)
+                plugins.Add(operationId);
             foreach (var pair in obj)
                 Scan(pair.Value);
         }

@@ -226,7 +226,7 @@ internal sealed class AssetDependencyIndex(SceneLibrary scenes, AssetLibrary ass
         if (document == null || storage?.IsReadOnly == true || file?.IsReadOnly == true)
             throw new IOException("壁纸不可写，无法替换外部引用。");
         var pending = new Dictionary<(FileSlotType Type, string Path), FileReference.Managed>();
-        scenes.Registry.VisitFiles(document.Root, slot => {
+        scenes.Registry.VisitFiles(document, slot => {
             if (slot.Value is FileReference.External ext && slot.Type.Exists(ext.Path))
                 pending.TryAdd((slot.Type, ext.Path), null!);
         });
@@ -237,7 +237,7 @@ internal sealed class AssetDependencyIndex(SceneLibrary scenes, AssetLibrary ass
             pending[key] = await AssetImport.ImportAsync(assets, key.Path, key.Type, token);
         }
         int changed = 0;
-        scenes.Registry.VisitFiles(document.Root, slot => {
+        scenes.Registry.VisitFiles(document, slot => {
             if (slot.Value is FileReference.External ext &&
                 pending.TryGetValue((slot.Type, ext.Path), out var replacement)) {
                 slot.Set(replacement);
@@ -273,7 +273,7 @@ internal sealed class AssetDependencyIndex(SceneLibrary scenes, AssetLibrary ass
             if (document == null || storage?.IsReadOnly == true || file?.IsReadOnly == true)
                 throw new IOException("壁纸不可写，无法替换外部引用。");
             int changed = 0;
-            scenes.Registry.VisitFiles(document.Root, slot => {
+            scenes.Registry.VisitFiles(document, slot => {
                 if (slot.Value is FileReference.External source &&
                     replacements.TryGetValue((slot.ElementId, slot.Type, source.Path), out var replacement)) {
                     slot.Set(replacement);
