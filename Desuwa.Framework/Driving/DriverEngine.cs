@@ -735,38 +735,29 @@ internal sealed partial class DriverEngine : IDisposable {
             }
         }
 
-        DriverValue Evaluate(string slotId, DriverValue baseValue) {
-            if (!HasDrivers || _suspended || Disposed || Owner.IsPaused && !_engine._surface.IsPaused)
-                return baseValue;
-            return Plan.Get(slotId, baseValue, IsEffectivelyHovered);
+        DriverValue? Evaluate(string slotId, DriverValue basis) {
+            var slot = _slots?.GetValueOrDefault(slotId);
+            // A view can observe the model change before this binding rebuilds its plan.
+            if (slot?.Active?.Invoke(Model) == false) return null;
+            var value = !HasDrivers || _suspended || Disposed || Owner.IsPaused && !_engine._surface.IsPaused
+                ? basis : Plan.Get(slotId, basis, IsEffectivelyHovered);
+            return slot?.Clamp == true ? value.Clamp(slot.Min, slot.Max) : value;
         }
 
-        public double GetNumber(string slotId, double baseValue) {
-            var slot = _slots?.GetValueOrDefault(slotId);
-            if (slot?.Active?.Invoke(Model) == false) return baseValue;
-            var value = Evaluate(slotId, DriverValue.FromNumber(baseValue)).AsNumber(baseValue);
-            if (slot?.Clamp == true)
-                value = Math.Clamp(value, slot.Min, slot.Max);
-            return value;
-        }
+        public double GetNumber(string slotId, double baseValue) =>
+            Evaluate(slotId, DriverValue.FromNumber(baseValue))?.AsNumber(baseValue) ?? baseValue;
 
-        public Vector GetVector(string slotId, Vector baseValue) {
-            var slot = _slots?.GetValueOrDefault(slotId);
-            if (slot?.Active?.Invoke(Model) == false) return baseValue;
-            var value = Evaluate(slotId, DriverValue.FromVector(baseValue));
-            if (slot?.Clamp == true)
-                value = value.Clamp(slot.Min, slot.Max);
-            return value.AsVector(baseValue);
-        }
+        public Vector GetVector(string slotId, Vector baseValue) =>
+            Evaluate(slotId, DriverValue.FromVector(baseValue))?.AsVector(baseValue) ?? baseValue;
 
         public bool GetBool(string slotId, bool baseValue) =>
-            Evaluate(slotId, DriverValue.FromBool(baseValue)).AsBool(baseValue);
+            Evaluate(slotId, DriverValue.FromBool(baseValue))?.AsBool(baseValue) ?? baseValue;
 
         public Color GetColor(string slotId, Color baseValue) =>
-            Evaluate(slotId, DriverValue.FromColor(baseValue)).AsColor(baseValue);
+            Evaluate(slotId, DriverValue.FromColor(baseValue))?.AsColor(baseValue) ?? baseValue;
 
         public string GetString(string slotId, string baseValue) =>
-            Evaluate(slotId, DriverValue.FromString(baseValue)).AsString(baseValue);
+            Evaluate(slotId, DriverValue.FromString(baseValue))?.AsString(baseValue) ?? baseValue;
 
         public void Dispose() {
             if (Disposed)

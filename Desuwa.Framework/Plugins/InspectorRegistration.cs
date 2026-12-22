@@ -31,9 +31,20 @@ public sealed class InspectorMount : IDisposable {
         foreach (var field in fields) {
             if (!explicitSelection && !field.ShowInInspector) continue;
             var current = field.Read(model);
-            var editor = FieldEditor.Create(field, current, (value, _) => {
-                if (!refreshing && value != field.Read(model) && field.Accepts(value)) field.Write(model, value);
-            }, field.Slot, out var refresh);
+            Action<DriverValue> refresh = null!;
+            var editor = FieldEditor.Create(field, current, Write, field.Slot, out refresh);
+            void Write(DriverValue value, bool _) {
+                if (refreshing || value == current || !field.Accepts(value)) return;
+                // Synchronous notifications must see the value already displayed by the editor.
+                current = value;
+                field.Write(model, value);
+                // A coercing setter can keep the old value without notifying.
+                var actual = field.Read(model);
+                if (actual == current) return;
+                refreshing = true;
+                try { refresh(current = actual); }
+                finally { refreshing = false; }
+            }
             editor.HorizontalAlignment = HorizontalAlignment.Stretch;
             if (field.Drivable) editor = new DriverField(field.Id, editor);
             Grid.SetColumn(editor, 1);
@@ -46,9 +57,8 @@ public sealed class InspectorMount : IDisposable {
             updates.Add(() => {
                 if (field.Visible != null) row.IsVisible = field.Visible(model);
                 var value = field.Read(model);
-                if (value == current) return;
-                current = value;
-                refresh(value);
+                if (value != current || value.Kind == DriverValueKind.Color)
+                    refresh(current = value);
             });
         }
         var observable = (INotifyPropertyChanged)model;

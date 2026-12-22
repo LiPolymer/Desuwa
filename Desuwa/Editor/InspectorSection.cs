@@ -57,7 +57,9 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
 
     protected override ModelRegistration ResolveRegistration(IDrivable target) {
         var registry = _workspace.ActiveLayer.Surface.Registry;
-        return _parentLayout == null ? registry[target.GetType()] : registry[_parentLayout].Placement!;
+        return target is Placement && _parentLayout != null
+            ? registry[_parentLayout].Placement!
+            : registry[target.GetType()];
     }
 
     Control? MountDrivers(IDrivable target) {

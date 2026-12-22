@@ -122,7 +122,9 @@ public sealed class DriverStateContext {
             } else {
                 if (entry == null || entry.ModelType != driver.GetType())
                     throw new JsonException($"Unregistered operation '{driver.SourceId}'.");
-                entry.WriteState(driver, State(record), context: this);
+                var state = new JsonObject();
+                entry.WriteState(driver, state, context: this);
+                if (state.Count != 0) record["state"] = state;
             }
             if (driver.Drivers.Count != 0 && entry?.DriverDescriptor is { } descriptor)
                 ValidateFields(driver, descriptor.Parameters);

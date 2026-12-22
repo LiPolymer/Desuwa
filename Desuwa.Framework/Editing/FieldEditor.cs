@@ -53,19 +53,23 @@ public static class FieldEditor {
             }
             case DriverValueKind.Color: {
                 var picker = new ColorPicker { Color = value.AsColor(), IsAlphaEnabled = true, IsAlphaVisible = true, MinWidth = 0 };
-                var hex = new TextBox { Text = value.AsString(), FontFamily = new FontFamily("Consolas"), MinWidth = 0 };
+                var formatted = value.AsString();
+                var hex = new TextBox { Text = formatted, FontFamily = new FontFamily("Consolas"), MinWidth = 0 };
                 picker.ColorChanged += (_, e) => {
-                    hex.Text = DriverValue.FormatColor(e.NewColor);
+                    hex.Text = formatted = DriverValue.FormatColor(e.NewColor);
                     set(DriverValue.FromColor(e.NewColor), false);
                 };
                 void Commit() {
                     if (Color.TryParse(hex.Text, out var color)) picker.Color = color;
-                    hex.Text = DriverValue.FormatColor(picker.Color);
+                    hex.Text = formatted;
                 }
                 hex.LostFocus += (_, _) => Commit();
                 hex.KeyDown += (_, e) => { if (e.Key == Key.Enter) Commit(); };
                 Grid.SetColumn(hex, 1);
-                refresh = v => picker.Color = v.AsColor();
+                refresh = v => {
+                    if (picker.Color != v.AsColor()) picker.Color = v.AsColor();
+                    else if (!hex.IsKeyboardFocusWithin && hex.Text != formatted) hex.Text = formatted;
+                };
                 return new Grid { ColumnDefinitions = new ColumnDefinitions("56,*"), ColumnSpacing = 6, Children = { picker, hex } };
             }
             default: {
