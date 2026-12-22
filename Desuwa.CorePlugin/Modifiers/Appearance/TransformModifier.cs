@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -21,6 +19,24 @@ public sealed partial class TransformModifier : Modifier {
     internal const double MaxScale = 5;
     internal const double MaxOffset = 4096;
 
+    internal static readonly ModelField<double> RotationField = new("rotation", "旋转", 0, -MaxRotation, MaxRotation,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("rotation", "旋转", -MaxRotation, MaxRotation, "°", clamp: false,
+            minAmount: -MaxRotation, maxAmount: MaxRotation, defaultAmount: 15,
+            smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#"));
+    internal static readonly ModelField<Vector> ScaleField = new("scale", "缩放", new(1, 1), MinScale, MaxScale,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Vector2("scale", "缩放", MinScale, MaxScale, "×", smallChange: 0.05));
+    internal static readonly ModelField<Vector> OffsetField = new("offset", "偏移", default, -MaxOffset, MaxOffset,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Vector2("offset", "偏移", -MaxOffset, MaxOffset, "DIP", smallChange: 2, format: "0.#"));
+    internal static readonly ModelField<Vector> OriginField = new("origin", "变换中心", new(0.5, 0.5), 0, 1,
+        DisplayScale: 100, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Vector2("origin", "变换中心", 0, 1, "%", displayScale: 100));
+    internal static readonly ModelField<bool> FlipXField = new("flipX", "水平翻转", false,
+        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Bool("flipX", "水平翻转"));
+    static readonly ModelField<bool> FlipYField = new("flipY", "垂直翻转", false, ShowInInspector: false);
+
     [ObservableProperty] public partial double Rotation { get; set; }
     [ObservableProperty] public partial Vector Scale { get; set; } = new(1, 1);
     [ObservableProperty] public partial bool FlipX { get; set; }
@@ -35,54 +51,13 @@ public sealed partial class TransformModifier : Modifier {
             .Runtime<TransformRuntime>()
             .Gizmo<TransformGizmo>(GizmoActivation.Focused)
             .Inspector<TransformInspector>("变换")
-            .DriveNumber("rotation", "旋转", min: -MaxRotation, max: MaxRotation, unit: "°", clamp: false,
-                readBase: static model => model.Rotation,
-                minAmount: -MaxRotation, maxAmount: MaxRotation, defaultAmount: 15,
-                smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#")
-            .DriveVector("scale", "缩放", static model => model.Scale,
-                min: MinScale, max: MaxScale, unit: "×", smallChange: 0.05)
-            .DriveVector("offset", "偏移", static model => model.Offset,
-                min: -MaxOffset, max: MaxOffset, unit: "DIP", smallChange: 2, format: "0.#")
-            .DriveVector("origin", "变换中心", static model => model.Origin,
-                min: 0, max: 1, unit: "%", displayScale: 100)
-            .DriveBool("flipX", "水平翻转", static model => model.FlipX)
-            .State(write: static (model, data) => {
-                data["rotation"] = Validate(model.Rotation, "rotation", -MaxRotation, MaxRotation);
-                data["scale"] = WriteVector(model.Scale, "scale", MinScale, MaxScale);
-                data["flipX"] = model.FlipX;
-                data["flipY"] = model.FlipY;
-                data["offset"] = WriteVector(model.Offset, "offset", -MaxOffset, MaxOffset);
-                data["origin"] = WriteVector(model.Origin, "origin", 0, 1);
-            }, read: static (model, data) => {
-                var rotation = Validate(CorePlugin.Required<double>(data, "rotation"), "rotation", -MaxRotation, MaxRotation);
-                var scale = ReadVector(data, "scale", MinScale, MaxScale);
-                var flipX = CorePlugin.Required<bool>(data, "flipX");
-                var flipY = CorePlugin.Required<bool>(data, "flipY");
-                var offset = ReadVector(data, "offset", -MaxOffset, MaxOffset);
-                var origin = ReadVector(data, "origin", 0, 1);
-                model.Rotation = rotation;
-                model.Scale = scale;
-                model.FlipX = flipX;
-                model.FlipY = flipY;
-                model.Offset = offset;
-                model.Origin = origin;
-            });
+            .Field(RotationField, static model => model.Rotation, static (model, value) => model.Rotation = value)
+            .Field(ScaleField, static model => model.Scale, static (model, value) => model.Scale = value)
+            .Field(OffsetField, static model => model.Offset, static (model, value) => model.Offset = value)
+            .Field(OriginField, static model => model.Origin, static (model, value) => model.Origin = value)
+            .Field(FlipXField, static model => model.FlipX, static (model, value) => model.FlipX = value)
+            .Field(FlipYField, static model => model.FlipY, static (model, value) => model.FlipY = value);
     }
-
-    static JsonObject WriteVector(Vector value, string field, double min, double max) => new() {
-        ["x"] = Validate(value.X, field, min, max),
-        ["y"] = Validate(value.Y, field, min, max)
-    };
-
-    static Vector ReadVector(JsonObject data, string field, double min, double max) {
-        if (data[field] is not JsonObject value)
-            throw new JsonException($"Missing or invalid '{field}'.");
-        return new Vector(Validate(CorePlugin.Required<double>(value, "x"), field, min, max),
-            Validate(CorePlugin.Required<double>(value, "y"), field, min, max));
-    }
-
-    static double Validate(double value, string field, double min, double max) =>
-        value >= min && value <= max ? value : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }
 
 internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformModifier> {
@@ -122,11 +97,11 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
     void ApplyEvaluated() {
         if (_model is not { } model)
             return;
-        Apply(_drivers?.GetNumber("rotation", model.Rotation) ?? model.Rotation,
-            _drivers?.GetVector("scale", model.Scale) ?? model.Scale,
-            _drivers?.GetBool("flipX", model.FlipX) ?? model.FlipX, model.FlipY,
-            _drivers?.GetVector("offset", model.Offset) ?? model.Offset,
-            _drivers?.GetVector("origin", model.Origin) ?? model.Origin);
+        Apply(_drivers?.Get(TransformModifier.RotationField, model.Rotation) ?? model.Rotation,
+            _drivers?.Get(TransformModifier.ScaleField, model.Scale) ?? model.Scale,
+            _drivers?.Get(TransformModifier.FlipXField, model.FlipX) ?? model.FlipX, model.FlipY,
+            _drivers?.Get(TransformModifier.OffsetField, model.Offset) ?? model.Offset,
+            _drivers?.Get(TransformModifier.OriginField, model.Origin) ?? model.Origin);
     }
 
     void Apply(double rotation, Vector scale, bool flipX, bool flipY, Vector offset, Vector origin) {

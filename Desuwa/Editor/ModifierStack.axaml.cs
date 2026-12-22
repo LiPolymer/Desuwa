@@ -18,7 +18,7 @@ namespace Desuwa.Editor;
 
 public partial class ModifierStack : UserControl, IDisposable {
     readonly ScrollViewer _scroll = null!;
-    readonly List<(PluginRegistration Entry, Button Button, TextBlock Reason, TextBlock Group)> _catalog = [];
+    readonly List<(ModifierRegistration Entry, Button Button, TextBlock Reason, TextBlock Group)> _catalog = [];
     readonly List<TextBlock> _catalogHeaders = [];
     readonly DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
     bool _initialized;
@@ -79,8 +79,8 @@ public partial class ModifierStack : UserControl, IDisposable {
 
     void OnCatalogOpening(object? sender, EventArgs e) {
         if (CatalogList.Children.Count == 0) {
-            var entries = Registry.Registrations.Where(entry => entry.ModifierCatalog != null);
-            foreach (var group in entries.GroupBy(entry => entry.ModifierCatalog!.Category)) {
+            var entries = Registry.Registrations.OfType<ModifierRegistration>().Where(entry => entry.Catalog != null);
+            foreach (var group in entries.GroupBy(entry => entry.Catalog!.Category)) {
                 var header = new TextBlock { Text = group.Key, FontSize = 12, Opacity = 0.7, Margin = new Thickness(2, 4, 0, 0) };
                 _catalogHeaders.Add(header);
                 CatalogList.Children.Add(header);
@@ -97,8 +97,8 @@ public partial class ModifierStack : UserControl, IDisposable {
 
     void OnCatalogSearchChanged(object? sender, TextChangedEventArgs e) => FilterCatalog();
 
-    void AddCatalogItem(PluginRegistration entry, TextBlock groupHeader) {
-        var catalog = entry.ModifierCatalog!;
+    void AddCatalogItem(ModifierRegistration entry, TextBlock groupHeader) {
+        var catalog = entry.Catalog!;
         var icon = catalog.IconFactory?.Invoke() ?? new FluentIcon { Icon = Icon.Layer, FontSize = 16 };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("16,*"), ColumnSpacing = 8 };
         var name = new TextBlock { Text = catalog.Name, TextWrapping = TextWrapping.Wrap };
@@ -132,7 +132,7 @@ public partial class ModifierStack : UserControl, IDisposable {
         foreach (var header in _catalogHeaders) header.IsVisible = false;
         bool any = false;
         foreach (var (entry, button, reason, group) in _catalog) {
-            var catalog = entry.ModifierCatalog!;
+            var catalog = entry.Catalog!;
             bool match = query.Length == 0
                 || catalog.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || catalog.Category.Contains(query, StringComparison.OrdinalIgnoreCase);
@@ -146,10 +146,10 @@ public partial class ModifierStack : UserControl, IDisposable {
         CatalogEmpty.IsVisible = _catalog.Count > 0 && !any;
     }
 
-    internal void Insert(PluginRegistration entry, int index, Modifier? source = null) {
+    internal void Insert(ModifierRegistration entry, int index, Modifier? source = null) {
         if (Registry.ModifierIssue(Element, entry) != null)
             return;
-        var model = source == null ? entry.Create<Modifier>() : Registry.Duplicate(source);
+        var model = source == null ? entry.Create() : Registry.Duplicate(source);
         Workspace.EditStructure(() => Element.Modifiers.Insert(index, model));
         Reveal(index);
     }

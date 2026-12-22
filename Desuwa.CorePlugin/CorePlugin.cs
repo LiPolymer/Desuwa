@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Desuwa.CorePlugin.Arrangements;
 using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Paint;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Scene;
@@ -95,13 +96,13 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Catalog("时钟", "时间", static () => new FluentIcon { Icon = FluentGlyph.Clock, FontSize = 16 })
             .View<ClockView>()
             .Preview()
-            .DriveString("format", "时间格式", static clock => clock.Format)
+            .Field(ClockElement.FormatField, static clock => clock.Format, static (clock, value) => clock.Format = value)
             .State(write: static (clock, data) => {
                 ValidateClock(clock.Format, clock.TimeZoneId);
-                data["format"] = clock.Format;
+                data[ClockElement.FormatField.Id] = clock.Format;
                 data["timeZoneId"] = clock.TimeZoneId;
             }, read: static (clock, data) => {
-                var format = Required<string>(data, "format");
+                var format = Required<string>(data, ClockElement.FormatField.Id);
                 var timeZoneId = Required<string>(data, "timeZoneId");
                 ValidateClock(format, timeZoneId);
                 clock.Format = format;
@@ -187,11 +188,12 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<ShapeView>()
             .Preview()
             .Gizmo<ShapeGizmo>()
-            .DriveNumber("cornerRadius", "圆角", min: ShapeElement.MinCornerRadius, max: ShapeElement.MaxCornerRadius,
-                unit: "px", defaultAmount: 12, readBase: static shape => shape.CornerRadius)
-            .DriveNumber("strokeThickness", "描边粗细", min: ShapeElement.MinStrokeThickness, max: ShapeElement.MaxStrokeThickness,
-                unit: "px", defaultAmount: 4, readBase: static shape => shape.StrokeThickness)
-            .DriveColor("fillColor", "填充颜色", static shape => shape.Fill is SolidSpec solid ? solid.Color : Colors.Transparent)
+            .Field(ShapeElement.CornerRadiusField, static shape => shape.CornerRadius, static (shape, value) => shape.CornerRadius = value)
+            .Field(ShapeElement.StrokeThicknessField, static shape => shape.StrokeThickness, static (shape, value) => shape.StrokeThickness = value)
+            .Drive(DriverSlot.Color("fillColor", "填充颜色") with {
+                ReadBase = static model => DriverValue.FromColor(model is ShapeElement { Fill: SolidSpec solid } ? solid.Color : Colors.Transparent),
+                Active = static model => model is ShapeElement { Fill: SolidSpec }
+            })
             .State(ShapeState.Write, ShapeState.Read)
             .Inspector<ShapeInspector>("图形设置");
         builder.Element<PatternElement>("pattern")

@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
@@ -66,7 +67,7 @@ internal sealed partial class DriverSlotButton {
         RefreshStack();
     }
 
-    DriverParameter? Units(Branch branch) {
+    ModelField? Units(Branch branch) {
         for (var b = branch; b.Key != null; b = _locations[b.Owner].Parent)
             if (ParamOf(b) is { } p && p.UseSlotUnits?.Invoke(At(b.Owner)) != true) return p;
         return null;
@@ -258,8 +259,8 @@ internal sealed partial class DriverSlotButton {
         var panel = window.Inspector.Children;
         if (_selectedBranch is { } b) {
             panel.Add(Row(Label(BranchLabel(b), heading: true), ActionButton("聚焦", () => FocusBranch(b))));
-            if (ParamOf(b) is { ShowInInspector: true } p) {
-                panel.Add(Label("基础值（驱动仍生效）", secondary: true));
+            if (ParamOf(b) is { ShowInInspector: true } p && p.Visible?.Invoke(At(b.Owner)) != false) {
+                panel.Add(Label(p.Active?.Invoke(At(b.Owner)) == false ? "基础值（驱动未生效）" : "基础值（驱动仍生效）", secondary: true));
                 panel.Add(Parameters(slot, At(b.Owner), p));
             }
             panel.Add(ActionRow(FluentGlyph.Add, "添加操作", () => ShowStackPicker(b)));

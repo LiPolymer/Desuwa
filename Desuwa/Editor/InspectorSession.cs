@@ -117,10 +117,10 @@ internal sealed class InspectorSession : IDisposable {
             rows[tab] = row + 1;
         }
 
-        bool Include(InspectorTab tab, PluginRegistration entry, IReadOnlyList<object> targets, string title, Arrangement? parent = null) {
-            var registration = entry.GetInspector(multi, parent != null);
+        bool Include(InspectorTab tab, ModelRegistration entry, IReadOnlyList<object> targets, string title, Arrangement? parent = null) {
+            var registration = entry.GetInspector(multi);
             if (registration == null) {
-                partial |= multi && entry.GetInspector(false, parent != null) != null;
+                partial |= multi && entry.GetInspector(false) != null;
                 return false;
             }
             // Match actual instances, not types: two modifiers of one kind can trade places.
@@ -139,21 +139,19 @@ internal sealed class InspectorSession : IDisposable {
             return true;
         }
 
-        if (first.Parent?.Arrangement is { } parent) {
-            var layout = _registry[parent.GetType()];
-            if (layout.GetInspector(multi, placement: true) != null) {
-                if (Include(InspectorTab.Placement, layout,
-                        _selection.Select(child => layout.ResolvePlacement(parent, child)).ToArray(), "位置", parent)) {
-                    specs.Add(new TabSpec(InspectorTab.Placement, multi ? "选区排版" : "位置与尺寸"));
-                }
+        if (first.Parent?.Arrangement is { } parent && _registry[parent].Placement is { } placement) {
+            if (placement.GetInspector(multi) != null) {
+                Include(InspectorTab.Placement, placement,
+                    _selection.Select(child => placement.Resolve(parent, child)).ToArray(), "位置", parent);
+                specs.Add(new TabSpec(InspectorTab.Placement, multi ? "选区排版" : "位置与尺寸"));
             } else {
-                partial |= multi && layout.GetInspector(false, placement: true) != null;
+                partial |= multi && placement.GetInspector(false) != null;
             }
         }
 
         if (_selection.All(element => element.GetType() == first.GetType())) {
             var type = first.GetType();
-            var entry = _registry[type];
+            var entry = _registry[first];
             if (Include(InspectorTab.Component, entry, _selection, "组件设置")) {
                 if (_componentIconType != type) {
                     _componentIconType = type;
@@ -176,7 +174,7 @@ internal sealed class InspectorSession : IDisposable {
             }
             var layout = container.Arrangement;
             if (_selection.All(element => element is IContainer c && c.Arrangement.GetType() == layout.GetType())) {
-                hasLayoutTab |= Include(InspectorTab.Layout, _registry[layout.GetType()],
+                hasLayoutTab |= Include(InspectorTab.Layout, _registry[layout],
                     _selection.Select(element => ((IContainer)element).Arrangement).ToArray(), "容器布局");
             } else {
                 partial = true;
@@ -190,7 +188,7 @@ internal sealed class InspectorSession : IDisposable {
             // Never guess a pairing when a modifier type occurs more than once.
             foreach (var modifier in first.Modifiers) {
                 var type = modifier.GetType();
-                var entry = _registry[type];
+                var entry = _registry[modifier];
                 if (entry.GetInspector(true) != null && _selection.All(e => e.Modifiers.Count(m => m.GetType() == type) == 1)) {
                     if (Include(InspectorTab.Modifiers, entry,
                             _selection.Select(e => e.Modifiers.First(m => m.GetType() == type)).ToArray(),
@@ -281,7 +279,7 @@ internal sealed class InspectorSession : IDisposable {
     }
 
     FAIconSource ResolveElementIcon(Element element) =>
-        _registry[element.GetType()].Catalog?.IconFactory?.Invoke() switch {
+        _registry[element].Catalog?.IconFactory?.Invoke() switch {
             FluentIcon icon => new FluentIconSource { Icon = icon.Icon, IconSize = icon.IconSize },
             FASymbolIcon symbol => new FASymbolIconSource { Symbol = symbol.Symbol },
             FAFontIcon font => new FAFontIconSource { Glyph = font.Glyph, FontFamily = font.FontFamily },

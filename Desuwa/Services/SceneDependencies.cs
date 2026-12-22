@@ -32,8 +32,13 @@ internal sealed class SceneDependencies {
         return result;
     }
 
-    static string Label(PluginRegistration? entry, string fallback) =>
-        entry?.ModifierCatalog?.Name ?? entry?.ArrangementName ?? entry?.Catalog?.Name ?? fallback;
+    static string Label(ModelRegistration? entry, string fallback) => entry switch {
+        ElementRegistration element => element.Catalog?.Name ?? fallback,
+        ModifierRegistration modifier => modifier.Catalog?.Name ?? fallback,
+        ArrangementRegistration layout => layout.ArrangementName ?? fallback,
+        PlacementRegistration placement => placement.Owner.ArrangementName ?? fallback,
+        _ => fallback
+    };
 
     void ReadSlots(PluginRegistry registry, SceneDocument document, bool includeManaged) {
         registry.VisitReferences(document, slot => {

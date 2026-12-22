@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -15,6 +14,11 @@ namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class BlurModifier : Modifier {
     internal const double MaxRadius = 64;
+    internal static readonly ModelField<double> RadiusField = new("radius", "模糊半径", 8, 0, MaxRadius,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("radius", "模糊半径", 0, MaxRadius, "px",
+            minAmount: -MaxRadius, maxAmount: MaxRadius, defaultAmount: 8,
+            smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
 
     [ObservableProperty] public partial double Radius { get; set; } = 8;
 
@@ -23,17 +27,8 @@ public sealed partial class BlurModifier : Modifier {
             .Catalog("高斯模糊", "外观", static () => new FluentIcon { Icon = FluentGlyph.Blur, FontSize = 16 })
             .Runtime<BlurRuntime>()
             .Inspector<BlurInspector>("高斯模糊")
-            .DriveNumber("radius", "模糊半径", min: 0, max: MaxRadius, unit: "px", readBase: static model => model.Radius,
-                minAmount: -MaxRadius, maxAmount: MaxRadius, defaultAmount: 8,
-                smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#")
-            .State(write: static (model, data) => data["radius"] = ValidateRadius(model.Radius),
-                read: static (model, data) => model.Radius = ValidateRadius(CorePlugin.Required<double>(data, "radius")));
+            .Field(RadiusField, static model => model.Radius, static (model, value) => model.Radius = value);
     }
-
-    static double ValidateRadius(double value) =>
-        value >= 0 && value <= MaxRadius
-            ? value
-            : throw new JsonException($"Expected 'radius' between 0 and {MaxRadius}.");
 }
 
 internal sealed class BlurRuntime : Decorator, IModifierRuntime<BlurModifier> {
@@ -55,7 +50,7 @@ internal sealed class BlurRuntime : Decorator, IModifierRuntime<BlurModifier> {
     void Apply() {
         if (_model == null)
             return;
-        double radius = _drivers != null ? _drivers.GetNumber("radius", _model.Radius) : _model.Radius;
+        double radius = _drivers?.Get(BlurModifier.RadiusField, _model.Radius) ?? _model.Radius;
         if (radius <= 0) {
             Effect = null;
             return;
@@ -81,7 +76,7 @@ internal sealed class BlurInspector : AppearanceInspector<BlurModifier> {
             static (model, value) => model.Radius = value);
         _radius.SmallChange = 1;
         _radius.LargeChange = 5;
-        Content = new DriverField("radius", _radius);
+        Content = new DriverField(BlurModifier.RadiusField.Id, _radius);
     }
     protected override void ShowValues(BlurModifier target) => _radius.Value = target.Radius;
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Editor;
 
@@ -39,7 +40,7 @@ internal sealed partial class DriverSlotButton {
     DriverStack StackFor(Branch branch, DriverSlot? slot = null) => branch.Key is { } key
         ? At(branch.Owner).GetStack(key) : _model.Drivers.For((slot ?? _stackSlot!).Id);
     DriverStackSlot? SlotOf(Branch branch) => branch.Key == null ? null : Descriptor(At(branch.Owner))?.Stacks.FirstOrDefault(s => s.Id == branch.Key);
-    DriverParameter? ParamOf(Branch branch) => branch.Key == null ? null : At(branch.Owner).GetFields().FirstOrDefault(p => p.Id == branch.Key);
+    ModelField? ParamOf(Branch branch) => branch.Key == null ? null : At(branch.Owner).GetFields().FirstOrDefault(p => p.Id == branch.Key);
     string BranchLabel(Branch branch) => ParamOf(branch)?.Label ?? SlotOf(branch)?.Label ?? _stackSlot!.Label;
     bool Room(Branch branch, int count) => SlotOf(branch)?.MaxCount is not { } max || count <= max;
     int Nesting(Branch branch) => branch.Key == null ? 0 : _locations[branch.Owner].Depth;
@@ -243,7 +244,7 @@ internal sealed partial class DriverSlotButton {
                 var signature = desc.Signature(d);
                 if (!signature.Input.Accepts(input)) { invalid = true; continue; }
                 foreach (var p in d.GetFields())
-                    if (p.Drivable && p.Visible?.Invoke(d) != false && (d.Stack(p.Id).Count != 0 || to == new Branch(d.Id, p.Id)))
+                    if (p.Drivable && p.Active?.Invoke(d) != false && (d.Stack(p.Id).Count != 0 || to == new Branch(d.Id, p.Id)))
                         Visit(new(d.Id, p.Id), p.Default.Kind, p.Default.Kind);
                 foreach (var s in desc.Stacks)
                     if (desc.TransparentStack != s.Id) Visit(new(d.Id, s.Id), s.InputKind, s.OutputKind);

@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.ComponentModel;
 using System.Text.Json.Nodes;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Driving;
 
@@ -26,7 +27,7 @@ public abstract partial class Driver : DriverModel {
     DriverSourceDescriptor? _descriptor;
     Dictionary<string, DriverStack>? _containers;
     List<IDriverParts>? _parts;
-    IReadOnlyList<DriverParameter>? _fields;
+    IReadOnlyList<ModelField>? _fields;
     Dictionary<string, DriverPart>? _byPath;
 
     public Guid Id { get; internal set; } = Guid.NewGuid();
@@ -66,7 +67,7 @@ public abstract partial class Driver : DriverModel {
     }
 
     protected DriverParts<T> CreateParts<T>(string key) where T : DriverPart {
-        DriverParameter.ValidateKey(key);
+        ModelField.ValidateKey(key);
         if (_parts?.Any(p => p.Key == key) == true) throw new ArgumentException("Duplicate local collection.", nameof(key));
         var parts = new DriverParts<T>(this, key);
         (_parts ??= []).Add(parts);
@@ -79,7 +80,7 @@ public abstract partial class Driver : DriverModel {
         Drivers.Notify(true);
     }
 
-    public IReadOnlyList<DriverParameter> GetFields() {
+    public IReadOnlyList<ModelField> GetFields() {
         if (_fields != null) return _fields;
         var fields = _descriptor?.Parameters ?? [];
         if (_parts == null) return _fields = fields;
@@ -123,7 +124,7 @@ public sealed class MissingDriver : Driver {
 /// <summary>Plugin-owned data, addressed within an operation by stable key, never by list position.</summary>
 public abstract class DriverPart : DriverModel {
     protected DriverPart(string key) {
-        DriverParameter.ValidateKey(key);
+        ModelField.ValidateKey(key);
         Key = key;
     }
     public string Key { get; }
@@ -131,14 +132,30 @@ public abstract class DriverPart : DriverModel {
     internal IDriverParts? Home { get; set; }
     internal override Driver? Operation => Group?.Owner;
     internal override DriverStackCollection? ParentCollection => Operation?.Drivers;
-    internal List<DriverParameter> Fields { get; } = [];
+    internal List<ModelField> Fields { get; } = [];
     internal string Prefix => Group != null ? $"{Group.Key}/{Key}" : throw new InvalidOperationException("Detached part.");
-    public string Path(string field) => $"{Prefix}/{field}";
+    // Home is immutable after the first attachment. Parameter reads reuse these paths every frame.
+    Dictionary<string, string>? _paths;
+    public string Path(string field) {
+        if (Group == null) throw new InvalidOperationException("Detached part.");
+        _paths ??= new(StringComparer.Ordinal);
+        if (!_paths.TryGetValue(field, out var path))
+            _paths.Add(field, path = $"{Group.Key}/{Key}/{field}");
+        return path;
+    }
 
-    protected void Field(DriverParameter field, Func<DriverValue> read, Action<DriverValue> write) {
+    protected void Field<T>(ModelField<T> field, Func<T> read, Action<T> write) {
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(write);
         field.Validate();
         if (Group != null || Fields.Any(p => p.Id == field.Id)) throw new InvalidOperationException("Register unique fields before attachment.");
-        Fields.Add(field with { Getter = _ => read(), Setter = (_, value) => write(value) });
+        Fields.Add(field with {
+            Getter = _ => ModelField<T>.Pack(read()),
+            Setter = (_, value) => write(ModelField<T>.Unpack(value)),
+            Visible = field.Visible == null ? null : _ => field.Visible(this),
+            Active = field.Active == null ? null : _ => field.Active(this),
+            UseSlotUnits = field.UseSlotUnits == null ? null : _ => field.UseSlotUnits(this)
+        });
     }
 }
 

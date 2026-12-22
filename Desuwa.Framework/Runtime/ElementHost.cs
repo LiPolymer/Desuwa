@@ -25,7 +25,7 @@ public sealed class ElementHost : Border, IDisposable {
     public static ElementContext? GetContext(Control target) => target.GetValue(ContextProperty);
 
     internal ElementHost(SceneSurface surface, Element element, ElementContext? parent) {
-        var entry = surface.Session.Registry[element.GetType()];
+        var entry = surface.Session.Registry[element];
         var mount = surface.Session.IsPreview ? entry.PreviewFactory
             : entry.ViewFactory ?? throw new InvalidOperationException($"No view registered for '{entry.Id}'.");
         Context = new ElementContext(surface, this, element, parent, _lifetime.Token);

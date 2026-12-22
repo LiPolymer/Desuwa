@@ -27,6 +27,8 @@ public sealed class DriverStack : ObservableObject {
             if (value.Count > DriverTree.MaxNodes) throw new InvalidOperationException("Driver stack is too large.");
             HashSet<Driver> seen = new(ReferenceEqualityComparer.Instance);
             foreach (var op in value) {
+                if (string.IsNullOrWhiteSpace(op.SourceId))
+                    throw new InvalidOperationException("Create a driver through the plugin registry before attaching it.");
                 if (!seen.Add(op) || op.Parent != null && op.Parent != this)
                     throw new InvalidOperationException("Detach a driver before reparenting it.");
                 if (op.Parent == this) continue;

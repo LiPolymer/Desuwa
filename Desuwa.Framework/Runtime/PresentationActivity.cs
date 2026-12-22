@@ -26,15 +26,15 @@ public static class SceneActivity {
         if (!root.IsEnabled)
             return PresentationActivity.Static;
 
-        var activity = root.Activity | DriversActivity(root.Drivers, registry, vars);
+        var activity = root.Activity | DriversActivity(root, registry, vars);
         var modifiers = root.Modifiers;
         for (var i = 0; i < modifiers.Count; i++) {
             var modifier = modifiers[i];
             if (modifier.IsEnabled)
-                activity |= modifier.Activity | DriversActivity(modifier.Drivers, registry, vars);
+                activity |= modifier.Activity | DriversActivity(modifier, registry, vars);
         }
         if (root is IContainer container) {
-            activity |= container.Arrangement.Activity | DriversActivity(container.Arrangement.Drivers, registry, vars);
+            activity |= container.Arrangement.Activity | DriversActivity(container.Arrangement, registry, vars);
             Dictionary<Guid, Arrangements.Placement>? placements = null;
             container.Children.Placements.TryGetValue(container.Arrangement, out placements);
             var children = container.Children;
@@ -43,7 +43,7 @@ public static class SceneActivity {
                 if (!child.IsEnabled)
                     continue;
                 if (placements != null && placements.TryGetValue(child.Id, out var placement))
-                    activity |= placement.Activity | DriversActivity(placement.Drivers, registry, vars);
+                    activity |= placement.Activity | DriversActivity(placement, registry, vars, placementOwner: container.Arrangement);
                 activity |= Get(child, registry, vars);
             }
         }
@@ -51,24 +51,31 @@ public static class SceneActivity {
     }
 
     static PresentationActivity DriversActivity(
-        DriverStackCollection drivers,
+        IDrivable model,
         PluginRegistry? registry,
         Dictionary<Guid, SceneVariable>? vars,
-        HashSet<Guid>? visited = null) {
-        if (drivers.Count == 0)
+        HashSet<Guid>? visited = null,
+        Arrangements.Arrangement? placementOwner = null) {
+        if (model.Drivers.Count == 0)
             return PresentationActivity.Static;
+        var registration = placementOwner != null ? registry?[placementOwner].Placement
+            : model is SceneVariable ? null : registry?[model.GetType()];
+        var slots = registration?.GetDriverSlotMap();
         var activity = PresentationActivity.Static;
-        foreach (var driver in DriverTree.Walk(drivers, enabledOnly: true, registry)) {
-            if (driver.SourceId == DriverSources.Variable) {
-                if (vars != null && driver.VariableId is { } id && vars.TryGetValue(id, out var variable)) {
-                    visited ??= [];
-                    if (visited.Add(id))
-                        activity |= DriversActivity(variable.Drivers, registry, vars, visited);
+        foreach (var (key, stack) in model.Drivers) {
+            if (slots?.GetValueOrDefault(key)?.Active?.Invoke(model) == false) continue;
+            foreach (var driver in DriverTree.Walk(stack.Operations, enabledOnly: true, registry)) {
+                if (driver.SourceId == DriverSources.Variable) {
+                    if (vars != null && driver.VariableId is { } id && vars.TryGetValue(id, out var variable)) {
+                        visited ??= [];
+                        if (visited.Add(id))
+                            activity |= DriversActivity(variable, registry, vars, visited);
+                    }
+                } else if (registry?.FindDriverSource(driver.SourceId) is { } desc) {
+                    activity |= desc.Activity;
+                } else {
+                    activity |= PresentationActivity.Animated | PresentationActivity.Pointer;
                 }
-            } else if (registry?.FindDriverSource(driver.SourceId) is { } desc) {
-                activity |= desc.Activity;
-            } else {
-                activity |= PresentationActivity.Animated | PresentationActivity.Pointer;
             }
         }
         return activity;

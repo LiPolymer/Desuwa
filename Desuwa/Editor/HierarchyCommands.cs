@@ -60,7 +60,7 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
         workspace.EditStructure(() => {
             copies.AddRange(_serializer.DuplicateSiblings(scene.Document, Selection));
             foreach (var copy in copies) {
-                var name = string.IsNullOrWhiteSpace(copy.Name) ? Registry[copy.GetType()].Catalog?.Name ?? "组件" : copy.Name;
+                var name = string.IsNullOrWhiteSpace(copy.Name) ? Registry[copy].Catalog?.Name ?? "组件" : copy.Name;
                 copy.Name = NextName(parent, $"{name} 副本");
             }
         }, copies);
@@ -126,7 +126,7 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
 
     void Position(IContainer destination, Element child, Point position) {
         var layout = destination.Arrangement;
-        Registry[layout.GetType()].PositionChild(layout, child, position);
+        Registry[layout].PositionChild(layout, child, position);
     }
 
     bool BelongsToDocument(Element element) {

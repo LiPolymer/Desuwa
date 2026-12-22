@@ -2,11 +2,18 @@ using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class OpacityModifier : Modifier {
+    internal static readonly ModelField<double> OpacityField = new("opacity", "不透明度", 1, 0, 1,
+        DisplayScale: 100, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("opacity", "不透明度", 0, 1, "%", displayScale: 100,
+            minAmount: -100, maxAmount: 100, defaultAmount: -0.3,
+            smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
+
     [ObservableProperty] public partial double Opacity { get; set; } = 1;
 }
 
@@ -28,7 +35,7 @@ internal sealed class OpacityRuntime : Decorator, IModifierRuntime<OpacityModifi
     void Apply() {
         if (_model == null)
             return;
-        Opacity = _drivers != null ? _drivers.GetNumber("opacity", _model.Opacity) : _model.Opacity;
+        Opacity = _drivers?.Get(OpacityModifier.OpacityField, _model.Opacity) ?? _model.Opacity;
     }
 
     public void Unmount() {

@@ -19,7 +19,7 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
     internal GizmoContext? Context => _context;
 
     internal bool Matches(InspectorSection section) =>
-        registration.Activation == GizmoActivation.Focused && section.MatchesGizmo(target, registration.IsPlacement);
+        registration.Activation == GizmoActivation.Focused && section.MatchesGizmo(target);
 
     internal void Refresh(InspectorSection? section, bool selected, bool hovered) {
         bool active = registration.Activation switch {

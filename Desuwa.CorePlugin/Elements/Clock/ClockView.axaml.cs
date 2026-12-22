@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -56,7 +57,7 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
             TimeText.Text = "—";
             return;
         }
-        var format = _drivers != null ? _drivers.GetString("format", _element.Format) : _element.Format;
+        var format = _drivers?.Get(ClockElement.FormatField, _element.Format) ?? _element.Format;
         var time = ClockElement.FormatTime(now, _zone, format)
                    ?? (format != _element.Format ? ClockElement.FormatTime(now, _zone, _element.Format) : null);
         _invalidFormat = time is null;

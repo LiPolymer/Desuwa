@@ -55,10 +55,14 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         _workspace.RequestGizmo(this, target, registration, resolve);
     public override event Action? PreviewChanged;
 
+    protected override ModelRegistration ResolveRegistration(IDrivable target) {
+        var registry = _workspace.ActiveLayer.Surface.Registry;
+        return _parentLayout == null ? registry[target.GetType()] : registry[_parentLayout].Placement!;
+    }
+
     Control? MountDrivers(IDrivable target) {
         var surface = _workspace.ActiveLayer.Surface;
-        var entry = surface.Registry[_parentLayout?.GetType() ?? target.GetType()];
-        var slots = entry.GetDriverSlots(placement: _parentLayout != null);
+        var slots = ResolveRegistration(target).GetDriverSlots();
         if (slots.Count == 0)
             return null;
 
@@ -151,14 +155,12 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         return true;
     }
 
-    internal bool MatchesGizmo(object target, bool placement) {
+    internal bool MatchesGizmo(object target) {
         if (_parentLayout != null)
-            return placement && _parentLayout == target;
-        if (!placement) {
-            for (int i = 0; i < _targets.Count; i++) {
-                if (ReferenceEquals(_targets[i], target))
-                    return true;
-            }
+            return _parentLayout == target;
+        for (int i = 0; i < _targets.Count; i++) {
+            if (ReferenceEquals(_targets[i], target))
+                return true;
         }
         return false;
     }

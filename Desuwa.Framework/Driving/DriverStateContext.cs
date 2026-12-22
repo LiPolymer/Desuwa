@@ -33,15 +33,21 @@ public sealed class DriverStateContext {
     }
 
     public void WriteDrivers(JsonObject record, IDrivable model) {
-        if (model is DriverPart part)
+        if (model is DriverPart part) {
             ValidateFields(part, part.Fields);
+            if (part.Fields.Any(f => !f.Transient))
+                ModelRegistration.WriteFields(part, State(record), part.Fields, part.Key);
+        }
         WriteDrivers(record, model.Drivers);
     }
 
     public void ReadDrivers(JsonObject record, IDrivable model) {
         ReadDrivers(record, model.Drivers);
-        if (model is DriverPart part)
+        if (model is DriverPart part) {
             ValidateFields(part, part.Fields);
+            if (record.ContainsKey("state"))
+                ModelRegistration.ReadFields(part, State(record), part.Fields, part.Key);
+        }
     }
 
     internal void WriteDrivers(JsonObject record, DriverStackCollection drivers) {
@@ -149,7 +155,7 @@ public sealed class DriverStateContext {
             if (entry == null) {
                 driver = new MissingDriver(operation, state);
             } else {
-                driver = entry.Create<Driver>();
+                driver = entry.Create();
                 entry.ReadState(driver, state, context: this);
             }
             ReadDrivers(record, driver);
@@ -173,14 +179,13 @@ public sealed class DriverStateContext {
         return driver;
     }
 
-    PluginRegistration? Registration(string operation) {
-        var entry = _registry.Find(operation);
-        if (entry != null && entry.DriverDescriptor == null)
-            throw new JsonException($"'{operation}' is not a driver.");
-        return entry;
-    }
+    DriverRegistration? Registration(string operation) => _registry.Find(operation) switch {
+        null => null,
+        DriverRegistration driver => driver,
+        _ => throw new JsonException($"'{operation}' is not a driver.")
+    };
 
-    static void ValidateFields(DriverModel model, IReadOnlyList<DriverParameter> fields) {
+    static void ValidateFields(DriverModel model, IReadOnlyList<ModelField> fields) {
         if (model.Drivers.Count == 0) return;
         foreach (var (key, _) in model.Drivers) {
             if (!fields.Any(p => p.Drivable && p.Id == key))

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Shape;
@@ -229,10 +230,10 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     }
 
     double EffectiveCornerRadius(double baseRadius) =>
-        _drivers != null ? _drivers.GetNumber("cornerRadius", baseRadius) : baseRadius;
+        _drivers?.Get(ShapeElement.CornerRadiusField, baseRadius) ?? baseRadius;
 
     double EffectiveStrokeThickness(double baseThickness) =>
-        _drivers != null ? _drivers.GetNumber("strokeThickness", baseThickness) : baseThickness;
+        _drivers?.Get(ShapeElement.StrokeThicknessField, baseThickness) ?? baseThickness;
 
     IBrush? EffectiveFillBrush() {
         if (_drivers != null && _element?.Fill is SolidSpec solid && _acrylic == null) {

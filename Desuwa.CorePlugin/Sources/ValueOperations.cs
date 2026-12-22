@@ -39,7 +39,7 @@ public sealed class ConditionalDriver<T> : Driver {
 }
 
 internal static class ValueOperations {
-    static readonly DriverParameter Factor = new("factor", "因子", FromNumber(1), Drivable: true);
+    static readonly ModelField<double> Factor = new("factor", "因子", 1, Drivable: true);
 
     internal static void Register(PluginBuilder builder) {
         builder.Driver<GroupDriver>("group")
@@ -56,30 +56,30 @@ internal static class ValueOperations {
             .Runtime(static (_, _) => new Split());
         builder.Driver<ScaleDriver>("vector2-scale")
             .Catalog("数乘", "处理", "NumberSymbol").Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
-            .Field(Factor, static d => FromNumber(d.Factor), static (d, v) => d.Factor = v.AsNumber())
+            .Field(Factor, static d => d.Factor, static (d, v) => d.Factor = v)
             .Summary(static d => $"×{FromNumber(d.Factor)}")
             .Runtime(static (_, _) => new Scale());
-        Register<double, NumberDriver>(builder, Kind.Number, "number", FromNumber, static v => v.AsNumber());
-        Register<Vector, VectorDriver>(builder, Kind.Vector2, "vector2", FromVector, static v => v.AsVector());
-        Register<bool, BoolDriver>(builder, Kind.Bool, "bool", FromBool, static v => v.AsBool());
-        Register<Color, ColorDriver>(builder, Kind.Color, "color", FromColor, static v => v.AsColor());
-        Register<string, StringDriver>(builder, Kind.String, "string", FromString, static v => v.AsString());
+        Register<double, NumberDriver>(builder, Kind.Number, "number", 0);
+        Register<Vector, VectorDriver>(builder, Kind.Vector2, "vector2", default);
+        Register<bool, BoolDriver>(builder, Kind.Bool, "bool", false);
+        Register<Color, ColorDriver>(builder, Kind.Color, "color", Colors.White);
+        Register<string, StringDriver>(builder, Kind.String, "string", "");
     }
 
-    static void Register<T, TDriver>(PluginBuilder builder, Kind kind, string suffix,
-        Func<T, DriverValue> pack, Func<DriverValue, T> unpack) where TDriver : LiteralDriver<T>, new() {
+    static void Register<T, TDriver>(PluginBuilder builder, Kind kind, string suffix, T initial)
+        where TDriver : LiteralDriver<T>, new() {
         var mode = BlendOperations.ModeFor(kind);
-        var value = new DriverParameter("value", "值", DefaultFor(kind),
+        var value = new ModelField<T>("value", "值", initial,
             UseSlotUnits: kind is Kind.Number or Kind.Vector2
                 ? static d => ((TDriver)d).Mode is not ("multiply" or "divide" or "relativeMultiply")
                 : null, Drivable: true);
         builder.Driver<TDriver>("value-" + suffix)
             .Catalog("值", "输入", "NumberSymbol").Input(DriverInput.None).Output(kind).Activity(OnChange)
-            .Field(mode, static d => FromString(d.Mode), static (d, v) => d.Mode = v.AsString())
-            .Field(value, d => pack(d.Value), (d, v) => d.Value = unpack(v))
+            .Field(mode, static d => d.Mode, static (d, v) => d.Mode = v)
+            .Field(value, static d => d.Value, static (d, v) => d.Value = v)
             .Resolve(d => new(d.Mode == "override" ? DriverInput.None : kind, kind))
-            .Summary(d => BlendOperations.FormatOperand(mode, d.Mode, pack(d.Value)))
-            .Runtime(static (_, _) => new Literal());
+            .Summary(d => BlendOperations.FormatOperand(mode, d.Mode, ModelField<T>.Pack(d.Value)))
+            .Runtime((_, _) => new Literal<T>(mode, value));
 
         BlendOperations.Register<T>(builder, kind, suffix);
         builder.Driver<ConditionalDriver<T>>("if-" + suffix)
@@ -90,10 +90,10 @@ internal static class ValueOperations {
             .Runtime(static (_, _) => new Conditional());
     }
 
-    sealed class Literal : IDriverRuntime {
+    sealed class Literal<T>(ModelField<string> mode, ModelField<T> value) : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            return BlendOperations.Apply(context, context.Parameter("mode").AsString(), context.Parameter("value"));
+            return BlendOperations.Apply(context, context.Parameter(mode), ModelField<T>.Pack(context.Parameter(value)));
         }
 
         public void Dispose() { }
@@ -114,7 +114,7 @@ internal static class ValueOperations {
     sealed class Scale : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            var result = context.Input.AsVector() * context.Parameter(Factor).AsNumber();
+            var result = context.Input.AsVector() * context.Parameter(Factor);
             if (double.IsFinite(result.X) && double.IsFinite(result.Y)) return FromVector(result);
             context.Warn("计算结果溢出，已跳过");
             return context.Input;

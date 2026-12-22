@@ -54,11 +54,7 @@ internal static class AppearanceModifiers {
             .Catalog("不透明度", "外观", static () => Icon(FluentGlyph.TransparencySquare))
             .Runtime<OpacityRuntime>()
             .Inspector<OpacityInspector>("不透明度")
-            .DriveNumber("opacity", "不透明度", min: 0, max: 1, unit: "%", readBase: static model => model.Opacity,
-                displayScale: 100, minAmount: -100, maxAmount: 100, defaultAmount: -0.3,
-                smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#")
-            .State(write: static (model, data) => data["opacity"] = Validate(model.Opacity, "opacity", 1),
-                read: static (model, data) => model.Opacity = Validate(CorePlugin.Required<double>(data, "opacity"), "opacity", 1));
+            .Field(OpacityModifier.OpacityField, static model => model.Opacity, static (model, value) => model.Opacity = value);
         FadeMaskModifier.Register(builder);
         BlurModifier.Register(builder);
         TransformModifier.Register(builder);
@@ -68,6 +64,6 @@ internal static class AppearanceModifiers {
 
     static FluentIcon Icon(FluentGlyph symbol) => new() { Icon = symbol, FontSize = 16 };
 
-    static double Validate(double value, string field, double maximum = MaxDip) =>
-        value >= 0 && value <= maximum ? value : throw new JsonException($"Expected '{field}' between 0 and {maximum}.");
+    static double Validate(double value, string field) =>
+        value >= 0 && value <= MaxDip ? value : throw new JsonException($"Expected '{field}' between 0 and {MaxDip}.");
 }

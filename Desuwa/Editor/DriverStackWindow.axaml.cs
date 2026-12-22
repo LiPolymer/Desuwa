@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Plugins;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -43,7 +44,7 @@ public partial class DriverStackWindow : Window {
 internal sealed partial class DriverSlotButton {
     DriverStackWindow? _stack;
     DriverSlot? _stackSlot;
-    readonly List<(Guid Id, TextBlock Output, string? BranchKey, DriverParameter? Units)> _outputs = [];
+    readonly List<(Guid Id, TextBlock Output, string? BranchKey, ModelField? Units)> _outputs = [];
     Border? _baseSwatch;
     Border? _resultSwatch;
     TextBlock? _baseColorText;
@@ -281,6 +282,17 @@ internal sealed partial class DriverSlotButton {
                     else trace.Clear();
                     break;
             }
+        }
+        if (slot.Active?.Invoke(_model) == false) {
+            if (_baseSwatch != null && _resultSwatch != null && _baseColorText != null && _resultColorText != null) {
+                _baseSwatch.IsVisible = _resultSwatch.IsVisible = false;
+                _baseColorText.Text = "当前条件不满足";
+                _resultColorText.Text = "驱动未生效";
+            } else {
+                window.Trace.Clear();
+                window.Output.Text = "当前条件不满足，驱动未生效";
+            }
+            return;
         }
         var basis = slot.ReadBase?.Invoke(_model);
         var result = EvaluateSlot(slot, basis ?? DriverValue.DefaultFor(slot.Kind));

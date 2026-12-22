@@ -3,7 +3,9 @@ using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Paint;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.CorePlugin.Elements.Shape;
 
@@ -18,6 +20,13 @@ public enum ShapeKind {
 }
 
 public sealed partial class ShapeElement : Element {
+    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角", 16,
+        MinCornerRadius, MaxCornerRadius, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("cornerRadius", "圆角", MinCornerRadius, MaxCornerRadius, "px", defaultAmount: 12));
+    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "描边粗细", 0,
+        MinStrokeThickness, MaxStrokeThickness, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("strokeThickness", "描边粗细", MinStrokeThickness, MaxStrokeThickness, "px", defaultAmount: 4));
+
     internal const double MinStrokeThickness = 0;
     internal const double MaxStrokeThickness = 64;
     internal const double MinCornerRadius = 0;
@@ -82,8 +91,6 @@ internal static class ShapeState {
         else
             data.Remove("stroke");
 
-        data["strokeThickness"] = ValidateRange(shape.StrokeThickness, "strokeThickness", ShapeElement.MinStrokeThickness, ShapeElement.MaxStrokeThickness);
-        data["cornerRadius"] = ValidateRange(shape.CornerRadius, "cornerRadius", ShapeElement.MinCornerRadius, ShapeElement.MaxCornerRadius);
         data["sides"] = ValidateIntRange(shape.Sides, "sides", ShapeElement.MinSides, ShapeElement.MaxSides);
         data["innerRadiusRatio"] = ValidateRange(shape.InnerRadiusRatio, "innerRadiusRatio", ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio);
         data["startAngle"] = ValidateRange(shape.StartAngle, "startAngle", ShapeElement.MinAngle, ShapeElement.MaxAngle);
@@ -115,8 +122,6 @@ internal static class ShapeState {
         };
         var fill = data.TryGetPropertyValue("fill", out var fillNode) ? BrushState.Read(fillNode) : null;
         var stroke = data.TryGetPropertyValue("stroke", out var strokeNode) ? BrushState.Read(strokeNode) : null;
-        var strokeThickness = ValidateRange(CorePlugin.Required<double>(data, "strokeThickness"), "strokeThickness", ShapeElement.MinStrokeThickness, ShapeElement.MaxStrokeThickness);
-        var cornerRadius = ValidateRange(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius", ShapeElement.MinCornerRadius, ShapeElement.MaxCornerRadius);
         var sides = ValidateIntRange(CorePlugin.Required<int>(data, "sides"), "sides", ShapeElement.MinSides, ShapeElement.MaxSides);
         var innerRadiusRatio = ValidateRange(CorePlugin.Required<double>(data, "innerRadiusRatio"), "innerRadiusRatio", ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio);
         var startAngle = ValidateRange(CorePlugin.Required<double>(data, "startAngle"), "startAngle", ShapeElement.MinAngle, ShapeElement.MaxAngle);
@@ -137,8 +142,6 @@ internal static class ShapeState {
         shape.Kind = kind;
         shape.Fill = fill;
         shape.Stroke = stroke;
-        shape.StrokeThickness = strokeThickness;
-        shape.CornerRadius = cornerRadius;
         shape.Sides = sides;
         shape.InnerRadiusRatio = innerRadiusRatio;
         shape.StartAngle = startAngle;

@@ -19,7 +19,7 @@ public static class DriverTree {
                 continue;
             yield return driver;
             foreach (var (key, stack) in driver.Stacks) {
-                if (enabledOnly && driver.GetFields().FirstOrDefault(p => p.Id == key)?.Visible?.Invoke(driver) == false)
+                if (enabledOnly && driver.GetFields().FirstOrDefault(p => p.Id == key)?.Active?.Invoke(driver) == false)
                     continue;
                 foreach (var child in Walk(stack.Operations, enabledOnly, registry))
                     yield return child;

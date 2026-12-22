@@ -3,9 +3,9 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Plugins;
 
-public sealed class DriverBuilder<T> : InspectorBuilder<T, DriverBuilder<T>> where T : Driver {
-    internal DriverBuilder(PluginRegistration entry) : base(entry) => entry.DriverDescriptor = new(entry);
-    DriverSourceDescriptor Descriptor => !Entry.Published ? Entry.DriverDescriptor! :
+public sealed class DriverBuilder<T> : ModelBuilder<T, DriverBuilder<T>> where T : Driver {
+    internal DriverBuilder(DriverRegistration entry) : base(entry) { }
+    DriverSourceDescriptor Descriptor => !Entry.Published ? ((DriverRegistration)Entry).DriverDescriptor :
         throw new InvalidOperationException($"Registration '{Entry.Id}' is already published.");
 
     public DriverBuilder<T> Catalog(string label, string category, string? icon = null) {
@@ -33,7 +33,7 @@ public sealed class DriverBuilder<T> : InspectorBuilder<T, DriverBuilder<T>> whe
     }
     public DriverBuilder<T> Stack(DriverStackSlot slot, Func<T, DriverStack> get) {
         ArgumentNullException.ThrowIfNull(get);
-        DriverParameter.ValidateKey(slot.Id);
+        ModelField.ValidateKey(slot.Id);
         if (slot.MaxCount is <= 0) throw new ArgumentOutOfRangeException(nameof(slot));
         var d = Descriptor;
         d.Stacks = d.Stacks.Add(slot with { Get = driver => get((T)driver) });

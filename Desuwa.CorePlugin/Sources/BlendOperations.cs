@@ -20,29 +20,30 @@ public sealed partial class BlendDriver<T> : OperandDriver {
 
 internal static class BlendOperations {
     const string Content = "content";
-    static readonly DriverChoice Replace = new("override", "覆盖 (=)");
-    static readonly DriverParameter NumberMode = new("mode", "运算", FromString(Replace.Id), Choices: [
+    static readonly FieldChoice Replace = new("override", "覆盖 (=)");
+    static readonly ModelField<string> NumberMode = new("mode", "运算", Replace.Id, Choices: [
         Replace, new("add", "叠加 (+)"), new("subtract", "相减 (−)"), new("multiply", "相乘 (×)"),
         new("divide", "相除 (÷)"), new("relativeMultiply", "相对增幅"), new("min", "最小值"), new("max", "最大值")
     ]);
-    static readonly DriverParameter BoolMode = new("mode", "运算", FromString(Replace.Id), Choices: [
+    static readonly ModelField<string> BoolMode = new("mode", "运算", Replace.Id, Choices: [
         Replace, new("invert", "取反"), new("and", "与"), new("or", "或"), new("xor", "异或")
     ]);
-    static readonly DriverParameter ColorMode = new("mode", "运算", FromString(Replace.Id), Choices: [
+    static readonly ModelField<string> ColorMode = new("mode", "运算", Replace.Id, Choices: [
         Replace, new("multiply", "正片叠底"), new("screen", "滤色"), new("overlay", "叠加"),
         new("darken", "变暗"), new("lighten", "变亮")
     ]);
-    static readonly DriverParameter StringMode = new("mode", "运算", FromString(Replace.Id), Choices: [
+    static readonly ModelField<string> StringMode = new("mode", "运算", Replace.Id, Choices: [
         Replace, new("prepend", "前置"), new("append", "追加")
     ]);
-    static readonly DriverParameter Amount = new("amount", "幅度", FromNumber(1),
-        Visible: static d => UsesAmount(((OperandDriver)d).Mode),
-        UseSlotUnits: static d => ((OperandDriver)d).Mode is "add" or "subtract", Drivable: true);
-    static readonly DriverParameter Mix = new("mix", "混合强度 (%)", FromNumber(1), 0, 1, .01, DisplayScale: 100, Drivable: true);
+    static readonly ModelField<double> Amount = new("amount", "幅度", 1,
+        Visible: UsesAmount, UseSlotUnits: static d => ((OperandDriver)d).Mode is "add" or "subtract",
+        Drivable: true, Active: UsesAmount);
+    static readonly ModelField<double> Mix = new("mix", "混合强度 (%)", 1, 0, 1, .01, DisplayScale: 100, Drivable: true);
 
+    static bool UsesAmount(IDrivable driver) => UsesAmount(((OperandDriver)driver).Mode);
     static bool UsesAmount(string mode) => mode is "add" or "subtract" or "relativeMultiply";
 
-    internal static DriverParameter ModeFor(Kind kind) => kind switch {
+    internal static ModelField<string> ModeFor(Kind kind) => kind switch {
         Kind.Number or Kind.Vector2 => NumberMode,
         Kind.Bool => BoolMode,
         Kind.Color => ColorMode,
@@ -58,25 +59,25 @@ internal static class BlendOperations {
 
         var registration = builder.Driver<BlendDriver<T>>("blend-" + suffix)
             .Catalog("合成", "容器", "Layer").Input(kind).Output(kind).Activity(PresentationActivity.OnChange)
-            .Field(mode, static d => FromString(d.Mode), static (d, v) => d.Mode = v.AsString());
+            .Field(mode, static d => d.Mode, static (d, v) => d.Mode = v);
         if (kind is Kind.Number or Kind.Vector2)
-            registration.Field(Amount, static d => FromNumber(d.Amount), static (d, v) => d.Amount = v.AsNumber());
-        registration.Field(Mix, static d => FromNumber(d.Mix), static (d, v) => d.Mix = v.AsNumber())
+            registration.Field(Amount, static d => d.Amount, static (d, v) => d.Amount = v);
+        registration.Field(Mix, static d => d.Mix, static (d, v) => d.Mix = v)
             .Summary(d => $"{ModeSymbol(mode, d.Mode, kind)} · {d.Mix:0%}")
             .Bypass(static d => !d.Content.Operations.Exists(static child => child.Enabled))
             .Stack(new(Content, "内容", kind, kind, AllowRangeWrapping: true, CanUnwrap: CanUnwrap), static d => d.Content)
-            .Runtime(static (_, _) => new Blend());
+            .Runtime((_, _) => new Blend(mode));
     }
 
-    sealed class Blend : IDriverRuntime {
+    sealed class Blend(ModelField<string> modeField) : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
             var input = context.Input;
-            double mix = context.Parameter(Mix).AsNumber();
+            double mix = context.Parameter(Mix);
             if (mix == 0 || mix < .5 && input.Kind is Kind.Bool or Kind.String)
                 return input;
-            var mode = context.Parameter("mode").AsString();
-            double amount = UsesAmount(mode) ? context.Parameter(Amount).AsNumber() : 1;
+            var mode = context.Parameter(modeField);
+            double amount = UsesAmount(mode) ? context.Parameter(Amount) : 1;
             var result = Apply(context, mode, context.EvaluateStack(Content, input), amount);
             if (mix == 1)
                 return result;
@@ -91,13 +92,13 @@ internal static class BlendOperations {
         public void Dispose() { }
     }
 
-    static string ModeLabel(DriverParameter mode, string id) {
+    static string ModeLabel(ModelField<string> mode, string id) {
         foreach (var choice in mode.Choices)
             if (choice.Id == id) return choice.Label;
         return id;
     }
 
-    static string ModeSymbol(DriverParameter mode, string id, Kind kind) {
+    static string ModeSymbol(ModelField<string> mode, string id, Kind kind) {
         if (id == Replace.Id) return "=";
         if (kind == Kind.Color) return ModeLabel(mode, id);
         return id switch {
@@ -118,7 +119,7 @@ internal static class BlendOperations {
         };
     }
 
-    internal static string FormatOperand(DriverParameter mode, string id, DriverValue value) {
+    internal static string FormatOperand(ModelField<string> mode, string id, DriverValue value) {
         if (id == Replace.Id) return $"={value}";
         if (value.Kind == Kind.Color) return $"{ModeLabel(mode, id)} {value}";
         return id switch {

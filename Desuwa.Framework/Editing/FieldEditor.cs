@@ -2,14 +2,15 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Editing;
 
 public static class FieldEditor {
-    public static Control Create(DriverParameter p, DriverValue value, Action<DriverValue, bool> set, DriverSlot? units = null) =>
+    public static Control Create(ModelField p, DriverValue value, Action<DriverValue, bool> set, DriverSlot? units = null) =>
         Create(p, value, set, units, out _);
 
-    internal static Control Create(DriverParameter p, DriverValue value, Action<DriverValue, bool> set, DriverSlot? units,
+    internal static Control Create(ModelField p, DriverValue value, Action<DriverValue, bool> set, DriverSlot? units,
         out Action<DriverValue> refresh) {
         if (p.Choices.Length > 0) {
             var ids = p.Choices.Select(c => c.Id).ToList();

@@ -47,29 +47,31 @@ public sealed partial class ColorChannelDriver : Driver {
 }
 
 internal static class ConversionOperations {
-    static readonly DriverParameter Threshold = new("threshold", "阈值 (≥)", FromNumber(.5), Step: .05, Drivable: true);
-    static readonly DriverParameter TrueNumber = new("true", "为真时", FromNumber(1), UseSlotUnits: static _ => true, Drivable: true);
-    static readonly DriverParameter FalseNumber = new("false", "为假时", Zero, UseSlotUnits: static _ => true, Drivable: true);
-    static readonly DriverParameter TrueText = new("true", "为真时", FromString("true"), Drivable: true);
-    static readonly DriverParameter FalseText = new("false", "为假时", FromString("false"), Drivable: true);
-    static readonly DriverParameter Format = new("format", "格式", FromString("0.##"), Choices: [
+    static readonly ModelField<double> Threshold = new("threshold", "阈值 (≥)", .5, Step: .05, Drivable: true);
+    static readonly ModelField<double> TrueNumber = new("true", "为真时", 1, UseSlotUnits: static _ => true, Drivable: true);
+    static readonly ModelField<double> FalseNumber = new("false", "为假时", 0, UseSlotUnits: static _ => true, Drivable: true);
+    static readonly ModelField<string> TrueText = new("true", "为真时", "true", Drivable: true);
+    static readonly ModelField<string> FalseText = new("false", "为假时", "false", Drivable: true);
+    static readonly ModelField<string> Format = new("format", "格式", "0.##", Choices: [
         new("0.##", "自动 (最多两位小数)"), new("0", "整数"), new("0.0", "一位小数"),
         new("0.00", "两位小数"), new("0%", "百分比"), new("0.0%", "百分比 (一位小数)")
     ]);
-    static readonly DriverParameter Prefix = new("prefix", "前缀", Empty, Drivable: true);
-    static readonly DriverParameter Suffix = new("suffix", "后缀", Empty, Drivable: true);
-    static readonly DriverParameter Mapping = new("mapping", "映射", FromString("gradient"), Choices: [
+    static readonly ModelField<string> Prefix = new("prefix", "前缀", "", Drivable: true);
+    static readonly ModelField<string> Suffix = new("suffix", "后缀", "", Drivable: true);
+    static readonly ModelField<string> Mapping = new("mapping", "映射", "gradient", Choices: [
         new("gradient", "渐变"), new("grayscale", "灰度")
     ]);
-    static readonly DriverParameter Start = new("start", "起点 (0)", FromColor(Colors.Black), Visible: IsGradient, Drivable: true);
-    static readonly DriverParameter End = new("end", "终点 (1)", FromColor(Colors.DeepSkyBlue), Visible: IsGradient, Drivable: true);
-    static readonly DriverParameter TrueColor = new("true", "为真时", White, Drivable: true);
-    static readonly DriverParameter FalseColor = new("false", "为假时", FromColor(Colors.Black), Drivable: true);
-    static readonly DriverParameter Channel = new("channel", "通道", FromString("luma"), Choices: [
+    static readonly ModelField<Color> Start = new("start", "起点 (0)", Colors.Black,
+        Visible: IsGradient, Drivable: true, Active: IsGradient);
+    static readonly ModelField<Color> End = new("end", "终点 (1)", Colors.DeepSkyBlue,
+        Visible: IsGradient, Drivable: true, Active: IsGradient);
+    static readonly ModelField<Color> TrueColor = new("true", "为真时", Colors.White, Drivable: true);
+    static readonly ModelField<Color> FalseColor = new("false", "为假时", Colors.Black, Drivable: true);
+    static readonly ModelField<string> Channel = new("channel", "通道", "luma", Choices: [
         new("luma", "亮度"), new("red", "红"), new("green", "绿"), new("blue", "蓝"), new("alpha", "不透明度")
     ]);
 
-    static readonly DriverParameter Axis = new("axis", "分量", FromString("x"), Choices: [
+    static readonly ModelField<string> Axis = new("axis", "分量", "x", Choices: [
         new("x", "X"), new("y", "Y")
     ]);
 
@@ -81,12 +83,15 @@ internal static class ConversionOperations {
                 .Summary(_ => $"{DriverMath.KindLabel(input)} → {DriverMath.KindLabel(output)}")
                 .Runtime((_, _) => new Converter(convert));
 
-        void AddSelection<T, TDriver>(string id, string label, Kind output, DriverParameter whenTrue, DriverParameter whenFalse,
-            Func<T, DriverValue> pack, Func<DriverValue, T> unpack) where TDriver : BoolSelectionDriver<T>, new() =>
-            Add<TDriver>(id, label, Kind.Bool, output,
-                static (in DriverSampleContext d) => d.Parameter(d.Input.AsBool() ? "true" : "false"))
-                .Field(whenTrue, d => pack(d.WhenTrue), (d, v) => d.WhenTrue = unpack(v))
-                .Field(whenFalse, d => pack(d.WhenFalse), (d, v) => d.WhenFalse = unpack(v));
+        void AddSelection<T, TDriver>(string id, string label, Kind output, ModelField<T> whenTrue, ModelField<T> whenFalse)
+            where TDriver : BoolSelectionDriver<T>, new() {
+            DriverValue Select(in DriverSampleContext d) =>
+                ModelField<T>.Pack(d.Parameter(d.Input.AsBool() ? whenTrue : whenFalse));
+
+            Add<TDriver>(id, label, Kind.Bool, output, Select)
+                .Field(whenTrue, static d => d.WhenTrue, static (d, v) => d.WhenTrue = v)
+                .Field(whenFalse, static d => d.WhenFalse, static (d, v) => d.WhenFalse = v);
+        }
 
         Add<BroadcastDriver>("number-to-vector2", "广播", Kind.Number, Kind.Vector2, static (in DriverSampleContext d) => {
             var n = d.Input.AsNumber();
@@ -94,42 +99,39 @@ internal static class ConversionOperations {
         });
         Add<VectorComponentDriver>("vector2-component", "提取分量", Kind.Vector2, Kind.Number, static (in DriverSampleContext d) => {
             var v = d.Input.AsVector();
-            return FromNumber(d.Parameter(Axis).AsString() == "x" ? v.X : v.Y);
-        }).Field(Axis, static d => FromString(d.Axis), static (d, v) => d.Axis = v.AsString());
+            return FromNumber(d.Parameter(Axis) == "x" ? v.X : v.Y);
+        }).Field(Axis, static d => d.Axis, static (d, v) => d.Axis = v);
         Add<VectorLengthDriver>("vector2-length", "长度", Kind.Vector2, Kind.Number, static (in DriverSampleContext d) => {
             var v = d.Input.AsVector();
             return FromNumber(double.Hypot(v.X, v.Y));
         });
         Add<ThresholdDriver>("number-to-bool", "阈值判断", Kind.Number, Kind.Bool,
-            static (in DriverSampleContext d) => FromBool(d.Input.AsNumber() >= d.Parameter(Threshold).AsNumber()))
-            .Field(Threshold, static d => FromNumber(d.Threshold), static (d, v) => d.Threshold = v.AsNumber());
-        AddSelection<double, BoolToNumberDriver>("bool-to-number", "布尔转数值", Kind.Number, TrueNumber, FalseNumber,
-            FromNumber, static v => v.AsNumber());
-        AddSelection<Color, BoolToColorDriver>("bool-to-color", "条件选色", Kind.Color, TrueColor, FalseColor,
-            FromColor, static v => v.AsColor());
-        AddSelection<string, BoolToStringDriver>("bool-to-string", "条件文本", Kind.String, TrueText, FalseText,
-            FromString, static v => v.AsString());
+            static (in DriverSampleContext d) => FromBool(d.Input.AsNumber() >= d.Parameter(Threshold)))
+            .Field(Threshold, static d => d.Threshold, static (d, v) => d.Threshold = v);
+        AddSelection<double, BoolToNumberDriver>("bool-to-number", "布尔转数值", Kind.Number, TrueNumber, FalseNumber);
+        AddSelection<Color, BoolToColorDriver>("bool-to-color", "条件选色", Kind.Color, TrueColor, FalseColor);
+        AddSelection<string, BoolToStringDriver>("bool-to-string", "条件文本", Kind.String, TrueText, FalseText);
         Add<FormatNumberDriver>("number-to-string", "格式化数值", Kind.Number, Kind.String, static (in DriverSampleContext d) => FromString(
-            d.Parameter(Prefix).AsString() + d.Input.AsNumber().ToString(d.Parameter(Format).AsString(), CultureInfo.InvariantCulture)
-            + d.Parameter(Suffix).AsString()))
-            .Field(Format, static d => FromString(d.Format), static (d, v) => d.Format = v.AsString())
-            .Field(Prefix, static d => FromString(d.Prefix), static (d, v) => d.Prefix = v.AsString())
-            .Field(Suffix, static d => FromString(d.Suffix), static (d, v) => d.Suffix = v.AsString());
+            d.Parameter(Prefix) + d.Input.AsNumber().ToString(d.Parameter(Format), CultureInfo.InvariantCulture)
+            + d.Parameter(Suffix)))
+            .Field(Format, static d => d.Format, static (d, v) => d.Format = v)
+            .Field(Prefix, static d => d.Prefix, static (d, v) => d.Prefix = v)
+            .Field(Suffix, static d => d.Suffix, static (d, v) => d.Suffix = v);
         Add<MapColorDriver>("number-to-color", "渐变采样 / 灰度", Kind.Number, Kind.Color, MapColor)
-            .Field(Mapping, static d => FromString(d.Mapping), static (d, v) => d.Mapping = v.AsString())
-            .Field(Start, static d => FromColor(d.Start), static (d, v) => d.Start = v.AsColor())
-            .Field(End, static d => FromColor(d.End), static (d, v) => d.End = v.AsColor());
+            .Field(Mapping, static d => d.Mapping, static (d, v) => d.Mapping = v)
+            .Field(Start, static d => d.Start, static (d, v) => d.Start = v)
+            .Field(End, static d => d.End, static (d, v) => d.End = v);
         Add<ColorChannelDriver>("color-to-number", "提取颜色通道", Kind.Color, Kind.Number, ExtractChannel)
-            .Field(Channel, static d => FromString(d.Channel), static (d, v) => d.Channel = v.AsString());
+            .Field(Channel, static d => d.Channel, static (d, v) => d.Channel = v);
         Add<ColorHexDriver>("color-to-string", "十六进制颜色", Kind.Color, Kind.String, static (in DriverSampleContext d) => FromString(d.Input.AsString()));
     }
 
-    static bool IsGradient(Driver d) => ((MapColorDriver)d).Mapping == "gradient";
+    static bool IsGradient(IDrivable d) => ((MapColorDriver)d).Mapping == "gradient";
 
     static DriverValue MapColor(in DriverSampleContext d) {
         double t = Math.Clamp(d.Input.AsNumber(), 0, 1);
-        if (d.Parameter(Mapping).AsString() == "gradient")
-            return FromColor(Interpolate(d.Parameter(Start).AsColor(), d.Parameter(End).AsColor(), t));
+        if (d.Parameter(Mapping) == "gradient")
+            return FromColor(Interpolate(d.Parameter(Start), d.Parameter(End), t));
         byte gray = (byte)Math.Round(255 * t);
         return FromColor(Color.FromRgb(gray, gray, gray));
     }
@@ -141,7 +143,7 @@ internal static class ConversionOperations {
 
     static DriverValue ExtractChannel(in DriverSampleContext d) {
         var color = d.Input.AsColor();
-        double value = d.Parameter(Channel).AsString() switch {
+        double value = d.Parameter(Channel) switch {
             "red" => color.R,
             "green" => color.G,
             "blue" => color.B,

@@ -12,9 +12,9 @@ using static Desuwa.CorePlugin.CorePlugin;
 namespace Desuwa.CorePlugin.Paint;
 
 public static class BrushState {
-    internal static TBuilder BrushSlot<T, TBuilder>(this InspectorBuilder<T, TBuilder> builder,
+    internal static TBuilder BrushSlot<T, TBuilder>(this ModelBuilder<T, TBuilder> builder,
         Func<T, BrushSpec?> get, Action<T, BrushSpec> set)
-        where T : class where TBuilder : InspectorBuilder<T, TBuilder> =>
+        where T : class where TBuilder : ModelBuilder<T, TBuilder> =>
         builder.FileSlot(MediaFiles.ImageSlot, model => (get(model) as ImageSpec)?.Source, (model, source) => {
             if (get(model) is ImageSpec image && image.Source != source)
                 set(model, image with { Source = source });

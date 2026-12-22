@@ -644,19 +644,29 @@ internal sealed partial class DriverEngine : IDisposable {
         }
 
         void OnModelChanged(object? sender, PropertyChangedEventArgs e) {
-            if (!Disposed && HasDrivers && !_applying)
+            if (Disposed || _applying) return;
+            if (Plan.TargetsChanged()) {
+                // Release inactive sources across all bindings before any consumer reads the new values.
+                foreach (var binding in _engine._bindings)
+                    if (ReferenceEquals(binding.Model, Model) && (binding == this || binding.Plan.TargetsChanged()))
+                        binding.SyncDrivers();
+                _engine.RefreshDemand();
+                _engine.Step(0, forceModel: Model);
+            } else if (HasDrivers)
                 _engine.RefreshBinding(this, demandChanged: false);
         }
 
         void OnDriversChanged() {
             if (Disposed || _version == Model.Drivers.Version) return;
-            bool structural = Plan.RequiresCompilation();
+            bool structural = false;
             // A plugin may bind multiple properties to the same model. Update all
             // stacks before any apply callback observes the new driver list.
             foreach (var binding in _engine._bindings) {
                 if (!ReferenceEquals(binding.Model, Model)) continue;
-                if (structural) binding.SyncDrivers();
-                else binding._version = Model.Drivers.Version;
+                if (binding.Plan.RequiresCompilation()) {
+                    binding.SyncDrivers();
+                    structural = true;
+                } else binding._version = Model.Drivers.Version;
             }
             if (structural) _engine.RefreshDemand();
             _engine.Step(0, forceModel: Model);
@@ -683,7 +693,7 @@ internal sealed partial class DriverEngine : IDisposable {
         }
 
         internal void UpdateEnabledDrivers() {
-            HasDrivers = Plan != Plan.Empty;
+            HasDrivers = Plan.HasTargets;
             UsesVariables = Plan.UsesVariables;
             _hasHover = false;
             if (HasDrivers)
@@ -732,15 +742,19 @@ internal sealed partial class DriverEngine : IDisposable {
         }
 
         public double GetNumber(string slotId, double baseValue) {
+            var slot = _slots?.GetValueOrDefault(slotId);
+            if (slot?.Active?.Invoke(Model) == false) return baseValue;
             var value = Evaluate(slotId, DriverValue.FromNumber(baseValue)).AsNumber(baseValue);
-            if (_slots != null && _slots.TryGetValue(slotId, out var slot) && slot.Clamp)
+            if (slot?.Clamp == true)
                 value = Math.Clamp(value, slot.Min, slot.Max);
             return value;
         }
 
         public Vector GetVector(string slotId, Vector baseValue) {
+            var slot = _slots?.GetValueOrDefault(slotId);
+            if (slot?.Active?.Invoke(Model) == false) return baseValue;
             var value = Evaluate(slotId, DriverValue.FromVector(baseValue));
-            if (_slots != null && _slots.TryGetValue(slotId, out var slot) && slot.Clamp)
+            if (slot?.Clamp == true)
                 value = value.Clamp(slot.Min, slot.Max);
             return value.AsVector(baseValue);
         }

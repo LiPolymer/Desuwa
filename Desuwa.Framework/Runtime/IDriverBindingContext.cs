@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Runtime;
 
@@ -10,6 +11,10 @@ public interface IDriverBindingContext {
 }
 
 public static class DriverBindings {
+    public static IDriverValues BindProperty<T>(this IDriverBindingContext context, ModelField<T> field, Func<T> getBase,
+        AvaloniaObject target, AvaloniaProperty<T> property) =>
+        context.BindDrivers(values => target.SetValue(property, values.Get(field, getBase())));
+
     public static IDriverValues BindProperty(this IDriverBindingContext context, string slotId, Func<double> getBase,
         AvaloniaObject target, AvaloniaProperty<double> property) =>
         context.BindDrivers(values => target.SetValue(property, values.GetNumber(slotId, getBase())));

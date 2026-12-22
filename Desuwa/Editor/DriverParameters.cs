@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Plugins;
 using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
@@ -48,7 +49,6 @@ internal sealed partial class DriverSlotButton {
         var fields = driver.GetFields().Where(p => p.Drivable && p.Visible?.Invoke(driver) != false).ToList();
         if (fields.Count == 0) return;
         Visit(_customSection.View!);
-        foreach (var field in fields) panel.Add(BindingRow(driver, field));
 
         void Visit(ILogical node) {
             if (node is DriverField field) {
@@ -67,12 +67,18 @@ internal sealed partial class DriverSlotButton {
         }
     }
 
-    Control Parameters(DriverSlot slot, Driver driver, DriverParameter? only = null) {
+    Control Parameters(DriverSlot slot, Driver driver, ModelField? only = null) {
         var panel = new StackPanel { Spacing = 6, Margin = new Thickness(2, 0, 2, 2) };
         var source = Descriptor(driver)!;
         var branch = _locations[driver.Id].Parent;
+        List<(Func<IDrivable, bool> Predicate, bool Visible)>? conditions = null;
         foreach (var p in driver.GetFields()) {
-            if (only == null ? p.Visible?.Invoke(driver) == false : p.Id != only.Id) continue;
+            if (only != null && p.Id != only.Id) continue;
+            if (p.Visible is { } visible) {
+                var shown = visible(driver);
+                (conditions ??= []).Add((visible, shown));
+                if (!shown) continue;
+            }
             if (!p.ShowInInspector) {
                 if (p.Drivable) panel.Children.Add(BindingRow(driver, p));
                 continue;
@@ -86,6 +92,13 @@ internal sealed partial class DriverSlotButton {
                 try { p.Write(driver, v); }
                 finally { _editingParameter = false; }
                 if (structural) return;
+                // Numeric and text edits keep focus unless they actually change the inspector layout.
+                if (conditions != null)
+                    foreach (var (predicate, shown) in conditions)
+                        if (predicate(driver) != shown) {
+                            Refresh();
+                            return;
+                        }
                 if (version != _model.Drivers.StructureVersion) Refresh();
                 else UpdateRowSummary(driver);
             }
@@ -96,7 +109,7 @@ internal sealed partial class DriverSlotButton {
                 if (ParamOf(path) is { } operand && operand.UseSlotUnits?.Invoke(At(path.Owner)) != true)
                     native = false;
             var label = native && slot.Unit != "" ? $"{p.Label} ({slot.Unit})" : p.Label;
-            Control editor = FieldEditor.Create(p, value, Set, native ? slot : null);
+            Control editor = FieldEditor.Create(p, value, Set, native ? slot : p.Slot);
             if (p.Drivable && only == null) editor = Row(editor, BindingButton(driver, p));
             editor.HorizontalAlignment = HorizontalAlignment.Stretch;
             Grid.SetColumn(editor, 1);
@@ -106,10 +119,10 @@ internal sealed partial class DriverSlotButton {
         return panel;
     }
 
-    Control BindingRow(Driver driver, DriverParameter parameter) =>
+    Control BindingRow(Driver driver, ModelField parameter) =>
         Row(Label(parameter.Label, secondary: true), BindingButton(driver, parameter));
 
-    Button BindingButton(Driver driver, DriverParameter parameter) {
+    Button BindingButton(Driver driver, ModelField parameter) {
         var address = new Branch(driver.Id, parameter.Id);
         var stack = driver.Stack(parameter.Id);
         var bound = stack.Count != 0;

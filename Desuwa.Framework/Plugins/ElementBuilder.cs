@@ -5,8 +5,9 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Plugins;
 
-public sealed class ElementBuilder<T> : InspectorBuilder<T, ElementBuilder<T>> where T : Element {
-    internal ElementBuilder(PluginRegistration entry) : base(entry) { }
+public sealed class ElementBuilder<T> : InspectableModelBuilder<T, ElementBuilder<T>> where T : Element {
+    internal ElementBuilder(ElementRegistration entry) : base(entry) { }
+    new ElementRegistration Entry => (ElementRegistration)base.Entry;
 
     public ElementBuilder<T> Catalog(string name, string category, Func<Control>? icon = null,
         Func<ElementCreationContext, ValueTask<T?>>? creator = null) {

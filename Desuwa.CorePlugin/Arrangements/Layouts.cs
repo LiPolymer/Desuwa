@@ -81,15 +81,13 @@ internal static class Layouts {
         builder.Arrangement<StackArrangement>("stack")
             .Catalog("堆叠布局")
             .Presenter(static (layout, context) => new StackArrangementPresenter(layout, context))
-            .DriveNumber("spacing", "间距", min: 0, max: MaxSpacing, unit: "DIP", defaultAmount: 8,
-                readBase: static layout => layout.Spacing)
+            .Field(StackArrangement.SpacingField, static layout => layout.Spacing, static (layout, value) => layout.Spacing = value)
             .State(write: static (layout, data) => {
                 data["orientation"] = layout.Orientation switch {
                     Orientation.Horizontal => "horizontal",
                     Orientation.Vertical => "vertical",
                     _ => throw new JsonException("Invalid stack orientation.")
                 };
-                data["spacing"] = Spacing(layout.Spacing);
                 data["crossAlignment"] = layout.CrossAlignment switch {
                     StackCrossAlignment.Stretch => "stretch",
                     StackCrossAlignment.Start => "start",
@@ -103,7 +101,6 @@ internal static class Layouts {
                     "vertical" => Orientation.Vertical,
                     _ => throw new JsonException("Invalid stack orientation.")
                 };
-                layout.Spacing = Spacing(Required<double>(data, "spacing"));
                 layout.CrossAlignment = data["crossAlignment"] == null
                     ? StackCrossAlignment.Stretch
                     : Required<string>(data, "crossAlignment") switch {

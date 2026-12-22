@@ -1,10 +1,15 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Clock;
 
 public sealed partial class ClockElement : Element, ITextElement {
+    internal static readonly ModelField<string> FormatField = new("format", "时间格式", "HH:mm:ss",
+        Drivable: true, Transient: true, ShowInInspector: false, Slot: DriverSlot.String("format", "时间格式"));
+
     public override PresentationActivity Activity => PresentationActivity.OnChange;
 
     [ObservableProperty] public partial string Format { get; set; } = "HH:mm:ss";

@@ -12,7 +12,7 @@ namespace Desuwa.Editor;
 
 public partial class ModifierCard : UserControl, IDisposable {
     readonly ModifierStack _stack = null!;
-    readonly PluginRegistration _entry = null!;
+    readonly ModifierRegistration _entry = null!;
     readonly InspectorSection _section = null!;
     internal Modifier Model { get; } = null!;
 
@@ -21,14 +21,14 @@ public partial class ModifierCard : UserControl, IDisposable {
     internal ModifierCard(ModifierStack stack, Modifier model, bool expanded) : this() {
         _stack = stack;
         Model = model;
-        _entry = stack.Registry[model.GetType()];
+        _entry = stack.Registry[model];
         var title = stack.Registry.ModifierName(model);
         var inspector = _entry.GetInspector(false);
         _section = new InspectorSection(stack.Workspace, stack.Selection, inspector, [model], null, this);
         _section.AttachHeaderButton(TitleRow);
         Body.Child = _section.View ?? new TextBlock { Text = "无可编辑参数", Opacity = 0.75, FontSize = 12 };
         Body.IsVisible = expanded && inspector != null;
-        Heading.Child = InspectorSection.Disclosure(title, Body, _entry.ModifierCatalog?.IconFactory?.Invoke());
+        Heading.Child = InspectorSection.Disclosure(title, Body, _entry.Catalog?.IconFactory?.Invoke());
         AutomationProperties.SetName(this, title);
         AutomationProperties.SetName(EnableSwitch, $"启用{title}");
         AutomationProperties.SetName(MoreButton, $"{title}的更多操作");

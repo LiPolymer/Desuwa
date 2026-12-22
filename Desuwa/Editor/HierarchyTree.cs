@@ -58,7 +58,7 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
     }
 
     HierarchyTreeItem CreateRow(Element element, HierarchyTreeItem? parent = null) {
-        var row = new HierarchyTreeItem(this, parent, element, _registry[element.GetType()]);
+        var row = new HierarchyTreeItem(this, parent, element, _registry[element]);
         _rows.Add(element, row);
         if (element is IContainer container) {
             foreach (var child in container.Children)
