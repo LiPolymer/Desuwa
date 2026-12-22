@@ -26,7 +26,8 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
         _textStyle = TextStyle.Bind(TimeText, defaultFontFamily: DefaultFont, defaultFontSize: 44);
         TimeZoneInfo.TryFindSystemTimeZoneById(element.TimeZoneId, out _zone);
         element.PropertyChanged += OnSettingsChanged;
-        _drivers = context.BindDrivers(() => {
+        _drivers = context.BindDrivers(values => {
+            _drivers = values;
             _invalidFormat = false;
             if (_service != null)
                 RenderTime(_service.UtcNow);

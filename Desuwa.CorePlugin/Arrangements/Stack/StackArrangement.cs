@@ -40,7 +40,7 @@ internal sealed class StackArrangementPresenter : StackPanel, IArrangementPresen
         _layout = layout;
         layout.PropertyChanged += OnChanged;
         if (context != null)
-            _drivers = context.BindDrivers(layout, ApplySpacing, out _driverHandle);
+            _drivers = context.BindDrivers(layout, values => Spacing = values.GetNumber("spacing", layout.Spacing), out _driverHandle);
         Apply();
     }
 

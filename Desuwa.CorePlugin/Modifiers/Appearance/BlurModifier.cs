@@ -43,7 +43,7 @@ internal sealed class BlurRuntime : Decorator, IModifierRuntime<BlurModifier> {
 
     public Decorator Mount(BlurModifier model, ModifierContext context) {
         _model = model;
-        _drivers = context.BindDrivers(Apply);
+        _drivers = context.BindDrivers(_ => Apply());
         return this;
     }
 

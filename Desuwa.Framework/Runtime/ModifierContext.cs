@@ -6,7 +6,7 @@ using Desuwa.Framework.Modifiers;
 
 namespace Desuwa.Framework.Runtime;
 
-public sealed class ModifierContext : IPreviewPointerTarget {
+public sealed class ModifierContext : IPreviewPointerTarget, IDriverBindingContext {
     readonly CancellationTokenSource _lifetime = new();
     List<IDisposable>? _driverHandles;
     List<DeferredDriverValues>? _deferredBindings;
@@ -32,7 +32,7 @@ public sealed class ModifierContext : IPreviewPointerTarget {
     void IPreviewPointerTarget.SetPreviewPointerOver(bool over) => PreviewPointer(over);
 
     /// <summary>Bind this modifier's declared driver slots to an apply callback writing visual properties only.</summary>
-    public IDriverValues BindDrivers(Action apply) {
+    public IDriverValues BindDrivers(Action<IDriverValues> apply) {
         ArgumentNullException.ThrowIfNull(apply);
         if (Model == null)
             throw new InvalidOperationException("Modifier model is not attached yet.");
@@ -44,36 +44,6 @@ public sealed class ModifierContext : IPreviewPointerTarget {
         var deferred = new DeferredDriverValues(apply);
         (_deferredBindings ??= []).Add(deferred);
         return deferred;
-    }
-
-    public IDriverValues BindProperty(string slotId, Func<double> getBase, AvaloniaObject target, AvaloniaProperty<double> property) {
-        IDriverValues? values = null;
-        values = BindDrivers(() => target.SetValue(property, values!.GetNumber(slotId, getBase())));
-        return values;
-    }
-
-    public IDriverValues BindProperty(string slotId, Func<Vector> getBase, AvaloniaObject target, AvaloniaProperty<Vector> property) {
-        IDriverValues? values = null;
-        values = BindDrivers(() => target.SetValue(property, values!.GetVector(slotId, getBase())));
-        return values;
-    }
-
-    public IDriverValues BindProperty(string slotId, Func<bool> getBase, AvaloniaObject target, AvaloniaProperty<bool> property) {
-        IDriverValues? values = null;
-        values = BindDrivers(() => target.SetValue(property, values!.GetBool(slotId, getBase())));
-        return values;
-    }
-
-    public IDriverValues BindProperty(string slotId, Func<Color> getBase, AvaloniaObject target, AvaloniaProperty<Color> property) {
-        IDriverValues? values = null;
-        values = BindDrivers(() => target.SetValue(property, values!.GetColor(slotId, getBase())));
-        return values;
-    }
-
-    public IDriverValues BindProperty(string slotId, Func<string> getBase, AvaloniaObject target, AvaloniaProperty<string> property) {
-        IDriverValues? values = null;
-        values = BindDrivers(() => target.SetValue(property, values!.GetString(slotId, getBase())));
-        return values;
     }
 
     internal void FinalizeDriverBindings() {
@@ -215,11 +185,14 @@ public sealed class ModifierContext : IPreviewPointerTarget {
         _lifetime.Dispose();
     }
 
-    sealed class DeferredDriverValues(Action apply) : IDriverValues {
+    sealed class DeferredDriverValues(Action<IDriverValues> apply) : IDriverValues {
         IDriverValues? _inner;
         bool _suspended;
 
-        internal Action Apply { get; } = apply;
+        internal void Apply(IDriverValues values) {
+            if (_inner == null) Attach(values);
+            apply(this);
+        }
         public bool HasDrivers => _inner?.HasDrivers ?? false;
 
         public bool Suspended {

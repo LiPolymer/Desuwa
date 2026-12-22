@@ -26,9 +26,9 @@ public abstract class ArrangementPresenter<TArrangement, TPlacement>(TArrangemen
             var slots = OwnerContext.Surface.Session.Registry[arrangement.GetType()].GetDriverSlotMap(placement: true);
             drivers = OwnerContext.Surface.Drivers.Bind(
                 placement, slots, child.Context, child,
-                () => {
+                values => {
                     if (_bindings.TryGetValue(child, out var binding))
-                        ApplyPlacement(child, binding.Placement, binding.Drivers);
+                        ApplyPlacement(child, binding.Placement, values);
                 },
                 out driverHandle,
                 isHostOwnedBorder: true);

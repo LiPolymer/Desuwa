@@ -1,12 +1,11 @@
 using Avalonia;
-using Avalonia.Media;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Runtime;
 
-public sealed class ElementContext {
+public sealed class ElementContext : IDriverBindingContext {
     List<IDisposable>? _driverBindings;
     Action<bool>? _pausedChanged;
     Action? _pointerChanged;
@@ -56,7 +55,7 @@ public sealed class ElementContext {
     public Point? NormalizedPointer => Surface.NormalizedPointer;
 
     /// <summary>Bind this element's declared driver slots to an apply callback writing visual properties only.</summary>
-    public IDriverValues BindDrivers(Action apply) {
+    public IDriverValues BindDrivers(Action<IDriverValues> apply) {
         ArgumentNullException.ThrowIfNull(apply);
         var slots = Surface.Session.Registry[Element.GetType()].GetDriverSlotMap();
         var values = Surface.Drivers.Bind(Element, slots, this, Host, apply, out var handle, isHostOwnedBorder: true);
@@ -64,38 +63,8 @@ public sealed class ElementContext {
         return values;
     }
 
-    public IDriverValues BindProperty(string slotId, Func<double> getBase, AvaloniaObject target, AvaloniaProperty<double> property) {
-        IDriverValues? values = null;
-        values = BindDrivers(() => target.SetValue(property, values!.GetNumber(slotId, getBase())));
-        return values;
-    }
-
-    public IDriverValues BindProperty(string slotId, Func<Vector> getBase, AvaloniaObject target, AvaloniaProperty<Vector> property) {
-        IDriverValues? values = null;
-        values = BindDrivers(() => target.SetValue(property, values!.GetVector(slotId, getBase())));
-        return values;
-    }
-
-    public IDriverValues BindProperty(string slotId, Func<bool> getBase, AvaloniaObject target, AvaloniaProperty<bool> property) {
-        IDriverValues? values = null;
-        values = BindDrivers(() => target.SetValue(property, values!.GetBool(slotId, getBase())));
-        return values;
-    }
-
-    public IDriverValues BindProperty(string slotId, Func<Color> getBase, AvaloniaObject target, AvaloniaProperty<Color> property) {
-        IDriverValues? values = null;
-        values = BindDrivers(() => target.SetValue(property, values!.GetColor(slotId, getBase())));
-        return values;
-    }
-
-    public IDriverValues BindProperty(string slotId, Func<string> getBase, AvaloniaObject target, AvaloniaProperty<string> property) {
-        IDriverValues? values = null;
-        values = BindDrivers(() => target.SetValue(property, values!.GetString(slotId, getBase())));
-        return values;
-    }
-
     /// <summary>Bind an arrangement or placement model owned by this element context.</summary>
-    public IDriverValues BindDrivers(IDrivable model, Action apply, out IDisposable handle, bool placement = false, Visual? hoverLayer = null) {
+    public IDriverValues BindDrivers(IDrivable model, Action<IDriverValues> apply, out IDisposable handle, bool placement = false, Visual? hoverLayer = null) {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(apply);
         var entry = placement

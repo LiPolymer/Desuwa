@@ -16,7 +16,7 @@ internal sealed class OpacityRuntime : Decorator, IModifierRuntime<OpacityModifi
 
     public Decorator Mount(OpacityModifier model, ModifierContext context) {
         _model = model;
-        _drivers = context.BindDrivers(Apply);
+        _drivers = context.BindDrivers(_ => Apply());
         return this;
     }
 

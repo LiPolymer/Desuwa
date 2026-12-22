@@ -152,12 +152,17 @@ internal sealed partial class DriverEngine : IDisposable {
         IReadOnlyDictionary<string, DriverSlot>? slots,
         ElementContext owner,
         Visual? hoverLayer,
-        Action apply,
+        Action<IDriverValues> apply,
         out IDisposable handle,
         bool isHostOwnedBorder = false) {
         var binding = new Binding(this, model, slots, owner, hoverLayer, apply, isHostOwnedBorder);
         _bindings.Add(binding);
-        RefreshBinding(binding);
+        try {
+            RefreshBinding(binding);
+        } catch {
+            binding.Dispose();
+            throw;
+        }
         handle = binding;
         return binding;
     }
@@ -559,7 +564,7 @@ internal sealed partial class DriverEngine : IDisposable {
     sealed class Binding : IDriverValues, IPreviewPointerTarget, IDisposable {
         readonly DriverEngine _engine;
         readonly IReadOnlyDictionary<string, DriverSlot>? _slots;
-        readonly Action _apply;
+        readonly Action<IDriverValues> _apply;
         Action<Driver>? _markHover;
         long _version;
         readonly bool _isHostOwnedBorder;
@@ -611,7 +616,7 @@ internal sealed partial class DriverEngine : IDisposable {
             IReadOnlyDictionary<string, DriverSlot>? slots,
             ElementContext owner,
             Visual? hoverLayer,
-            Action apply,
+            Action<IDriverValues> apply,
             bool isHostOwnedBorder) {
             _engine = engine;
             Model = model;
@@ -714,7 +719,7 @@ internal sealed partial class DriverEngine : IDisposable {
                 return;
             _applying = true;
             try {
-                _apply();
+                _apply(this);
             } finally {
                 _applying = false;
             }

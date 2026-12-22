@@ -220,7 +220,8 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         }
     }
 
-    void OnDriversUpdated() {
+    void OnDriversUpdated(IDriverValues values) {
+        _drivers = values;
         if (_element is null)
             return;
         UpdateAcrylicClip(Bounds.Size);

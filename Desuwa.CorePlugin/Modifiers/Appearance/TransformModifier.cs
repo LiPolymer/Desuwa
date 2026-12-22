@@ -102,7 +102,7 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
     public Decorator Mount(TransformModifier model, ModifierContext context) {
         _model = model;
         RenderTransform = _group;
-        _drivers = context.BindDrivers(ApplyEvaluated);
+        _drivers = context.BindDrivers(_ => ApplyEvaluated());
         return this;
     }
 
