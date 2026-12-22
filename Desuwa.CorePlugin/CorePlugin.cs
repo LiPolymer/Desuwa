@@ -85,7 +85,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Catalog("文件夹视图", "文件", static () => new FluentIcon { Icon = FluentGlyph.Folder, FontSize = 16 },
                 creator: static async context => {
                     var path = await FolderInspector.PickFolder(context.Owner);
-                    return path is null || context.CancellationToken.IsCancellationRequested
+                    return path is null || context.Lifetime.IsCancellationRequested
                         ? null : new FolderViewElement { Path = path };
                 })
             .View<FolderView>()
@@ -138,7 +138,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<ImageElement>("image")
             .Catalog("图片 / 动图", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 16 },
                 creator: static async context => {
-                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.ImageSlot, context.CancellationToken);
+                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.ImageSlot, context.Lifetime);
                     return source == null ? null : new ImageElement { Source = source };
                 })
             .FileSlot(MediaFiles.ImageSlot, static m => m.Source, static (m, source) => m.Source = source)
@@ -154,7 +154,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<SlideshowElement>("slideshow")
             .Catalog("幻灯片壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.SlidePlay, FontSize = 16 },
                 creator: static async context => {
-                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.AlbumSlot, context.CancellationToken);
+                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.AlbumSlot, context.Lifetime);
                     return source == null ? null : new SlideshowElement { Source = source };
                 })
             .FileSlot(MediaFiles.AlbumSlot, static m => m.Source, static (m, source) => m.Source = source)
@@ -165,7 +165,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<VideoElement>("video")
             .Catalog("视频壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.Video, FontSize = 16 },
                 creator: static async context => {
-                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.VideoSlot, context.CancellationToken);
+                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.VideoSlot, context.Lifetime);
                     return source == null ? null : new VideoElement { Source = source };
                 })
             .FileSlot(MediaFiles.VideoSlot, static m => m.Source, static (m, source) => m.Source = source)

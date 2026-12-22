@@ -396,7 +396,19 @@ internal sealed partial class DriverEngine : IDisposable {
     // passes, and several bindings can consume the same operation in a single frame.
     SourceState Runtime(Driver driver, DriverSourceDescriptor descriptor, double dt, out double delta) {
         if (!_sources.TryGetValue(driver, out var state)) {
-            state = new SourceState(this, driver.Parent!, descriptor.CreateRuntime(driver, _surface));
+            var context = new DriverContext(_surface);
+            IDriverRuntime runtime;
+            try {
+                runtime = descriptor.CreateRuntime(driver, context);
+            } catch {
+                try {
+                    context.Cancel();
+                } finally {
+                    context.Dispose();
+                }
+                throw;
+            }
+            state = new SourceState(this, driver.Parent!, context, runtime);
             _sources.Add(driver, state);
         }
         delta = state.Prepare(_frame, dt);
@@ -527,7 +539,7 @@ internal sealed partial class DriverEngine : IDisposable {
         _sources.Clear();
     }
 
-    sealed class SourceState(DriverEngine engine, DriverStack parent, IDriverRuntime instance) : IDisposable {
+    sealed class SourceState(DriverEngine engine, DriverStack parent, DriverContext context, IDriverRuntime instance) : IDisposable {
         internal DriverStack Parent { get; } = parent;
         internal IDriverRuntime Instance { get; } = instance;
         internal DriverValue? Previous;
@@ -556,8 +568,19 @@ internal sealed partial class DriverEngine : IDisposable {
         }
 
         public void Dispose() {
-            SetActive(false);
-            Instance.Dispose();
+            try {
+                SetActive(false);
+            } finally {
+                try {
+                    context.Cancel();
+                } finally {
+                    try {
+                        Instance.Dispose();
+                    } finally {
+                        context.Dispose();
+                    }
+                }
+            }
         }
     }
 

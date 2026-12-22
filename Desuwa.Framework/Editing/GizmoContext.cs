@@ -5,9 +5,10 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Editing;
 
-public abstract class GizmoContext {
+public abstract class GizmoContext : IPluginContext {
     public abstract ElementHost Host { get; }
     public ElementContext Element => Host.Context;
+    public IServiceProvider Services => Element.Services;
     public abstract IReadOnlyList<ElementHost> Selection { get; }
     public abstract CancellationToken Lifetime { get; }
 

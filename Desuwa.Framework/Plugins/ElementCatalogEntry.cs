@@ -24,9 +24,9 @@ sealed class ElementCatalogEntry<T>(ElementRegistration registration, string nam
     Func<ElementCreationContext, ValueTask<T?>>? creator) : ElementCatalogEntry(name, category, icon) where T : Element {
     public override async ValueTask<Element?> CreateAsync(ElementCreationContext context) {
         ArgumentNullException.ThrowIfNull(context);
-        context.CancellationToken.ThrowIfCancellationRequested();
+        context.Lifetime.ThrowIfCancellationRequested();
         var element = creator is null ? registration.Create() : await creator(context);
-        context.CancellationToken.ThrowIfCancellationRequested();
+        context.Lifetime.ThrowIfCancellationRequested();
         if (element is not null && element.GetType() != registration.ModelType)
             throw new InvalidOperationException($"The creator for '{registration.Id}' must return a {registration.ModelType.Name}.");
         return element;

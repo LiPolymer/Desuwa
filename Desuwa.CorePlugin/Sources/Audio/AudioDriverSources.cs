@@ -27,8 +27,8 @@ internal static class AudioDriverSources {
             .Field(Threshold, static d => d.Threshold, static (d, v) => d.Threshold = v)
             .Field(Gain, static d => d.Gain, static (d, v) => d.Gain = v)
             .Preview(SignalPreview.Envelope)
-            .Runtime(static (_, surface) => new AudioSourceInstance(
-                surface.Root.Services.GetService(typeof(AudioCaptureService)) as AudioCaptureService));
+            .Runtime(static (_, context) => new AudioSourceInstance(
+                context.Services.Get<AudioCaptureService>()));
     }
 
     sealed class AudioSourceInstance(AudioCaptureService? service) : IDriverRuntime {

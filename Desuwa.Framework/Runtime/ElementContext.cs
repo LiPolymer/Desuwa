@@ -6,7 +6,7 @@ using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Runtime;
 
-public sealed class ElementContext : IDriverBindingContext {
+public sealed class ElementContext : IRuntimeContext, IDriverBindingContext {
     List<IDisposable>? _driverBindings;
     Action<bool>? _pausedChanged;
     Action? _pointerChanged;
@@ -54,6 +54,11 @@ public sealed class ElementContext : IDriverBindingContext {
     public void CancelFrame(Action callback) => Surface.Pacer.CancelFrame(this, callback);
     public Point? PointerPosition => Surface.PointerPosition;
     public Point? NormalizedPointer => Surface.NormalizedPointer;
+
+    public Point? PointerPositionIn(Visual target) {
+        ArgumentNullException.ThrowIfNull(target);
+        return Surface.PointerPosition is { } point ? Surface.TranslatePoint(point, target) : null;
+    }
 
     /// <summary>Bind this element's declared driver slots to an apply callback writing visual properties only.</summary>
     public IDriverValues BindDrivers(Action<IDriverValues> apply) {

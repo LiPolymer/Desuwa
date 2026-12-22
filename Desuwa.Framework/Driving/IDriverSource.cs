@@ -51,14 +51,14 @@ public sealed class DriverSourceDescriptor {
     public Func<Driver, string>? Summary { get; internal set; }
     public DriverPreview? Preview { get; internal set; }
     internal Action<Driver, DriverSlot>? Initializer { get; set; }
-    internal Func<Driver, SceneSurface, IDriverRuntime>? Factory { get; set; }
+    internal Func<Driver, DriverContext, IDriverRuntime>? Factory { get; set; }
     public DriverSignature Signature(Driver operation) => Resolve?.Invoke(operation) ?? new(Input, OutputKind);
     public Driver Create(DriverSlot? slot = null) {
         var driver = _entry.Create();
         if (slot != null) Initializer?.Invoke(driver, slot);
         return driver;
     }
-    public IDriverRuntime CreateRuntime(Driver driver, SceneSurface surface) => Factory!(driver, surface);
+    public IDriverRuntime CreateRuntime(Driver driver, DriverContext context) => Factory!(driver, context);
 }
 
 internal interface IDriverInvocation {

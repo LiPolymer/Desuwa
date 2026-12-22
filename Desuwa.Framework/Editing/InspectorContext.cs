@@ -7,7 +7,7 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Editing;
 
-public abstract class InspectorContext {
+public abstract class InspectorContext : IPluginContext {
     public abstract IReadOnlyList<Element> Selection { get; }
     public abstract IServiceProvider Services { get; }
     public abstract CancellationToken Lifetime { get; }
