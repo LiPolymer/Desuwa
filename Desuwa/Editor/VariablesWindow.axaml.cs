@@ -701,7 +701,7 @@ public partial class VariablesWindow : Window {
         }
 
         internal void UpdateWatch() {
-            bool visible = Root.IsVisible && _variable.Drivers.Get(SceneVariable.ValueTarget).Exists(static d => d.Enabled);
+            bool visible = Root.IsVisible && _variable.Drivers.Get(SceneVariable.ValueTarget).Exists(static d => d.IsEnabled);
             _liveCard.IsVisible = visible;
             _window._watchDirty |= visible
                 ? _window._visibleSignals.Add(_variable.Id)

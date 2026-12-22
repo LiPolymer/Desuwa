@@ -19,7 +19,7 @@ public abstract class DriverModel : ObservableObject, IDrivable {
 
     protected override void OnPropertyChanged(PropertyChangedEventArgs e) {
         base.OnPropertyChanged(e);
-        Drivers.Notify(e.PropertyName == nameof(Driver.Enabled));
+        Drivers.Notify(e.PropertyName == nameof(Driver.IsEnabled));
     }
 }
 
@@ -33,7 +33,7 @@ public abstract partial class Driver : DriverModel {
     public Guid Id { get; internal set; } = Guid.NewGuid();
     public string SourceId { get; private protected set; } = null!;
     public virtual Guid? VariableId => null;
-    [ObservableProperty] public partial bool Enabled { get; set; } = true;
+    [ObservableProperty] public partial bool IsEnabled { get; set; } = true;
     [ObservableProperty] public partial string? Name { get; set; }
     public DriverStack? Parent { get; internal set; }
     internal override Driver Operation => this;

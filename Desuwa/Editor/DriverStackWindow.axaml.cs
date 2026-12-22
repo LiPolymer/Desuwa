@@ -246,7 +246,7 @@ internal sealed partial class DriverSlotButton {
     DriverValue EvaluateSlot(DriverSlot slot, DriverValue basis) {
         var current = basis;
         foreach (var d in _model.Drivers.Get(slot.Id))
-            if (d.Enabled && _surface.TryGetDriverResult(_model, d.Id, out var sample))
+            if (d.IsEnabled && _surface.TryGetDriverResult(_model, d.Id, out var sample))
                 current = sample.Output;
         if (current.Kind != slot.Kind) return basis;
         return slot.Clamp ? current.Clamp(slot.Min, slot.Max) : current;
@@ -267,12 +267,12 @@ internal sealed partial class DriverSlotButton {
                 continue;
             }
             DriverValue? value = null;
-            if (d.Enabled && _surface.TryGetDriverResult(_model, id, out var sample)) {
+            if (d.IsEnabled && _surface.TryGetDriverResult(_model, id, out var sample)) {
                 output.Text = sample.Issue ?? $"→ {Format(sample.Output)}";
                 ToolTip.SetTip(output, sample.Issue ?? output.Text);
                 if (sample.Issue == null) value = sample.Output;
             } else {
-                output.Text = d.Enabled ? "—" : "停用";
+                output.Text = d.IsEnabled ? "—" : "停用";
                 ToolTip.SetTip(output, null);
             }
             switch (_summaries.GetValueOrDefault(id)) {

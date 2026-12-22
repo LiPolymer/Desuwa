@@ -56,7 +56,7 @@ internal sealed partial class DriverSlotButton {
             ? InputAt(slot, -1, branch) : SlotOf(branch)?.OutputKind ?? slot.Kind);
 
     DriverValueKind Infer(Driver d, DriverValueKind input) {
-        if (!d.Enabled) return input;
+        if (!d.IsEnabled) return input;
         if (d.SourceId == DriverSources.Variable) return Variable(d)?.Kind ?? input;
         if (Descriptor(d) is not { } desc || desc.Bypass?.Invoke(d) == true) return input;
         var signature = desc.Signature(d);
@@ -130,7 +130,7 @@ internal sealed partial class DriverSlotButton {
     void Batch(bool? enable) {
         using var batch = _model.Drivers.Batch();
         if (enable is { } value) {
-            foreach (var id in _selection) At(id).Enabled = value;
+            foreach (var id in _selection) At(id).IsEnabled = value;
         } else {
             foreach (var group in SelectedRoots().GroupBy(d => d.Parent!))
                 group.Key.Operations = group.Key.Operations.RemoveAll(d => _selection.Contains(d.Id));
@@ -176,7 +176,7 @@ internal sealed partial class DriverSlotButton {
     }
     bool CanUngroup(Driver d, DriverStackSlot s) {
         var parent = _locations[d.Id].Parent;
-        return d.Enabled && s.CanUnwrap?.Invoke(d) == true && Room(parent, Layers(parent).Count - 1 + d.Stack(s.Id).Count);
+        return d.IsEnabled && s.CanUnwrap?.Invoke(d) == true && Room(parent, Layers(parent).Count - 1 + d.Stack(s.Id).Count);
     }
     void Ungroup(Guid id, DriverStackSlot s) {
         var d = At(id);
@@ -235,7 +235,7 @@ internal sealed partial class DriverSlotButton {
                 if (branch == to) list = list.Insert(branch == from.Parent && index > from.Index ? index - 1 : index, from.Operation);
             }
             foreach (var d in list) {
-                if (!d.Enabled) continue;
+                if (!d.IsEnabled) continue;
                 if (Descriptor(d) is not { } desc) {
                     input = Infer(d, input);
                     continue;

@@ -109,7 +109,7 @@ public sealed class DriverStateContext {
     internal JsonObject WriteOperation(Driver driver) {
         Enter(driver.Id, driver.SourceId);
         var record = new JsonObject { ["id"] = driver.Id, ["operation"] = driver.SourceId };
-        if (!driver.Enabled) record["enabled"] = false;
+        if (!driver.IsEnabled) record["enabled"] = false;
         if (driver.Name != null) record["name"] = driver.Name;
         if (driver is VariableDriver) {
             if (driver.Drivers.Count != 0 || driver.VariableId is not Guid variableId || variableId == Guid.Empty)
@@ -173,7 +173,7 @@ public sealed class DriverStateContext {
             }
         }
         if (!_clone) driver.Id = id;
-        driver.Enabled = !record.ContainsKey("enabled") || Take<bool>(record, "enabled");
+        driver.IsEnabled = !record.ContainsKey("enabled") || Take<bool>(record, "enabled");
         driver.Name = record.ContainsKey("name") ? Take<string>(record, "name") : null;
         if (record.Count != 0)
             throw new JsonException($"Unexpected field '{record.First().Key}' on '{operation}'.");

@@ -376,7 +376,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         var panel = new StackPanel { Spacing = 2 };
         var input = InputAt(slot, replace, branch);
         var list = Layers(branch, slot);
-        var next = replace < 0 ? null : list.Skip(replace + (insert ? 0 : 1)).FirstOrDefault(d => d.Enabled);
+        var next = replace < 0 ? null : list.Skip(replace + (insert ? 0 : 1)).FirstOrDefault(d => d.IsEnabled);
         var target = next == null ? EndKind(slot, branch) : Descriptor(next)?.Signature(next).Input.Kind ?? input;
         var search = new TextBox { PlaceholderText = "搜索变量或操作…", Margin = new Thickness(4) };
         panel.Children.Add(search);

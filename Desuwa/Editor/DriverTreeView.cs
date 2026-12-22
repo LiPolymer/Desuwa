@@ -127,8 +127,8 @@ internal sealed partial class DriverSlotButton {
                 var grip = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll),
                     Padding = new Thickness(4, 0), Child = MakeIcon(FluentGlyph.ReOrderDotsVertical, 15, true) };
                 AttachMove(grip, d.Id);
-                var enabled = ToolIcon(d.Enabled ? FluentGlyph.Eye : FluentGlyph.EyeOff,
-                    () => d.Enabled = !d.Enabled, d.Enabled ? "停用此层" : "启用此层");
+                var enabled = ToolIcon(d.IsEnabled ? FluentGlyph.Eye : FluentGlyph.EyeOff,
+                    () => d.IsEnabled = !d.IsEnabled, d.IsEnabled ? "停用此层" : "启用此层");
                 enabled.Width = 26;
                 Control arrow = expandable ? Arrow(open, () => {
                     if (!_expanded.Add(d.Id)) _expanded.Remove(d.Id);
@@ -136,7 +136,7 @@ internal sealed partial class DriverSlotButton {
                 }, hasIssue: _issueNodes.Contains(d.Id)) : new Border { Width = 28 };
                 var modifiers = KeyModifiers.None;
                 var name = ActionRow(Missing(d) ? FluentGlyph.Warning : SourceGlyph(d.SourceId), Describe(d),
-                    () => SelectNode(d.Id, modifiers), secondary: !d.Enabled);
+                    () => SelectNode(d.Id, modifiers), secondary: !d.IsEnabled);
                 name.AddHandler(PointerPressedEvent, (_, e) => modifiers = e.KeyModifiers, Avalonia.Interactivity.RoutingStrategies.Tunnel);
                 name.DoubleTapped += (_, e) => {
                     if (into is { } child) { FocusBranch(child); e.Handled = true; }

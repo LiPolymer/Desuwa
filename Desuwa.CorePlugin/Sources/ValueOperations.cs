@@ -45,7 +45,7 @@ internal static class ValueOperations {
         builder.Driver<GroupDriver>("group")
             .Catalog("编组", "容器", "Layer").Input(DriverInput.Any).Output(Kind.Number).Activity(OnChange)
             .Stack(new("content", "内容", Kind.Number, Kind.Number, AllowRangeWrapping: true,
-                CanUnwrap: static d => d.Enabled && ((GroupDriver)d).Content.Operations.Count > 0, AlwaysEvaluate: true),
+                CanUnwrap: static d => d.IsEnabled && ((GroupDriver)d).Content.Operations.Count > 0, AlwaysEvaluate: true),
                 static d => d.Content)
             .Transparent("content")
             .Runtime(static (_, _) => new Group());

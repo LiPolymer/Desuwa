@@ -210,7 +210,7 @@ internal sealed partial class DriverEngine {
             }
         }
 
-        bool Skip(StepNode node) => !node.Driver.Enabled || node.Source?.Bypass?.Invoke(node.Driver) == true ||
+        bool Skip(StepNode node) => !node.Driver.IsEnabled || node.Source?.Bypass?.Invoke(node.Driver) == true ||
             node.Source?.LiveOnly == true && _engine._surface.Session.IsPreview;
 
         // Owner edits do not advance the driver collection's version.

@@ -53,7 +53,7 @@ internal static class BlendOperations {
 
     internal static void Register<T>(PluginBuilder builder, Kind kind, string suffix) {
         var mode = ModeFor(kind);
-        static bool CanUnwrap(Driver d) => d is BlendDriver<T> blend && blend.Enabled &&
+        static bool CanUnwrap(Driver d) => d is BlendDriver<T> blend && blend.IsEnabled &&
             blend.Drivers.Count == 0 && blend.Content.Operations.Count > 0 &&
             blend.Mode == Replace.Id && blend.Mix == 1;
 
@@ -64,7 +64,7 @@ internal static class BlendOperations {
             registration.Field(Amount, static d => d.Amount, static (d, v) => d.Amount = v);
         registration.Field(Mix, static d => d.Mix, static (d, v) => d.Mix = v)
             .Summary(d => $"{ModeSymbol(mode, d.Mode, kind)} · {d.Mix:0%}")
-            .Bypass(static d => !d.Content.Operations.Exists(static child => child.Enabled))
+            .Bypass(static d => !d.Content.Operations.Exists(static child => child.IsEnabled))
             .Stack(new(Content, "内容", kind, kind, AllowRangeWrapping: true, CanUnwrap: CanUnwrap), static d => d.Content)
             .Runtime((_, _) => new Blend(mode));
     }
