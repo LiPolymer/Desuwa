@@ -1,3 +1,4 @@
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using System.Text.Json;
 using Avalonia;
@@ -7,7 +8,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Paint;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
@@ -22,6 +22,29 @@ public enum VignetteMode { Tint, Vignette, Top, Bottom, Left, Right }
 public sealed partial class VignetteModifier : Modifier {
     internal const double MinSoftness = 0.05;
 
+    static readonly ModelField<string> ModeField = new("mode", "压暗模式", "Vignette",
+        Choices: [
+            new("Tint", "均匀压暗"),
+            new("Vignette", "四周暗角"),
+            new("Top", "顶部渐暗"),
+            new("Bottom", "底部渐暗"),
+            new("Left", "左侧渐暗"),
+            new("Right", "右侧渐暗")
+        ],
+        ShowInInspector: false);
+    internal static readonly ModelField<Color> ColorField = new("color", "压暗颜色", Colors.Black,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Color("color", "压暗颜色"));
+    internal static readonly ModelField<double> IntensityField = new("intensity", "强度", 0.45, 0, 1,
+        DisplayScale: 100, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("intensity", "强度", 0, 1, "%", displayScale: 100,
+            minAmount: -100, maxAmount: 100, defaultAmount: 0.25, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
+    internal static readonly ModelField<double> SoftnessField = new("softness", "柔和度", 0.6, MinSoftness, 1,
+        DisplayScale: 100, Drivable: true, ShowInInspector: false,
+        Active: static model => ((VignetteModifier)model).Mode != VignetteMode.Tint,
+        Slot: DriverSlot.Number("softness", "柔和度", MinSoftness, 1, "%", displayScale: 100,
+            minAmount: -95, maxAmount: 95, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
+
     [ObservableProperty] public partial VignetteMode Mode { get; set; } = VignetteMode.Vignette;
     [ObservableProperty] public partial Color Color { get; set; } = Colors.Black;
     [ObservableProperty] public partial double Intensity { get; set; } = 0.45;
@@ -32,40 +55,43 @@ public sealed partial class VignetteModifier : Modifier {
             .Catalog("压暗与暗角", "外观", static () => new FluentIcon { Icon = FluentGlyph.BrightnessLow, FontSize = 16 })
             .Runtime<VignetteRuntime>()
             .Inspector<VignetteInspector>("压暗与暗角")
-            .State(write: static (model, data) => {
-                data["mode"] = Enum.GetName(model.Mode)
-                    ?? throw new JsonException("Invalid vignette mode.");
-                data["color"] = $"#{model.Color.ToUInt32():X8}";
-                data["intensity"] = Validate(model.Intensity, "intensity", 0, 1);
-                data["softness"] = Validate(model.Softness, "softness", MinSoftness, 1);
-            }, read: static (model, data) => {
-                var modeName = CorePlugin.Required<string>(data, "mode");
-                if (!Enum.TryParse<VignetteMode>(modeName, out var mode) || Enum.GetName(mode) != modeName)
-                    throw new JsonException("Invalid vignette mode.");
-                var color = BrushState.ReadColor(data, "color");
-                var intensity = Validate(CorePlugin.Required<double>(data, "intensity"), "intensity", 0, 1);
-                var softness = Validate(CorePlugin.Required<double>(data, "softness"), "softness", MinSoftness, 1);
-                model.Mode = mode;
-                model.Color = color;
-                model.Intensity = intensity;
-                model.Softness = softness;
-            });
+            .Field(ModeField,
+                static model => Enum.GetName(model.Mode) ?? throw new JsonException("Invalid vignette mode."),
+                static (model, value) => model.Mode = Enum.TryParse<VignetteMode>(value, out var mode) && Enum.GetName(mode) == value
+                    ? mode
+                    : throw new JsonException("Invalid vignette mode."))
+            .Field(ColorField, static model => model.Color, static (model, value) => model.Color = value)
+            .Field(IntensityField, static model => model.Intensity, static (model, value) => model.Intensity = value)
+            .Field(SoftnessField, static model => model.Softness, static (model, value) => model.Softness = value);
     }
-
-    static double Validate(double value, string field, double min, double max) =>
-        value >= min && value <= max ? value : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }
 
 internal sealed class VignetteRuntime : Decorator, IModifierRuntime<VignetteModifier> {
     readonly VignetteOverlay _overlay = new();
+    VignetteModifier? _model;
+    IDriverValues? _drivers;
 
     public Decorator Mount(VignetteModifier model, ModifierContext context) {
+        _model = model;
         VisualChildren.Add(_overlay);
+        _drivers = context.BindDrivers(_ => Apply());
         return this;
     }
 
-    public void Update(VignetteModifier model) =>
-        _overlay.Configure(model.Mode, model.Color, model.Intensity, model.Softness);
+    public void Update(VignetteModifier model) {
+        _model = model;
+        Apply();
+    }
+
+    void Apply() {
+        if (_model is not { } model)
+            return;
+        _overlay.Configure(
+            model.Mode,
+            _drivers?.Get(VignetteModifier.ColorField, model.Color) ?? model.Color,
+            _drivers?.Get(VignetteModifier.IntensityField, model.Intensity) ?? model.Intensity,
+            _drivers?.Get(VignetteModifier.SoftnessField, model.Softness) ?? model.Softness);
+    }
 
     protected override Size MeasureOverride(Size availableSize) {
         _overlay.Measure(availableSize);
@@ -78,7 +104,11 @@ internal sealed class VignetteRuntime : Decorator, IModifierRuntime<VignetteModi
         return arranged;
     }
 
-    public void Unmount() => VisualChildren.Remove(_overlay);
+    public void Unmount() {
+        _drivers = null;
+        _model = null;
+        VisualChildren.Remove(_overlay);
+    }
 
     sealed class VignetteOverlay : Control {
         readonly SolidColorBrush _solidBrush = new();
@@ -222,11 +252,11 @@ internal sealed class VignetteInspector : AppearanceInspector<VignetteModifier> 
                     Columns = 2, ColumnSpacing = 10,
                     Children = {
                         new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "模式" }, _mode } },
-                        new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "颜色" }, _color } }
+                        new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "颜色" }, new DriverField(VignetteModifier.ColorField.Id, _color) } }
                     }
                 },
-                _intensityNumber,
-                _softnessNumber
+                new DriverField(VignetteModifier.IntensityField.Id, _intensityNumber),
+                new DriverField(VignetteModifier.SoftnessField.Id, _softnessNumber)
             }
         };
     }

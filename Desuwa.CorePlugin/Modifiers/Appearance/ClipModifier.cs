@@ -1,3 +1,4 @@
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using System.Text.Json;
 using Avalonia;
@@ -18,6 +19,19 @@ namespace Desuwa.CorePlugin.Modifiers.Appearance;
 public enum ClipShape { RoundedRect, Ellipse, Capsule }
 
 public sealed partial class ClipModifier : Modifier {
+    static readonly ModelField<string> ShapeField = new("shape", "裁切形状", "rounded-rect",
+        Choices: [
+            new("rounded-rect", "圆角矩形"),
+            new("ellipse", "椭圆"),
+            new("capsule", "胶囊")
+        ],
+        ShowInInspector: false);
+    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角", 12, 0, AppearanceModifiers.MaxDip,
+        Drivable: true, ShowInInspector: false,
+        Active: static model => ((ClipModifier)model).Shape == ClipShape.RoundedRect,
+        Slot: DriverSlot.Number("cornerRadius", "圆角", 0, AppearanceModifiers.MaxDip, "DIP",
+            minAmount: -256, maxAmount: 256, defaultAmount: 12, smallChange: 2, largeChange: 8, dragStep: 0.5, format: "0.#"));
+
     [ObservableProperty] public partial ClipShape Shape { get; set; } = ClipShape.RoundedRect;
     [ObservableProperty] public partial double CornerRadius { get; set; } = 12;
 
@@ -26,45 +40,36 @@ public sealed partial class ClipModifier : Modifier {
             .Catalog("裁切", "外观", static () => new FluentIcon { Icon = FluentGlyph.Crop, FontSize = 16 })
             .Runtime<ClipRuntime>()
             .Inspector<ClipInspector>("裁切")
-            .State(write: static (model, data) => {
-                data["shape"] = model.Shape switch {
+            .Field(ShapeField,
+                static model => model.Shape switch {
                     ClipShape.RoundedRect => "rounded-rect",
                     ClipShape.Ellipse => "ellipse",
                     ClipShape.Capsule => "capsule",
                     _ => throw new JsonException("Invalid clip shape.")
-                };
-                data["cornerRadius"] = ValidateRadius(model.CornerRadius);
-            }, read: static (model, data) => {
-                var shape = CorePlugin.Required<string>(data, "shape") switch {
+                },
+                static (model, value) => model.Shape = value switch {
                     "rounded-rect" => ClipShape.RoundedRect,
                     "ellipse" => ClipShape.Ellipse,
                     "capsule" => ClipShape.Capsule,
                     _ => throw new JsonException("Invalid clip shape.")
-                };
-                var radius = ValidateRadius(CorePlugin.Required<double>(data, "cornerRadius"));
-                model.Shape = shape;
-                model.CornerRadius = radius;
-            });
+                })
+            .Field(CornerRadiusField, static model => model.CornerRadius, static (model, value) => model.CornerRadius = value);
     }
-
-    static double ValidateRadius(double value) =>
-        value >= 0 && value <= AppearanceModifiers.MaxDip
-            ? value
-            : throw new JsonException($"Expected 'cornerRadius' between 0 and {AppearanceModifiers.MaxDip}.");
 }
 
 internal sealed class ClipRuntime : Decorator, IModifierRuntime<ClipModifier> {
-    ClipShape _shape;
-    double _cornerRadius;
+    ClipModifier? _model;
+    IDriverValues? _drivers;
 
     public Decorator Mount(ClipModifier model, ModifierContext context) {
+        _model = model;
         ClipToBounds = true;
+        _drivers = context.BindDrivers(_ => UpdateClip(Bounds.Size));
         return this;
     }
 
     public void Update(ClipModifier model) {
-        _shape = model.Shape;
-        _cornerRadius = model.CornerRadius;
+        _model = model;
         UpdateClip(Bounds.Size);
     }
 
@@ -75,15 +80,16 @@ internal sealed class ClipRuntime : Decorator, IModifierRuntime<ClipModifier> {
     }
 
     void UpdateClip(Size size) {
-        if (size.Width <= 0 || size.Height <= 0) {
+        if (_model is not { } model || size.Width <= 0 || size.Height <= 0) {
             Clip = null;
             return;
         }
+        var cornerRadius = _drivers?.Get(ClipModifier.CornerRadiusField, model.CornerRadius) ?? model.CornerRadius;
         var rect = new Rect(size);
-        Clip = _shape switch {
+        Clip = model.Shape switch {
             ClipShape.Ellipse => new EllipseGeometry(rect),
             ClipShape.Capsule => Rounded(rect, Math.Min(size.Width, size.Height) / 2),
-            ClipShape.RoundedRect => Rounded(rect, Math.Min(_cornerRadius, Math.Min(size.Width, size.Height) / 2)),
+            ClipShape.RoundedRect => Rounded(rect, Math.Min(cornerRadius, Math.Min(size.Width, size.Height) / 2)),
             _ => null
         };
     }
@@ -91,7 +97,11 @@ internal sealed class ClipRuntime : Decorator, IModifierRuntime<ClipModifier> {
     static Geometry? Rounded(Rect rect, double radius) =>
         radius > 0 ? new RectangleGeometry(rect, radius, radius) : null;
 
-    public void Unmount() => Clip = null;
+    public void Unmount() {
+        _drivers = null;
+        _model = null;
+        Clip = null;
+    }
 }
 
 internal sealed class ClipInspector : AppearanceInspector<ClipModifier> {
@@ -106,7 +116,7 @@ internal sealed class ClipInspector : AppearanceInspector<ClipModifier> {
                 target.Shape = (ClipShape)_shape.SelectedIndex;
         };
         _radius = Number("圆角（DIP）", static (model, value) => model.CornerRadius = value);
-        Content = InspectorFieldPair.Create(_shape, _radius, firstLabel: "形状");
+        Content = InspectorFieldPair.Create(_shape, new DriverField(ClipModifier.CornerRadiusField.Id, _radius), firstLabel: "形状");
     }
 
     protected override void ShowValues(ClipModifier target) {

@@ -1,5 +1,5 @@
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -8,7 +8,6 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
-using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -20,6 +19,22 @@ namespace Desuwa.CorePlugin.Modifiers.Motion;
 public sealed partial class CursorSpotlightModifier : Modifier {
     internal const double MinRadius = 20;
     internal const double MaxRadius = 1200;
+
+    internal static readonly ModelField<Color> ColorField = new("color", "光晕颜色", Color.FromArgb(102, 255, 255, 255),
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Color("color", "光晕颜色"));
+    internal static readonly ModelField<double> RadiusField = new("radius", "光晕半径", 220, MinRadius, MaxRadius,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("radius", "光晕半径", MinRadius, MaxRadius, "DIP",
+            minAmount: -600, maxAmount: 600, defaultAmount: 60, smallChange: 10, largeChange: 40, dragStep: 1, format: "0.#"));
+    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "裁切圆角", 12, 0, AppearanceModifiers.MaxDip,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("cornerRadius", "裁切圆角", 0, AppearanceModifiers.MaxDip, "DIP",
+            minAmount: -256, maxAmount: 256, defaultAmount: 12, smallChange: 2, largeChange: 8, dragStep: 0.5, format: "0.#"));
+    internal static readonly ModelField<double> OpacityField = new("opacity", "不透明度", 0.7, 0, 1,
+        DisplayScale: 100, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("opacity", "不透明度", 0, 1, "%", displayScale: 100,
+            minAmount: -100, maxAmount: 100, defaultAmount: -0.3, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
 
     public override PresentationActivity Activity => Opacity > 0 && Color.A > 0
         ? PresentationActivity.Pointer : PresentationActivity.Static;
@@ -34,31 +49,18 @@ public sealed partial class CursorSpotlightModifier : Modifier {
             .Catalog("鼠标光晕", "动效", static () => new FluentIcon { Icon = FluentGlyph.CircleHintCursor, FontSize = 16 })
             .Runtime<CursorSpotlightRuntime>()
             .Inspector<CursorSpotlightInspector>("鼠标光晕")
-            .State(write: static (model, data) => {
-                data["color"] = $"#{model.Color.ToUInt32():X8}";
-                data["radius"] = Validate(model.Radius, "radius", MinRadius, MaxRadius);
-                data["cornerRadius"] = Validate(model.CornerRadius, "cornerRadius", 0, AppearanceModifiers.MaxDip);
-                data["opacity"] = Validate(model.Opacity, "opacity", 0, 1);
-            }, read: static (model, data) => {
-                var color = BrushState.ReadColor(data, "color");
-                var radius = Validate(CorePlugin.Required<double>(data, "radius"), "radius", MinRadius, MaxRadius);
-                var corner = Validate(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius", 0, AppearanceModifiers.MaxDip);
-                var opacity = Validate(CorePlugin.Required<double>(data, "opacity"), "opacity", 0, 1);
-                model.Color = color;
-                model.Radius = radius;
-                model.CornerRadius = corner;
-                model.Opacity = opacity;
-            });
+            .Field(ColorField, static model => model.Color, static (model, value) => model.Color = value)
+            .Field(RadiusField, static model => model.Radius, static (model, value) => model.Radius = value)
+            .Field(CornerRadiusField, static model => model.CornerRadius, static (model, value) => model.CornerRadius = value)
+            .Field(OpacityField, static model => model.Opacity, static (model, value) => model.Opacity = value);
     }
-
-    static double Validate(double value, string field, double min, double max) =>
-        value >= min && value <= max ? value : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }
 
 internal sealed class CursorSpotlightRuntime : Decorator, IModifierRuntime<CursorSpotlightModifier> {
     readonly SpotlightOverlay _overlay = new();
     CursorSpotlightModifier? _model;
     ModifierContext? _context;
+    IDriverValues? _drivers;
     Point? _localPointer;
     double _fade;
     double _targetFade;
@@ -69,12 +71,24 @@ internal sealed class CursorSpotlightRuntime : Decorator, IModifierRuntime<Curso
         _context = context;
         VisualChildren.Add(_overlay);
         context.PointerChanged += OnPointerChanged;
+        _drivers = context.BindDrivers(_ => ApplyConfig());
         return this;
     }
 
     public void Update(CursorSpotlightModifier model) {
-        _overlay.Configure(model.Color, model.Radius, model.CornerRadius, model.Opacity);
+        _model = model;
+        ApplyConfig();
         OnPointerChanged();
+    }
+
+    void ApplyConfig() {
+        if (_model is not { } model)
+            return;
+        _overlay.Configure(
+            _drivers?.Get(CursorSpotlightModifier.ColorField, model.Color) ?? model.Color,
+            _drivers?.Get(CursorSpotlightModifier.RadiusField, model.Radius) ?? model.Radius,
+            _drivers?.Get(CursorSpotlightModifier.CornerRadiusField, model.CornerRadius) ?? model.CornerRadius,
+            _drivers?.Get(CursorSpotlightModifier.OpacityField, model.Opacity) ?? model.Opacity);
     }
 
     protected override Size MeasureOverride(Size availableSize) {
@@ -138,6 +152,7 @@ internal sealed class CursorSpotlightRuntime : Decorator, IModifierRuntime<Curso
         if (_context != null)
             _context.PointerChanged -= OnPointerChanged;
         VisualChildren.Remove(_overlay);
+        _drivers = null;
         _context = null;
         _model = null;
     }
@@ -216,8 +231,13 @@ internal sealed class CursorSpotlightInspector : AppearanceInspector<CursorSpotl
         Content = new StackPanel {
             Spacing = 8,
             Children = {
-                InspectorFieldPair.Create(_color, _radius, firstLabel: "光晕颜色"),
-                InspectorFieldPair.Create(_cornerRadius, _opacity)
+                InspectorFieldPair.Create(
+                    new DriverField(CursorSpotlightModifier.ColorField.Id, _color),
+                    new DriverField(CursorSpotlightModifier.RadiusField.Id, _radius),
+                    firstLabel: "光晕颜色"),
+                InspectorFieldPair.Create(
+                    new DriverField(CursorSpotlightModifier.CornerRadiusField.Id, _cornerRadius),
+                    new DriverField(CursorSpotlightModifier.OpacityField.Id, _opacity))
             }
         };
     }

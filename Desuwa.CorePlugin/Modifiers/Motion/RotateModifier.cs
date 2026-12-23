@@ -1,5 +1,5 @@
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -18,6 +18,15 @@ public sealed partial class RotateModifier : Modifier {
     internal const double MaxAngle = 360;
     internal const double MaxSpeed = 360;
 
+    internal static readonly ModelField<double> AngleField = new("angle", "初始角度", 0, -MaxAngle, MaxAngle,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("angle", "初始角度", -MaxAngle, MaxAngle, "°", clamp: false,
+            minAmount: -MaxAngle, maxAmount: MaxAngle, defaultAmount: 30, smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#"));
+    internal static readonly ModelField<double> SpeedDegPerSecField = new("speedDegPerSec", "旋转速度", 12, -MaxSpeed, MaxSpeed,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("speedDegPerSec", "旋转速度", -MaxSpeed, MaxSpeed, "°/秒",
+            minAmount: -MaxSpeed, maxAmount: MaxSpeed, defaultAmount: 30, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
+
     public override PresentationActivity Activity => SpeedDegPerSec != 0
         ? PresentationActivity.Animated : PresentationActivity.Static;
 
@@ -29,25 +38,16 @@ public sealed partial class RotateModifier : Modifier {
             .Catalog("旋转", "动效", static () => new FluentIcon { Icon = FluentGlyph.ArrowRotateClockwise, FontSize = 16 })
             .Runtime<RotateRuntime>()
             .Inspector<RotateInspector>("旋转")
-            .State(write: static (model, data) => {
-                data["angle"] = Validate(model.Angle, "angle", -MaxAngle, MaxAngle);
-                data["speedDegPerSec"] = Validate(model.SpeedDegPerSec, "speedDegPerSec", -MaxSpeed, MaxSpeed);
-            }, read: static (model, data) => {
-                var angle = Validate(CorePlugin.Required<double>(data, "angle"), "angle", -MaxAngle, MaxAngle);
-                var speed = Validate(CorePlugin.Required<double>(data, "speedDegPerSec"), "speedDegPerSec", -MaxSpeed, MaxSpeed);
-                model.Angle = angle;
-                model.SpeedDegPerSec = speed;
-            });
+            .Field(AngleField, static model => model.Angle, static (model, value) => model.Angle = value)
+            .Field(SpeedDegPerSecField, static model => model.SpeedDegPerSec, static (model, value) => model.SpeedDegPerSec = value);
     }
-
-    static double Validate(double value, string field, double min, double max) =>
-        value >= min && value <= max ? value : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }
 
 internal sealed class RotateRuntime : Decorator, IModifierRuntime<RotateModifier> {
     readonly RotateTransform _transform = new();
     RotateModifier? _model;
     ModifierContext? _context;
+    IDriverValues? _drivers;
     MotionPhases.Phase _phase = null!;
     bool _ticking;
 
@@ -57,12 +57,21 @@ internal sealed class RotateRuntime : Decorator, IModifierRuntime<RotateModifier
         _phase = MotionPhases.For(model, context);
         RenderTransformOrigin = RelativePoint.Center;
         RenderTransform = _transform;
+        _drivers = context.BindDrivers(_ => ApplyState());
         return this;
     }
 
     public void Update(RotateModifier model) {
-        bool shouldTick = (model.Activity & PresentationActivity.Animated) != 0;
-        _phase.SetRate(model.SpeedDegPerSec / 360);
+        _model = model;
+        ApplyState();
+    }
+
+    void ApplyState() {
+        if (_model is not { } model)
+            return;
+        var speed = _drivers?.Get(RotateModifier.SpeedDegPerSecField, model.SpeedDegPerSec) ?? model.SpeedDegPerSec;
+        bool shouldTick = speed != 0;
+        _phase.SetRate(speed / 360);
         if (shouldTick && !_ticking && _context != null) {
             _ticking = true;
             _context.FrameTick += OnFrameTick;
@@ -70,20 +79,24 @@ internal sealed class RotateRuntime : Decorator, IModifierRuntime<RotateModifier
             _ticking = false;
             _context.FrameTick -= OnFrameTick;
         }
-        Apply(model);
+        ApplyAngle(model);
     }
 
     void OnFrameTick(TimeSpan delta) {
         if (_model is { } model)
-            Apply(model);
+            ApplyAngle(model);
     }
 
-    void Apply(RotateModifier model) => _transform.Angle = model.Angle + _phase.Cycles * 360;
+    void ApplyAngle(RotateModifier model) {
+        var angle = _drivers?.Get(RotateModifier.AngleField, model.Angle) ?? model.Angle;
+        _transform.Angle = angle + _phase.Cycles * 360;
+    }
 
     public void Unmount() {
         if (_ticking && _context != null)
             _context.FrameTick -= OnFrameTick;
         _ticking = false;
+        _drivers = null;
         _context = null;
         _model = null;
         RenderTransform = null;
@@ -99,7 +112,9 @@ internal sealed class RotateInspector : AppearanceInspector<RotateModifier> {
         Content = new StackPanel {
             Spacing = 6,
             Children = {
-                InspectorFieldPair.Create(_angle, _speed),
+                InspectorFieldPair.Create(
+                    new DriverField(RotateModifier.AngleField.Id, _angle),
+                    new DriverField(RotateModifier.SpeedDegPerSecField.Id, _speed)),
                 new TextBlock { Text = "设为 0 表示静态角度。", FontSize = 12, Opacity = 0.75 }
             }
         };

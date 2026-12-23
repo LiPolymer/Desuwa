@@ -15,21 +15,10 @@ internal static class AppearanceModifiers {
             .Runtime<PaddingRuntime>()
             .Gizmo<PaddingGizmo>(GizmoActivation.Focused)
             .Inspector<PaddingInspector>("内边距")
-            .State(write: static (model, data) => {
-                data["left"] = Validate(model.Left, "left");
-                data["top"] = Validate(model.Top, "top");
-                data["right"] = Validate(model.Right, "right");
-                data["bottom"] = Validate(model.Bottom, "bottom");
-            }, read: static (model, data) => {
-                var left = Validate(CorePlugin.Required<double>(data, "left"), "left");
-                var top = Validate(CorePlugin.Required<double>(data, "top"), "top");
-                var right = Validate(CorePlugin.Required<double>(data, "right"), "right");
-                var bottom = Validate(CorePlugin.Required<double>(data, "bottom"), "bottom");
-                model.Left = left;
-                model.Top = top;
-                model.Right = right;
-                model.Bottom = bottom;
-            });
+            .Field(PaddingModifier.LeftField, static model => model.Left, static (model, value) => model.Left = value)
+            .Field(PaddingModifier.TopField, static model => model.Top, static (model, value) => model.Top = value)
+            .Field(PaddingModifier.RightField, static model => model.Right, static (model, value) => model.Right = value)
+            .Field(PaddingModifier.BottomField, static model => model.Bottom, static (model, value) => model.Bottom = value);
         AlignmentModifier.Register(builder);
         SizeModifier.Register(builder);
         BorderModifier.Register(builder);

@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Modifiers.Hover;
@@ -18,18 +20,23 @@ public sealed class HoverOpacityRuntime : Border, IModifierRuntime<HoverOpacityM
 
     HoverOpacityModifier? _model;
     ModifierContext? _context;
+    IDriverValues? _drivers;
     int _durationMs;
 
     public Decorator Mount(HoverOpacityModifier model, ModifierContext context) {
         _model = model;
         _context = context;
         Background = Brushes.Transparent;
-        Opacity = model.RestOpacity;
         context.PreviewPointerChanged += UpdatePointer;
+        _drivers = context.BindDrivers(_ => {
+            if (_model is not null)
+                UpdateOpacity(_model);
+        });
         return this;
     }
 
     public void Update(HoverOpacityModifier model) {
+        _model = model;
         if (_durationMs != model.DurationMs) {
             _durationMs = model.DurationMs;
             // A running Avalonia transition captures its duration when it starts.
@@ -60,13 +67,16 @@ public sealed class HoverOpacityRuntime : Border, IModifierRuntime<HoverOpacityM
     }
 
     void UpdateOpacity(HoverOpacityModifier model) {
-        Opacity = double.Lerp(model.RestOpacity, model.HoverOpacity, Progress);
+        var rest = _drivers?.Get(HoverOpacityModifier.RestOpacityField, model.RestOpacity) ?? model.RestOpacity;
+        var hover = _drivers?.Get(HoverOpacityModifier.HoverOpacityField, model.HoverOpacity) ?? model.HoverOpacity;
+        Opacity = double.Lerp(rest, hover, Progress);
         _context?.Element.InvalidatePresentation();
     }
 
     public void Unmount() {
         if (_context is not null)
             _context.PreviewPointerChanged -= UpdatePointer;
+        _drivers = null;
         _context = null;
         _model = null;
         Transitions = null;

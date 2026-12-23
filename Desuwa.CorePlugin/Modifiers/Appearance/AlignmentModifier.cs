@@ -17,6 +17,23 @@ using FluentGlyph = FluentIcons.Common.Icon;
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class AlignmentModifier : Modifier {
+    static readonly ModelField<string> HorizontalField = new("horizontal", "水平对齐", "stretch",
+        Choices: [
+            new("stretch", "拉伸"),
+            new("left", "靠左"),
+            new("center", "居中"),
+            new("right", "靠右")
+        ],
+        ShowInInspector: false);
+    static readonly ModelField<string> VerticalField = new("vertical", "竖直对齐", "stretch",
+        Choices: [
+            new("stretch", "拉伸"),
+            new("top", "靠上"),
+            new("center", "居中"),
+            new("bottom", "靠下")
+        ],
+        ShowInInspector: false);
+
     [ObservableProperty] public partial HorizontalAlignment Horizontal { get; set; } = HorizontalAlignment.Stretch;
     [ObservableProperty] public partial VerticalAlignment Vertical { get; set; } = VerticalAlignment.Stretch;
 
@@ -26,39 +43,36 @@ public sealed partial class AlignmentModifier : Modifier {
             .Runtime<AlignmentRuntime>()
             .Inspector<AlignmentInspector>("对齐")
             .Gizmo<AlignmentGizmo>(GizmoActivation.Focused)
-            .State(write: static (model, data) => {
-                data["horizontal"] = model.Horizontal switch {
+            .Field(HorizontalField,
+                static model => model.Horizontal switch {
                     HorizontalAlignment.Stretch => "stretch",
                     HorizontalAlignment.Left => "left",
                     HorizontalAlignment.Center => "center",
                     HorizontalAlignment.Right => "right",
                     _ => throw new JsonException("Invalid horizontal alignment.")
-                };
-                data["vertical"] = model.Vertical switch {
-                    VerticalAlignment.Stretch => "stretch",
-                    VerticalAlignment.Top => "top",
-                    VerticalAlignment.Center => "center",
-                    VerticalAlignment.Bottom => "bottom",
-                    _ => throw new JsonException("Invalid vertical alignment.")
-                };
-            }, read: static (model, data) => {
-                var horizontal = CorePlugin.Required<string>(data, "horizontal") switch {
+                },
+                static (model, value) => model.Horizontal = value switch {
                     "stretch" => HorizontalAlignment.Stretch,
                     "left" => HorizontalAlignment.Left,
                     "center" => HorizontalAlignment.Center,
                     "right" => HorizontalAlignment.Right,
                     _ => throw new JsonException("Invalid horizontal alignment.")
-                };
-                var vertical = CorePlugin.Required<string>(data, "vertical") switch {
+                })
+            .Field(VerticalField,
+                static model => model.Vertical switch {
+                    VerticalAlignment.Stretch => "stretch",
+                    VerticalAlignment.Top => "top",
+                    VerticalAlignment.Center => "center",
+                    VerticalAlignment.Bottom => "bottom",
+                    _ => throw new JsonException("Invalid vertical alignment.")
+                },
+                static (model, value) => model.Vertical = value switch {
                     "stretch" => VerticalAlignment.Stretch,
                     "top" => VerticalAlignment.Top,
                     "center" => VerticalAlignment.Center,
                     "bottom" => VerticalAlignment.Bottom,
                     _ => throw new JsonException("Invalid vertical alignment.")
-                };
-                model.Horizontal = horizontal;
-                model.Vertical = vertical;
-            });
+                });
     }
 }
 
