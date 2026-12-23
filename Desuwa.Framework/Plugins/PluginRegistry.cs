@@ -18,12 +18,12 @@ public sealed class PluginRegistry {
     readonly List<FileSceneFactory> _fileScenes = [];
     readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
     readonly List<Func<IDiagnosticsProbe>> _diagnosticsProbes = [];
-    readonly Dictionary<string, DriverSourceDescriptor> _driverSources = new(StringComparer.Ordinal);
+    readonly Dictionary<string, DriverRegistration> _drivers = new(StringComparer.Ordinal);
 
     public IReadOnlyList<FileAssetKind> FileAssets => _fileAssets;
     public IReadOnlyList<FileSceneFactory> FileScenes => _fileScenes;
-    public IReadOnlyDictionary<string, DriverSourceDescriptor> DriverSources => _driverSources;
-    public DriverSourceDescriptor? FindDriverSource(string id) => _driverSources.GetValueOrDefault(id);
+    public IReadOnlyDictionary<string, DriverRegistration> Drivers => _drivers;
+    public DriverRegistration? FindDriver(string id) => _drivers.GetValueOrDefault(id);
 
     public async Task PreparePreviewAsync(SceneSession session, CancellationToken token) {
         foreach (var load in _previewLoaders)
@@ -60,6 +60,7 @@ public sealed class PluginRegistry {
     public ModifierRegistration this[Modifier model] => (ModifierRegistration)_byType[model.GetType()];
     public DriverRegistration this[Driver model] => (DriverRegistration)_byType[model.GetType()];
 
+    /// <summary>Creates a registered model instance. Plugin drivers must be created through this method or <see cref="DriverRegistration.Create()"/>.</summary>
     public T Create<T>() where T : class, IDrivable =>
         _byType.TryGetValue(typeof(T), out var entry) && entry is IModelFactory factory
             ? (T)factory.Create()
@@ -162,7 +163,7 @@ public sealed class PluginRegistry {
             entry.Publish();
             _byId.Add(entry.Id, entry);
             _byType.Add(entry.ModelType, entry);
-            if (entry is DriverRegistration driver) _driverSources.Add(entry.Id, driver.DriverDescriptor);
+            if (entry is DriverRegistration driver) _drivers.Add(entry.Id, driver);
         }
         foreach (var (type, registration) in builder.Services)
             _services.Add(type, registration);

@@ -135,7 +135,10 @@ internal sealed partial class DriverSlotButton {
                     RefreshStack();
                 }, hasIssue: _issueNodes.Contains(d.Id)) : new Border { Width = 28 };
                 var modifiers = KeyModifiers.None;
-                var name = ActionRow(Missing(d) ? FluentGlyph.Warning : SourceGlyph(d.SourceId), Describe(d),
+                var icon = Missing(d)
+                    ? MakeIcon(FluentGlyph.Warning, 15, secondary: !d.IsEnabled)
+                    : CreateSourceIcon(d.SourceId, 15, secondary: !d.IsEnabled);
+                var name = ActionRow(icon, Describe(d),
                     () => SelectNode(d.Id, modifiers), secondary: !d.IsEnabled);
                 name.AddHandler(PointerPressedEvent, (_, e) => modifiers = e.KeyModifiers, Avalonia.Interactivity.RoutingStrategies.Tunnel);
                 name.DoubleTapped += (_, e) => {
@@ -276,7 +279,8 @@ internal sealed partial class DriverSlotButton {
             var loc = _locations[id];
             var d = At(id);
             var desc = Descriptor(d);
-            var title = ActionRow(SourceGlyph(d.SourceId), Describe(d), () => Rename(id), tip: "重命名 (F2)");
+            var title = ActionRow(Missing(d) ? MakeIcon(FluentGlyph.Warning, 15) : CreateSourceIcon(d.SourceId, 15),
+                Describe(d), () => Rename(id), tip: "重命名 (F2)");
             title.FontWeight = FontWeight.SemiBold;
             int header = 0;
             panel.Insert(header++, Row(title, Pill(TypeBadge(d, loc)), ToolIcon(FluentGlyph.MoreHorizontal, () => TreeMenu(id, false), "操作菜单")));

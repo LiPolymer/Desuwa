@@ -340,7 +340,7 @@ internal sealed partial class DriverEngine : IDisposable {
             return;
         }
         if (!_wantedSources.Add(driver)) return;
-        if (!_surface.IsPaused && _registry.FindDriverSource(driver.SourceId)?.Activity.HasFlag(PresentationActivity.Pointer) == true)
+        if (!_surface.IsPaused && _registry.FindDriver(driver.SourceId)?.Activity.HasFlag(PresentationActivity.Pointer) == true)
             _hasPointer = true;
     }
 
@@ -394,12 +394,12 @@ internal sealed partial class DriverEngine : IDisposable {
 
     // Prepare only operations that are actually sampled. A branch switch can take several
     // passes, and several bindings can consume the same operation in a single frame.
-    SourceState Runtime(Driver driver, DriverSourceDescriptor descriptor, double dt, out double delta) {
+    SourceState Runtime(Driver driver, DriverRegistration registration, double dt, out double delta) {
         if (!_sources.TryGetValue(driver, out var state)) {
             var context = new DriverContext(_surface);
             IDriverRuntime runtime;
             try {
-                runtime = descriptor.CreateRuntime(driver, context);
+                runtime = registration.CreateRuntime(driver, context);
             } catch {
                 try {
                     context.Cancel();
@@ -720,7 +720,7 @@ internal sealed partial class DriverEngine : IDisposable {
             UsesVariables = Plan.UsesVariables;
             _hasHover = false;
             if (HasDrivers)
-                Plan.Mark(_markHover ??= driver => _hasHover |= _engine._registry.FindDriverSource(driver.SourceId)?.Scope == DriverSourceScope.Host);
+                Plan.Mark(_markHover ??= driver => _hasHover |= _engine._registry.FindDriver(driver.SourceId)?.Scope == DriverSourceScope.Host);
             UpdateHoverSubscription(_hasHover && !IsPausedOrSuspended);
         }
 

@@ -184,13 +184,13 @@ public sealed class DriverStateContext {
                 entry.WriteState(driver, state, context: this);
                 if (state.Count != 0) record["state"] = state;
             }
-            if (driver.Drivers.Count != 0 && entry?.DriverDescriptor is { } descriptor)
-                ValidateFields(driver, descriptor.Parameters);
+            if (driver.Drivers.Count != 0 && entry != null)
+                ValidateFields(driver, entry.Parameters);
             WriteDrivers(record, driver);
             JsonObject? stacks = null;
             foreach (var (key, stack) in driver.Containers) {
                 if (stack.Operations.Count == 0) continue;
-                ValidateContainer(driver, entry?.DriverDescriptor, key, stack.Operations.Count);
+                ValidateContainer(driver, entry, key, stack.Operations.Count);
                 (stacks ??= []).Add(key, WriteStack(stack));
             }
             if (stacks != null) record["stacks"] = stacks;
@@ -219,11 +219,11 @@ public sealed class DriverStateContext {
                 entry.ReadState(driver, state, context: this);
             }
             ReadDrivers(record, driver);
-            if (driver.Drivers.Count != 0 && entry?.DriverDescriptor is { } descriptor)
-                ValidateFields(driver, descriptor.Parameters);
+            if (driver.Drivers.Count != 0 && entry != null)
+                ValidateFields(driver, entry.Parameters);
             if (record.Remove("stacks", out var stacks)) {
                 foreach (var (key, items) in Object(stacks)) {
-                    ValidateContainer(driver, entry?.DriverDescriptor, key, items is JsonArray array ? array.Count : 0);
+                    ValidateContainer(driver, entry, key, items is JsonArray array ? array.Count : 0);
                     if (driver is MissingDriver)
                         driver.AddContainer(key, new DriverStack());
                     driver.GetStack(key).Operations = ReadStack(items);
@@ -253,13 +253,13 @@ public sealed class DriverStateContext {
         }
     }
 
-    static void ValidateContainer(Driver driver, DriverSourceDescriptor? descriptor, string key, int count) {
+    static void ValidateContainer(Driver driver, DriverRegistration? registration, string key, int count) {
         ValidateKey(key);
         if (driver.Drivers.Get(key).Count != 0)
             throw new JsonException($"Duplicate stack '{key}' on '{driver.SourceId}'.");
-        if (descriptor == null) return;
-        var slot = descriptor.Stacks.FirstOrDefault(s => s.Id == key)
-            ?? throw new JsonException($"Unknown stack '{key}' on '{descriptor.Id}'.");
+        if (registration == null) return;
+        var slot = registration.Stacks.FirstOrDefault(s => s.Id == key)
+            ?? throw new JsonException($"Unknown stack '{key}' on '{registration.Id}'.");
         if (slot.MaxCount is { } max && count > max)
             throw new JsonException($"Stack '{key}' exceeds its maximum count.");
     }

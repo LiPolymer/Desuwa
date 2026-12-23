@@ -5,7 +5,11 @@ using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Runtime;
 
-// Describes what can change the presentation without an edit, not whether a view is safe to preview.
+/// <summary>
+/// Describes what can change the presentation without an edit, not whether a view is safe to preview.
+/// Elements, modifiers, and arrangements report instance-dynamic <c>Activity</c> because their needs can depend
+/// on current model state; driver registrations declare static <see cref="DriverRegistration.Activity"/> once at registration.
+/// </summary>
 [Flags]
 public enum PresentationActivity {
     Static = 0,
@@ -75,8 +79,8 @@ public static class SceneActivity {
                         if (visited.Add(id))
                             activity |= DriversActivity(variable, registry, vars, visited);
                     }
-                } else if (registry?.FindDriverSource(driver.SourceId) is { } desc) {
-                    activity |= desc.Activity;
+                } else if (registry?.FindDriver(driver.SourceId) is { } driverReg) {
+                    activity |= driverReg.Activity;
                 } else {
                     activity |= PresentationActivity.Animated | PresentationActivity.Pointer;
                 }

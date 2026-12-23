@@ -3,6 +3,8 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 using static Desuwa.Framework.Driving.DriverValue;
 using static Desuwa.Framework.Runtime.PresentationActivity;
 using Kind = Desuwa.Framework.Driving.DriverValueKind;
@@ -43,19 +45,19 @@ internal static class ValueOperations {
 
     internal static void Register(PluginBuilder builder) {
         builder.Driver<GroupDriver>("group")
-            .Catalog("编组", "容器", "Layer").Input(DriverInput.Any).Output(Kind.Number).Activity(OnChange)
+            .Catalog("编组", "容器", static () => new FluentIcon { Icon = FluentGlyph.Layer, FontSize = 14 }).Input(DriverInput.Any).Output(Kind.Number).Activity(OnChange)
             .Stack(new("content", "内容", Kind.Number, Kind.Number, AllowRangeWrapping: true,
                 CanUnwrap: static d => d.IsEnabled && ((GroupDriver)d).Content.Operations.Count > 0, AlwaysEvaluate: true),
                 static d => d.Content)
             .Transparent("content")
             .Runtime(static (_, _) => new Group());
         builder.Driver<SplitDriver>("vector2-split")
-            .Catalog("拆轴", "容器", "BranchFork").Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
+            .Catalog("拆轴", "容器", static () => new FluentIcon { Icon = FluentGlyph.BranchFork, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
             .Stack(new("x", "X", Kind.Number, Kind.Number, AlwaysEvaluate: true), static d => d.X)
             .Stack(new("y", "Y", Kind.Number, Kind.Number, AlwaysEvaluate: true), static d => d.Y)
             .Runtime(static (_, _) => new Split());
         builder.Driver<ScaleDriver>("vector2-scale")
-            .Catalog("数乘", "处理", "NumberSymbol").Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
+            .Catalog("数乘", "处理", static () => new FluentIcon { Icon = FluentGlyph.NumberSymbol, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
             .Field(Factor, static d => d.Factor, static (d, v) => d.Factor = v)
             .Summary(static d => $"×{FromNumber(d.Factor)}")
             .Runtime(static (_, _) => new Scale());
@@ -74,7 +76,7 @@ internal static class ValueOperations {
                 ? static d => ((TDriver)d).Mode is not ("multiply" or "divide" or "relativeMultiply")
                 : null, Drivable: true);
         builder.Driver<TDriver>("value-" + suffix)
-            .Catalog("值", "输入", "NumberSymbol").Input(DriverInput.None).Output(kind).Activity(OnChange)
+            .Catalog("值", "输入", static () => new FluentIcon { Icon = FluentGlyph.NumberSymbol, FontSize = 14 }).Input(DriverInput.None).Output(kind).Activity(OnChange)
             .Field(mode, static d => d.Mode, static (d, v) => d.Mode = v)
             .Field(value, static d => d.Value, static (d, v) => d.Value = v)
             .Resolve(d => new(d.Mode == "override" ? DriverInput.None : kind, kind))
@@ -83,7 +85,7 @@ internal static class ValueOperations {
 
         BlendOperations.Register<T>(builder, kind, suffix);
         builder.Driver<ConditionalDriver<T>>("if-" + suffix)
-            .Catalog("条件分支", "容器", "BranchFork").Input(kind).Output(kind).Activity(OnChange)
+            .Catalog("条件分支", "容器", static () => new FluentIcon { Icon = FluentGlyph.BranchFork, FontSize = 14 }).Input(kind).Output(kind).Activity(OnChange)
             .Stack(new("condition", "条件", Kind.Bool, Kind.Bool, AlwaysEvaluate: true), static d => d.Condition)
             .Stack(new("then", "为真时", kind, kind), static d => d.Then)
             .Stack(new("else", "为假时", kind, kind), static d => d.Else)

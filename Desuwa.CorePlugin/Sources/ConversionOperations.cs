@@ -4,6 +4,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 using static Desuwa.Framework.Driving.DriverValue;
 using Kind = Desuwa.Framework.Driving.DriverValueKind;
 
@@ -79,7 +81,7 @@ internal static class ConversionOperations {
         DriverBuilder<T> Add<T>(string id, string label, Kind input, Kind output, ConvertValue convert)
             where T : Driver, new() =>
             builder.Driver<T>(id)
-                .Catalog(label, "转换", "ArrowSwap").Input(input).Output(output).Activity(PresentationActivity.OnChange)
+                .Catalog(label, "转换", static () => new FluentIcon { Icon = FluentGlyph.ArrowSwap, FontSize = 14 }).Input(input).Output(output).Activity(PresentationActivity.OnChange)
                 .Summary(_ => $"{DriverMath.KindLabel(input)} → {DriverMath.KindLabel(output)}")
                 .Runtime((_, _) => new Converter(convert));
 

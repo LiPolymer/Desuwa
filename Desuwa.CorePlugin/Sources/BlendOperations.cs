@@ -3,6 +3,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 using static Desuwa.Framework.Driving.DriverValue;
 using Kind = Desuwa.Framework.Driving.DriverValueKind;
 
@@ -58,7 +60,7 @@ internal static class BlendOperations {
             blend.Mode == Replace.Id && blend.Mix == 1;
 
         var registration = builder.Driver<BlendDriver<T>>("blend-" + suffix)
-            .Catalog("合成", "容器", "Layer").Input(kind).Output(kind).Activity(PresentationActivity.OnChange)
+            .Catalog("合成", "容器", static () => new FluentIcon { Icon = FluentGlyph.Layer, FontSize = 14 }).Input(kind).Output(kind).Activity(PresentationActivity.OnChange)
             .Field(mode, static d => d.Mode, static (d, v) => d.Mode = v);
         if (kind is Kind.Number or Kind.Vector2)
             registration.Field(Amount, static d => d.Amount, static (d, v) => d.Amount = v);

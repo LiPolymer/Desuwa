@@ -81,7 +81,7 @@ internal static class DriverCodec {
             if (key != SceneVariable.ValueTarget)
                 throw new JsonException($"Variable '{variable.Name}' has invalid driver target '{key}'.");
         foreach (var driver in DriverTree.Walk(variable.Drivers)) {
-            if (registry.FindDriverSource(driver.SourceId)?.Scope == DriverSourceScope.Host)
+            if (registry.FindDriver(driver.SourceId)?.Scope == DriverSourceScope.Host)
                 throw new JsonException($"Global variable '{variable.Name}' cannot bind host-scoped source '{driver.SourceId}'.");
         }
     }

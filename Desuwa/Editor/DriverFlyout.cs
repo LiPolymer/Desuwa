@@ -10,6 +10,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 using FluentIcons.Avalonia.Fluent;
@@ -37,8 +38,9 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center
     };
-    readonly FluentIcon _buttonIcon = new() { FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+    readonly Decorator _buttonIconHost = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _buttonBadge = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    (bool Missing, int Count, string? SourceId)? _buttonIconKey;
 
     SceneVariable? _drop;
     bool _disposed;
@@ -60,7 +62,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         MinWidth = isInline ? 28 : 28;
         VerticalAlignment = VerticalAlignment.Center;
 
-        _buttonContent.Children.Add(_buttonIcon);
+        _buttonContent.Children.Add(_buttonIconHost);
         _buttonContent.Children.Add(_buttonBadge);
         Content = _buttonContent;
 
@@ -131,11 +133,32 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
 
     string Describe(Driver driver) => string.IsNullOrWhiteSpace(driver.Name) ? OperationLabel(driver) : driver.Name;
 
-    FluentGlyph SourceGlyph(string id) => id switch {
-        DriverSources.Variable => FluentGlyph.Braces,
-        _ => Enum.TryParse<FluentGlyph>(_surface.Registry.FindDriverSource(id)?.Icon, out var icon)
-            ? icon : FluentGlyph.MathFormula
-    };
+    Control CreateSourceIcon(string id, double size = 14, bool secondary = false) {
+        if (id == DriverSources.Variable)
+            return MakeIcon(FluentGlyph.Braces, size, secondary);
+        if (_surface.Registry.FindDriver(id) is not { } registration)
+            return MakeIcon(FluentGlyph.Warning, size, secondary);
+        if (registration.IconFactory is not { } factory)
+            return MakeIcon(FluentGlyph.Sparkle, size, secondary);
+        var control = factory();
+        if (control is FluentIcon glyph) {
+            glyph.FontSize = size;
+            glyph.VerticalAlignment = VerticalAlignment.Center;
+            if (secondary)
+                glyph.Bind(ForegroundProperty, glyph.GetResourceObservable("TextFillColorSecondaryBrush"));
+            return glyph;
+        }
+        control.VerticalAlignment = VerticalAlignment.Center;
+        if (secondary)
+            control.Opacity = 0.72;
+        return new Viewbox {
+            Width = size,
+            Height = size,
+            Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = control
+        };
+    }
 
     internal static FluentIcon MakeIcon(FluentGlyph icon, double size = 14, bool secondary = false) {
         var glyph = new FluentIcon { Icon = icon, FontSize = size, VerticalAlignment = VerticalAlignment.Center };
@@ -149,12 +172,16 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             : _slots.SelectMany(slot => _model.Drivers.Get(slot.Id)).ToList();
         bool missing = layers.Any(Missing);
         bool active = layers.Count > 0;
-
-        _buttonIcon.Icon = missing ? FluentGlyph.Warning : layers.Count switch {
-            0 => FluentGlyph.MathFormula,
-            1 => SourceGlyph(layers[0].SourceId),
-            _ => FluentGlyph.Layer
-        };
+        string? singleSource = layers.Count == 1 ? layers[0].SourceId : null;
+        var iconKey = (missing, layers.Count > 1 ? 2 : layers.Count, singleSource);
+        if (_buttonIconKey != iconKey) {
+            _buttonIconKey = iconKey;
+            _buttonIconHost.Child = missing ? MakeIcon(FluentGlyph.Warning, 14) : layers.Count switch {
+                0 => MakeIcon(FluentGlyph.MathFormula, 14),
+                1 => CreateSourceIcon(singleSource!, 14),
+                _ => MakeIcon(FluentGlyph.Layer, 14)
+            };
+        }
         bool showCount = _showBadgeCount && layers.Count > 1;
         _buttonBadge.IsVisible = showCount;
         if (showCount)
@@ -224,12 +251,14 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     }
 
     static Button ActionRow(FluentGlyph? icon, string text, Action run, string? trailing = null,
+        FluentGlyph? trailingIcon = null, string? tip = null, bool secondary = false) =>
+        ActionRow(icon is { } lead ? MakeIcon(lead, 15, secondary: secondary) : null, text, run, trailing, trailingIcon, tip, secondary);
+
+    static Button ActionRow(Control? leadIcon, string text, Action run, string? trailing = null,
         FluentGlyph? trailingIcon = null, string? tip = null, bool secondary = false) {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 8 };
-        if (icon is { } lead) {
-            var leadIcon = MakeIcon(lead, 15, secondary: secondary);
+        if (leadIcon != null)
             grid.Children.Add(leadIcon);
-        }
         var label = Label(text, secondary: secondary);
         Grid.SetColumn(label, 1);
         grid.Children.Add(label);
@@ -256,7 +285,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     }
 
     static Button ActionButton(string text, Action run, string? tip = null) =>
-        ActionRow(null, text, run, tip: tip);
+        ActionRow((Control?)null, text, run, tip: tip);
 
     static Grid Row(Control main, params Control[] actions) {
         var grid = new Grid {
@@ -369,7 +398,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         }
     }
 
-    IEnumerable<DriverSourceDescriptor> Converters(DriverValueKind input, DriverValueKind output) =>
+    IEnumerable<DriverRegistration> Converters(DriverValueKind input, DriverValueKind output) =>
         Available.Where(d => d.Input.Kind == input && d.OutputKind == output && input != output && d.Stacks.Length == 0);
 
     StackPanel Picker(DriverSlot slot, int replace = -1, bool inStack = false, Branch branch = default, bool insert = false) {
@@ -392,8 +421,8 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             }
             var hint = kind == target ? DriverMath.KindLabel(kind) : conversions.Length == 0
                 ? $"{DriverMath.KindLabel(kind)} · 类型不匹配" : $"{DriverMath.KindLabel(kind)} → {DriverMath.KindLabel(target)}";
-            var button = ActionRow(SourceGlyph(source), name, () => {
-                void Apply(DriverSourceDescriptor? conversion) {
+            var button = ActionRow(CreateSourceIcon(source, 15), name, () => {
+                void Apply(DriverRegistration? conversion) {
                     if (!Choose(slot, source, replace, variable, false, inStack, branch, insert, conversion))
                         panel.Children.Add(Label("已达上限", secondary: true));
                 }
@@ -405,7 +434,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
                 }));
                 panel.Children.Add(SectionCaption("选择转换方式"));
                 foreach (var conversion in conversions)
-                    panel.Children.Add(ActionRow(SourceGlyph(conversion.Id), conversion.Label, () => Apply(conversion)));
+                    panel.Children.Add(ActionRow(CreateSourceIcon(conversion.Id, 15), conversion.Label, () => Apply(conversion)));
                 if (inStack) panel.Children.Add(ActionButton("仅添加原始输出", () => Apply(null)));
             }, trailing: hint, trailingIcon: conversions.Length == 0 ? null : FluentGlyph.ChevronRight);
             choices.Add((button, name, header));
@@ -440,7 +469,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     }
 
     bool Choose(DriverSlot slot, string source, int index, Guid? variable, bool replaceAll,
-        bool inStack, Branch branch, bool insert, DriverSourceDescriptor? conversion) {
+        bool inStack, Branch branch, bool insert, DriverRegistration? conversion) {
         var list = Layers(branch, slot);
         var current = replaceAll ? ImmutableList<Driver>.Empty : list;
         if (variable is { } id && (!_document.Variables.Any(v => v.Id == id) ||
@@ -449,7 +478,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             ? new DriverSlot(slot.Id, p.Label, p.Default.Kind, Min: p.Min, Max: p.Max, DefaultAmount: 1)
             : SlotOf(branch) is { } s && s.OutputKind != slot.Kind && Descriptor(At(branch.Owner))?.TransparentStack != s.Id
                 ? new DriverSlot(slot.Id, s.Label, s.OutputKind) : slot;
-        var operation = variable is { } reference ? new VariableDriver(reference) : _surface.Registry.FindDriverSource(source)!.Create(context);
+        var operation = variable is { } reference ? new VariableDriver(reference) : _surface.Registry.FindDriver(source)!.Create(context);
         ImmutableList<Driver> items = [operation];
         if (conversion != null) items = items.Add(conversion.Create(context));
         bool configureConversion = conversion != null && (items[^1].GetFields().Count > 0 || _surface.Registry[conversion.Id].GetInspector(false) != null);
@@ -476,7 +505,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         bool inStack = destination.HasValue;
         var branch = destination.GetValueOrDefault();
         var target = EndKind(slot, branch);
-        void Apply(DriverSourceDescriptor? conversion) {
+        void Apply(DriverRegistration? conversion) {
             if (!inStack) _flyout.Hide();
             Choose(slot, DriverSources.Variable, -1, variable.Id, replace, inStack, branch, false, conversion);
         }
@@ -496,7 +525,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             } else _scroll.Offset = default;
             panel.Children.Add(SectionCaption($"{variable.Name} → {DriverMath.KindLabel(target)} · 选择转换方式"));
             foreach (var conversion in choices)
-                panel.Children.Add(ActionRow(SourceGlyph(conversion.Id), conversion.Label, () => Apply(conversion)));
+                panel.Children.Add(ActionRow(CreateSourceIcon(conversion.Id, 15), conversion.Label, () => Apply(conversion)));
             if (inStack) panel.Children.Add(ActionButton("取消", RefreshStack));
         }
     }

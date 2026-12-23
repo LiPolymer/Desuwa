@@ -24,15 +24,21 @@ public abstract class DriverModel : ModelNode {
     }
 }
 
+/// <summary>
+/// Base class for driver operations. Plugin-defined drivers must be created via
+/// <see cref="DriverRegistration.Create()"/> or <see cref="PluginRegistry.Create{T}()"/>
+/// so <see cref="SourceId"/>, parameter metadata, and container stacks are bound.
+/// </summary>
 public abstract partial class Driver : DriverModel {
-    DriverSourceDescriptor? _descriptor;
+    DriverRegistration? _registration;
     Dictionary<string, DriverStack>? _containers;
     List<IDriverParts>? _parts;
     IReadOnlyList<ModelField>? _fields;
     Dictionary<string, DriverPart>? _byPath;
 
     public Guid Id { get; internal set; } = Guid.NewGuid();
-    public string SourceId { get; private protected set; } = null!;
+    /// <summary>Registered operation ID, or empty if this plugin driver was constructed without binding.</summary>
+    public string SourceId { get; private protected set; } = string.Empty;
     public virtual Guid? VariableId => null;
     [ObservableProperty] public partial bool IsEnabled { get; set; } = true;
     [ObservableProperty] public partial string? Name { get; set; }
@@ -40,11 +46,16 @@ public abstract partial class Driver : DriverModel {
     internal override Driver Operation => this;
     internal override DriverStackCollection? ParentCollection => Parent?.Owner;
 
-    internal void Bind(DriverSourceDescriptor descriptor) {
-        SourceId = descriptor.Id;
-        _descriptor = descriptor;
+    internal void Bind(DriverRegistration registration) {
+        ArgumentNullException.ThrowIfNull(registration);
+        if (_registration != null || this is VariableDriver or MissingDriver || SourceId.Length != 0)
+            throw new InvalidOperationException($"Driver '{GetType().Name}' is already bound to '{SourceId}'.");
+        if (!registration.ModelType.IsInstanceOfType(this))
+            throw new ArgumentException($"Driver '{GetType().Name}' does not match registration '{registration.Id}' ({registration.ModelType.Name}).", nameof(registration));
+        SourceId = registration.Id;
+        _registration = registration;
         _fields = null;
-        foreach (var slot in descriptor.Stacks) AddContainer(slot.Id, slot.Get(this));
+        foreach (var slot in registration.Stacks) AddContainer(slot.Id, slot.Get(this));
     }
 
     internal void AddContainer(string key, DriverStack stack) {
@@ -83,7 +94,7 @@ public abstract partial class Driver : DriverModel {
 
     public IReadOnlyList<ModelField> GetFields() {
         if (_fields != null) return _fields;
-        var fields = _descriptor?.Parameters ?? [];
+        var fields = _registration?.Parameters ?? [];
         if (_parts == null) return _fields = fields;
         var all = fields.ToBuilder();
         _byPath = new(StringComparer.Ordinal);

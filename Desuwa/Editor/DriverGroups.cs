@@ -30,8 +30,8 @@ internal sealed partial class DriverSlotButton {
         }
     }
 
-    DriverSourceDescriptor? Descriptor(Driver d) => d is VariableDriver or MissingDriver ? null : _surface.Registry.FindDriverSource(d.SourceId);
-    IEnumerable<DriverSourceDescriptor> Available => _surface.Registry.DriverSources.Values
+    DriverRegistration? Descriptor(Driver d) => d is VariableDriver or MissingDriver ? null : _surface.Registry.FindDriver(d.SourceId);
+    IEnumerable<DriverRegistration> Available => _surface.Registry.Drivers.Values
         .Where(d => _allowHostSources || d.Scope != DriverSourceScope.Host);
 
     Driver At(Guid id) => _locations[id].Operation;
@@ -65,7 +65,7 @@ internal sealed partial class DriverSlotButton {
         foreach (var child in d.Stack(key)) input = Infer(child, input);
         return input;
     }
-    static bool Accepts(DriverSourceDescriptor d, DriverValueKind kind) =>
+    static bool Accepts(DriverRegistration d, DriverValueKind kind) =>
         d.Input.Accepts(kind);
     DriverValueKind InputAt(DriverSlot slot, int index, Branch branch) {
         var list = Layers(branch, slot);
@@ -150,7 +150,7 @@ internal sealed partial class DriverSlotButton {
         return start >= 0 && end - start + 1 == _selection.Count;
     }
 
-    IEnumerable<(DriverSourceDescriptor Parent, DriverStackSlot Slot)> Wrappers() {
+    IEnumerable<(DriverRegistration Parent, DriverStackSlot Slot)> Wrappers() {
         if (!Continuous(out var branch, out var first, out var last)) yield break;
         var slot = _stackSlot!;
         var input = InputAt(slot, first, branch);
@@ -163,7 +163,7 @@ internal sealed partial class DriverSlotButton {
                     d.OutputKind == output && s.InputKind == input && s.OutputKind == output)) yield return (d, s);
         }
     }
-    void Wrap(DriverSourceDescriptor desc, DriverStackSlot s) {
+    void Wrap(DriverRegistration desc, DriverStackSlot s) {
         if (!Continuous(out var branch, out var first, out var last)) return;
         var stack = StackFor(branch);
         var items = stack.Operations.GetRange(first, last - first + 1);

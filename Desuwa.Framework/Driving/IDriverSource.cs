@@ -1,8 +1,7 @@
-using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Media;
-using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Driving;
 
@@ -29,37 +28,6 @@ public readonly record struct DriverSignature(DriverInput Input, DriverValueKind
 /// <summary>Draw a non-interactive, clipped row preview. Samples are existing outputs, oldest first.</summary>
 public delegate void DriverPreview(DrawingContext drawing, Rect bounds, IPen pen, Driver operation,
     ReadOnlySpan<DriverValue> samples);
-
-/// <summary>Input and OutputKind describe a newly inserted operation. Resolve is evaluated on configuration changes.</summary>
-public sealed class DriverSourceDescriptor {
-    readonly DriverRegistration _entry;
-    internal DriverSourceDescriptor(DriverRegistration entry) => _entry = entry;
-    public string Id => _entry.Id;
-    public string Label { get; internal set; } = "";
-    public string? Icon { get; internal set; }
-    public string? Category { get; internal set; }
-    public DriverSourceScope Scope { get; internal set; }
-    public DriverValueKind OutputKind { get; internal set; }
-    public DriverInput Input { get; internal set; }
-    public PresentationActivity Activity { get; internal set; }
-    public bool LiveOnly { get; internal set; }
-    public ImmutableArray<ModelField> Parameters { get; internal set; } = [];
-    public ImmutableArray<DriverStackSlot> Stacks { get; internal set; } = [];
-    public string? TransparentStack { get; internal set; }
-    public Func<Driver, bool>? Bypass { get; internal set; }
-    public Func<Driver, DriverSignature>? Resolve { get; internal set; }
-    public Func<Driver, string>? Summary { get; internal set; }
-    public DriverPreview? Preview { get; internal set; }
-    internal Action<Driver, DriverSlot>? Initializer { get; set; }
-    internal Func<Driver, DriverContext, IDriverRuntime>? Factory { get; set; }
-    public DriverSignature Signature(Driver operation) => Resolve?.Invoke(operation) ?? new(Input, OutputKind);
-    public Driver Create(DriverSlot? slot = null) {
-        var driver = _entry.Create();
-        if (slot != null) Initializer?.Invoke(driver, slot);
-        return driver;
-    }
-    public IDriverRuntime CreateRuntime(Driver driver, DriverContext context) => Factory!(driver, context);
-}
 
 internal interface IDriverInvocation {
     DriverValue Parameter(string id);

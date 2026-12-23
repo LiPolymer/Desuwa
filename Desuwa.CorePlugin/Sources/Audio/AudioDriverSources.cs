@@ -2,6 +2,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Sources.Audio;
 
@@ -20,7 +22,7 @@ internal static class AudioDriverSources {
 
     internal static void Register(PluginBuilder builder) {
         builder.Driver<AudioDriver>("audio")
-            .Catalog("音频", "信号", "SoundWaveCircle")
+            .Catalog("音频", "信号", static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 14 })
             .Output(DriverValueKind.Number)
             .Activity(PresentationActivity.Animated, liveOnly: true)
             .Field(Bass, static d => d.Bass, static (d, v) => d.Bass = v)

@@ -41,9 +41,9 @@ internal sealed partial class DriverEngine {
             internal string? Issue;
         }
 
-        sealed class StepNode(Plan plan, Driver driver, DriverSourceDescriptor? source) : IDriverInvocation {
+        sealed class StepNode(Plan plan, Driver driver, DriverRegistration? source) : IDriverInvocation {
             internal readonly Driver Driver = driver;
-            internal readonly DriverSourceDescriptor? Source = source;
+            internal readonly DriverRegistration? Source = source;
             internal IReadOnlyList<ModelField> Fields = [];
             internal Dictionary<string, StackPlan>? Stacks;
             internal bool HasParameters;
@@ -144,7 +144,7 @@ internal sealed partial class DriverEngine {
                 var kind = input;
                 var steps = new List<StepNode>();
                 foreach (var d in drivers) {
-                    var descriptor = d is MissingDriver ? null : engine._registry.FindDriverSource(d.SourceId);
+                    var descriptor = d is MissingDriver ? null : engine._registry.FindDriver(d.SourceId);
                     var node = new StepNode(this, d, descriptor);
                     var old = previous?._nodes.GetValueOrDefault(d.Id);
                     if (!ReferenceEquals(old?.Driver, d)) old = null;

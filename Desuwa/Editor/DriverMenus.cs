@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using FluentAvalonia.UI.Controls;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -82,7 +83,7 @@ internal sealed partial class DriverSlotButton {
         menu.ShowAt(window.Layers, pointer);
     }
 
-    static string WrapLabel(DriverSourceDescriptor parent, DriverStackSlot s) =>
+    static string WrapLabel(DriverRegistration parent, DriverStackSlot s) =>
         parent.TransparentStack == s.Id ? parent.Label : $"包裹为{parent.Label}";
 
     void Rename(Guid id) {
