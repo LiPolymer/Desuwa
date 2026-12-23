@@ -62,7 +62,7 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
         // a new child still attached to its old parent (including on a swap).
         for (int i = models.Count - 1; i >= 0; i--) {
             var model = models[i];
-            var entry = registry[model.GetType()];
+            var entry = registry[model];
             var mount = _mounts[model];
             if (!model.IsEnabled || entry.MountModifier == null || registry.ModifierIssue(context.Element, entry, model) != null) {
                 if (mount != null) {

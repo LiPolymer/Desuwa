@@ -6,7 +6,7 @@ using FFmpeg.AutoGen;
 namespace Desuwa.Media;
 
 public readonly record struct VideoSettings(bool Muted, double Volume, double Speed, bool Loop, double Rate,
-    int OutputDivisor = 1);
+    double OutputDivisor = 1);
 public readonly record struct VideoInfo(int Width, int Height, double Duration, bool Ended, string? Error, string? Decoder,
     bool HasAudio = false);
 

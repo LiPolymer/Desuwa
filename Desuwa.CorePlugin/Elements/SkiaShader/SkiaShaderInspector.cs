@@ -201,17 +201,17 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
                 new UniformGrid {
                     Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
                     Children = {
-                        Field("颜色 1", _color1),
-                        Field("颜色 2", _color2),
-                        Field("颜色 3", _color3),
-                        Field("颜色 4", _color4)
+                        Field("颜色 1", new DriverField(SkiaShaderElement.Color1Field.Id, _color1)),
+                        Field("颜色 2", new DriverField(SkiaShaderElement.Color2Field.Id, _color2)),
+                        Field("颜色 3", new DriverField(SkiaShaderElement.Color3Field.Id, _color3)),
+                        Field("颜色 4", new DriverField(SkiaShaderElement.Color4Field.Id, _color4))
                     }
                 },
                 _resetColors,
-                _speedNumber,
-                _scaleNumber,
-                _intensityNumber,
-                _complexityNumber,
+                new DriverField(SkiaShaderElement.SpeedField.Id, _speedNumber),
+                new DriverField(SkiaShaderElement.ScaleField.Id, _scaleNumber),
+                new DriverField(SkiaShaderElement.IntensityField.Id, _intensityNumber),
+                new DriverField(SkiaShaderElement.ComplexityField.Id, _complexityNumber),
                 new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { Field("播放动画", _playing), Field("鼠标交互", _pointerReactive) } },
                 _customSection
             }

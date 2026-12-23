@@ -32,7 +32,9 @@ internal sealed class GridInspector : LayoutInspector<GridArrangement> {
             Spacing = 8,
             Children = {
                 InspectorFieldPair.Create(_columns, _sizing, secondLabel: "列宽模式"),
-                InspectorFieldPair.Create(_columnSpacing, _rowSpacing)
+                InspectorFieldPair.Create(
+                    new DriverField(GridArrangement.ColumnSpacingField.Id, _columnSpacing),
+                    new DriverField(GridArrangement.RowSpacingField.Id, _rowSpacing))
             }
         };
     }

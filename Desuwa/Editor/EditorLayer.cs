@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
@@ -98,16 +99,18 @@ internal sealed class EditorLayer : IDisposable {
             _hosts.Add(element, host);
             element.PropertyChanged += OnModelChanged;
             element.Modifiers.CollectionChanged += OnCollectionChanged;
-            if (element.Parent != null)
-                Register(host, element.Parent.Arrangement, true);
-            Register(host, element);
+            if (element.Parent?.Arrangement is { } parent)
+                Register(host, parent, _registry[parent].PlacementGizmos);
+            Register(host, element, _registry[element].Gizmos);
             if (element is IContainer container)
-                Register(host, container.Arrangement);
+                Register(host, container.Arrangement, _registry[container.Arrangement].Gizmos);
             foreach (var modifier in element.Modifiers) {
                 _modifiers.Add(modifier);
                 modifier.PropertyChanged += OnModelChanged;
-                if (modifier.IsEnabled && _registry.ModifierIssue(element, _registry[modifier.GetType()], modifier) == null)
-                    Register(host, modifier);
+                if (!modifier.IsEnabled) continue;
+                var entry = _registry[modifier];
+                if (_registry.ModifierIssue(element, entry, modifier) == null)
+                    Register(host, modifier, entry.Gizmos);
             }
         }
         _registeredCount = _slots.Count;
@@ -116,13 +119,9 @@ internal sealed class EditorLayer : IDisposable {
         _workspace.RefreshInspectors(this);
     }
 
-    void Register(ElementHost host, object target, bool placement = false) {
-        var registrations = _registry[target.GetType()].Gizmos;
-        for (int i = 0; i < registrations.Count; i++) {
-            var registration = registrations[i];
-            if (registration.IsPlacement == placement)
-                _slots.Add(new GizmoSlot(this, host, target, registration));
-        }
+    void Register(ElementHost host, object target, ImmutableArray<GizmoRegistration> registrations) {
+        foreach (var registration in registrations)
+            _slots.Add(new GizmoSlot(this, host, target, registration));
     }
 
     void ClearTargets() {

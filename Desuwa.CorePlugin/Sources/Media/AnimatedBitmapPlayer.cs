@@ -1,128 +1,94 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using SkiaSharp;
 
 namespace Desuwa.CorePlugin.Sources.Media;
 
-internal sealed class AnimatedBitmapPlayer : IDisposable {
-    readonly SKData? _data;
+// The UI owns the timeline and the published image. Only one worker at a time
+// touches the codec and its private, undisposed previous frame.
+internal sealed class AnimatedBitmapPlayer : IDisposable, IThreadPoolWorkItem {
     readonly SKCodec? _codec;
-    readonly SKCodecFrameInfo[] _frames;
-    readonly SKImageInfo _info;
-    readonly WriteableBitmap? _writeable;
+    readonly SKBitmap? _pixels;
+    readonly SKCodecFrameInfo[] _frames = [];
     readonly double _cycleMs;
-    int _currentFrame;
+    readonly Action? _complete;
+    int _target, _submitted, _decoded;
     double _elapsedMs;
-    bool _disposed;
+    Bitmap? _result;
+    bool _busy, _disposed, _failed;
 
-    public Bitmap Bitmap { get; }
-    public bool IsAnimated => _codec != null;
-    public int FrameCount { get; }
+    internal Bitmap Bitmap { get; private set; }
+    internal bool IsAnimated => _codec != null && !_failed;
+    internal int FrameCount => Math.Max(1, _frames.Length);
+    long _decodeTicks;
+    internal event Action<long>? FrameReady;
 
-    AnimatedBitmapPlayer(Bitmap staticBitmap) {
-        Bitmap = staticBitmap;
-        _frames = [];
-        FrameCount = 1;
-    }
+    AnimatedBitmapPlayer(Bitmap bitmap) => Bitmap = bitmap;
 
-    AnimatedBitmapPlayer(SKData data, SKCodec codec, SKCodecFrameInfo[] frames, SKImageInfo info,
-        WriteableBitmap writeable) {
-        _data = data;
+    AnimatedBitmapPlayer(SKCodec codec, SKCodecFrameInfo[] frames, SKBitmap pixels, Bitmap first) {
         _codec = codec;
+        _pixels = pixels;
         _frames = frames;
-        _info = info;
-        _writeable = writeable;
+        _complete = Complete;
+        Bitmap = first;
         for (int i = 0; i < frames.Length; i++)
             _cycleMs += FrameDurationMs(i);
-        Bitmap = writeable;
-        FrameCount = frames.Length;
     }
 
-    public static bool TryLoad(string path, out AnimatedBitmapPlayer? player) {
-        player = null;
-        if (string.IsNullOrWhiteSpace(path))
-            return false;
-
-        byte[] bytes;
+    // Called only on a worker. SKCodec retains the encoded data, not the file handle.
+    internal static AnimatedBitmapPlayer? Load(string path) {
         try {
             using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (stream.Length > Array.MaxLength)
-                return false;
-            bytes = GC.AllocateUninitializedArray<byte>((int)stream.Length);
-            stream.ReadExactly(bytes);
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
-            return false;
-        }
-
-        SKData? data = null;
-        SKCodec? codec = null;
-        try {
-            data = SKData.CreateCopy(bytes);
-            codec = SKCodec.Create(data);
-            if (codec != null && codec.FrameCount > 1 && codec.Info.Width > 0 && codec.Info.Height > 0) {
-                var rawFrames = codec.FrameInfo;
-                if (rawFrames != null && rawFrames.Length > 1) {
+            if (stream.Length is 0 || stream.Length > Array.MaxLength)
+                return null;
+            using var data = SKData.Create(stream);
+            var codec = SKCodec.Create(data);
+            SKBitmap? pixels = null;
+            try {
+                if (codec is { FrameCount: > 1 } && codec.FrameInfo is { Length: > 1 } frames) {
                     var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
-                    var writeable = new WriteableBitmap(
-                        new PixelSize(info.Width, info.Height),
-                        new Vector(96, 96),
-                        PixelFormat.Bgra8888,
-                        AlphaFormat.Premul);
-                    var instance = new AnimatedBitmapPlayer(data, codec, rawFrames, info, writeable);
-                    try {
-                        instance.DecodeFrame(0);
-                    } catch {
-                        writeable.Dispose();
-                        throw;
-                    }
-                    player = instance;
-                    data = null;
+                    pixels = new SKBitmap();
+                    if ((long)info.Width * info.Height > Array.MaxLength / 4 || !pixels.TryAllocPixels(info) ||
+                        Decode(codec, pixels, 0, -1) is not { } first)
+                        return null;
+                    var player = new AnimatedBitmapPlayer(codec, frames, pixels, first);
                     codec = null;
-                    return true;
+                    pixels = null;
+                    return player;
                 }
+                using var encoded = data.AsStream();
+                return new AnimatedBitmapPlayer(new Bitmap(encoded));
+            } finally {
+                codec?.Dispose();
+                pixels?.Dispose();
             }
-        } catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException) {
-            // Fall back to standard static Bitmap loader below.
-        } finally {
-            codec?.Dispose();
-            data?.Dispose();
-        }
-
-        try {
-            using var stream = new MemoryStream(bytes, writable: false);
-            var bitmap = new Bitmap(stream);
-            player = new AnimatedBitmapPlayer(bitmap);
-            return true;
-        } catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException or InvalidOperationException) {
-            return false;
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+                                    InvalidOperationException or NotSupportedException) {
+            return null;
         }
     }
 
-    public TimeSpan Remaining(double speed) => TimeSpan.FromTicks(
-        (long)Math.Ceiling((FrameDurationMs(_currentFrame) - _elapsedMs) * TimeSpan.TicksPerMillisecond / speed));
+    internal TimeSpan Remaining(double speed) => TimeSpan.FromTicks(
+        (long)Math.Ceiling((FrameDurationMs(_target) - _elapsedMs) * TimeSpan.TicksPerMillisecond / speed));
 
-    public bool Advance(TimeSpan delta, double speed) {
-        if (_disposed || !IsAnimated || speed <= 0)
-            return false;
-
+    internal void Advance(TimeSpan delta, double speed) {
+        if (!IsAnimated || speed <= 0)
+            return;
         _elapsedMs += delta.TotalMilliseconds * speed;
-        if (_elapsedMs < FrameDurationMs(_currentFrame))
-            return false;
-
-        // A late wakeup can span variable-length frames. Seek once, not once per missed frame.
+        if (_elapsedMs < FrameDurationMs(_target))
+            return;
         if (_elapsedMs >= _cycleMs)
             _elapsedMs %= _cycleMs;
-        int next = _currentFrame;
-        while (_elapsedMs >= FrameDurationMs(next)) {
-            _elapsedMs -= FrameDurationMs(next);
-            next = (next + 1) % FrameCount;
+        while (_elapsedMs >= FrameDurationMs(_target)) {
+            _elapsedMs -= FrameDurationMs(_target);
+            _target = (_target + 1) % _frames.Length;
         }
-        if (next == _currentFrame)
-            return false;
-        DecodeFrame(next);
-        _currentFrame = next;
-        return true;
+        // Late ticks replace one desired index, never queue a chain of obsolete frames.
+        if (!_busy && _target != _decoded)
+            Submit();
     }
 
     int FrameDurationMs(int index) {
@@ -130,22 +96,68 @@ internal sealed class AnimatedBitmapPlayer : IDisposable {
         return raw <= 10 ? 100 : raw;
     }
 
-    void DecodeFrame(int index) {
-        // Skia consumes the *undisposed* previous pixels and handles disposal itself.
-        // For a seek, let the codec reconstruct the required frame from its dependencies.
-        var options = index > 0 && _frames[index].RequiredFrame == _currentFrame
-            ? new SKCodecOptions(index, _currentFrame)
-            : new SKCodecOptions(index);
-        using var pixels = _writeable!.Lock();
-        _codec!.GetPixels(_info, pixels.Address, pixels.RowBytes, options);
+    void Submit() {
+        _busy = true;
+        _submitted = _target;
+        ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false);
+    }
+
+    void IThreadPoolWorkItem.Execute() {
+        int prior = _submitted > 0 && _frames[_submitted].RequiredFrame == _decoded ? _decoded : -1;
+        long start = Stopwatch.GetTimestamp();
+        _result = Decode(_codec!, _pixels!, _submitted, prior);
+        _decodeTicks = Stopwatch.GetTimestamp() - start;
+        Dispatcher.UIThread.Post(_complete!, DispatcherPriority.Render);
+    }
+
+    static Bitmap? Decode(SKCodec codec, SKBitmap pixels, int index, int prior) {
+        var options = prior >= 0 ? new SKCodecOptions(index, prior) : new SKCodecOptions(index);
+        var address = pixels.GetPixels();
+        if (codec.GetPixels(pixels.Info, address, pixels.RowBytes, options) != SKCodecResult.Success)
+            return null;
+        // Snapshot before handing off: retained draw lists must never see the codec's next write.
+        return new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, address,
+            new PixelSize(pixels.Width, pixels.Height), new Vector(96, 96), pixels.RowBytes);
+    }
+
+    void Complete() {
+        _busy = false;
+        var next = _result;
+        _result = null;
+        if (_disposed) {
+            next?.Dispose();
+            ReleaseDecoder();
+            return;
+        }
+        if (next == null) {
+            _failed = true;
+            ReleaseDecoder();
+            return;
+        }
+        _decoded = _submitted;
+        var previous = Bitmap;
+        Bitmap = next;
+        try {
+            FrameReady?.Invoke(_decodeTicks);
+        } finally {
+            previous.Dispose();
+        }
+        if (!_disposed && _target != _decoded)
+            Submit();
+    }
+
+    void ReleaseDecoder() {
+        _pixels?.Dispose();
+        _codec?.Dispose();
     }
 
     public void Dispose() {
         if (_disposed)
             return;
         _disposed = true;
+        FrameReady = null;
         Bitmap.Dispose();
-        _codec?.Dispose();
-        _data?.Dispose();
+        if (!_busy && !_failed)
+            ReleaseDecoder();
     }
 }

@@ -3,12 +3,17 @@ using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.CorePlugin.Elements.Note;
 
 public sealed partial class NoteElement : Element, ITextElement {
     internal const double MinLineHeight = 8;
     internal const double MaxLineHeight = 256;
+
+    internal static readonly ModelField<string> TitleField = new("title", "标题", string.Empty, ShowInInspector: false);
+    internal static readonly ModelField<string> TextField = new("text", "内容", "在右侧属性面板编辑便签内容…", ShowInInspector: false);
+    internal static readonly ModelField<bool> WrapTextField = new("wrapText", "自动换行", true, ShowInInspector: false);
 
     [ObservableProperty] public partial string Title { get; set; } = string.Empty;
     [ObservableProperty] public partial string Text { get; set; } = "在右侧属性面板编辑便签内容…";
@@ -21,8 +26,6 @@ public sealed partial class NoteElement : Element, ITextElement {
 
 internal static class NoteState {
     internal static void Write(NoteElement note, JsonObject data) {
-        data["title"] = note.Title ?? string.Empty;
-        data["text"] = note.Text ?? string.Empty;
         data["textAlignment"] = note.TextAlignment switch {
             TextAlignment.Left => "left",
             TextAlignment.Center => "center",
@@ -30,13 +33,10 @@ internal static class NoteState {
             TextAlignment.Justify => "justify",
             _ => throw new JsonException("Invalid note text alignment.")
         };
-        data["wrapText"] = note.WrapText;
         data["lineHeight"] = ValidateLineHeight(note.LineHeight);
     }
 
     internal static void Read(NoteElement note, JsonObject data) {
-        var title = CorePlugin.Required<string>(data, "title");
-        var text = CorePlugin.Required<string>(data, "text");
         var alignment = CorePlugin.Required<string>(data, "textAlignment") switch {
             "left" => TextAlignment.Left,
             "center" => TextAlignment.Center,
@@ -44,13 +44,9 @@ internal static class NoteState {
             "justify" => TextAlignment.Justify,
             _ => throw new JsonException("Invalid note text alignment.")
         };
-        var wrap = CorePlugin.Required<bool>(data, "wrapText");
         var lineHeight = ValidateLineHeight(CorePlugin.Required<double>(data, "lineHeight"));
 
-        note.Title = title;
-        note.Text = text;
         note.TextAlignment = alignment;
-        note.WrapText = wrap;
         note.LineHeight = lineHeight;
     }
 

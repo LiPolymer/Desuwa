@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Shape;
@@ -18,7 +19,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
 
     ShapeElement? _element;
     IDriverValues? _drivers;
-    SolidColorBrush? _drivenFillBrush;
+    BrushBinding? _fill, _stroke;
     IBrush? _fillBrush;
     IBrush? _strokeBrush;
     TopLevel? _window;
@@ -30,6 +31,8 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     public void Mount(ShapeElement element, ElementContext context) {
         _element = element;
         _fillResolver.Services = _strokeResolver.Services = context.Services;
+        _fill = new(element.FillModel, context, OnPaintChanged);
+        _stroke = new(element.StrokeModel, context, OnPaintChanged);
         _drivers = context.BindDrivers(OnDriversUpdated);
         element.PropertyChanged += OnElementChanged;
         UpdateCustomPathCache(element.PathData);
@@ -46,7 +49,9 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
             _element.PropertyChanged -= OnElementChanged;
         _element = null;
         _drivers = null;
-        _drivenFillBrush = null;
+        _fill?.Dispose();
+        _stroke?.Dispose();
+        _fill = _stroke = null;
         Preview = null;
         _fillBrush = _fillResolver.Resolve(null, default);
         _strokeBrush = _strokeResolver.Resolve(null, default);
@@ -62,7 +67,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
             return;
         if (e.PropertyName == nameof(ShapeElement.PathData))
             UpdateCustomPathCache(_element.PathData);
-        if (e.PropertyName is nameof(ShapeElement.Fill) or nameof(ShapeElement.Stroke) or nameof(ShapeElement.Kind) && VisualRoot != null)
+        if (e.PropertyName == nameof(ShapeElement.Kind) && VisualRoot != null)
             ResolveBrushes(Bounds.Size);
         if (e.PropertyName is nameof(ShapeElement.Kind) or nameof(ShapeElement.PathData) or nameof(ShapeElement.PathStretch))
             InvalidateMeasure();
@@ -107,8 +112,8 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     void ResolveBrushes(Size size) {
         if (_element is null)
             return;
-        _strokeBrush = _strokeResolver.Resolve(_element.Stroke, size);
-        bool wantsAcrylic = _element.Fill is AcrylicSpec && _element.Kind != ShapeKind.Line;
+        _strokeBrush = _strokeResolver.Resolve(_stroke?.Value, size);
+        bool wantsAcrylic = _fill?.Value is AcrylicSpec && _element.Kind != ShapeKind.Line;
         var window = wantsAcrylic ? TopLevel.GetTopLevel(this) : null;
         if (_window != window) {
             if (_window != null)
@@ -118,7 +123,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
                 _window.PropertyChanged += OnWindowChanged;
         }
 
-        if (_element.Fill is AcrylicSpec spec && wantsAcrylic && window != null &&
+        if (_fill?.Value is AcrylicSpec spec && wantsAcrylic && window != null &&
             window.ActualTransparencyLevel != WindowTransparencyLevel.None) {
             _fillBrush = _fillResolver.Resolve(null, default);
             if (_acrylic == null) {
@@ -133,7 +138,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
             _strokeOverlay!.Stroke = _strokeBrush;
         } else {
             RemoveAcrylicVisuals();
-            _fillBrush = _fillResolver.Resolve(_element.Fill, size);
+            _fillBrush = _fillResolver.Resolve(_fill?.Value, size);
         }
     }
 
@@ -229,21 +234,16 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     }
 
     double EffectiveCornerRadius(double baseRadius) =>
-        _drivers != null ? _drivers.GetNumber("cornerRadius", baseRadius) : baseRadius;
+        _drivers?.Get(ShapeElement.CornerRadiusField, baseRadius) ?? baseRadius;
 
     double EffectiveStrokeThickness(double baseThickness) =>
-        _drivers != null ? _drivers.GetNumber("strokeThickness", baseThickness) : baseThickness;
+        _drivers?.Get(ShapeElement.StrokeThicknessField, baseThickness) ?? baseThickness;
 
-    IBrush? EffectiveFillBrush() {
-        if (_drivers != null && _element?.Fill is SolidSpec solid && _acrylic == null) {
-            var color = _drivers.GetColor("fillColor", solid.Color);
-            if (color != solid.Color) {
-                _drivenFillBrush ??= new SolidColorBrush();
-                _drivenFillBrush.Color = color;
-                return _drivenFillBrush;
-            }
-        }
-        return _fillBrush;
+    void OnPaintChanged() {
+        if (VisualRoot == null) return;
+        ResolveBrushes(Bounds.Size);
+        UpdateAcrylicClip(Bounds.Size);
+        InvalidateDisplay();
     }
 
     double StrokeWidth => _strokeBrush != null && _element is { } shape
@@ -266,7 +266,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
             return;
 
         var pen = drawStroke ? BuildPen(_strokeBrush, StrokeWidth, element.Dashed, element.DashLength, element.DashGap) : null;
-        var fill = drawFill ? EffectiveFillBrush() : null;
+        var fill = drawFill ? _fillBrush : null;
         if (fill is null && pen is null)
             return;
 

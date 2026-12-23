@@ -64,8 +64,7 @@ public sealed class CountdownView : UserControl, IElementView<CountdownElement> 
     }
 
     public void Mount(CountdownElement element, ElementContext context) {
-        _service = context.Services.GetService(typeof(ClockService)) as ClockService
-            ?? throw new InvalidOperationException("A countdown requires the session clock service.");
+        _service = context.Services.Require<ClockService>();
         _element = element;
         _context = context;
         _foregroundBinding = this.Bind(ForegroundProperty, this.GetResourceObservable("TextFillColorPrimaryBrush"));

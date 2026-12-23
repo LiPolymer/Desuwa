@@ -15,6 +15,7 @@ public sealed class AudioVisualizerView : Control, IElementView<AudioVisualizerE
     static readonly Size DefaultRingSize = new(240, 240);
     static readonly IBrush DefaultPeakBrush = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255));
 
+    BrushBinding? _fill, _peak;
     readonly BrushResolver _fillResolver = new();
     internal BrushResolver FillSlot => _fillResolver;
     readonly BrushResolver _peakResolver = new();
@@ -43,8 +44,10 @@ public sealed class AudioVisualizerView : Control, IElementView<AudioVisualizerE
         _element = element;
         _context = context;
         _fillResolver.Services = _peakResolver.Services = context.Services;
+        _fill = new(element.FillModel, context, InvalidateVisual);
+        _peak = new(element.PeakFillModel, context, InvalidateVisual);
         if (IsLivePurpose(context.Purpose))
-            _service = context.Services.GetService(typeof(AudioCaptureService)) as AudioCaptureService;
+            _service = context.Services.Get<AudioCaptureService>();
 
         EnsureBufferCapacity(element.BarCount);
         element.PropertyChanged += OnElementPropertyChanged;
@@ -68,6 +71,9 @@ public sealed class AudioVisualizerView : Control, IElementView<AudioVisualizerE
         if (_element != null)
             _element.PropertyChanged -= OnElementPropertyChanged;
 
+        _fill?.Dispose();
+        _peak?.Dispose();
+        _fill = _peak = null;
         _fillResolver.Dispose();
         _peakResolver.Dispose();
         _element = null;
@@ -313,11 +319,11 @@ public sealed class AudioVisualizerView : Control, IElementView<AudioVisualizerE
         if (_visibilityOpacity <= 0.001f)
             return;
 
-        var fillBrush = _fillResolver.Resolve(element.Fill, bounds.Size);
+        var fillBrush = _fillResolver.Resolve(_fill?.Value, bounds.Size);
         if (fillBrush == null)
             return;
 
-        var peakBrush = _peakResolver.Resolve(element.PeakFill, bounds.Size) ?? DefaultPeakBrush;
+        var peakBrush = _peakResolver.Resolve(_peak?.Value, bounds.Size) ?? DefaultPeakBrush;
         int count = Math.Clamp(element.BarCount, AudioVisualizerElement.MinBarCount, AudioVisualizerElement.MaxBarCount);
         EnsureBufferCapacity(count);
 

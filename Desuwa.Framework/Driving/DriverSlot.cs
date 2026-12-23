@@ -22,6 +22,9 @@ public sealed record DriverSlot(
     /// <summary>Reads the undriven model value in native units, before display scaling.</summary>
     public Func<IDrivable, DriverValue>? ReadBase { get; init; }
 
+    /// <summary>When false, the slot uses its base value and its driver stack has no runtime demand.</summary>
+    public Func<IDrivable, bool>? Active { get; init; }
+
     public static DriverSlot Number(
         string id,
         string label,

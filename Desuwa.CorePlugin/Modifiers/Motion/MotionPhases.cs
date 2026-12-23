@@ -11,8 +11,8 @@ internal sealed class MotionPhases {
     readonly ConditionalWeakTable<Modifier, Phase> _phases = new();
 
     internal static Phase For(Modifier model, ModifierContext context) {
-        var service = (MotionPhases)context.Element.Services.GetService(typeof(MotionPhases))!;
-        return service._phases.GetOrAdd(model, static (_, clock) => new Phase(clock), context.Element.Clock);
+        var service = context.Services.Require<MotionPhases>();
+        return service._phases.GetOrAdd(model, static (_, clock) => new Phase(clock), context.Clock);
     }
 
     internal sealed class Phase(SceneClock clock) {

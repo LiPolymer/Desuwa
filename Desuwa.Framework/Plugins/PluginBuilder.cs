@@ -12,8 +12,8 @@ namespace Desuwa.Framework.Plugins;
 
 public sealed class PluginBuilder {
     readonly string _pluginId;
-    readonly List<PluginRegistration> _registrations = [];
-    readonly Dictionary<Type, Func<object>> _services = [];
+    readonly List<ModelRegistration> _registrations = [];
+    readonly Dictionary<Type, ServiceRegistration> _services = [];
 
     internal PluginBuilder(string pluginId) {
         ValidateId(pluginId);
@@ -22,14 +22,15 @@ public sealed class PluginBuilder {
 
     internal bool Published { get; set; }
 
-    internal IReadOnlyList<PluginRegistration> Registrations => _registrations;
+    internal IReadOnlyList<ModelRegistration> Registrations => _registrations;
 
-    internal IReadOnlyDictionary<Type, Func<object>> Services => _services;
+    internal IReadOnlyDictionary<Type, ServiceRegistration> Services => _services;
 
     internal Action<int, JsonObject>? SceneMigration { get; private set; }
     internal List<FileAssetKind> FileAssets { get; } = [];
     internal List<FileSceneFactory> FileScenes { get; } = [];
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
+    internal List<Func<IDiagnosticsProbe>> DiagnosticsProbes { get; } = [];
 
     public void FileAsset(string id, FileSlotType type, Func<string, CancellationToken, Task<Bitmap>> thumbnailAsync,
         Func<FileReference, Element>? createElement = null, bool isPlayable = false,
@@ -54,6 +55,12 @@ public sealed class PluginBuilder {
         PreviewLoaders.Add(load);
     }
 
+    public void Diagnostics(Func<IDiagnosticsProbe> factory) {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(factory);
+        DiagnosticsProbes.Add(factory);
+    }
+
     /// <summary>Upgrade this plugin's records in a legacy scene root before model construction.
     /// Receives the original schema version. Leave unrelated records and extension fields intact.</summary>
     public void MigrateScene(Action<int, JsonObject> upgrade) {
@@ -64,23 +71,46 @@ public sealed class PluginBuilder {
         SceneMigration = upgrade;
     }
 
-    public ElementBuilder<T> Element<T>(string id) where T : Element, new() => new(Add<T>(id));
-    public ArrangementBuilder<T> Arrangement<T>(string id) where T : Arrangement, new() => new(Add<T>(id));
-    public ModifierBuilder<T> Modifier<T>(string id) where T : Modifier, new() => new(Add<T>(id));
+    public OwnedBuilder<T> Model<T>(string id) where T : OwnedModel, new() =>
+        new(Add(new OwnedRegistration(Qualify(id), typeof(T), static () => new T())));
 
-    public void Service<T>(Func<T> factory) where T : class {
-        EnsureMutable();
+    public ElementBuilder<T> Element<T>(string id) where T : Element, new() =>
+        new(Add(new ElementRegistration(Qualify(id), typeof(T), static () => new T())));
+    public ArrangementBuilder<T> Arrangement<T>(string id) where T : Arrangement, new() =>
+        new(Add(new ArrangementRegistration(Qualify(id), typeof(T), static () => new T())));
+    public ModifierBuilder<T> Modifier<T>(string id) where T : Modifier, new() =>
+        new(Add(new ModifierRegistration(Qualify(id), typeof(T), static () => new T())));
+
+    public void Service<T>(Func<T> factory) where T : class =>
+        Service(ServiceScope.Scene, factory);
+
+    public void Service<T>(ServiceScope scope, Func<T> factory) where T : class {
         ArgumentNullException.ThrowIfNull(factory);
-        if (!_services.TryAdd(typeof(T), factory))
+        Service(scope, _ => factory());
+    }
+
+    public void Service<T>(Func<IServiceProvider, T> factory) where T : class =>
+        Service(ServiceScope.Scene, factory);
+
+    public void Service<T>(ServiceScope scope, Func<IServiceProvider, T> factory) where T : class {
+        EnsureMutable();
+        if (!Enum.IsDefined(scope))
+            throw new ArgumentOutOfRangeException(nameof(scope));
+        ArgumentNullException.ThrowIfNull(factory);
+        if (!_services.TryAdd(typeof(T), new ServiceRegistration(scope, factory)))
             throw new InvalidOperationException($"Service '{typeof(T)}' is already registered.");
     }
 
-    public DriverBuilder<T> Driver<T>(string id) where T : Driver, new() => new(Add<T>(id));
+    public DriverBuilder<T> Driver<T>(string id) where T : Driver, new() =>
+        new(Add(new DriverRegistration(Qualify(id), typeof(T), static () => new T())));
 
-    PluginRegistration Add<T>(string id) where T : class, new() {
+    string Qualify(string id) {
         EnsureMutable();
         ValidateId(id);
-        var entry = new PluginRegistration($"{_pluginId}:{id}", typeof(T), static () => new T());
+        return $"{_pluginId}:{id}";
+    }
+
+    T Add<T>(T entry) where T : ModelRegistration {
         _registrations.Add(entry);
         return entry;
     }

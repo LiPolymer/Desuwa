@@ -8,6 +8,7 @@ using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Arrangements.Stack;
@@ -20,6 +21,10 @@ public enum StackCrossAlignment {
 }
 
 public sealed partial class StackArrangement : Arrangement {
+    internal static readonly ModelField<double> SpacingField = new("spacing", "间距", 8, 0, Layouts.MaxSpacing,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("spacing", "间距", 0, Layouts.MaxSpacing, "DIP", defaultAmount: 8));
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ScrollAxes))]
     public partial Orientation Orientation { get; set; } = Orientation.Vertical;
     [ObservableProperty] public partial double Spacing { get; set; } = 8;
@@ -40,11 +45,11 @@ internal sealed class StackArrangementPresenter : StackPanel, IArrangementPresen
         _layout = layout;
         layout.PropertyChanged += OnChanged;
         if (context != null)
-            _drivers = context.BindDrivers(layout, values => Spacing = values.GetNumber("spacing", layout.Spacing), out _driverHandle);
+            _drivers = context.BindDrivers(layout, values => Spacing = values.Get(StackArrangement.SpacingField, layout.Spacing), out _driverHandle);
         Apply();
     }
 
-    void ApplySpacing() => Spacing = _drivers != null ? _drivers.GetNumber("spacing", _layout.Spacing) : _layout.Spacing;
+    void ApplySpacing() => Spacing = _drivers?.Get(StackArrangement.SpacingField, _layout.Spacing) ?? _layout.Spacing;
 
     void OnChanged(object? sender, PropertyChangedEventArgs args) {
         if (args.PropertyName == nameof(StackArrangement.Spacing))
@@ -141,7 +146,7 @@ internal sealed class StackInspector : LayoutInspector<StackArrangement> {
         Content = new StackPanel {
             Spacing = 10,
             Children = {
-                InspectorFieldPair.Create(_direction, new DriverField("spacing", _spacing), firstLabel: "排列方向"),
+                InspectorFieldPair.Create(_direction, new DriverField(StackArrangement.SpacingField.Id, _spacing), firstLabel: "排列方向"),
                 crossRow
             }
         };

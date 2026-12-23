@@ -35,7 +35,7 @@ public sealed partial class SceneSerializer {
                 if (!values.TryGetValue(source.Id, out var placement))
                     continue;
                 var value = layout.CreatePlacement() ?? throw new JsonException("Layout does not support placements.");
-                var entry = layout is MissingArrangement ? null : registry[layout.GetType()];
+                var entry = layout is MissingArrangement ? null : registry[layout].Placement;
                 reader.ReadPlacement(WritePlacement(document, placement, entry, context), value, entry);
                 placements.Add((layout, value));
             }

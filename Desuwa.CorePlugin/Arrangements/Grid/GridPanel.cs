@@ -2,6 +2,8 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Arrangements.Grid;
@@ -10,6 +12,8 @@ namespace Desuwa.CorePlugin.Arrangements.Grid;
 // row. A surrounding Canvas or ScrollViewer may offer infinity on both axes.
 internal sealed class GridPanel : Panel, IArrangementPresenter {
     readonly GridArrangement _layout;
+    readonly IDriverValues? _drivers;
+    readonly IDisposable? _driverHandle;
     readonly Dictionary<ElementHost, Slot> _slots = [];
     readonly Dictionary<GridCell, ElementHost> _reserved = [];
     Size _cellSize;
@@ -42,9 +46,11 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
         }
     }
 
-    public GridPanel(GridArrangement layout) {
+    public GridPanel(GridArrangement layout, ElementContext? context = null) {
         _layout = layout;
         layout.PropertyChanged += OnChanged;
+        if (context != null)
+            _drivers = context.BindDrivers(layout, _ => InvalidateMeasure(), out _driverHandle);
     }
 
     public void Attach(ElementHost child) {
@@ -62,6 +68,7 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
     }
 
     public void Dispose() {
+        _driverHandle?.Dispose();
         _layout.PropertyChanged -= OnChanged;
         foreach (var slot in _slots.Values)
             slot.Placement.PropertyChanged -= OnChanged;
@@ -82,8 +89,12 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
             return default;
 
         int columns = _layout.Columns;
-        double colSpacing = _layout.ColumnSpacing;
-        double rowSpacing = _layout.RowSpacing;
+        double colSpacing = Math.Clamp(
+            _drivers?.Get(GridArrangement.ColumnSpacingField, _layout.ColumnSpacing) ?? _layout.ColumnSpacing,
+            0, Layouts.MaxSpacing);
+        double rowSpacing = Math.Clamp(
+            _drivers?.Get(GridArrangement.RowSpacingField, _layout.RowSpacing) ?? _layout.RowSpacing,
+            0, Layouts.MaxSpacing);
         bool stretchColumns = _layout.ColumnSizing == GridColumnSizing.EqualStretch && !double.IsInfinity(availableSize.Width);
         double stretchWidth = double.PositiveInfinity;
         if (stretchColumns) {

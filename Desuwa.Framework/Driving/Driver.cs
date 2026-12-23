@@ -2,12 +2,14 @@ using System.Collections.Immutable;
 using System.ComponentModel;
 using System.Text.Json.Nodes;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Driving;
 
-public abstract class DriverModel : ObservableObject, IDrivable {
-    private protected DriverModel() => Drivers = new(this);
-    public DriverStackCollection Drivers { get; }
+public abstract class DriverModel : ModelNode {
+    private protected DriverModel() { }
+    internal override ModelNode? ParentNode => ParentCollection?.Model;
+    internal override void NotifyChild() => Drivers.Notify(false);
     internal abstract Driver? Operation { get; }
     internal abstract DriverStackCollection? ParentCollection { get; }
 
@@ -18,31 +20,42 @@ public abstract class DriverModel : ObservableObject, IDrivable {
 
     protected override void OnPropertyChanged(PropertyChangedEventArgs e) {
         base.OnPropertyChanged(e);
-        Drivers.Notify(e.PropertyName == nameof(Driver.Enabled));
+        Drivers.Notify(e.PropertyName == nameof(Driver.IsEnabled));
     }
 }
 
+/// <summary>
+/// Base class for driver operations. Plugin-defined drivers must be created via
+/// <see cref="DriverRegistration.Create()"/> or <see cref="PluginRegistry.Create{T}()"/>
+/// so <see cref="SourceId"/>, parameter metadata, and container stacks are bound.
+/// </summary>
 public abstract partial class Driver : DriverModel {
-    DriverSourceDescriptor? _descriptor;
+    DriverRegistration? _registration;
     Dictionary<string, DriverStack>? _containers;
     List<IDriverParts>? _parts;
-    IReadOnlyList<DriverParameter>? _fields;
+    IReadOnlyList<ModelField>? _fields;
     Dictionary<string, DriverPart>? _byPath;
 
     public Guid Id { get; internal set; } = Guid.NewGuid();
-    public string SourceId { get; private protected set; } = null!;
+    /// <summary>Registered operation ID, or empty if this plugin driver was constructed without binding.</summary>
+    public string SourceId { get; private protected set; } = string.Empty;
     public virtual Guid? VariableId => null;
-    [ObservableProperty] public partial bool Enabled { get; set; } = true;
+    [ObservableProperty] public partial bool IsEnabled { get; set; } = true;
     [ObservableProperty] public partial string? Name { get; set; }
     public DriverStack? Parent { get; internal set; }
     internal override Driver Operation => this;
     internal override DriverStackCollection? ParentCollection => Parent?.Owner;
 
-    internal void Bind(DriverSourceDescriptor descriptor) {
-        SourceId = descriptor.Id;
-        _descriptor = descriptor;
+    internal void Bind(DriverRegistration registration) {
+        ArgumentNullException.ThrowIfNull(registration);
+        if (_registration != null || this is VariableDriver or MissingDriver || SourceId.Length != 0)
+            throw new InvalidOperationException($"Driver '{GetType().Name}' is already bound to '{SourceId}'.");
+        if (!registration.ModelType.IsInstanceOfType(this))
+            throw new ArgumentException($"Driver '{GetType().Name}' does not match registration '{registration.Id}' ({registration.ModelType.Name}).", nameof(registration));
+        SourceId = registration.Id;
+        _registration = registration;
         _fields = null;
-        foreach (var slot in descriptor.Stacks) AddContainer(slot.Id, slot.Get(this));
+        foreach (var slot in registration.Stacks) AddContainer(slot.Id, slot.Get(this));
     }
 
     internal void AddContainer(string key, DriverStack stack) {
@@ -66,7 +79,7 @@ public abstract partial class Driver : DriverModel {
     }
 
     protected DriverParts<T> CreateParts<T>(string key) where T : DriverPart {
-        DriverParameter.ValidateKey(key);
+        ModelField.ValidateKey(key);
         if (_parts?.Any(p => p.Key == key) == true) throw new ArgumentException("Duplicate local collection.", nameof(key));
         var parts = new DriverParts<T>(this, key);
         (_parts ??= []).Add(parts);
@@ -79,9 +92,9 @@ public abstract partial class Driver : DriverModel {
         Drivers.Notify(true);
     }
 
-    public IReadOnlyList<DriverParameter> GetFields() {
+    public IReadOnlyList<ModelField> GetFields() {
         if (_fields != null) return _fields;
-        var fields = _descriptor?.Parameters ?? [];
+        var fields = _registration?.Parameters ?? [];
         if (_parts == null) return _fields = fields;
         var all = fields.ToBuilder();
         _byPath = new(StringComparer.Ordinal);
@@ -123,7 +136,7 @@ public sealed class MissingDriver : Driver {
 /// <summary>Plugin-owned data, addressed within an operation by stable key, never by list position.</summary>
 public abstract class DriverPart : DriverModel {
     protected DriverPart(string key) {
-        DriverParameter.ValidateKey(key);
+        ModelField.ValidateKey(key);
         Key = key;
     }
     public string Key { get; }
@@ -131,14 +144,30 @@ public abstract class DriverPart : DriverModel {
     internal IDriverParts? Home { get; set; }
     internal override Driver? Operation => Group?.Owner;
     internal override DriverStackCollection? ParentCollection => Operation?.Drivers;
-    internal List<DriverParameter> Fields { get; } = [];
+    internal List<ModelField> Fields { get; } = [];
     internal string Prefix => Group != null ? $"{Group.Key}/{Key}" : throw new InvalidOperationException("Detached part.");
-    public string Path(string field) => $"{Prefix}/{field}";
+    // Home is immutable after the first attachment. Parameter reads reuse these paths every frame.
+    Dictionary<string, string>? _paths;
+    public string Path(string field) {
+        if (Group == null) throw new InvalidOperationException("Detached part.");
+        _paths ??= new(StringComparer.Ordinal);
+        if (!_paths.TryGetValue(field, out var path))
+            _paths.Add(field, path = $"{Group.Key}/{Key}/{field}");
+        return path;
+    }
 
-    protected void Field(DriverParameter field, Func<DriverValue> read, Action<DriverValue> write) {
+    protected void Field<T>(ModelField<T> field, Func<T> read, Action<T> write) {
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(write);
         field.Validate();
         if (Group != null || Fields.Any(p => p.Id == field.Id)) throw new InvalidOperationException("Register unique fields before attachment.");
-        Fields.Add(field with { Getter = _ => read(), Setter = (_, value) => write(value) });
+        Fields.Add(field with {
+            Getter = _ => ModelField<T>.Pack(read()),
+            Setter = (_, value) => write(ModelField<T>.Unpack(value)),
+            Visible = field.Visible == null ? null : _ => field.Visible(this),
+            Active = field.Active == null ? null : _ => field.Active(this),
+            UseSlotUnits = field.UseSlotUnits == null ? null : _ => field.UseSlotUnits(this)
+        });
     }
 }
 

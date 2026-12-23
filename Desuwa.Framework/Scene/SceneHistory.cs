@@ -5,6 +5,7 @@ using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Plugins;
 using IContainer = Desuwa.Framework.Elements.IContainer;
 
 namespace Desuwa.Framework.Scene;
@@ -194,6 +195,9 @@ public sealed class SceneHistory {
                 DetachMissing(stack, order);
             foreach (var (vars, order) in Variables)
                 DetachMissing(vars, order);
+            foreach (var (key, (_, destination)) in Values)
+                if (key.Model is IOwnedRelation relation)
+                    relation.DetachMissing(destination);
             foreach (var (items, children) in Parents)
                 children.RestorePlacements(items);
             // A moved operation can be restored only after leaving its current parent.

@@ -1,11 +1,10 @@
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
@@ -34,6 +33,23 @@ public sealed partial class HoverTransformModifier : Modifier {
     internal const double MinSmoothness = 1;
     internal const double MaxSmoothness = 40;
 
+    internal static readonly ModelField<double> ScaleField = new("scale", "缩放", DefaultScale, MinScale, MaxScale,
+        DisplayScale: 100, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("scale", "缩放", MinScale, MaxScale, "%", displayScale: 100,
+            minAmount: -100, maxAmount: 100, defaultAmount: 0.1, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
+    internal static readonly ModelField<double> LiftYField = new("liftY", "上浮位移 Y", DefaultLiftY, MinLiftY, MaxLiftY,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("liftY", "上浮位移 Y", MinLiftY, MaxLiftY, "DIP",
+            minAmount: -100, maxAmount: 100, defaultAmount: -8, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
+    internal static readonly ModelField<double> TiltAngleField = new("tiltAngle", "3D 倾角", DefaultTiltAngle, MinTiltAngle, MaxTiltAngle,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("tiltAngle", "3D 倾角", MinTiltAngle, MaxTiltAngle, "°",
+            minAmount: -25, maxAmount: 25, defaultAmount: 6, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
+    internal static readonly ModelField<double> SmoothnessField = new("smoothness", "平滑度", DefaultSmoothness, MinSmoothness, MaxSmoothness,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("smoothness", "平滑度", MinSmoothness, MaxSmoothness, "",
+            minAmount: -39, maxAmount: 39, defaultAmount: 4, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
+
     public override PresentationActivity Activity => Scale != 1 || LiftY != 0 || TiltAngle > 0
         ? PresentationActivity.Pointer : PresentationActivity.Static;
 
@@ -48,27 +64,11 @@ public sealed partial class HoverTransformModifier : Modifier {
             .SingleInstance()
             .Runtime<HoverTransformRuntime>()
             .Inspector<HoverTransformInspector>("悬浮微动与 3D 倾角")
-            .State(write: static (model, data) => {
-                data["scale"] = Validate(model.Scale, "scale", MinScale, MaxScale);
-                data["liftY"] = Validate(model.LiftY, "liftY", MinLiftY, MaxLiftY);
-                data["tiltAngle"] = Validate(model.TiltAngle, "tiltAngle", MinTiltAngle, MaxTiltAngle);
-                data["smoothness"] = Validate(model.Smoothness, "smoothness", MinSmoothness, MaxSmoothness);
-            }, read: static (model, data) => {
-                var scale = Validate(CorePlugin.Required<double>(data, "scale"), "scale", MinScale, MaxScale);
-                var liftY = Validate(CorePlugin.Required<double>(data, "liftY"), "liftY", MinLiftY, MaxLiftY);
-                var tiltAngle = Validate(CorePlugin.Required<double>(data, "tiltAngle"), "tiltAngle", MinTiltAngle, MaxTiltAngle);
-                var smoothness = Validate(CorePlugin.Required<double>(data, "smoothness"), "smoothness", MinSmoothness, MaxSmoothness);
-                model.Scale = scale;
-                model.LiftY = liftY;
-                model.TiltAngle = tiltAngle;
-                model.Smoothness = smoothness;
-            });
+            .Field(ScaleField, static model => model.Scale, static (model, value) => model.Scale = value)
+            .Field(LiftYField, static model => model.LiftY, static (model, value) => model.LiftY = value)
+            .Field(TiltAngleField, static model => model.TiltAngle, static (model, value) => model.TiltAngle = value)
+            .Field(SmoothnessField, static model => model.Smoothness, static (model, value) => model.Smoothness = value);
     }
-
-    static double Validate(double value, string field, double min, double max) =>
-        double.IsFinite(value) && value >= min && value <= max
-            ? value
-            : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }
 
 internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTransformModifier> {
@@ -83,6 +83,7 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
 
     HoverTransformModifier? _model;
     ModifierContext? _context;
+    IDriverValues? _drivers;
     Point? _directPointer;
 
     double _currentScale = 1;
@@ -112,12 +113,15 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
 
         context.PreviewPointerChanged += OnPointerStateChanged;
         context.PointerChanged += OnPointerStateChanged;
+        _drivers = context.BindDrivers(_ => UpdateTargets());
 
-        UpdateTargets();
         return this;
     }
 
-    public void Update(HoverTransformModifier model) => UpdateTargets();
+    public void Update(HoverTransformModifier model) {
+        _model = model;
+        UpdateTargets();
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
         base.OnPropertyChanged(change);
@@ -156,14 +160,18 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
             return;
         }
 
-        _targetScale = model.Scale;
-        _targetLiftY = model.LiftY;
+        var scale = _drivers?.Get(HoverTransformModifier.ScaleField, model.Scale) ?? model.Scale;
+        var liftY = _drivers?.Get(HoverTransformModifier.LiftYField, model.LiftY) ?? model.LiftY;
+        var tiltAngle = _drivers?.Get(HoverTransformModifier.TiltAngleField, model.TiltAngle) ?? model.TiltAngle;
 
-        if (model.TiltAngle > 0 && Bounds.Width > 0 && Bounds.Height > 0 && TryGetLocalPointer(out var local)) {
+        _targetScale = scale;
+        _targetLiftY = liftY;
+
+        if (tiltAngle > 0 && Bounds.Width > 0 && Bounds.Height > 0 && TryGetLocalPointer(out var local)) {
             var nx = Math.Clamp((local.X / Bounds.Width - 0.5) * 2, -1, 1);
             var ny = Math.Clamp((local.Y / Bounds.Height - 0.5) * 2, -1, 1);
-            _targetAngleX = -ny * model.TiltAngle;
-            _targetAngleY = nx * model.TiltAngle;
+            _targetAngleX = -ny * tiltAngle;
+            _targetAngleY = nx * tiltAngle;
         } else {
             _targetAngleX = 0;
             _targetAngleY = 0;
@@ -177,9 +185,7 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
             local = direct;
             return true;
         }
-        if (_context?.PointerPosition is { } surfacePoint &&
-            this.FindAncestorOfType<SceneSurface>() is { } surface &&
-            surface.TranslatePoint(surfacePoint, this) is { } translated) {
+        if (_context?.PointerPositionIn(this) is { } translated) {
             local = translated;
             return true;
         }
@@ -212,7 +218,8 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
         }
 
         var dt = Math.Clamp(delta.TotalSeconds, 0, 0.1);
-        var rate = Math.Clamp(model.Smoothness, HoverTransformModifier.MinSmoothness, HoverTransformModifier.MaxSmoothness);
+        var smoothness = _drivers?.Get(HoverTransformModifier.SmoothnessField, model.Smoothness) ?? model.Smoothness;
+        var rate = Math.Clamp(smoothness, HoverTransformModifier.MinSmoothness, HoverTransformModifier.MaxSmoothness);
         var factor = 1 - Math.Exp(-rate * dt);
 
         var nextScale = _currentScale + (_targetScale - _currentScale) * factor;
@@ -254,6 +261,7 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
             _context.PreviewPointerChanged -= OnPointerStateChanged;
             _context.PointerChanged -= OnPointerStateChanged;
         }
+        _drivers = null;
         _context = null;
         _model = null;
         _directPointer = null;
@@ -290,8 +298,12 @@ internal sealed class HoverTransformInspector : AppearanceInspector<HoverTransfo
         Content = new StackPanel {
             Spacing = 8,
             Children = {
-                InspectorFieldPair.Create(_scale, _liftY),
-                InspectorFieldPair.Create(_tiltAngle, _smoothness),
+                InspectorFieldPair.Create(
+                    new DriverField(HoverTransformModifier.ScaleField.Id, _scale),
+                    new DriverField(HoverTransformModifier.LiftYField.Id, _liftY)),
+                InspectorFieldPair.Create(
+                    new DriverField(HoverTransformModifier.TiltAngleField.Id, _tiltAngle),
+                    new DriverField(HoverTransformModifier.SmoothnessField.Id, _smoothness)),
                 reset
             }
         };

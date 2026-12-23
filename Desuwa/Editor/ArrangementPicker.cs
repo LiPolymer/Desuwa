@@ -20,13 +20,13 @@ internal sealed class ArrangementPicker : Grid {
         AutomationProperties.SetName(_choices, "子项布局");
         Children.Add(_choices);
         foreach (var entry in registry.Registrations) {
-            if (entry.ArrangementName is { } name)
+            if (entry is ArrangementRegistration { ArrangementName: { } name })
                 _choices.Items.Add(new ComboBoxItem { Content = name, Tag = entry });
         }
         _choices.IsEnabled = _choices.Items.Count > 0;
         _choices.GotFocus += (_, _) => workspace.Focus(null);
         _choices.SelectionChanged += (_, _) => {
-            if (_choices.SelectedItem is ComboBoxItem { Tag: PluginRegistration entry } &&
+            if (_choices.SelectedItem is ComboBoxItem { Tag: ArrangementRegistration entry } &&
                 entry.ModelType != container.Arrangement.GetType())
                 workspace.EditStructure(() => registry.SelectArrangement(container, entry));
         };
@@ -34,10 +34,10 @@ internal sealed class ArrangementPicker : Grid {
 
     internal void Refresh() {
         var type = _container.Arrangement.GetType();
-        if (_choices.SelectedItem is ComboBoxItem { Tag: PluginRegistration current } && current.ModelType == type)
+        if (_choices.SelectedItem is ComboBoxItem { Tag: ArrangementRegistration current } && current.ModelType == type)
             return;
         foreach (var item in _choices.Items) {
-            if (item is ComboBoxItem { Tag: PluginRegistration entry } && entry.ModelType == type) {
+            if (item is ComboBoxItem { Tag: ArrangementRegistration entry } && entry.ModelType == type) {
                 _choices.SelectedItem = item;
                 return;
             }

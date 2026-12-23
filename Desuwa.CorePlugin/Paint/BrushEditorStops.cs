@@ -119,14 +119,13 @@ internal sealed class BrushEditorStops : Control {
         for (int i = stops.Length - 1; i >= 0; i--)
             reversed.Add(stops[i] with { Offset = 1 - stops[i].Offset });
         _editor.Value = gradient with { Stops = reversed.MoveToImmutable() };
-        _editor.SelectedStop = stops.Length - 1 - _editor.SelectedStop;
     }
 
     internal void Move(double offset) {
         if (_editor.Value is not GradientSpec gradient || gradient.Stops[_editor.SelectedStop].Offset == offset) return;
-        var stops = BrushSpec.MoveStop(gradient.Stops, _editor.SelectedStop, offset, out var index);
+        _editor.SelectedStop = _selected;
+        var stops = BrushSpec.MoveStop(gradient.Stops, _selected, offset, out _);
         _editor.Value = gradient with { Stops = stops };
-        _editor.SelectedStop = index;
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e) {

@@ -4,6 +4,7 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Slideshow;
@@ -12,6 +13,8 @@ public sealed partial class SlideshowElement : Element {
     internal const int MinIntervalSeconds = 3;
     internal const int MaxIntervalSeconds = 86_400;
     internal const int MaxTransitionMs = 5_000;
+
+    internal static readonly ModelField<bool> ShuffleField = new("shuffle", "随机播放", false, ShowInInspector: false);
 
     public override PresentationActivity Activity => PresentationActivity.Animated;
 
@@ -32,7 +35,6 @@ internal static class SlideshowState {
         FileReference.Write(data, slideshow.Source, "folderPath");
         data["intervalSeconds"] = ValidateInterval(slideshow.IntervalSeconds);
         data["transitionMs"] = ValidateTransition(slideshow.TransitionMs);
-        data["shuffle"] = slideshow.Shuffle;
         data["stretch"] = slideshow.Stretch.ToString();
         data["alignmentX"] = slideshow.AlignmentX.ToString();
         data["alignmentY"] = slideshow.AlignmentY.ToString();
@@ -42,7 +44,6 @@ internal static class SlideshowState {
         var source = FileReference.Read(data, "folderPath");
         var interval = ValidateInterval(CorePlugin.Required<int>(data, "intervalSeconds"));
         var transition = ValidateTransition(CorePlugin.Required<int>(data, "transitionMs"));
-        var shuffle = CorePlugin.Required<bool>(data, "shuffle");
         var stretch = Choice<Stretch>(data, "stretch");
         var alignX = Choice<AlignmentX>(data, "alignmentX");
         var alignY = Choice<AlignmentY>(data, "alignmentY");
@@ -50,7 +51,6 @@ internal static class SlideshowState {
         slideshow.Source = source;
         slideshow.IntervalSeconds = interval;
         slideshow.TransitionMs = transition;
-        slideshow.Shuffle = shuffle;
         slideshow.Stretch = stretch;
         slideshow.AlignmentX = alignX;
         slideshow.AlignmentY = alignY;

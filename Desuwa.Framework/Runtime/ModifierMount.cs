@@ -17,7 +17,7 @@ internal abstract class ModifierMount(ModifierContext context) : IDisposable {
         var mount = new TypedMount<T>((T)model, context, runtime);
         try {
             context.Model = model;
-            context.DriverSlots = context.Element.Surface.Session.Registry[model.GetType()].GetDriverSlotMap();
+            context.DriverSlots = context.Element.Surface.Session.Registry[model].GetDriverSlotMap();
             var wrapper = runtime.Mount((T)model, context);
             var input = wrapper is FilterLayer filter ? filter.Input : wrapper;
             if (wrapper != null && (input!.Child != null || wrapper.Parent != null || wrapper == context.Target))

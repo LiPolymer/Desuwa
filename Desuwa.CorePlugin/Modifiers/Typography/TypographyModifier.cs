@@ -31,14 +31,17 @@ public sealed partial class TypographyModifier : Modifier {
     [ObservableProperty] public partial double? FontSize { get; set; }
     [ObservableProperty] public partial FontWeight? FontWeight { get; set; }
     [ObservableProperty] public partial bool? Italic { get; set; }
-    [ObservableProperty] public partial BrushSpec? Foreground { get; set; }
+    public BrushModel ForegroundModel { get; }
+    public BrushSpec? Foreground { get => ForegroundModel.Value; set => ForegroundModel.Value = value; }
+
+    public TypographyModifier() => ForegroundModel = new(this, () => OnPropertyChanged(nameof(Foreground)));
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<TypographyModifier>("typography")
             .Catalog("字体与排版", "文本", static () => new FluentIcon { Icon = FluentGlyph.TextFont, FontSize = 16 })
             .Requires<ITextElement>("仅适用于支持文本样式的组件。")
             .Runtime<TypographyRuntime>()
-            .BrushSlot(static model => model.Foreground, static (model, brush) => model.Foreground = brush)
+            .Owned("foreground", static model => model.ForegroundModel)
             .Inspector<TypographyInspector>("字体与排版")
             .State(write: static (model, data) => {
                 if (!string.IsNullOrWhiteSpace(model.FontFamily))
@@ -60,11 +63,6 @@ public sealed partial class TypographyModifier : Modifier {
                     data["italic"] = italic;
                 else
                     data.Remove("italic");
-
-                if (model.Foreground is { } foreground)
-                    data["foreground"] = BrushState.Write(foreground);
-                else
-                    data.Remove("foreground");
             }, read: static (model, data) => {
                 var family = data["fontFamily"] == null ? null : CorePlugin.Required<string>(data, "fontFamily").Trim();
                 if (string.IsNullOrWhiteSpace(family))
@@ -72,13 +70,11 @@ public sealed partial class TypographyModifier : Modifier {
                 var size = data["fontSize"] == null ? null : (double?)ValidateSize(CorePlugin.Required<double>(data, "fontSize"));
                 var weight = data["fontWeight"] == null ? null : (FontWeight?)ReadWeight(CorePlugin.Required<string>(data, "fontWeight"));
                 var italic = data["italic"] == null ? null : (bool?)CorePlugin.Required<bool>(data, "italic");
-                var foreground = data.TryGetPropertyValue("foreground", out var brushNode) ? BrushState.Read(brushNode) : null;
 
                 model.FontFamily = family;
                 model.FontSize = size;
                 model.FontWeight = weight;
                 model.Italic = italic;
-                model.Foreground = foreground;
             });
     }
 
@@ -111,10 +107,11 @@ public sealed partial class TypographyModifier : Modifier {
 internal sealed class TypographyRuntime : Decorator, IModifierRuntime<TypographyModifier> {
     readonly BrushResolver _resolver = new();
     internal BrushResolver PaintSlot => _resolver;
-    BrushSpec? _foreground;
+    BrushBinding? _binding;
 
     public Decorator Mount(TypographyModifier model, ModifierContext context) {
-        _resolver.Services = context.Element.Services;
+        _resolver.Services = context.Services;
+        _binding = new(model.ForegroundModel, context.Element, UpdateForeground, this);
         return this;
     }
 
@@ -138,10 +135,9 @@ internal sealed class TypographyRuntime : Decorator, IModifierRuntime<Typography
             TextStyle.SetFontStyle(this, italic ? FontStyle.Italic : FontStyle.Normal);
         else
             ClearValue(TextStyle.FontStyleProperty);
-
-        _foreground = model.Foreground;
-        UpdateForeground(Bounds.Size);
     }
+
+    void UpdateForeground() => UpdateForeground(Bounds.Size);
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
         base.OnAttachedToVisualTree(e);
@@ -156,18 +152,18 @@ internal sealed class TypographyRuntime : Decorator, IModifierRuntime<Typography
 
     protected override Size ArrangeOverride(Size finalSize) {
         var arranged = base.ArrangeOverride(finalSize);
-        if (VisualRoot != null && _foreground is ImageSpec)
+        if (VisualRoot != null && _binding?.Value is ImageSpec)
             UpdateForeground(arranged);
         return arranged;
     }
 
     void UpdateForeground(Size size) {
-        if (VisualRoot == null || _foreground == null) {
+        if (VisualRoot == null || _binding?.Value is not { } foreground) {
             _resolver.Resolve(null, default);
             ClearValue(TextStyle.ForegroundProperty);
             return;
         }
-        var brush = _resolver.Resolve(_foreground, size);
+        var brush = _resolver.Resolve(foreground, size);
         if (brush != null)
             TextStyle.SetForeground(this, brush);
         else
@@ -180,7 +176,8 @@ internal sealed class TypographyRuntime : Decorator, IModifierRuntime<Typography
         ClearValue(TextStyle.FontWeightProperty);
         ClearValue(TextStyle.FontStyleProperty);
         ClearValue(TextStyle.ForegroundProperty);
-        _foreground = null;
+        _binding?.Dispose();
+        _binding = null;
         _resolver.Dispose();
     }
 }
@@ -266,8 +263,15 @@ internal sealed class TypographyInspector : AppearanceInspector<TypographyModifi
 
     public override void Mount(TypographyModifier target, InspectorContext context) {
         base.Mount(target, context);
+        _foreground.Model = target.ForegroundModel;
         _foreground.Context = context;
         _foreground.ResolveTarget = host => host.GetLayer(target);
+    }
+
+    protected override void Detach() {
+        _foreground.Context = null;
+        _foreground.Model = null;
+        _foreground.ResolveTarget = null;
     }
 
     protected override void ShowValues(TypographyModifier target) {

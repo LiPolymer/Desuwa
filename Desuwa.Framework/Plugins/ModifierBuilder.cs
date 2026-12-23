@@ -5,13 +5,14 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Plugins;
 
-public sealed class ModifierBuilder<T> : InspectorBuilder<T, ModifierBuilder<T>> where T : Modifier {
-    internal ModifierBuilder(PluginRegistration entry) : base(entry) { }
+public sealed class ModifierBuilder<T> : InspectableModelBuilder<T, ModifierBuilder<T>> where T : Modifier {
+    internal ModifierBuilder(ModifierRegistration entry) : base(entry) { }
+    new ModifierRegistration Entry => (ModifierRegistration)base.Entry;
 
     public ModifierBuilder<T> Catalog(string name, string category, Func<Control>? icon = null) {
-        if (Entry.Published || Entry.ModifierCatalog != null)
+        if (Entry.Published || Entry.Catalog != null)
             throw new InvalidOperationException($"Cannot redefine the catalog entry for '{Entry.Id}'.");
-        Entry.ModifierCatalog = new ModifierCatalogEntry(name, category, icon);
+        Entry.Catalog = new ModifierCatalogEntry(name, category, icon);
         return this;
     }
 

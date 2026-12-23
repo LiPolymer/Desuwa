@@ -6,8 +6,9 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Plugins;
 
-public sealed class ArrangementBuilder<T> : InspectorBuilder<T, ArrangementBuilder<T>> where T : Arrangement {
-    internal ArrangementBuilder(PluginRegistration entry) : base(entry) { }
+public sealed class ArrangementBuilder<T> : InspectableModelBuilder<T, ArrangementBuilder<T>> where T : Arrangement {
+    internal ArrangementBuilder(ArrangementRegistration entry) : base(entry) { }
+    new ArrangementRegistration Entry => (ArrangementRegistration)base.Entry;
 
     public ArrangementBuilder<T> Catalog(string name) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -38,7 +39,9 @@ public sealed class ArrangementBuilder<T> : InspectorBuilder<T, ArrangementBuild
 
     public ArrangementBuilder<T> PlacementGizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected)
         where TGizmo : IGizmo<T>, new() {
-        Entry.AddGizmo<T, TGizmo>(activation, isPlacement: true);
+        if (Entry.Published)
+            throw new InvalidOperationException($"Cannot add a placement gizmo to published registration '{Entry.Id}'.");
+        Entry.PlacementGizmos = Entry.PlacementGizmos.Add(new GizmoRegistration<T, TGizmo>(activation));
         return this;
     }
 
@@ -53,9 +56,9 @@ public sealed class ArrangementBuilder<T> : InspectorBuilder<T, ArrangementBuild
     public PlacementBuilder<TPlacement> Placement<TPlacement>(Func<T, Element, TPlacement> resolve)
         where TPlacement : Placement {
         ArgumentNullException.ThrowIfNull(resolve);
-        if (Entry.Published || Entry.PlacementResolver != null)
+        if (Entry.Published || Entry.Placement != null)
             throw new InvalidOperationException($"Cannot redefine placement for '{Entry.Id}'.");
-        Entry.PlacementResolver = (layout, child) => resolve((T)layout, child);
-        return new PlacementBuilder<TPlacement>(Entry);
+        Entry.Placement = new PlacementRegistration(Entry, typeof(TPlacement), (layout, child) => resolve((T)layout, child));
+        return new PlacementBuilder<TPlacement>(Entry.Placement);
     }
 }

@@ -3,6 +3,8 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 using static Desuwa.Framework.Driving.DriverValue;
 using static Desuwa.Framework.Runtime.PresentationActivity;
 using Kind = Desuwa.Framework.Driving.DriverValueKind;
@@ -39,61 +41,61 @@ public sealed class ConditionalDriver<T> : Driver {
 }
 
 internal static class ValueOperations {
-    static readonly DriverParameter Factor = new("factor", "因子", FromNumber(1), Drivable: true);
+    static readonly ModelField<double> Factor = new("factor", "因子", 1, Drivable: true);
 
     internal static void Register(PluginBuilder builder) {
         builder.Driver<GroupDriver>("group")
-            .Catalog("编组", "容器", "Layer").Input(DriverInput.Any).Output(Kind.Number).Activity(OnChange)
+            .Catalog("编组", "容器", static () => new FluentIcon { Icon = FluentGlyph.Layer, FontSize = 14 }).Input(DriverInput.Any).Output(Kind.Number).Activity(OnChange)
             .Stack(new("content", "内容", Kind.Number, Kind.Number, AllowRangeWrapping: true,
-                CanUnwrap: static d => d.Enabled && ((GroupDriver)d).Content.Operations.Count > 0, AlwaysEvaluate: true),
+                CanUnwrap: static d => d.IsEnabled && ((GroupDriver)d).Content.Operations.Count > 0, AlwaysEvaluate: true),
                 static d => d.Content)
             .Transparent("content")
             .Runtime(static (_, _) => new Group());
         builder.Driver<SplitDriver>("vector2-split")
-            .Catalog("拆轴", "容器", "BranchFork").Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
+            .Catalog("拆轴", "容器", static () => new FluentIcon { Icon = FluentGlyph.BranchFork, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
             .Stack(new("x", "X", Kind.Number, Kind.Number, AlwaysEvaluate: true), static d => d.X)
             .Stack(new("y", "Y", Kind.Number, Kind.Number, AlwaysEvaluate: true), static d => d.Y)
             .Runtime(static (_, _) => new Split());
         builder.Driver<ScaleDriver>("vector2-scale")
-            .Catalog("数乘", "处理", "NumberSymbol").Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
-            .Field(Factor, static d => FromNumber(d.Factor), static (d, v) => d.Factor = v.AsNumber())
+            .Catalog("数乘", "处理", static () => new FluentIcon { Icon = FluentGlyph.NumberSymbol, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
+            .Field(Factor, static d => d.Factor, static (d, v) => d.Factor = v)
             .Summary(static d => $"×{FromNumber(d.Factor)}")
             .Runtime(static (_, _) => new Scale());
-        Register<double, NumberDriver>(builder, Kind.Number, "number", FromNumber, static v => v.AsNumber());
-        Register<Vector, VectorDriver>(builder, Kind.Vector2, "vector2", FromVector, static v => v.AsVector());
-        Register<bool, BoolDriver>(builder, Kind.Bool, "bool", FromBool, static v => v.AsBool());
-        Register<Color, ColorDriver>(builder, Kind.Color, "color", FromColor, static v => v.AsColor());
-        Register<string, StringDriver>(builder, Kind.String, "string", FromString, static v => v.AsString());
+        Register<double, NumberDriver>(builder, Kind.Number, "number", 0);
+        Register<Vector, VectorDriver>(builder, Kind.Vector2, "vector2", default);
+        Register<bool, BoolDriver>(builder, Kind.Bool, "bool", false);
+        Register<Color, ColorDriver>(builder, Kind.Color, "color", Colors.White);
+        Register<string, StringDriver>(builder, Kind.String, "string", "");
     }
 
-    static void Register<T, TDriver>(PluginBuilder builder, Kind kind, string suffix,
-        Func<T, DriverValue> pack, Func<DriverValue, T> unpack) where TDriver : LiteralDriver<T>, new() {
+    static void Register<T, TDriver>(PluginBuilder builder, Kind kind, string suffix, T initial)
+        where TDriver : LiteralDriver<T>, new() {
         var mode = BlendOperations.ModeFor(kind);
-        var value = new DriverParameter("value", "值", DefaultFor(kind),
+        var value = new ModelField<T>("value", "值", initial,
             UseSlotUnits: kind is Kind.Number or Kind.Vector2
                 ? static d => ((TDriver)d).Mode is not ("multiply" or "divide" or "relativeMultiply")
                 : null, Drivable: true);
         builder.Driver<TDriver>("value-" + suffix)
-            .Catalog("值", "输入", "NumberSymbol").Input(DriverInput.None).Output(kind).Activity(OnChange)
-            .Field(mode, static d => FromString(d.Mode), static (d, v) => d.Mode = v.AsString())
-            .Field(value, d => pack(d.Value), (d, v) => d.Value = unpack(v))
+            .Catalog("值", "输入", static () => new FluentIcon { Icon = FluentGlyph.NumberSymbol, FontSize = 14 }).Input(DriverInput.None).Output(kind).Activity(OnChange)
+            .Field(mode, static d => d.Mode, static (d, v) => d.Mode = v)
+            .Field(value, static d => d.Value, static (d, v) => d.Value = v)
             .Resolve(d => new(d.Mode == "override" ? DriverInput.None : kind, kind))
-            .Summary(d => BlendOperations.FormatOperand(mode, d.Mode, pack(d.Value)))
-            .Runtime(static (_, _) => new Literal());
+            .Summary(d => BlendOperations.FormatOperand(mode, d.Mode, ModelField<T>.Pack(d.Value)))
+            .Runtime((_, _) => new Literal<T>(mode, value));
 
         BlendOperations.Register<T>(builder, kind, suffix);
         builder.Driver<ConditionalDriver<T>>("if-" + suffix)
-            .Catalog("条件分支", "容器", "BranchFork").Input(kind).Output(kind).Activity(OnChange)
+            .Catalog("条件分支", "容器", static () => new FluentIcon { Icon = FluentGlyph.BranchFork, FontSize = 14 }).Input(kind).Output(kind).Activity(OnChange)
             .Stack(new("condition", "条件", Kind.Bool, Kind.Bool, AlwaysEvaluate: true), static d => d.Condition)
             .Stack(new("then", "为真时", kind, kind), static d => d.Then)
             .Stack(new("else", "为假时", kind, kind), static d => d.Else)
             .Runtime(static (_, _) => new Conditional());
     }
 
-    sealed class Literal : IDriverRuntime {
+    sealed class Literal<T>(ModelField<string> mode, ModelField<T> value) : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            return BlendOperations.Apply(context, context.Parameter("mode").AsString(), context.Parameter("value"));
+            return BlendOperations.Apply(context, context.Parameter(mode), ModelField<T>.Pack(context.Parameter(value)));
         }
 
         public void Dispose() { }
@@ -114,7 +116,7 @@ internal static class ValueOperations {
     sealed class Scale : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            var result = context.Input.AsVector() * context.Parameter(Factor).AsNumber();
+            var result = context.Input.AsVector() * context.Parameter(Factor);
             if (double.IsFinite(result.X) && double.IsFinite(result.Y)) return FromVector(result);
             context.Warn("计算结果溢出，已跳过");
             return context.Input;

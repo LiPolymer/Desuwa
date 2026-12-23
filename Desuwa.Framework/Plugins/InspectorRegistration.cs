@@ -24,28 +24,41 @@ public sealed class InspectorMount : IDisposable {
 
     InspectorMount(Control view) => View = view;
 
-    internal static InspectorMount CreateFields(IDrivable model, IReadOnlyList<DriverParameter> fields) {
+    internal static InspectorMount CreateFields(IDrivable model, IReadOnlyList<ModelField> fields, bool explicitSelection = false) {
         var panel = new StackPanel { Spacing = 6, DataContext = model };
         var updates = new List<Action>();
         bool refreshing = false;
         foreach (var field in fields) {
-            if (!field.ShowInInspector) continue;
+            if (!explicitSelection && !field.ShowInInspector) continue;
             var current = field.Read(model);
-            var editor = FieldEditor.Create(field, current, (value, _) => {
-                if (!refreshing && value != field.Read(model) && field.Accepts(value)) field.Write(model, value);
-            }, null, out var refresh);
-            updates.Add(() => {
-                var value = field.Read(model);
-                if (value == current) return;
+            Action<DriverValue> refresh = null!;
+            var editor = FieldEditor.Create(field, current, Write, field.Slot, out refresh);
+            void Write(DriverValue value, bool _) {
+                if (refreshing || value == current || !field.Accepts(value)) return;
+                // Synchronous notifications must see the value already displayed by the editor.
                 current = value;
-                refresh(value);
-            });
+                field.Write(model, value);
+                // A coercing setter can keep the old value without notifying.
+                var actual = field.Read(model);
+                if (actual == current) return;
+                refreshing = true;
+                try { refresh(current = actual); }
+                finally { refreshing = false; }
+            }
             editor.HorizontalAlignment = HorizontalAlignment.Stretch;
             if (field.Drivable) editor = new DriverField(field.Id, editor);
             Grid.SetColumn(editor, 1);
-            panel.Children.Add(new Grid {
+            var row = new Grid {
                 ColumnDefinitions = new ColumnDefinitions("88,*"), ColumnSpacing = 8,
+                IsVisible = field.Visible?.Invoke(model) != false,
                 Children = { new TextBlock { Text = field.Label, VerticalAlignment = VerticalAlignment.Center }, editor }
+            };
+            panel.Children.Add(row);
+            updates.Add(() => {
+                if (field.Visible != null) row.IsVisible = field.Visible(model);
+                var value = field.Read(model);
+                if (value != current || value.Kind == DriverValueKind.Color)
+                    refresh(current = value);
             });
         }
         var observable = (INotifyPropertyChanged)model;

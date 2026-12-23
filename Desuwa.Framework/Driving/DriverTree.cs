@@ -15,11 +15,11 @@ public static class DriverTree {
 
     public static IEnumerable<Driver> Walk(IEnumerable<Driver> drivers, bool enabledOnly = false, PluginRegistry? registry = null) {
         foreach (var driver in drivers) {
-            if (enabledOnly && (!driver.Enabled || registry?.FindDriverSource(driver.SourceId)?.Bypass?.Invoke(driver) == true))
+            if (enabledOnly && (!driver.IsEnabled || registry?.FindDriver(driver.SourceId)?.Bypass?.Invoke(driver) == true))
                 continue;
             yield return driver;
             foreach (var (key, stack) in driver.Stacks) {
-                if (enabledOnly && driver.GetFields().FirstOrDefault(p => p.Id == key)?.Visible?.Invoke(driver) == false)
+                if (enabledOnly && driver.GetFields().FirstOrDefault(p => p.Id == key)?.Active?.Invoke(driver) == false)
                     continue;
                 foreach (var child in Walk(stack.Operations, enabledOnly, registry))
                     yield return child;

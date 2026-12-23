@@ -13,19 +13,34 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class BackgroundModifier : Modifier {
-    [ObservableProperty] public partial BrushSpec? Brush { get; set; } = new SolidSpec(Color.FromArgb(160, 32, 32, 32));
+    public BackgroundModifier() =>
+        BrushModel = new(this, () => OnPropertyChanged(nameof(Brush)), new SolidSpec(Color.FromArgb(160, 32, 32, 32)));
+
+    public BrushModel BrushModel { get; }
+    public BrushSpec? Brush { get => BrushModel.Value; set => BrushModel.Value = value; }
     [ObservableProperty] public partial double CornerRadius { get; set; } = 12;
 }
 
 internal sealed class BackgroundRuntime : BrushSurface, IModifierRuntime<BackgroundModifier> {
+    BrushBinding? _binding;
+
     public Decorator Mount(BackgroundModifier model, ModifierContext context) {
-        Services = context.Element.Services;
+        Services = context.Services;
+        _binding = new(model.BrushModel, context.Element, UpdateBrush, this);
+        UpdateBrush();
         return this;
     }
 
     public void Update(BackgroundModifier model) {
-        Value = model.Brush;
         CornerRadius = new CornerRadius(model.CornerRadius);
+    }
+
+    void UpdateBrush() => Value = _binding?.Value;
+
+    public void Unmount() {
+        _binding?.Dispose();
+        _binding = null;
+        Value = null;
     }
 }
 
@@ -42,8 +57,15 @@ internal sealed class BackgroundInspector : AppearanceInspector<BackgroundModifi
 
     public override void Mount(BackgroundModifier target, InspectorContext context) {
         base.Mount(target, context);
+        _brush.Model = target.BrushModel;
         _brush.Context = context;
         _brush.ResolveTarget = host => host.GetLayer(target);
+    }
+
+    protected override void Detach() {
+        _brush.Context = null;
+        _brush.Model = null;
+        _brush.ResolveTarget = null;
     }
 
     protected override void ShowValues(BackgroundModifier target) => _radius.Value = target.CornerRadius;

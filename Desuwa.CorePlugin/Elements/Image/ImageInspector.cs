@@ -27,8 +27,6 @@ public sealed partial class ImageInspector : UserControl, IInspector<ImageElemen
         AlignXField.ItemsSource = HorizontalLabels;
         AlignYField.ItemsSource = VerticalLabels;
         InterpolationSlot.Content = _interpolation;
-        SpeedField.Minimum = ImageElement.MinSpeed;
-        SpeedField.Maximum = ImageElement.MaxSpeed;
 
         SourceField.ValueChanged += source => {
             if (Editing is { } target)
@@ -50,26 +48,16 @@ public sealed partial class ImageInspector : UserControl, IInspector<ImageElemen
             if (Editing is { } target && AlignYField.SelectedIndex >= 0)
                 target.AlignmentY = Vertical[AlignYField.SelectedIndex];
         };
-        PlayingField.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.IsPlaying = PlayingField.IsChecked == true;
-        };
-        SpeedField.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
-                return;
-            if (e.NewValue is >= ImageElement.MinSpeed and <= ImageElement.MaxSpeed)
-                target.PlaybackSpeed = e.NewValue;
-            else
-                Refresh(target);
-        };
     }
 
     public void Mount(ImageElement target, InspectorContext context) {
         _target = target;
         SourceField.Bind(context.Services, MediaFiles.ImageSlot, context.Lifetime);
+        PlaybackSlot.Content = context.EditFields(target, ImageElement.IsPlayingField, ImageElement.PlaybackSpeedField);
         target.PropertyChanged += OnChanged;
         target.FrameCountChanged += OnFrameCountChanged;
         Refresh(target);
+        OnFrameCountChanged();
     }
 
     public void Unmount() {
@@ -78,12 +66,19 @@ public sealed partial class ImageInspector : UserControl, IInspector<ImageElemen
             _target.FrameCountChanged -= OnFrameCountChanged;
         }
         _target = null;
+        PlaybackSlot.Content = null;
     }
 
-    void OnChanged(object? sender, PropertyChangedEventArgs e) => Refresh((ImageElement)sender!);
+    void OnChanged(object? sender, PropertyChangedEventArgs e) {
+        if (e.PropertyName is not (nameof(ImageElement.IsPlaying) or nameof(ImageElement.PlaybackSpeed)))
+            Refresh((ImageElement)sender!);
+    }
+
     void OnFrameCountChanged() {
-        if (_target is not null)
-            Refresh(_target);
+        if (_target is not { } target) return;
+        AnimationSectionField.IsVisible = target.FrameCount > 1;
+        if (target.FrameCount > 1)
+            FrameInfoField.Text = $"动图播放 · 共 {target.FrameCount} 帧";
     }
 
     void Refresh(ImageElement target) {
@@ -94,10 +89,6 @@ public sealed partial class ImageInspector : UserControl, IInspector<ImageElemen
             _interpolation.SelectedIndex = Array.IndexOf(MediaInterpolation.Modes, target.InterpolationMode);
             AlignXField.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
             AlignYField.SelectedIndex = Array.IndexOf(Vertical, target.AlignmentY);
-            AnimationSectionField.IsVisible = target.FrameCount > 1;
-            FrameInfoField.Text = $"动图播放 · 共 {target.FrameCount} 帧";
-            PlayingField.IsChecked = target.IsPlaying;
-            SpeedField.Value = target.PlaybackSpeed;
         } finally {
             _refreshing = false;
         }

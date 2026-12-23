@@ -11,6 +11,70 @@ internal static class CoreSceneMigration {
             UpgradeFolders(root, root: true);
         if (version < 5)
             UpgradeLayout(root, root: true);
+        if (version <= 11)
+            UpgradeBrushes(root);
+    }
+
+    static void UpgradeBrushes(JsonObject element) {
+        switch (element["type"]?.ToString()) {
+            case "desuwa.core:shape":
+                var fill = UpgradeBrush(element, "fill");
+                if (element["drivers"] is JsonObject drivers && drivers.Remove("fillColor", out var stack)) {
+                    fill["drivers"] = new JsonObject { ["color"] = stack };
+                    if (drivers.Count == 0)
+                        element.Remove("drivers");
+                }
+                UpgradeBrush(element, "stroke");
+                break;
+            case "desuwa.core:art-text":
+                UpgradeBrush(element, "fill");
+                UpgradeBrush(element, "stroke");
+                break;
+            case "desuwa.core:audio-visualizer":
+                UpgradeBrush(element, "fill");
+                UpgradeBrush(element, "peakFill");
+                break;
+        }
+        if (element["modifiers"] is JsonArray modifiers) {
+            foreach (var node in modifiers) {
+                var modifier = Object(node);
+                var key = modifier["type"]?.ToString() switch {
+                    "desuwa.core:background" or "desuwa.core:border" => "brush",
+                    "desuwa.core:fade-mask" => "mask",
+                    "desuwa.core:typography" => "foreground",
+                    _ => null
+                };
+                if (key != null)
+                    UpgradeBrush(modifier, key);
+            }
+        }
+        if (element["children"] is JsonArray children)
+            foreach (var child in children)
+                UpgradeBrushes(Object(child));
+    }
+
+    static JsonObject UpgradeBrush(JsonObject host, string key) {
+        var state = State(host);
+        state.Remove(key, out var value);
+        var brush = value == null ? new JsonObject { ["kind"] = "none" } : Object(value);
+        var stops = new JsonArray();
+        if (brush.Remove("stops", out var legacy)) {
+            if (legacy is not JsonArray { Count: >= 2 and <= 64 } items)
+                throw new JsonException("Expected 2–64 gradient stops.");
+            for (int i = 0; i < items.Count; i++) {
+                var stop = Object(items[i]);
+                items[i] = null;
+                if (!stop.ContainsKey("offset") || !stop.ContainsKey("color"))
+                    throw new JsonException("Missing gradient stop fields.");
+                stops.Add(new JsonObject {
+                    ["type"] = "desuwa.core:brush-stop", ["id"] = Guid.NewGuid(), ["state"] = stop
+                });
+            }
+        }
+        brush["stops"] = stops;
+        var record = new JsonObject { ["type"] = "desuwa.core:brush", ["state"] = brush };
+        state[key] = record;
+        return record;
     }
 
     // Version 5 moves fixed dimensions to the parent and makes the former clock

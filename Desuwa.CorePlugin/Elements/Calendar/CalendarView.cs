@@ -41,8 +41,7 @@ public sealed class CalendarView : UserControl, IElementView<CalendarElement> {
     }
 
     public void Mount(CalendarElement element, ElementContext context) {
-        _service = context.Services.GetService(typeof(ClockService)) as ClockService
-            ?? throw new InvalidOperationException("A calendar requires the session clock service.");
+        _service = context.Services.Require<ClockService>();
         _element = element;
         _context = context;
         _foregroundBinding = this.Bind(ForegroundProperty, this.GetResourceObservable("TextFillColorPrimaryBrush"));

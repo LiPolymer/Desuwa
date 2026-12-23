@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Video;
 
@@ -107,7 +108,7 @@ public sealed partial class VideoInspector : UserControl, IInspector<VideoElemen
 
     public void Mount(VideoElement target, InspectorContext context) {
         _target = target;
-        _groups = context.Services.GetService(typeof(VideoSyncGroups)) as VideoSyncGroups;
+        _groups = context.Services.Get<VideoSyncGroups>();
         RefreshGroupChoices();
         _group.Text = target.SyncGroup;
         SourceField.Bind(context.Services, MediaFiles.VideoSlot, context.Lifetime);

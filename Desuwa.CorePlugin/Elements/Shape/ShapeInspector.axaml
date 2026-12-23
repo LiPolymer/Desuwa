@@ -14,8 +14,8 @@
         </StackPanel>
         <UniformGrid Classes="inspectorPair">
             <StackPanel Spacing="4">
-                <TextBlock Text="填充" ToolTip.Tip="填充颜色驱动仅作用于纯色画刷" />
-                <editing:DriverField x:Name="FillHost" Slot="fillColor" />
+                <TextBlock Text="填充" />
+                <Decorator x:Name="FillHost" />
             </StackPanel>
             <StackPanel Spacing="4">
                 <TextBlock Text="描边" />

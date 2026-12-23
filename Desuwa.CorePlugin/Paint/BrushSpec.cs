@@ -32,7 +32,9 @@ public abstract record BrushSpec {
 }
 
 public sealed record SolidSpec(Color Color) : BrushSpec;
-public readonly record struct ColorStop(double Offset, Color Color);
+public readonly record struct ColorStop(double Offset, Color Color, Guid Key) {
+    public ColorStop(double Offset, Color Color) : this(Offset, Color, Guid.NewGuid()) { }
+}
 public abstract record GradientSpec(ImmutableArray<ColorStop> Stops) : BrushSpec;
 public sealed record LinearSpec(ImmutableArray<ColorStop> Stops, Point Start, Point End) : GradientSpec(Stops);
 public sealed record RadialSpec(ImmutableArray<ColorStop> Stops, Point Center, Point Origin,

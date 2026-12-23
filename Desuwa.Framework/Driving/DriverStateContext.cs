@@ -11,6 +11,8 @@ public sealed class DriverStateContext {
     readonly PluginRegistry _registry;
     readonly bool _clone;
     HashSet<Guid>? _ids;
+    const int MaxOwnedDepth = 16;
+    int _ownedDepth;
     int _nodes;
     int _depth;
 
@@ -32,16 +34,78 @@ public sealed class DriverStateContext {
             throw new JsonException($"Invalid or duplicate ID '{id}'.");
     }
 
+    // Each child is an independent driver editor root. Keep identity and ownership
+    // depth global, but resume the parent's operation budget after the child.
+    (int Nodes, int Depth) EnterChild() {
+        if (++_ownedDepth > MaxOwnedDepth) throw new JsonException("Owned model nesting is too deep.");
+        var parent = (_nodes, _depth);
+        _nodes = _depth = 0;
+        return parent;
+    }
+
+    void LeaveChild((int Nodes, int Depth) parent) {
+        (_nodes, _depth) = parent;
+        _ownedDepth--;
+    }
+
+    internal JsonObject WriteChild(IDrivable owner, OwnedModel model) {
+        if (!ReferenceEquals(model.Owner, owner) || _registry[model.GetType()] is not OwnedRegistration entry)
+            throw new JsonException("Invalid owned model registration or owner.");
+        var parent = EnterChild();
+        var record = model.Extensions?.DeepClone().AsObject() ?? new JsonObject();
+        record["type"] = entry.Id;
+        if (model.Id is { } id) {
+            RegisterId(id);
+            record["id"] = id;
+        }
+        var state = State(record);
+        entry.WriteState(model, state, this);
+        if (state.Count == 0) record.Remove("state");
+        WriteDrivers(record, model);
+        LeaveChild(parent);
+        return record;
+    }
+
+    internal T ReadChild<T>(JsonNode? node, T? existing = null) where T : OwnedModel {
+        var parent = EnterChild();
+        var record = Object(node);
+        var type = Take<string>(record, "type");
+        if (_registry.Find(type) is not OwnedRegistration entry || !typeof(T).IsAssignableFrom(entry.ModelType) ||
+            existing != null && existing.GetType() != entry.ModelType)
+            throw new JsonException($"Unexpected owned type '{type}' for {typeof(T).Name}.");
+        var child = existing ?? (T)entry.Create();
+        if (child.Id.HasValue) {
+            var id = Take<Guid>(record, "id");
+            RegisterId(id);
+            if (!_clone) child.Id = id;
+        } else if (record.ContainsKey("id")) {
+            throw new JsonException($"Unexpected identity on '{type}'.");
+        }
+        var state = State(record);
+        entry.ReadState(child, state, this);
+        if (state.Count == 0) record.Remove("state");
+        ReadDrivers(record, child);
+        child.Extensions = record.Count == 0 ? null : record;
+        LeaveChild(parent);
+        return child;
+    }
+
     public void WriteDrivers(JsonObject record, IDrivable model) {
-        if (model is DriverPart part)
+        if (model is DriverPart part) {
             ValidateFields(part, part.Fields);
+            if (part.Fields.Any(f => !f.Transient))
+                ModelRegistration.WriteFields(part, State(record), part.Fields, part.Key);
+        }
         WriteDrivers(record, model.Drivers);
     }
 
     public void ReadDrivers(JsonObject record, IDrivable model) {
         ReadDrivers(record, model.Drivers);
-        if (model is DriverPart part)
+        if (model is DriverPart part) {
             ValidateFields(part, part.Fields);
+            if (record.ContainsKey("state"))
+                ModelRegistration.ReadFields(part, State(record), part.Fields, part.Key);
+        }
     }
 
     internal void WriteDrivers(JsonObject record, DriverStackCollection drivers) {
@@ -103,7 +167,7 @@ public sealed class DriverStateContext {
     internal JsonObject WriteOperation(Driver driver) {
         Enter(driver.Id, driver.SourceId);
         var record = new JsonObject { ["id"] = driver.Id, ["operation"] = driver.SourceId };
-        if (!driver.Enabled) record["enabled"] = false;
+        if (!driver.IsEnabled) record["enabled"] = false;
         if (driver.Name != null) record["name"] = driver.Name;
         if (driver is VariableDriver) {
             if (driver.Drivers.Count != 0 || driver.VariableId is not Guid variableId || variableId == Guid.Empty)
@@ -116,15 +180,17 @@ public sealed class DriverStateContext {
             } else {
                 if (entry == null || entry.ModelType != driver.GetType())
                     throw new JsonException($"Unregistered operation '{driver.SourceId}'.");
-                entry.WriteState(driver, State(record), context: this);
+                var state = new JsonObject();
+                entry.WriteState(driver, state, context: this);
+                if (state.Count != 0) record["state"] = state;
             }
-            if (driver.Drivers.Count != 0 && entry?.DriverDescriptor is { } descriptor)
-                ValidateFields(driver, descriptor.Parameters);
+            if (driver.Drivers.Count != 0 && entry != null)
+                ValidateFields(driver, entry.Parameters);
             WriteDrivers(record, driver);
             JsonObject? stacks = null;
             foreach (var (key, stack) in driver.Containers) {
                 if (stack.Operations.Count == 0) continue;
-                ValidateContainer(driver, entry?.DriverDescriptor, key, stack.Operations.Count);
+                ValidateContainer(driver, entry, key, stack.Operations.Count);
                 (stacks ??= []).Add(key, WriteStack(stack));
             }
             if (stacks != null) record["stacks"] = stacks;
@@ -149,15 +215,15 @@ public sealed class DriverStateContext {
             if (entry == null) {
                 driver = new MissingDriver(operation, state);
             } else {
-                driver = entry.Create<Driver>();
+                driver = entry.Create();
                 entry.ReadState(driver, state, context: this);
             }
             ReadDrivers(record, driver);
-            if (driver.Drivers.Count != 0 && entry?.DriverDescriptor is { } descriptor)
-                ValidateFields(driver, descriptor.Parameters);
+            if (driver.Drivers.Count != 0 && entry != null)
+                ValidateFields(driver, entry.Parameters);
             if (record.Remove("stacks", out var stacks)) {
                 foreach (var (key, items) in Object(stacks)) {
-                    ValidateContainer(driver, entry?.DriverDescriptor, key, items is JsonArray array ? array.Count : 0);
+                    ValidateContainer(driver, entry, key, items is JsonArray array ? array.Count : 0);
                     if (driver is MissingDriver)
                         driver.AddContainer(key, new DriverStack());
                     driver.GetStack(key).Operations = ReadStack(items);
@@ -165,7 +231,7 @@ public sealed class DriverStateContext {
             }
         }
         if (!_clone) driver.Id = id;
-        driver.Enabled = !record.ContainsKey("enabled") || Take<bool>(record, "enabled");
+        driver.IsEnabled = !record.ContainsKey("enabled") || Take<bool>(record, "enabled");
         driver.Name = record.ContainsKey("name") ? Take<string>(record, "name") : null;
         if (record.Count != 0)
             throw new JsonException($"Unexpected field '{record.First().Key}' on '{operation}'.");
@@ -173,14 +239,13 @@ public sealed class DriverStateContext {
         return driver;
     }
 
-    PluginRegistration? Registration(string operation) {
-        var entry = _registry.Find(operation);
-        if (entry != null && entry.DriverDescriptor == null)
-            throw new JsonException($"'{operation}' is not a driver.");
-        return entry;
-    }
+    DriverRegistration? Registration(string operation) => _registry.Find(operation) switch {
+        null => null,
+        DriverRegistration driver => driver,
+        _ => throw new JsonException($"'{operation}' is not a driver.")
+    };
 
-    static void ValidateFields(DriverModel model, IReadOnlyList<DriverParameter> fields) {
+    static void ValidateFields(DriverModel model, IReadOnlyList<ModelField> fields) {
         if (model.Drivers.Count == 0) return;
         foreach (var (key, _) in model.Drivers) {
             if (!fields.Any(p => p.Drivable && p.Id == key))
@@ -188,13 +253,13 @@ public sealed class DriverStateContext {
         }
     }
 
-    static void ValidateContainer(Driver driver, DriverSourceDescriptor? descriptor, string key, int count) {
+    static void ValidateContainer(Driver driver, DriverRegistration? registration, string key, int count) {
         ValidateKey(key);
         if (driver.Drivers.Get(key).Count != 0)
             throw new JsonException($"Duplicate stack '{key}' on '{driver.SourceId}'.");
-        if (descriptor == null) return;
-        var slot = descriptor.Stacks.FirstOrDefault(s => s.Id == key)
-            ?? throw new JsonException($"Unknown stack '{key}' on '{descriptor.Id}'.");
+        if (registration == null) return;
+        var slot = registration.Stacks.FirstOrDefault(s => s.Id == key)
+            ?? throw new JsonException($"Unknown stack '{key}' on '{registration.Id}'.");
         if (slot.MaxCount is { } max && count > max)
             throw new JsonException($"Stack '{key}' exceeds its maximum count.");
     }

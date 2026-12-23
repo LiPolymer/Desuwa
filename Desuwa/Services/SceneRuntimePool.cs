@@ -4,7 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
-using Desuwa.CorePlugin.Elements.Video;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -71,12 +71,13 @@ internal sealed class SceneRuntimeInstance : IDisposable {
     }
 }
 
-internal sealed class SceneRuntimePool : IDisposable, IServiceProvider {
+internal sealed class SceneRuntimePool : IDisposable {
     readonly SceneLibrary _library;
-    readonly IServiceProvider _videoSyncGroups = new VideoSyncGroups();
-    readonly AssetServices _assets;
+    readonly IServiceProvider _appServices;
+    ServiceContainer? _workspaceServices;
 
-    object? IServiceProvider.GetService(Type type) => _assets.GetService(type) ?? _videoSyncGroups.GetService(type);
+    IServiceProvider WorkspaceServices =>
+        _workspaceServices ??= _library.Registry.CreateServiceScope(ServiceScope.Workspace, _appServices);
 
     readonly Action<string> _sceneSaved;
     readonly Action _stateChanged;
@@ -86,11 +87,11 @@ internal sealed class SceneRuntimePool : IDisposable, IServiceProvider {
 
     internal SceneRuntimePool(
         SceneLibrary library,
-        AssetServices assets,
+        IServiceProvider appServices,
         Action<string> sceneSaved,
         Action stateChanged) {
         _library = library;
-        _assets = assets;
+        _appServices = appServices;
         _sceneSaved = sceneSaved;
         _stateChanged = stateChanged;
     }
@@ -125,7 +126,7 @@ internal sealed class SceneRuntimePool : IDisposable, IServiceProvider {
             storage = loaded;
         }
 
-        var session = new SceneSession(storage.Document, _library.Registry, sharedServices: this);
+        var session = new SceneSession(storage.Document, _library.Registry, sharedServices: WorkspaceServices);
         var instance = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged);
         instance.AttachEvents();
         _active.Add(sceneId, instance);
@@ -138,7 +139,7 @@ internal sealed class SceneRuntimePool : IDisposable, IServiceProvider {
         if (!TryLoadStorage(sceneId, out var storage, out error))
             return false;
 
-        var session = new SceneSession(storage.Document, _library.Registry, sharedServices: this);
+        var session = new SceneSession(storage.Document, _library.Registry, sharedServices: WorkspaceServices);
         replacement = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged);
         return true;
     }
@@ -254,7 +255,16 @@ internal sealed class SceneRuntimePool : IDisposable, IServiceProvider {
             _pendingSaveFailures[instance.SceneId] = pending;
         }
 
+        if (_active.Count == 0)
+            ResetWorkspaceServices();
+
         _stateChanged();
+    }
+
+    void ResetWorkspaceServices() {
+        var workspace = _workspaceServices;
+        _workspaceServices = null;
+        workspace?.Dispose();
     }
 
     void OnPendingSaved(string sceneId) {
@@ -305,6 +315,7 @@ internal sealed class SceneRuntimePool : IDisposable, IServiceProvider {
             pending.Dispose();
         }
         _pendingSaveFailures.Clear();
+        ResetWorkspaceServices();
     }
 
     sealed class PendingStorage : IDisposable {

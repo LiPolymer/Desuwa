@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Countdown;
@@ -31,6 +32,14 @@ internal readonly record struct CountdownSnapshot(
 public sealed partial class CountdownElement : Element, ITextElement {
     internal const double MinStrokeThickness = 2;
     internal const double MaxStrokeThickness = 32;
+
+    internal static readonly ModelField<string> TitleField = new("title", "标题", "新年倒计时", ShowInInspector: false);
+    internal static readonly ModelField<bool> RepeatAnnuallyField = new("repeatAnnually", "每年重复", false, ShowInInspector: false);
+    internal static readonly ModelField<bool> ShowSecondsField = new("showSeconds", "显示秒数", true, ShowInInspector: false);
+    internal static readonly ModelField<bool> ShowPercentField = new("showPercent", "显示百分比", true, ShowInInspector: false);
+    internal static readonly ModelField<Color> AccentColorField = new("accentColor", "强调色", Color.Parse("#0078D4"), ShowInInspector: false);
+    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "描边粗细", 8,
+        MinStrokeThickness, MaxStrokeThickness, ShowInInspector: false);
 
     public override PresentationActivity Activity => PresentationActivity.OnChange;
 
@@ -202,9 +211,7 @@ internal static class CountdownState {
         ValidateTimeZone(countdown.TimeZoneId);
         ValidateTargetDate(countdown.TargetDateIso);
         ValidateTimeOfDay(countdown.TargetTimeOfDay);
-        ValidateStrokeThickness(countdown.StrokeThickness);
 
-        data["title"] = countdown.Title ?? string.Empty;
         data["mode"] = countdown.Mode switch {
             CountdownMode.TargetDate => "targetDate",
             CountdownMode.DailyTime => "dailyTime",
@@ -222,16 +229,10 @@ internal static class CountdownState {
         };
         data["targetDateIso"] = countdown.TargetDateIso ?? string.Empty;
         data["targetTimeOfDay"] = countdown.TargetTimeOfDay ?? "18:00";
-        data["repeatAnnually"] = countdown.RepeatAnnually;
-        data["showSeconds"] = countdown.ShowSeconds;
-        data["showPercent"] = countdown.ShowPercent;
-        data["accentColor"] = $"#{countdown.AccentColor.ToUInt32():X8}";
-        data["strokeThickness"] = countdown.StrokeThickness;
         data["timeZoneId"] = countdown.TimeZoneId;
     }
 
     internal static void Read(CountdownElement countdown, JsonObject data) {
-        var title = CorePlugin.Required<string>(data, "title");
         var mode = CorePlugin.Required<string>(data, "mode") switch {
             "targetDate" => CountdownMode.TargetDate,
             "dailyTime" => CountdownMode.DailyTime,
@@ -251,27 +252,13 @@ internal static class CountdownState {
         ValidateTargetDate(targetDateIso);
         var targetTimeOfDay = CorePlugin.Required<string>(data, "targetTimeOfDay");
         ValidateTimeOfDay(targetTimeOfDay);
-        var repeatAnnually = CorePlugin.Required<bool>(data, "repeatAnnually");
-        var showSeconds = CorePlugin.Required<bool>(data, "showSeconds");
-        var showPercent = CorePlugin.Required<bool>(data, "showPercent");
-        var accentRaw = CorePlugin.Required<string>(data, "accentColor");
-        if (!Color.TryParse(accentRaw, out var accentColor))
-            throw new JsonException($"Invalid accentColor: '{accentRaw}'.");
-        var strokeThickness = CorePlugin.Required<double>(data, "strokeThickness");
-        ValidateStrokeThickness(strokeThickness);
         var timeZoneId = CorePlugin.Required<string>(data, "timeZoneId");
         ValidateTimeZone(timeZoneId);
 
-        countdown.Title = title;
         countdown.Mode = mode;
         countdown.DisplayStyle = displayStyle;
         countdown.TargetDateIso = targetDateIso;
         countdown.TargetTimeOfDay = targetTimeOfDay;
-        countdown.RepeatAnnually = repeatAnnually;
-        countdown.ShowSeconds = showSeconds;
-        countdown.ShowPercent = showPercent;
-        countdown.AccentColor = accentColor;
-        countdown.StrokeThickness = strokeThickness;
         countdown.TimeZoneId = timeZoneId;
     }
 
@@ -283,11 +270,6 @@ internal static class CountdownState {
     static void ValidateTimeOfDay(string? tod) {
         if (!CountdownElement.TryParseTimeOfDay(tod, out _))
             throw new JsonException($"Invalid targetTimeOfDay: '{tod}'.");
-    }
-
-    static void ValidateStrokeThickness(double value) {
-        if (double.IsNaN(value) || value < CountdownElement.MinStrokeThickness || value > CountdownElement.MaxStrokeThickness)
-            throw new JsonException($"Invalid strokeThickness: {value}.");
     }
 
     static void ValidateTimeZone(string timeZoneId) {

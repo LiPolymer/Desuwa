@@ -23,9 +23,9 @@ public readonly struct FileSlot {
     readonly object _model;
     readonly FileSlotBinding _binding;
 
-    internal FileSlot(Element owner, object model, FileSlotBinding binding, PluginRegistration entry) =>
+    internal FileSlot(Element owner, object model, FileSlotBinding binding, ModelRegistration entry) =>
         (ElementId, ElementName, _model, _binding, Registration) = (owner.Id, owner.Name, model, binding, entry);
-    public PluginRegistration Registration { get; }
+    public ModelRegistration Registration { get; }
     public Guid ElementId { get; }
     public string ElementName { get; }
     public FileSlotType Type => _binding.Type;
@@ -47,13 +47,15 @@ public static class SceneFiles {
 
         void VisitDrivers(Element owner, IDrivable model) {
             foreach (var driver in DriverTree.Walk(model.Drivers))
-                if (registry.Find(driver.SourceId) is { DriverDescriptor: not null } registration)
+                if (registry.Find(driver.SourceId) is DriverRegistration registration)
                     Visit(owner, driver, registration);
         }
 
-        void Visit(Element owner, object model, PluginRegistration entry, bool placement = false) {
-            if (model is IDrivable drivable and not Driver) VisitDrivers(owner, drivable);
-            if (entry.References(placement) is not { } slots)
+        void Visit(Element owner, ModelNode model, ModelRegistration? entry) {
+            if (model is not Driver) VisitDrivers(owner, model);
+            foreach (var child in model.OwnedChildren)
+                Visit(owner, child, registry[child.GetType()]);
+            if (entry?.References is not { } slots)
                 return;
             foreach (var slot in slots) {
                 if (slot is FileSlotBinding binding)
@@ -64,19 +66,19 @@ public static class SceneFiles {
         }
 
         void VisitElement(Element element) {
-            Visit(element, element, registry[element.GetType()]);
+            Visit(element, element, registry[element]);
             foreach (var modifier in element.Modifiers)
-                Visit(element, modifier, registry[modifier.GetType()]);
+                Visit(element, modifier, registry[modifier]);
             if (element is not IContainer container)
                 return;
-            Visit(element, container.Arrangement, registry[container.Arrangement.GetType()]);
+            Visit(element, container.Arrangement, registry[container.Arrangement]);
             foreach (var (layout, placements) in container.Children.Placements) {
-                var entry = registry[layout.GetType()];
+                var entry = registry[layout];
                 if (layout != container.Arrangement)
                     Visit(element, layout, entry);
                 foreach (var child in container.Children)
                     if (placements.TryGetValue(child.Id, out var placement))
-                        Visit(child, placement, entry, placement: true);
+                        Visit(child, placement, entry.Placement);
             }
             foreach (var child in container.Children)
                 VisitElement(child);

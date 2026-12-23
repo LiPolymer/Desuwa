@@ -46,6 +46,11 @@ public class BrushSurface : Decorator {
         }
     }
 
+    internal void Preview(BrushSpec? value) {
+        _resolver.Preview(value);
+        InvalidateVisual();
+    }
+
     public bool ImageFailed { get; private set; }
     public event Action? ImageFailedChanged;
 

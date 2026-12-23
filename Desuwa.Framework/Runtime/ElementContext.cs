@@ -1,11 +1,12 @@
 using Avalonia;
+using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Runtime;
 
-public sealed class ElementContext : IDriverBindingContext {
+public sealed class ElementContext : IRuntimeContext, IDriverBindingContext {
     List<IDisposable>? _driverBindings;
     Action<bool>? _pausedChanged;
     Action? _pointerChanged;
@@ -54,23 +55,29 @@ public sealed class ElementContext : IDriverBindingContext {
     public Point? PointerPosition => Surface.PointerPosition;
     public Point? NormalizedPointer => Surface.NormalizedPointer;
 
+    public Point? PointerPositionIn(Visual target) {
+        ArgumentNullException.ThrowIfNull(target);
+        return Surface.PointerPosition is { } point ? Surface.TranslatePoint(point, target) : null;
+    }
+
     /// <summary>Bind this element's declared driver slots to an apply callback writing visual properties only.</summary>
     public IDriverValues BindDrivers(Action<IDriverValues> apply) {
         ArgumentNullException.ThrowIfNull(apply);
-        var slots = Surface.Session.Registry[Element.GetType()].GetDriverSlotMap();
+        var slots = Surface.Session.Registry[Element].GetDriverSlotMap();
         var values = Surface.Drivers.Bind(Element, slots, this, Host, apply, out var handle, isHostOwnedBorder: true);
         (_driverBindings ??= []).Add(handle);
         return values;
     }
 
-    /// <summary>Bind an arrangement or placement model owned by this element context.</summary>
-    public IDriverValues BindDrivers(IDrivable model, Action<IDriverValues> apply, out IDisposable handle, bool placement = false, Visual? hoverLayer = null) {
+    /// <summary>Bind an arrangement, placement or owned child. Dispose the handle when the model leaves the view.</summary>
+    public IDriverValues BindDrivers(IDrivable model, Action<IDriverValues> apply, out IDisposable handle, Visual? hoverLayer = null) {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(apply);
-        var entry = placement
-            ? (Element is IContainer c ? Surface.Session.Registry[c.Arrangement.GetType()] : null)
-            : Surface.Session.Registry[model.GetType()];
-        var slots = entry?.GetDriverSlotMap(placement);
+        var registry = Surface.Session.Registry;
+        var entry = model is Placement
+            ? (Element is IContainer c ? registry[c.Arrangement].Placement : null)
+            : registry[model.GetType()];
+        var slots = entry?.GetDriverSlotMap();
         return Surface.Drivers.Bind(model, slots, this, hoverLayer ?? Host, apply, out handle, isHostOwnedBorder: hoverLayer == null);
     }
 

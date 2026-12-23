@@ -32,8 +32,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public SceneDocument Document => Session.Document;
     public PluginRegistry Registry => Session.Registry;
     public string? DisplayName { get; }
-    // A driver source can request services while the root host is still mounting.
-    public ElementContext Root => _root?.Context ?? _contexts[Document.Root.Id];
+    public ElementContext Root => _root.Context;
     public IEnumerable<ElementHost> Hosts => _contexts.Values.Select(static context => context.Host);
     public bool IsPaused => Pacer.IsPaused;
     // Observing these counters must never subscribe to FrameTick and wake an idle scene.

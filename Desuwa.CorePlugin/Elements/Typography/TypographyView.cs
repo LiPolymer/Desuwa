@@ -28,6 +28,7 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
     ClockService? _clock;
     bool _clockSubscribed;
 
+    BrushBinding? _fill, _stroke;
     IBrush? _fillBrush;
     IBrush? _strokeBrush;
     string _resolvedText = string.Empty;
@@ -41,7 +42,9 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
         _element = element;
         _context = context;
         _fillResolver.Services = _strokeResolver.Services = context.Services;
-        _clock = context.Services.GetService(typeof(ClockService)) as ClockService;
+        _fill = new(element.FillModel, context, OnPaintChanged);
+        _stroke = new(element.StrokeModel, context, OnPaintChanged);
+        _clock = context.Services.Get<ClockService>();
         element.PropertyChanged += OnElementChanged;
         UpdateClockSubscription();
         UpdateResolvedText();
@@ -59,6 +62,9 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
         _clock = null;
         _fillBrush = _fillResolver.Resolve(null, default);
         _strokeBrush = _strokeResolver.Resolve(null, default);
+        _fill?.Dispose();
+        _stroke?.Dispose();
+        _fill = _stroke = null;
         _fillResolver.Dispose();
         _strokeResolver.Dispose();
         _cachedGeometry = null;
@@ -72,8 +78,7 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
             UpdateClockSubscription();
             UpdateResolvedText();
         }
-        if (e.PropertyName is nameof(TypographyElement.Fill) or nameof(TypographyElement.Stroke) && VisualRoot != null)
-            ResolveBrushes(Bounds.Size);
+        if (e.PropertyName is nameof(TypographyElement.Fill) or nameof(TypographyElement.Stroke)) return;
         InvalidateLayout();
     }
 
@@ -142,11 +147,17 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
         InvalidateVisual();
     }
 
+    void OnPaintChanged() {
+        if (VisualRoot == null) return;
+        ResolveBrushes(Bounds.Size);
+        InvalidateVisual();
+    }
+
     void ResolveBrushes(Size size) {
         if (_element is null)
             return;
-        _fillBrush = _fillResolver.Resolve(_element.Fill, size);
-        _strokeBrush = _strokeResolver.Resolve(_element.Stroke, size);
+        _fillBrush = _fillResolver.Resolve(_fill?.Value, size);
+        _strokeBrush = _strokeResolver.Resolve(_stroke?.Value, size);
     }
 
     protected override Size MeasureOverride(Size availableSize) {

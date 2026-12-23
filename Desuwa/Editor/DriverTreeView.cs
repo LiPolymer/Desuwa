@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
@@ -66,7 +67,7 @@ internal sealed partial class DriverSlotButton {
         RefreshStack();
     }
 
-    DriverParameter? Units(Branch branch) {
+    ModelField? Units(Branch branch) {
         for (var b = branch; b.Key != null; b = _locations[b.Owner].Parent)
             if (ParamOf(b) is { } p && p.UseSlotUnits?.Invoke(At(b.Owner)) != true) return p;
         return null;
@@ -126,16 +127,19 @@ internal sealed partial class DriverSlotButton {
                 var grip = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll),
                     Padding = new Thickness(4, 0), Child = MakeIcon(FluentGlyph.ReOrderDotsVertical, 15, true) };
                 AttachMove(grip, d.Id);
-                var enabled = ToolIcon(d.Enabled ? FluentGlyph.Eye : FluentGlyph.EyeOff,
-                    () => d.Enabled = !d.Enabled, d.Enabled ? "停用此层" : "启用此层");
+                var enabled = ToolIcon(d.IsEnabled ? FluentGlyph.Eye : FluentGlyph.EyeOff,
+                    () => d.IsEnabled = !d.IsEnabled, d.IsEnabled ? "停用此层" : "启用此层");
                 enabled.Width = 26;
                 Control arrow = expandable ? Arrow(open, () => {
                     if (!_expanded.Add(d.Id)) _expanded.Remove(d.Id);
                     RefreshStack();
                 }, hasIssue: _issueNodes.Contains(d.Id)) : new Border { Width = 28 };
                 var modifiers = KeyModifiers.None;
-                var name = ActionRow(Missing(d) ? FluentGlyph.Warning : SourceGlyph(d.SourceId), Describe(d),
-                    () => SelectNode(d.Id, modifiers), secondary: !d.Enabled);
+                var icon = Missing(d)
+                    ? MakeIcon(FluentGlyph.Warning, 15, secondary: !d.IsEnabled)
+                    : CreateSourceIcon(d.SourceId, 15, secondary: !d.IsEnabled);
+                var name = ActionRow(icon, Describe(d),
+                    () => SelectNode(d.Id, modifiers), secondary: !d.IsEnabled);
                 name.AddHandler(PointerPressedEvent, (_, e) => modifiers = e.KeyModifiers, Avalonia.Interactivity.RoutingStrategies.Tunnel);
                 name.DoubleTapped += (_, e) => {
                     if (into is { } child) { FocusBranch(child); e.Handled = true; }
@@ -258,8 +262,8 @@ internal sealed partial class DriverSlotButton {
         var panel = window.Inspector.Children;
         if (_selectedBranch is { } b) {
             panel.Add(Row(Label(BranchLabel(b), heading: true), ActionButton("聚焦", () => FocusBranch(b))));
-            if (ParamOf(b) is { ShowInInspector: true } p) {
-                panel.Add(Label("基础值（驱动仍生效）", secondary: true));
+            if (ParamOf(b) is { ShowInInspector: true } p && p.Visible?.Invoke(At(b.Owner)) != false) {
+                panel.Add(Label(p.Active?.Invoke(At(b.Owner)) == false ? "基础值（驱动未生效）" : "基础值（驱动仍生效）", secondary: true));
                 panel.Add(Parameters(slot, At(b.Owner), p));
             }
             panel.Add(ActionRow(FluentGlyph.Add, "添加操作", () => ShowStackPicker(b)));
@@ -275,7 +279,8 @@ internal sealed partial class DriverSlotButton {
             var loc = _locations[id];
             var d = At(id);
             var desc = Descriptor(d);
-            var title = ActionRow(SourceGlyph(d.SourceId), Describe(d), () => Rename(id), tip: "重命名 (F2)");
+            var title = ActionRow(Missing(d) ? MakeIcon(FluentGlyph.Warning, 15) : CreateSourceIcon(d.SourceId, 15),
+                Describe(d), () => Rename(id), tip: "重命名 (F2)");
             title.FontWeight = FontWeight.SemiBold;
             int header = 0;
             panel.Insert(header++, Row(title, Pill(TypeBadge(d, loc)), ToolIcon(FluentGlyph.MoreHorizontal, () => TreeMenu(id, false), "操作菜单")));

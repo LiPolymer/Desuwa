@@ -29,9 +29,7 @@
     </UniformGrid>
     <StackPanel x:Name="AnimationSectionField" Spacing="8" IsVisible="False">
       <TextBlock x:Name="FrameInfoField" FontSize="12" Opacity=".8" TextWrapping="Wrap" />
-      <CheckBox x:Name="PlayingField"><TextBlock Text="播放动图" TextWrapping="Wrap" /></CheckBox>
-      <editing:ScrubNumber x:Name="SpeedField" Label="播放速度" MinWidth="0" HorizontalAlignment="Stretch"
-                            SmallChange="0.1" LargeChange="0.5" InputDigits="2" />
+      <ContentControl x:Name="PlaybackSlot" HorizontalContentAlignment="Stretch" MinWidth="0" />
     </StackPanel>
   </StackPanel>
 </UserControl>

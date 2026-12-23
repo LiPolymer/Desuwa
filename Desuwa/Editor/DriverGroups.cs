@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Editor;
 
@@ -29,8 +30,8 @@ internal sealed partial class DriverSlotButton {
         }
     }
 
-    DriverSourceDescriptor? Descriptor(Driver d) => d is VariableDriver or MissingDriver ? null : _surface.Registry.FindDriverSource(d.SourceId);
-    IEnumerable<DriverSourceDescriptor> Available => _surface.Registry.DriverSources.Values
+    DriverRegistration? Descriptor(Driver d) => d is VariableDriver or MissingDriver ? null : _surface.Registry.FindDriver(d.SourceId);
+    IEnumerable<DriverRegistration> Available => _surface.Registry.Drivers.Values
         .Where(d => _allowHostSources || d.Scope != DriverSourceScope.Host);
 
     Driver At(Guid id) => _locations[id].Operation;
@@ -39,7 +40,7 @@ internal sealed partial class DriverSlotButton {
     DriverStack StackFor(Branch branch, DriverSlot? slot = null) => branch.Key is { } key
         ? At(branch.Owner).GetStack(key) : _model.Drivers.For((slot ?? _stackSlot!).Id);
     DriverStackSlot? SlotOf(Branch branch) => branch.Key == null ? null : Descriptor(At(branch.Owner))?.Stacks.FirstOrDefault(s => s.Id == branch.Key);
-    DriverParameter? ParamOf(Branch branch) => branch.Key == null ? null : At(branch.Owner).GetFields().FirstOrDefault(p => p.Id == branch.Key);
+    ModelField? ParamOf(Branch branch) => branch.Key == null ? null : At(branch.Owner).GetFields().FirstOrDefault(p => p.Id == branch.Key);
     string BranchLabel(Branch branch) => ParamOf(branch)?.Label ?? SlotOf(branch)?.Label ?? _stackSlot!.Label;
     bool Room(Branch branch, int count) => SlotOf(branch)?.MaxCount is not { } max || count <= max;
     int Nesting(Branch branch) => branch.Key == null ? 0 : _locations[branch.Owner].Depth;
@@ -55,7 +56,7 @@ internal sealed partial class DriverSlotButton {
             ? InputAt(slot, -1, branch) : SlotOf(branch)?.OutputKind ?? slot.Kind);
 
     DriverValueKind Infer(Driver d, DriverValueKind input) {
-        if (!d.Enabled) return input;
+        if (!d.IsEnabled) return input;
         if (d.SourceId == DriverSources.Variable) return Variable(d)?.Kind ?? input;
         if (Descriptor(d) is not { } desc || desc.Bypass?.Invoke(d) == true) return input;
         var signature = desc.Signature(d);
@@ -64,7 +65,7 @@ internal sealed partial class DriverSlotButton {
         foreach (var child in d.Stack(key)) input = Infer(child, input);
         return input;
     }
-    static bool Accepts(DriverSourceDescriptor d, DriverValueKind kind) =>
+    static bool Accepts(DriverRegistration d, DriverValueKind kind) =>
         d.Input.Accepts(kind);
     DriverValueKind InputAt(DriverSlot slot, int index, Branch branch) {
         var list = Layers(branch, slot);
@@ -129,7 +130,7 @@ internal sealed partial class DriverSlotButton {
     void Batch(bool? enable) {
         using var batch = _model.Drivers.Batch();
         if (enable is { } value) {
-            foreach (var id in _selection) At(id).Enabled = value;
+            foreach (var id in _selection) At(id).IsEnabled = value;
         } else {
             foreach (var group in SelectedRoots().GroupBy(d => d.Parent!))
                 group.Key.Operations = group.Key.Operations.RemoveAll(d => _selection.Contains(d.Id));
@@ -149,7 +150,7 @@ internal sealed partial class DriverSlotButton {
         return start >= 0 && end - start + 1 == _selection.Count;
     }
 
-    IEnumerable<(DriverSourceDescriptor Parent, DriverStackSlot Slot)> Wrappers() {
+    IEnumerable<(DriverRegistration Parent, DriverStackSlot Slot)> Wrappers() {
         if (!Continuous(out var branch, out var first, out var last)) yield break;
         var slot = _stackSlot!;
         var input = InputAt(slot, first, branch);
@@ -162,7 +163,7 @@ internal sealed partial class DriverSlotButton {
                     d.OutputKind == output && s.InputKind == input && s.OutputKind == output)) yield return (d, s);
         }
     }
-    void Wrap(DriverSourceDescriptor desc, DriverStackSlot s) {
+    void Wrap(DriverRegistration desc, DriverStackSlot s) {
         if (!Continuous(out var branch, out var first, out var last)) return;
         var stack = StackFor(branch);
         var items = stack.Operations.GetRange(first, last - first + 1);
@@ -175,7 +176,7 @@ internal sealed partial class DriverSlotButton {
     }
     bool CanUngroup(Driver d, DriverStackSlot s) {
         var parent = _locations[d.Id].Parent;
-        return d.Enabled && s.CanUnwrap?.Invoke(d) == true && Room(parent, Layers(parent).Count - 1 + d.Stack(s.Id).Count);
+        return d.IsEnabled && s.CanUnwrap?.Invoke(d) == true && Room(parent, Layers(parent).Count - 1 + d.Stack(s.Id).Count);
     }
     void Ungroup(Guid id, DriverStackSlot s) {
         var d = At(id);
@@ -234,7 +235,7 @@ internal sealed partial class DriverSlotButton {
                 if (branch == to) list = list.Insert(branch == from.Parent && index > from.Index ? index - 1 : index, from.Operation);
             }
             foreach (var d in list) {
-                if (!d.Enabled) continue;
+                if (!d.IsEnabled) continue;
                 if (Descriptor(d) is not { } desc) {
                     input = Infer(d, input);
                     continue;
@@ -243,7 +244,7 @@ internal sealed partial class DriverSlotButton {
                 var signature = desc.Signature(d);
                 if (!signature.Input.Accepts(input)) { invalid = true; continue; }
                 foreach (var p in d.GetFields())
-                    if (p.Drivable && p.Visible?.Invoke(d) != false && (d.Stack(p.Id).Count != 0 || to == new Branch(d.Id, p.Id)))
+                    if (p.Drivable && p.Active?.Invoke(d) != false && (d.Stack(p.Id).Count != 0 || to == new Branch(d.Id, p.Id)))
                         Visit(new(d.Id, p.Id), p.Default.Kind, p.Default.Kind);
                 foreach (var s in desc.Stacks)
                     if (desc.TransparentStack != s.Id) Visit(new(d.Id, s.Id), s.InputKind, s.OutputKind);

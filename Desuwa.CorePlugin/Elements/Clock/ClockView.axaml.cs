@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -19,8 +20,7 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
     public ClockView() => InitializeComponent();
 
     public void Mount(ClockElement element, ElementContext context) {
-        _service = context.Services.GetService(typeof(ClockService)) as ClockService
-            ?? throw new InvalidOperationException("A clock requires the session clock service.");
+        _service = context.Services.Require<ClockService>();
         _element = element;
         _invalidFormat = false;
         _textStyle = TextStyle.Bind(TimeText, defaultFontFamily: DefaultFont, defaultFontSize: 44);
@@ -56,7 +56,7 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
             TimeText.Text = "—";
             return;
         }
-        var format = _drivers != null ? _drivers.GetString("format", _element.Format) : _element.Format;
+        var format = _drivers?.Get(ClockElement.FormatField, _element.Format) ?? _element.Format;
         var time = ClockElement.FormatTime(now, _zone, format)
                    ?? (format != _element.Format ? ClockElement.FormatTime(now, _zone, _element.Format) : null);
         _invalidFormat = time is null;

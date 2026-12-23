@@ -71,8 +71,8 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
 
     public void Mount(FolderViewElement element, ElementContext context) {
         _model = element;
-        _icons = (FileIcons)context.Services.GetService(typeof(FileIcons))!;
-        _watcher = (DirectoryWatcher)context.Services.GetService(typeof(DirectoryWatcher))!;
+        _icons = context.Services.Require<FileIcons>();
+        _watcher = context.Services.Require<DirectoryWatcher>();
         _mounted = true;
         _model.PropertyChanged += OnSettings;
         ApplyTheme();

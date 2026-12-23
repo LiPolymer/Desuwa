@@ -19,7 +19,7 @@ namespace Desuwa.Editor;
 
 public partial class HierarchyTreeItem : TreeViewItem {
     readonly HierarchyTree _owner = null!;
-    readonly PluginRegistration _entry = null!;
+    readonly ElementRegistration _entry = null!;
     readonly double _indent;
     bool? _expandedBeforeSearch;
     string _path = string.Empty;
@@ -31,7 +31,7 @@ public partial class HierarchyTreeItem : TreeViewItem {
 
     public HierarchyTreeItem() => InitializeComponent();
 
-    internal HierarchyTreeItem(HierarchyTree owner, HierarchyTreeItem? parent, Element model, PluginRegistration entry) : this() {
+    internal HierarchyTreeItem(HierarchyTree owner, HierarchyTreeItem? parent, Element model, ElementRegistration entry) : this() {
         _owner = owner;
         ParentRow = parent;
         _indent = parent == null ? 0 : Math.Min(48, parent._indent + 12);

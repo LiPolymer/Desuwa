@@ -42,8 +42,15 @@ public sealed partial class AudioVisualizerElement : Element {
     [ObservableProperty] public partial bool Mirror { get; set; }
     [ObservableProperty] public partial bool HideWhenSilent { get; set; }
     [ObservableProperty] public partial double RingInnerRadius { get; set; } = 0.55;
-    [ObservableProperty] public partial BrushSpec? Fill { get; set; } = CreateDefaultFill();
-    [ObservableProperty] public partial BrushSpec? PeakFill { get; set; }
+    public AudioVisualizerElement() {
+        FillModel = new(this, () => OnPropertyChanged(nameof(Fill)), CreateDefaultFill());
+        PeakFillModel = new(this, () => OnPropertyChanged(nameof(PeakFill)));
+    }
+
+    public BrushModel FillModel { get; }
+    public BrushModel PeakFillModel { get; }
+    public BrushSpec? Fill { get => FillModel.Value; set => FillModel.Value = value; }
+    public BrushSpec? PeakFill { get => PeakFillModel.Value; set => PeakFillModel.Value = value; }
 
     internal static BrushSpec CreateDefaultFill() => new LinearSpec(
         [
@@ -73,11 +80,6 @@ internal static class AudioVisualizerState {
         data["mirror"] = element.Mirror;
         data["hideWhenSilent"] = element.HideWhenSilent;
         data["ringInnerRadius"] = ValidateDouble(element.RingInnerRadius, "ringInnerRadius", AudioVisualizerElement.MinRingInnerRadius, AudioVisualizerElement.MaxRingInnerRadius);
-        data["fill"] = BrushState.Write(element.Fill);
-        if (element.PeakFill is { } peakFill)
-            data["peakFill"] = BrushState.Write(peakFill);
-        else
-            data.Remove("peakFill");
     }
 
     internal static void Read(AudioVisualizerElement element, JsonObject data) {
@@ -98,11 +100,6 @@ internal static class AudioVisualizerState {
         var hideWhenSilent = CorePlugin.Required<bool>(data, "hideWhenSilent");
         var ringInnerRadius = ValidateDouble(CorePlugin.Required<double>(data, "ringInnerRadius"), "ringInnerRadius", AudioVisualizerElement.MinRingInnerRadius, AudioVisualizerElement.MaxRingInnerRadius);
 
-        if (!data.TryGetPropertyValue("fill", out var fillNode))
-            throw new JsonException("Missing visualizer fill.");
-        var fill = BrushState.Read(fillNode);
-        var peakFill = data.TryGetPropertyValue("peakFill", out var peakNode) ? BrushState.Read(peakNode) : null;
-
         element.Style = style;
         element.BarCount = barCount;
         element.Sensitivity = sensitivity;
@@ -113,8 +110,6 @@ internal static class AudioVisualizerState {
         element.Mirror = mirror;
         element.HideWhenSilent = hideWhenSilent;
         element.RingInnerRadius = ringInnerRadius;
-        element.Fill = fill;
-        element.PeakFill = peakFill;
     }
 
     static int ValidateInt(int value, string field, int min, int max) =>

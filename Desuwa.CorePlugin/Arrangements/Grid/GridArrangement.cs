@@ -1,5 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.CorePlugin.Arrangements.Grid;
 
@@ -11,6 +13,13 @@ public enum GridColumnSizing {
 public sealed partial class GridArrangement : Arrangement<GridPlacement> {
     internal const int MaxColumns = 64;
     internal const int MaxRows = 1_000_000;
+
+    internal static readonly ModelField<double> ColumnSpacingField = new("columnSpacing", "列距", 8, 0, Layouts.MaxSpacing,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("columnSpacing", "列距", 0, Layouts.MaxSpacing, "DIP", defaultAmount: 8));
+    internal static readonly ModelField<double> RowSpacingField = new("rowSpacing", "行距", 8, 0, Layouts.MaxSpacing,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("rowSpacing", "行距", 0, Layouts.MaxSpacing, "DIP", defaultAmount: 8));
 
     [ObservableProperty] public partial int Columns { get; set; } = 4;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ScrollAxes))]

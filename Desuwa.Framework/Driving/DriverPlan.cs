@@ -1,3 +1,5 @@
+using Desuwa.Framework.Plugins;
+
 namespace Desuwa.Framework.Driving;
 
 public readonly record struct DriverResult(DriverValue Input, DriverValue Output, string? Issue = null);
@@ -12,6 +14,8 @@ internal sealed partial class DriverEngine {
 
         readonly Dictionary<Guid, StepNode> _nodes = [];
         readonly Dictionary<string, StackPlan> _targets = new(StringComparer.Ordinal);
+        readonly List<DriverSlot>? _conditionalSlots;
+        internal bool HasTargets => _targets.Count != 0;
         readonly DriverEngine _engine;
         readonly IDrivable _owner;
         readonly long _structureVersion;
@@ -30,17 +34,17 @@ internal sealed partial class DriverEngine {
             internal readonly DriverValueKind InputKind = input, OutputKind = output;
             internal readonly StepNode[] Steps = steps;
             internal DriverSlot? Slot;
-            internal DriverParameter? Parameter;
+            internal ModelField? Parameter;
             internal DriverValue? Input;
             internal DriverValue Output;
             internal bool Requested, Active, Always, Invalid, Sampled;
             internal string? Issue;
         }
 
-        sealed class StepNode(Plan plan, Driver driver, DriverSourceDescriptor? source) : IDriverInvocation {
+        sealed class StepNode(Plan plan, Driver driver, DriverRegistration? source) : IDriverInvocation {
             internal readonly Driver Driver = driver;
-            internal readonly DriverSourceDescriptor? Source = source;
-            internal IReadOnlyList<DriverParameter> Fields = [];
+            internal readonly DriverRegistration? Source = source;
+            internal IReadOnlyList<ModelField> Fields = [];
             internal Dictionary<string, StackPlan>? Stacks;
             internal bool HasParameters;
             internal DriverResult? Result;
@@ -127,6 +131,10 @@ internal sealed partial class DriverEngine {
                 var slot = slots?.GetValueOrDefault(target);
                 var kind = owner is SceneVariable variable ? variable.Kind : slot?.Kind;
                 if (kind == null) continue;
+                if (slot?.Active != null) {
+                    (_conditionalSlots ??= []).Add(slot);
+                    if (!slot.Active(owner)) continue;
+                }
                 var stack = Compile(operations.Operations, kind.Value, kind.Value);
                 stack.Slot = slot;
                 _targets.Add(target, stack);
@@ -136,7 +144,7 @@ internal sealed partial class DriverEngine {
                 var kind = input;
                 var steps = new List<StepNode>();
                 foreach (var d in drivers) {
-                    var descriptor = d is MissingDriver ? null : engine._registry.FindDriverSource(d.SourceId);
+                    var descriptor = d is MissingDriver ? null : engine._registry.FindDriver(d.SourceId);
                     var node = new StepNode(this, d, descriptor);
                     var old = previous?._nodes.GetValueOrDefault(d.Id);
                     if (!ReferenceEquals(old?.Driver, d)) old = null;
@@ -183,8 +191,8 @@ internal sealed partial class DriverEngine {
                             if (!parameter.Drivable) continue;
                             var list = d.Stack(parameter.Id);
                             if (list.Count == 0) continue;
-                            _hasDynamicShape |= parameter.Visible != null;
-                            if (parameter.Visible?.Invoke(d) == false) continue;
+                            _hasDynamicShape |= parameter.Active != null;
+                            if (parameter.Active?.Invoke(d) == false) continue;
                             var stack = Compile(list, parameter.Default.Kind, parameter.Default.Kind);
                             stack.Always = stack.Active = true;
                             stack.Parameter = parameter;
@@ -202,10 +210,18 @@ internal sealed partial class DriverEngine {
             }
         }
 
-        bool Skip(StepNode node) => !node.Driver.Enabled || node.Source?.Bypass?.Invoke(node.Driver) == true ||
+        bool Skip(StepNode node) => !node.Driver.IsEnabled || node.Source?.Bypass?.Invoke(node.Driver) == true ||
             node.Source?.LiveOnly == true && _engine._surface.Session.IsPreview;
 
-        // A plugin's signature, bypass or field visibility can depend on ordinary values.
+        // Owner edits do not advance the driver collection's version.
+        internal bool TargetsChanged() {
+            if (_conditionalSlots != null)
+                foreach (var slot in _conditionalSlots)
+                    if (slot.Active!(_owner) != _targets.ContainsKey(slot.Id)) return true;
+            return false;
+        }
+
+        // A plugin's signature, bypass or field activity can depend on ordinary values.
         // Snapshot only the parts that affect compilation; field values are always read live.
         internal bool RequiresCompilation() {
             if (this == Empty || _structureVersion != _owner.Drivers.StructureVersion) return true;
@@ -218,8 +234,8 @@ internal sealed partial class DriverEngine {
                         return true;
                     for (int i = 0; i < node.Fields.Count; i++) {
                         var field = node.Fields[i];
-                        if (!field.Drivable || field.Visible == null || node.Driver.Stack(field.Id).Count == 0) continue;
-                        if (field.Visible(node.Driver) != (node.Stacks?.ContainsKey(field.Id) == true)) return true;
+                        if (!field.Drivable || field.Active == null || node.Driver.Stack(field.Id).Count == 0) continue;
+                        if (field.Active(node.Driver) != (node.Stacks?.ContainsKey(field.Id) == true)) return true;
                     }
                 }
             }

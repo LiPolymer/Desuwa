@@ -3,10 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Runtime;
 
-public sealed class ModifierContext : IPreviewPointerTarget, IDriverBindingContext {
+public sealed class ModifierContext : IRuntimeContext, IPreviewPointerTarget, IDriverBindingContext {
     readonly CancellationTokenSource _lifetime = new();
     List<IDisposable>? _driverHandles;
     List<DeferredDriverValues>? _deferredBindings;
@@ -17,13 +18,18 @@ public sealed class ModifierContext : IPreviewPointerTarget, IDriverBindingConte
     bool _ended;
 
     public ElementContext Element { get; }
+    public IServiceProvider Services => Element.Services;
     public CancellationToken Lifetime { get; }
+    public SceneClock Clock => Element.Clock;
+    public ScenePurpose Purpose => Element.Purpose;
+    public string? DisplayName => Element.DisplayName;
     public Control Target { get; private set; }
     public event Action? TargetChanged;
     public bool IsPreviewPointerOver { get; private set; }
     public bool IsPaused => Element.IsPaused;
     public Point? PointerPosition => Element.PointerPosition;
     public Point? NormalizedPointer => Element.NormalizedPointer;
+    public Point? PointerPositionIn(Visual target) => Element.PointerPositionIn(target);
     internal Modifier? Model { get; set; }
     internal IReadOnlyDictionary<string, DriverSlot>? DriverSlots { get; set; }
     internal Control Layer => Wrapper ?? Target;

@@ -340,7 +340,7 @@ internal sealed partial class DriverEngine : IDisposable {
             return;
         }
         if (!_wantedSources.Add(driver)) return;
-        if (!_surface.IsPaused && _registry.FindDriverSource(driver.SourceId)?.Activity.HasFlag(PresentationActivity.Pointer) == true)
+        if (!_surface.IsPaused && _registry.FindDriver(driver.SourceId)?.Activity.HasFlag(PresentationActivity.Pointer) == true)
             _hasPointer = true;
     }
 
@@ -394,9 +394,21 @@ internal sealed partial class DriverEngine : IDisposable {
 
     // Prepare only operations that are actually sampled. A branch switch can take several
     // passes, and several bindings can consume the same operation in a single frame.
-    SourceState Runtime(Driver driver, DriverSourceDescriptor descriptor, double dt, out double delta) {
+    SourceState Runtime(Driver driver, DriverRegistration registration, double dt, out double delta) {
         if (!_sources.TryGetValue(driver, out var state)) {
-            state = new SourceState(this, driver.Parent!, descriptor.CreateRuntime(driver, _surface));
+            var context = new DriverContext(_surface);
+            IDriverRuntime runtime;
+            try {
+                runtime = registration.CreateRuntime(driver, context);
+            } catch {
+                try {
+                    context.Cancel();
+                } finally {
+                    context.Dispose();
+                }
+                throw;
+            }
+            state = new SourceState(this, driver.Parent!, context, runtime);
             _sources.Add(driver, state);
         }
         delta = state.Prepare(_frame, dt);
@@ -527,7 +539,7 @@ internal sealed partial class DriverEngine : IDisposable {
         _sources.Clear();
     }
 
-    sealed class SourceState(DriverEngine engine, DriverStack parent, IDriverRuntime instance) : IDisposable {
+    sealed class SourceState(DriverEngine engine, DriverStack parent, DriverContext context, IDriverRuntime instance) : IDisposable {
         internal DriverStack Parent { get; } = parent;
         internal IDriverRuntime Instance { get; } = instance;
         internal DriverValue? Previous;
@@ -556,8 +568,19 @@ internal sealed partial class DriverEngine : IDisposable {
         }
 
         public void Dispose() {
-            SetActive(false);
-            Instance.Dispose();
+            try {
+                SetActive(false);
+            } finally {
+                try {
+                    context.Cancel();
+                } finally {
+                    try {
+                        Instance.Dispose();
+                    } finally {
+                        context.Dispose();
+                    }
+                }
+            }
         }
     }
 
@@ -644,19 +667,29 @@ internal sealed partial class DriverEngine : IDisposable {
         }
 
         void OnModelChanged(object? sender, PropertyChangedEventArgs e) {
-            if (!Disposed && HasDrivers && !_applying)
+            if (Disposed || _applying) return;
+            if (Plan.TargetsChanged()) {
+                // Release inactive sources across all bindings before any consumer reads the new values.
+                foreach (var binding in _engine._bindings)
+                    if (ReferenceEquals(binding.Model, Model) && (binding == this || binding.Plan.TargetsChanged()))
+                        binding.SyncDrivers();
+                _engine.RefreshDemand();
+                _engine.Step(0, forceModel: Model);
+            } else if (HasDrivers)
                 _engine.RefreshBinding(this, demandChanged: false);
         }
 
         void OnDriversChanged() {
             if (Disposed || _version == Model.Drivers.Version) return;
-            bool structural = Plan.RequiresCompilation();
+            bool structural = false;
             // A plugin may bind multiple properties to the same model. Update all
             // stacks before any apply callback observes the new driver list.
             foreach (var binding in _engine._bindings) {
                 if (!ReferenceEquals(binding.Model, Model)) continue;
-                if (structural) binding.SyncDrivers();
-                else binding._version = Model.Drivers.Version;
+                if (binding.Plan.RequiresCompilation()) {
+                    binding.SyncDrivers();
+                    structural = true;
+                } else binding._version = Model.Drivers.Version;
             }
             if (structural) _engine.RefreshDemand();
             _engine.Step(0, forceModel: Model);
@@ -683,11 +716,11 @@ internal sealed partial class DriverEngine : IDisposable {
         }
 
         internal void UpdateEnabledDrivers() {
-            HasDrivers = Plan != Plan.Empty;
+            HasDrivers = Plan.HasTargets;
             UsesVariables = Plan.UsesVariables;
             _hasHover = false;
             if (HasDrivers)
-                Plan.Mark(_markHover ??= driver => _hasHover |= _engine._registry.FindDriverSource(driver.SourceId)?.Scope == DriverSourceScope.Host);
+                Plan.Mark(_markHover ??= driver => _hasHover |= _engine._registry.FindDriver(driver.SourceId)?.Scope == DriverSourceScope.Host);
             UpdateHoverSubscription(_hasHover && !IsPausedOrSuspended);
         }
 
@@ -725,34 +758,29 @@ internal sealed partial class DriverEngine : IDisposable {
             }
         }
 
-        DriverValue Evaluate(string slotId, DriverValue baseValue) {
-            if (!HasDrivers || _suspended || Disposed || Owner.IsPaused && !_engine._surface.IsPaused)
-                return baseValue;
-            return Plan.Get(slotId, baseValue, IsEffectivelyHovered);
+        DriverValue? Evaluate(string slotId, DriverValue basis) {
+            var slot = _slots?.GetValueOrDefault(slotId);
+            // A view can observe the model change before this binding rebuilds its plan.
+            if (slot?.Active?.Invoke(Model) == false) return null;
+            var value = !HasDrivers || _suspended || Disposed || Owner.IsPaused && !_engine._surface.IsPaused
+                ? basis : Plan.Get(slotId, basis, IsEffectivelyHovered);
+            return slot?.Clamp == true ? value.Clamp(slot.Min, slot.Max) : value;
         }
 
-        public double GetNumber(string slotId, double baseValue) {
-            var value = Evaluate(slotId, DriverValue.FromNumber(baseValue)).AsNumber(baseValue);
-            if (_slots != null && _slots.TryGetValue(slotId, out var slot) && slot.Clamp)
-                value = Math.Clamp(value, slot.Min, slot.Max);
-            return value;
-        }
+        public double GetNumber(string slotId, double baseValue) =>
+            Evaluate(slotId, DriverValue.FromNumber(baseValue))?.AsNumber(baseValue) ?? baseValue;
 
-        public Vector GetVector(string slotId, Vector baseValue) {
-            var value = Evaluate(slotId, DriverValue.FromVector(baseValue));
-            if (_slots != null && _slots.TryGetValue(slotId, out var slot) && slot.Clamp)
-                value = value.Clamp(slot.Min, slot.Max);
-            return value.AsVector(baseValue);
-        }
+        public Vector GetVector(string slotId, Vector baseValue) =>
+            Evaluate(slotId, DriverValue.FromVector(baseValue))?.AsVector(baseValue) ?? baseValue;
 
         public bool GetBool(string slotId, bool baseValue) =>
-            Evaluate(slotId, DriverValue.FromBool(baseValue)).AsBool(baseValue);
+            Evaluate(slotId, DriverValue.FromBool(baseValue))?.AsBool(baseValue) ?? baseValue;
 
         public Color GetColor(string slotId, Color baseValue) =>
-            Evaluate(slotId, DriverValue.FromColor(baseValue)).AsColor(baseValue);
+            Evaluate(slotId, DriverValue.FromColor(baseValue))?.AsColor(baseValue) ?? baseValue;
 
         public string GetString(string slotId, string baseValue) =>
-            Evaluate(slotId, DriverValue.FromString(baseValue)).AsString(baseValue);
+            Evaluate(slotId, DriverValue.FromString(baseValue))?.AsString(baseValue) ?? baseValue;
 
         public void Dispose() {
             if (Disposed)

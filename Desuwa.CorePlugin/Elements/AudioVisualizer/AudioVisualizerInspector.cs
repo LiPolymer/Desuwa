@@ -156,6 +156,8 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
 
     public void Mount(AudioVisualizerElement target, InspectorContext context) {
         _target = target;
+        _fill.Model = target.FillModel;
+        _peakFill.Model = target.PeakFillModel;
         _fill.Context = context;
         _fill.ResolveTarget = static host => host.View;
         _peakFill.Context = context;
@@ -167,6 +169,7 @@ public sealed class AudioVisualizerInspector : UserControl, IInspector<AudioVisu
     public void Unmount() {
         if (_target is not null)
             _target.PropertyChanged -= OnChanged;
+        _fill.Model = _peakFill.Model = null;
         _fill.Context = null;
         _fill.ResolveTarget = null;
         _peakFill.Context = null;

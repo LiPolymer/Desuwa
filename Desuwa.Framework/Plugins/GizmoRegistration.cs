@@ -3,18 +3,14 @@ using Desuwa.Framework.Editing;
 namespace Desuwa.Framework.Plugins;
 
 public abstract class GizmoRegistration {
-    internal GizmoRegistration(GizmoActivation activation, bool isPlacement) {
-        Activation = activation;
-        IsPlacement = isPlacement;
-    }
+    internal GizmoRegistration(GizmoActivation activation) => Activation = activation;
 
     public GizmoActivation Activation { get; }
-    public bool IsPlacement { get; }
     public abstract IDisposable Mount(object target, GizmoContext context);
 }
 
-sealed class GizmoRegistration<T, TGizmo>(GizmoActivation activation, bool isPlacement)
-    : GizmoRegistration(activation, isPlacement) where T : class where TGizmo : IGizmo<T>, new() {
+sealed class GizmoRegistration<T, TGizmo>(GizmoActivation activation)
+    : GizmoRegistration(activation) where T : class where TGizmo : IGizmo<T>, new() {
     public override IDisposable Mount(object target, GizmoContext context) => new Mounted((T)target, context);
 
     sealed class Mounted : IDisposable {

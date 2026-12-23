@@ -16,7 +16,7 @@ public sealed class UnsupportedSceneVersionException(int version, SceneDocument?
 }
 
 public sealed partial class SceneSerializer(PluginRegistry registry) {
-    public const int CurrentVersion = 11;
+    public const int CurrentVersion = 12;
     const int MaxDepth = 256;
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = MaxDepth };
 
@@ -58,7 +58,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
     static JsonObject Extra(SceneDocument document, object model) =>
         document.Extensions.TryGetValue(model, out var data) ? (JsonObject)data.DeepClone() : [];
 
-    JsonObject WriteRecord(SceneDocument document, object model, Guid id, DriverStateContext context) {
+    JsonObject WriteRecord(SceneDocument document, IDrivable model, Guid id, DriverStateContext context) {
         context.BeginOwner(id);
         var data = Extra(document, model);
         data["id"] = id;
@@ -69,8 +69,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             data["type"] = entry.Id;
             entry.WriteState(model, State(data), context: context);
         }
-        if (model is IDrivable drivable)
-            context.WriteDrivers(data, drivable);
+        context.WriteDrivers(data, model);
         return data;
     }
 
@@ -111,7 +110,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
     JsonObject WriteLayout(SceneDocument document, IContainer parent, Arrangement layout, DriverStateContext context) {
         var data = WriteRecord(document, layout, layout.Id, context);
         var placements = new JsonArray();
-        var entry = layout is MissingArrangement ? null : registry[layout.GetType()];
+        var entry = layout is MissingArrangement ? null : registry[layout].Placement;
         if (parent.Children.Placements.TryGetValue(layout, out var values)) {
             foreach (var child in parent.Children) {
                 if (!values.TryGetValue(child.Id, out var placement))
@@ -123,13 +122,13 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return data;
     }
 
-    static JsonObject WritePlacement(SceneDocument document, Placement placement, PluginRegistration? entry,
+    static JsonObject WritePlacement(SceneDocument document, Placement placement, PlacementRegistration? entry,
         DriverStateContext context, Guid? childId = null) {
         var record = Extra(document, placement);
         if (childId is { } id)
             record["childId"] = id;
         context.BeginOwner();
-        entry?.WriteState(placement, State(record), placement: true, context: context);
+        entry?.WriteState(placement, State(record), context);
         context.WriteDrivers(record, placement);
         return record;
     }
@@ -164,7 +163,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
                 _extensions.Add(model, data);
         }
 
-        T Model<T>(JsonObject data, Func<IMissingModel> unavailable) where T : class {
+        T Model<T>(JsonObject data, Func<IMissingModel> unavailable) where T : class, IDrivable {
             var type = Take<string>(data, "type");
             var entry = registry.Find(type);
             var context = new DriverStateContext(registry, _ids, cloneInto != null);
@@ -180,14 +179,13 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
                 missing.OriginalType = type;
                 model = (T)missing;
             } else {
-                if (!typeof(T).IsAssignableFrom(entry.ModelType) || typeof(IMissingModel).IsAssignableFrom(entry.ModelType))
+                if (entry is not ModelRegistration<T> registration || typeof(IMissingModel).IsAssignableFrom(entry.ModelType))
                     throw new JsonException($"Unexpected type '{type}' for {typeof(T).Name}.");
                 data.Remove("$legacyAssets");
-                model = entry.Create<T>();
+                model = registration.Create();
                 entry.ReadState(model, State(data), context: context);
             }
-            if (model is IDrivable drivable)
-                context.ReadDrivers(data, drivable);
+            context.ReadDrivers(data, model);
             return model;
         }
 
@@ -215,7 +213,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
                     modifier.IsEnabled = enabled;
                 model.Modifiers.Add(modifier);
                 if (_clonedElementIds == null && modifier.IsEnabled &&
-                    registry.ModifierIssue(model, registry[modifier.GetType()], modifier) != null)
+                    registry.ModifierIssue(model, registry[modifier], modifier) != null)
                     modifier.IsEnabled = false;
                 Keep(modifier, record);
             }
@@ -246,7 +244,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             if (_clonedElementIds == null)
                 layout.Id = layoutId;
             var placements = parent.Children.Remember(layout);
-            var entry = layout is MissingArrangement ? null : registry[layout.GetType()];
+            var entry = layout is MissingArrangement ? null : registry[layout].Placement;
             foreach (var node in ArrayField(data, "placements")) {
                 var record = Object(node);
                 var id = Take<Guid>(record, "childId");
@@ -261,9 +259,9 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             return layout;
         }
 
-        internal void ReadPlacement(JsonObject record, Placement placement, PluginRegistration? entry) {
+        internal void ReadPlacement(JsonObject record, Placement placement, PlacementRegistration? entry) {
             var context = new DriverStateContext(registry, _ids, cloneInto != null);
-            entry?.ReadState(placement, State(record), placement: true, context: context);
+            entry?.ReadState(placement, State(record), context);
             context.ReadDrivers(record, placement);
             Keep(placement, record);
         }

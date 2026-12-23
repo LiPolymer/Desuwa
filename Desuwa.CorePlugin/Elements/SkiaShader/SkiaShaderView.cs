@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 using SkiaSharp;
@@ -18,6 +20,7 @@ public sealed class SkiaShaderView : Control, IElementView<SkiaShaderElement> {
 
     SkiaShaderElement? _element;
     ElementContext? _context;
+    IDriverValues? _drivers;
     CompiledShaderEffect? _customEffect;
     ShaderPreset? _compiledPreset;
     string? _compiledCustomSource;
@@ -35,6 +38,7 @@ public sealed class SkiaShaderView : Control, IElementView<SkiaShaderElement> {
     public void Mount(SkiaShaderElement element, ElementContext context) {
         _element = element;
         _context = context;
+        _drivers = context.BindDrivers(OnDriversUpdated);
         _phase = StaticPreviewTime;
         _mouseX = _targetMouseX = 0.5;
         _mouseY = _targetMouseY = 0.5;
@@ -56,9 +60,24 @@ public sealed class SkiaShaderView : Control, IElementView<SkiaShaderElement> {
         ReleaseCustomEffect();
         _compiledPreset = null;
         _compiledCustomSource = null;
+        _drivers = null;
         _context = null;
         _element = null;
     }
+
+    void OnDriversUpdated(IDriverValues values) {
+        _drivers = values;
+        if (_element == null)
+            return;
+        UpdateSubscriptions();
+        InvalidateVisual();
+        _context?.InvalidatePresentation();
+    }
+
+    double EffectiveSpeed => _element is { } e
+        ? Math.Clamp(_drivers?.Get(SkiaShaderElement.SpeedField, e.Speed) ?? e.Speed,
+            SkiaShaderElement.MinSpeed, SkiaShaderElement.MaxSpeed)
+        : 0;
 
     void OnElementPropertyChanged(object? sender, PropertyChangedEventArgs e) {
         if (_element == null)
@@ -86,7 +105,7 @@ public sealed class SkiaShaderView : Control, IElementView<SkiaShaderElement> {
             return;
         }
 
-        bool shouldTick = _element.IsPlaying && _element.Speed > SkiaShaderElement.StaticSpeedThreshold;
+        bool shouldTick = _element.IsPlaying && EffectiveSpeed > SkiaShaderElement.StaticSpeedThreshold;
         if (shouldTick && !_frameTickAttached) {
             _frameTickAttached = true;
             _context.FrameTick += OnFrameTick;
@@ -146,8 +165,9 @@ public sealed class SkiaShaderView : Control, IElementView<SkiaShaderElement> {
             return;
 
         double dt = Math.Max(0.0, delta.TotalSeconds);
-        if (element.IsPlaying && element.Speed > SkiaShaderElement.StaticSpeedThreshold)
-            _phase = (_phase + dt * element.Speed) % PhaseWrapSeconds;
+        var speed = EffectiveSpeed;
+        if (element.IsPlaying && speed > SkiaShaderElement.StaticSpeedThreshold)
+            _phase = (_phase + dt * speed) % PhaseWrapSeconds;
 
         if (element.PointerReactive) {
             double factor = 1.0 - Math.Exp(-dt * MouseSmoothingRate);
@@ -235,13 +255,16 @@ public sealed class SkiaShaderView : Control, IElementView<SkiaShaderElement> {
             time,
             mouseX,
             mouseY,
-            (float)Math.Clamp(element.Scale, SkiaShaderElement.MinScale, SkiaShaderElement.MaxScale),
-            (float)Math.Clamp(element.Intensity, SkiaShaderElement.MinIntensity, SkiaShaderElement.MaxIntensity),
-            (float)Math.Clamp(element.Complexity, SkiaShaderElement.MinComplexity, SkiaShaderElement.MaxComplexity),
-            element.Color1,
-            element.Color2,
-            element.Color3,
-            element.Color4);
+            (float)Math.Clamp(_drivers?.Get(SkiaShaderElement.ScaleField, element.Scale) ?? element.Scale,
+                SkiaShaderElement.MinScale, SkiaShaderElement.MaxScale),
+            (float)Math.Clamp(_drivers?.Get(SkiaShaderElement.IntensityField, element.Intensity) ?? element.Intensity,
+                SkiaShaderElement.MinIntensity, SkiaShaderElement.MaxIntensity),
+            (float)Math.Clamp(_drivers?.Get(SkiaShaderElement.ComplexityField, element.Complexity) ?? element.Complexity,
+                SkiaShaderElement.MinComplexity, SkiaShaderElement.MaxComplexity),
+            _drivers?.Get(SkiaShaderElement.Color1Field, element.Color1) ?? element.Color1,
+            _drivers?.Get(SkiaShaderElement.Color2Field, element.Color2) ?? element.Color2,
+            _drivers?.Get(SkiaShaderElement.Color3Field, element.Color3) ?? element.Color3,
+            _drivers?.Get(SkiaShaderElement.Color4Field, element.Color4) ?? element.Color4);
 
         using var clip = context.PushClip(bounds);
         context.Custom(new SkiaShaderDrawOperation(bounds, effect, uniforms));

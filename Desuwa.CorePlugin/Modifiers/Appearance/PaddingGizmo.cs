@@ -170,7 +170,7 @@ internal sealed class PaddingGizmo : InsetGizmo<PaddingModifier, PaddingRuntime>
 
         public void Update(GizmoPointer pointer) {
             var (padding, label) = Compute(pointer);
-            gizmo.Runtime.Padding = padding;
+            gizmo.Runtime.Preview(padding);
             gizmo.UpdateHandles();
             gizmo.ShowValue(label, pointer.Position);
         }

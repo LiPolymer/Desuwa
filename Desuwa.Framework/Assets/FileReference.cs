@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+using Desuwa.Framework.Runtime;
+
 namespace Desuwa.Framework.Assets;
 
 // A reference is scene state, not an open file or a service. The extension is a
@@ -73,12 +75,12 @@ public static class FileReferenceExtensions {
     public static string? Resolve(this FileReference? source, IServiceProvider? services) => source switch {
         null => null,
         FileReference.External file => file.Path,
-        _ => (services?.GetService(typeof(IFileResolver)) as IFileResolver)?.Resolve(source)
+        _ => services?.Get<IFileResolver>()?.Resolve(source)
     };
 
     public static string DisplayName(this FileReference? source, IServiceProvider? services) => source switch {
         null => string.Empty,
         FileReference.External file => Path.GetFileName(Path.TrimEndingDirectorySeparator(file.Path)),
-        _ => (services?.GetService(typeof(IFileResolver)) as IFileResolver)?.DisplayName(source) ?? "未知素材"
+        _ => services?.Get<IFileResolver>()?.DisplayName(source) ?? "未知素材"
     };
 }

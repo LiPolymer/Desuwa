@@ -1,5 +1,5 @@
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -19,56 +19,71 @@ using SkiaSharp;
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class ColorAdjustModifier : Modifier {
+    internal static readonly ModelField<double> BrightnessField = new("brightness", "亮度", 0, -1, 1,
+        DisplayScale: 100, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("brightness", "亮度", -1, 1, "%", displayScale: 100,
+            minAmount: -100, maxAmount: 100, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
+    internal static readonly ModelField<double> ContrastField = new("contrast", "对比度", 1, 0, 2,
+        DisplayScale: 100, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("contrast", "对比度", 0, 2, "%", displayScale: 100,
+            minAmount: -100, maxAmount: 100, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
+    internal static readonly ModelField<double> SaturationField = new("saturation", "饱和度", 1, 0, 2,
+        DisplayScale: 100, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("saturation", "饱和度", 0, 2, "%", displayScale: 100,
+            minAmount: -100, maxAmount: 100, defaultAmount: 0.25, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
+    internal static readonly ModelField<double> HueField = new("hue", "色相", 0, -180, 180,
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("hue", "色相", -180, 180, "°", clamp: false,
+            minAmount: -180, maxAmount: 180, defaultAmount: 30, smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#"));
+
     [ObservableProperty] public partial double Brightness { get; set; }
     [ObservableProperty] public partial double Contrast { get; set; } = 1;
     [ObservableProperty] public partial double Saturation { get; set; } = 1;
     [ObservableProperty] public partial double Hue { get; set; }
-
-    internal bool IsNeutral =>
-        Brightness == 0 && Contrast == 1 && Saturation == 1 && Hue == 0;
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<ColorAdjustModifier>("color-adjust")
             .Catalog("色彩调整", "外观", static () => new FluentIcon { Icon = FluentGlyph.Color, FontSize = 16 })
             .Runtime<ColorAdjustRuntime>()
             .Inspector<ColorAdjustInspector>("色彩调整")
-            .State(write: static (model, data) => {
-                data["brightness"] = Validate(model.Brightness, "brightness", -1, 1);
-                data["contrast"] = Validate(model.Contrast, "contrast", 0, 2);
-                data["saturation"] = Validate(model.Saturation, "saturation", 0, 2);
-                data["hue"] = Validate(model.Hue, "hue", -180, 180);
-            }, read: static (model, data) => {
-                var brightness = Validate(CorePlugin.Required<double>(data, "brightness"), "brightness", -1, 1);
-                var contrast = Validate(CorePlugin.Required<double>(data, "contrast"), "contrast", 0, 2);
-                var saturation = Validate(CorePlugin.Required<double>(data, "saturation"), "saturation", 0, 2);
-                var hue = Validate(CorePlugin.Required<double>(data, "hue"), "hue", -180, 180);
-                model.Brightness = brightness;
-                model.Contrast = contrast;
-                model.Saturation = saturation;
-                model.Hue = hue;
-            });
+            .Field(BrightnessField, static model => model.Brightness, static (model, value) => model.Brightness = value)
+            .Field(ContrastField, static model => model.Contrast, static (model, value) => model.Contrast = value)
+            .Field(SaturationField, static model => model.Saturation, static (model, value) => model.Saturation = value)
+            .Field(HueField, static model => model.Hue, static (model, value) => model.Hue = value);
     }
-
-    static double Validate(double value, string field, double min, double max) =>
-        value >= min && value <= max ? value : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }
 
 internal sealed class ColorAdjustRuntime : FilterLayer, IModifierRuntime<ColorAdjustModifier> {
     ElementContext? _element;
+    ColorAdjustModifier? _model;
+    IDriverValues? _drivers;
     SKColorFilter? _filter;
 
     public Decorator Mount(ColorAdjustModifier model, ModifierContext context) {
         _element = context.Element;
+        _model = model;
+        _drivers = context.BindDrivers(_ => Apply());
         return this;
     }
 
     public void Update(ColorAdjustModifier model) {
+        _model = model;
+        Apply();
+    }
+
+    void Apply() {
         _filter?.Dispose();
         _filter = null;
-        if (!model.IsNeutral) {
-            Span<float> matrix = stackalloc float[20];
-            BuildColorMatrix((float)model.Brightness, (float)model.Contrast, (float)model.Saturation, (float)model.Hue, matrix);
-            _filter = SKColorFilter.CreateColorMatrix(matrix);
+        if (_model is { } model) {
+            var brightness = _drivers?.Get(ColorAdjustModifier.BrightnessField, model.Brightness) ?? model.Brightness;
+            var contrast = _drivers?.Get(ColorAdjustModifier.ContrastField, model.Contrast) ?? model.Contrast;
+            var saturation = _drivers?.Get(ColorAdjustModifier.SaturationField, model.Saturation) ?? model.Saturation;
+            var hue = _drivers?.Get(ColorAdjustModifier.HueField, model.Hue) ?? model.Hue;
+            if (brightness != 0 || contrast != 1 || saturation != 1 || hue != 0) {
+                Span<float> matrix = stackalloc float[20];
+                BuildColorMatrix((float)brightness, (float)contrast, (float)saturation, (float)hue, matrix);
+                _filter = SKColorFilter.CreateColorMatrix(matrix);
+            }
         }
         ObserveInput(_filter == null ? null : _element);
         InvalidateVisual();
@@ -78,6 +93,8 @@ internal sealed class ColorAdjustRuntime : FilterLayer, IModifierRuntime<ColorAd
         ObserveInput(null);
         _filter?.Dispose();
         _filter = null;
+        _drivers = null;
+        _model = null;
         _element = null;
     }
 
@@ -214,10 +231,10 @@ internal sealed class ColorAdjustInspector : AppearanceInspector<ColorAdjustModi
         Content = new StackPanel {
             Spacing = 8,
             Children = {
-                _brightnessNumber,
-                _contrastNumber,
-                _saturationNumber,
-                _hueNumber,
+                new DriverField(ColorAdjustModifier.BrightnessField.Id, _brightnessNumber),
+                new DriverField(ColorAdjustModifier.ContrastField.Id, _contrastNumber),
+                new DriverField(ColorAdjustModifier.SaturationField.Id, _saturationNumber),
+                new DriverField(ColorAdjustModifier.HueField.Id, _hueNumber),
                 reset
             }
         };

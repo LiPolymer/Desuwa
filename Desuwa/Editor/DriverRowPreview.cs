@@ -58,7 +58,7 @@ internal sealed partial class DriverSlotButton {
             var items = Layers(branch);
             for (int i = items.Count - 1; i >= 0; i--) {
                 var d = items[i];
-                if (!d.Enabled) continue;
+                if (!d.IsEnabled) continue;
                 var desc = Descriptor(d);
                 if (desc?.Bypass?.Invoke(d) == true || desc == null && Variable(d) == null) continue;
                 if (by != null) _overridden[d.Id] = by;
@@ -81,7 +81,7 @@ internal sealed partial class DriverSlotButton {
             bool branchIssue = false;
             foreach (var d in list) {
                 bool nodeIssue = Missing(d);
-                if (!d.Enabled) {
+                if (!d.IsEnabled) {
                     if (nodeIssue) {
                         _issueNodes.Add(d.Id);
                         branchIssue = true;
@@ -110,7 +110,7 @@ internal sealed partial class DriverSlotButton {
                     continue;
                 }
                 foreach (var p in d.GetFields()) {
-                    if (p.Drivable && d.Stack(p.Id) is { Count: > 0 } values && p.Visible?.Invoke(d) != false) {
+                    if (p.Drivable && d.Stack(p.Id) is { Count: > 0 } values && p.Active?.Invoke(d) != false) {
                         var (_, childIssue) = Visit(values, p.Default.Kind, p.Default.Kind);
                         if (childIssue) {
                             _issueBranches.Add(new(d.Id, p.Id));

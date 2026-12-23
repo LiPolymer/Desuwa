@@ -22,7 +22,9 @@ internal static class Layouts {
 
         builder.Arrangement<GridArrangement>("grid")
             .Catalog("网格布局")
-            .Presenter(static layout => new GridPanel(layout))
+            .Presenter(static (layout, context) => new GridPanel(layout, context))
+            .Field(GridArrangement.ColumnSpacingField, static layout => layout.ColumnSpacing, static (layout, value) => layout.ColumnSpacing = value)
+            .Field(GridArrangement.RowSpacingField, static layout => layout.RowSpacing, static (layout, value) => layout.RowSpacing = value)
             .State(write: static (layout, data) => {
                 data.Remove("spacing");
                 data["columns"] = Columns(layout.Columns);
@@ -31,8 +33,6 @@ internal static class Layouts {
                     GridColumnSizing.EqualStretch => "stretch",
                     _ => throw new JsonException("Invalid grid column sizing.")
                 };
-                data["columnSpacing"] = Spacing(layout.ColumnSpacing);
-                data["rowSpacing"] = Spacing(layout.RowSpacing);
             }, read: static (layout, data) => {
                 layout.Columns = Columns(Required<int>(data, "columns"));
                 layout.ColumnSizing = data["columnSizing"] == null
@@ -42,10 +42,7 @@ internal static class Layouts {
                         "stretch" => GridColumnSizing.EqualStretch,
                         _ => throw new JsonException("Invalid grid column sizing.")
                     };
-                if (data.ContainsKey("columnSpacing") || data.ContainsKey("rowSpacing")) {
-                    layout.ColumnSpacing = data["columnSpacing"] == null ? 8 : Spacing(Required<double>(data, "columnSpacing"));
-                    layout.RowSpacing = data["rowSpacing"] == null ? 8 : Spacing(Required<double>(data, "rowSpacing"));
-                } else {
+                if (data.ContainsKey("spacing")) {
                     var spacing = Spacing(Required<double>(data, "spacing"));
                     layout.ColumnSpacing = spacing;
                     layout.RowSpacing = spacing;
@@ -81,15 +78,13 @@ internal static class Layouts {
         builder.Arrangement<StackArrangement>("stack")
             .Catalog("堆叠布局")
             .Presenter(static (layout, context) => new StackArrangementPresenter(layout, context))
-            .DriveNumber("spacing", "间距", min: 0, max: MaxSpacing, unit: "DIP", defaultAmount: 8,
-                readBase: static layout => layout.Spacing)
+            .Field(StackArrangement.SpacingField, static layout => layout.Spacing, static (layout, value) => layout.Spacing = value)
             .State(write: static (layout, data) => {
                 data["orientation"] = layout.Orientation switch {
                     Orientation.Horizontal => "horizontal",
                     Orientation.Vertical => "vertical",
                     _ => throw new JsonException("Invalid stack orientation.")
                 };
-                data["spacing"] = Spacing(layout.Spacing);
                 data["crossAlignment"] = layout.CrossAlignment switch {
                     StackCrossAlignment.Stretch => "stretch",
                     StackCrossAlignment.Start => "start",
@@ -103,7 +98,6 @@ internal static class Layouts {
                     "vertical" => Orientation.Vertical,
                     _ => throw new JsonException("Invalid stack orientation.")
                 };
-                layout.Spacing = Spacing(Required<double>(data, "spacing"));
                 layout.CrossAlignment = data["crossAlignment"] == null
                     ? StackCrossAlignment.Stretch
                     : Required<string>(data, "crossAlignment") switch {
