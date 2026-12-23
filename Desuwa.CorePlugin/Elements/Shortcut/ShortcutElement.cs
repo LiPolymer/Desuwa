@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.CorePlugin.Elements.Shortcut;
 
@@ -10,6 +11,9 @@ public enum ShortcutLayout { Vertical, Horizontal, IconOnly }
 public sealed partial class ShortcutElement : Element, ITextElement {
     internal const int MinIconSize = 16;
     internal const int MaxIconSize = 128;
+
+    internal static readonly ModelField<string> TargetField = new("target", "目标", string.Empty, ShowInInspector: false);
+    internal static readonly ModelField<string> LabelField = new("label", "标签", string.Empty, ShowInInspector: false);
 
     [ObservableProperty] public partial string Target { get; set; } = string.Empty;
     [ObservableProperty] public partial string Label { get; set; } = string.Empty;
@@ -43,8 +47,6 @@ public sealed partial class ShortcutElement : Element, ITextElement {
 
 internal static class ShortcutState {
     internal static void Write(ShortcutElement shortcut, JsonObject data) {
-        data["target"] = shortcut.Target ?? string.Empty;
-        data["label"] = shortcut.Label ?? string.Empty;
         data["iconSize"] = ValidateIconSize(shortcut.IconSize);
         data["layout"] = shortcut.Layout switch {
             ShortcutLayout.Vertical => "vertical",
@@ -55,8 +57,6 @@ internal static class ShortcutState {
     }
 
     internal static void Read(ShortcutElement shortcut, JsonObject data) {
-        var target = CorePlugin.Required<string>(data, "target");
-        var label = CorePlugin.Required<string>(data, "label");
         var iconSize = ValidateIconSize(CorePlugin.Required<int>(data, "iconSize"));
         var layout = CorePlugin.Required<string>(data, "layout") switch {
             "vertical" => ShortcutLayout.Vertical,
@@ -65,8 +65,6 @@ internal static class ShortcutState {
             _ => throw new JsonException("Invalid shortcut layout.")
         };
 
-        shortcut.Target = target;
-        shortcut.Label = label;
         shortcut.IconSize = iconSize;
         shortcut.Layout = layout;
     }

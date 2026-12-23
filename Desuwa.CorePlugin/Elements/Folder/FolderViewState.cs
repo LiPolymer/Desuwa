@@ -11,10 +11,7 @@ internal static class FolderViewState {
         data["path"] = FolderPath(model.Path);
         data["mode"] = EnumName(model.Mode);
         data["iconSize"] = IconSize(model.IconSize);
-        data["autoArrange"] = model.AutoArrange;
-        data["snapToGrid"] = model.SnapToGrid;
         data["sort"] = EnumName(model.Sort);
-        data["descending"] = model.Descending;
 
         var order = new JsonArray();
         var seen = new HashSet<string>(model.Order.Count, StringComparer.Ordinal);
@@ -39,10 +36,7 @@ internal static class FolderViewState {
         model.Path = FolderPath(Required<string>(data, "path"));
         model.Mode = Choice(data, "mode", model.Mode);
         model.IconSize = IconSize(Optional(data, "iconSize", model.IconSize));
-        model.AutoArrange = Optional(data, "autoArrange", model.AutoArrange);
-        model.SnapToGrid = Optional(data, "snapToGrid", model.SnapToGrid);
         model.Sort = Choice(data, "sort", model.Sort);
-        model.Descending = Optional(data, "descending", model.Descending);
 
         if (data.TryGetPropertyValue("order", out var orderNode)) {
             if (orderNode is not JsonArray order)

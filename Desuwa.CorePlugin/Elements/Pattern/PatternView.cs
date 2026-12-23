@@ -2,6 +2,8 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Pattern;
@@ -9,6 +11,7 @@ namespace Desuwa.CorePlugin.Elements.Pattern;
 // A single vector tile, independent of canvas size. No per-dot controls, timers or shader service.
 public sealed class PatternView : Control, IElementView<PatternElement> {
     PatternElement? _element;
+    IDriverValues? _drivers;
     DrawingBrush? _tile;
     internal double? PreviewPitch {
         get;
@@ -22,6 +25,7 @@ public sealed class PatternView : Control, IElementView<PatternElement> {
 
     public void Mount(PatternElement element, ElementContext context) {
         _element = element;
+        _drivers = context.BindDrivers(OnDriversUpdated);
         element.PropertyChanged += OnChanged;
         Rebuild();
     }
@@ -30,8 +34,14 @@ public sealed class PatternView : Control, IElementView<PatternElement> {
         if (_element != null)
             _element.PropertyChanged -= OnChanged;
         _element = null;
+        _drivers = null;
         PreviewPitch = null;
         _tile = null;
+    }
+
+    void OnDriversUpdated(IDriverValues values) {
+        _drivers = values;
+        Rebuild();
     }
 
     void OnChanged(object? sender, PropertyChangedEventArgs e) {
@@ -44,17 +54,25 @@ public sealed class PatternView : Control, IElementView<PatternElement> {
         if (_element == null)
             return;
 
-        var pitch = PreviewPitch ?? _element.Pitch;
-        var weight = pitch * _element.WeightPercent / 100;
+        var pitch = PreviewPitch ?? Math.Clamp(
+            _drivers?.Get(PatternElement.PitchField, _element.Pitch) ?? _element.Pitch,
+            PatternElement.MinPitch, PatternElement.MaxPitch);
+        var weightPercent = Math.Clamp(
+            _drivers?.Get(PatternElement.WeightPercentField, _element.WeightPercent) ?? _element.WeightPercent,
+            PatternElement.MinWeight, PatternElement.MaxWeight);
+        var weight = pitch * weightPercent / 100;
         var bounds = new Rect(0, 0, pitch, pitch);
-        var angle = _element.Kind == PatternKind.Dots ? 0 : _element.MotifAngle;
+        var angle = _element.Kind == PatternKind.Dots ? 0 : Math.Clamp(
+            _drivers?.Get(PatternElement.MotifAngleField, _element.MotifAngle) ?? _element.MotifAngle,
+            -PatternElement.MaxMotifAngle, PatternElement.MaxMotifAngle);
+        var color = _drivers?.Get(PatternElement.ColorField, _element.Color) ?? _element.Color;
         var drawing = new DrawingGroup {
             Children = {
                 // The transparent margin participates in the tile bounds.
                 new GeometryDrawing { Geometry = new RectangleGeometry(bounds), Brush = Brushes.Transparent },
                 new GeometryDrawing {
                     Geometry = TileMark(_element.Kind, bounds, weight, angle),
-                    Brush = new SolidColorBrush(_element.Color)
+                    Brush = new SolidColorBrush(color)
                 }
             }
         };

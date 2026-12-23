@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Calendar;
@@ -10,6 +11,13 @@ namespace Desuwa.CorePlugin.Elements.Calendar;
 public enum CalendarLayout { MonthGrid, WeekStrip }
 
 public sealed partial class CalendarElement : Element, ITextElement {
+    internal static readonly ModelField<bool> ShowHeaderField = new("showHeader", "显示标题", true, ShowInInspector: false);
+    internal static readonly ModelField<bool> ShowWeekdayNamesField = new("showWeekdayNames", "显示星期", true, ShowInInspector: false);
+    internal static readonly ModelField<bool> ShowAdjacentMonthDaysField = new("showAdjacentMonthDays", "显示相邻月份日期", true, ShowInInspector: false);
+    internal static readonly ModelField<bool> ShowLunarField = new("showLunar", "显示农历", true, ShowInInspector: false);
+    internal static readonly ModelField<bool> HighlightWeekendsField = new("highlightWeekends", "高亮周末", true, ShowInInspector: false);
+    internal static readonly ModelField<Color> AccentColorField = new("accentColor", "强调色", Color.Parse("#0078D4"), ShowInInspector: false);
+
     public override PresentationActivity Activity => PresentationActivity.OnChange;
 
     [ObservableProperty] public partial CalendarLayout Layout { get; set; } = CalendarLayout.MonthGrid;
@@ -51,12 +59,6 @@ internal static class CalendarState {
             DayOfWeek.Sunday => "sunday",
             _ => throw new JsonException("Invalid firstDayOfWeek.")
         };
-        data["showHeader"] = calendar.ShowHeader;
-        data["showWeekdayNames"] = calendar.ShowWeekdayNames;
-        data["showAdjacentMonthDays"] = calendar.ShowAdjacentMonthDays;
-        data["showLunar"] = calendar.ShowLunar;
-        data["highlightWeekends"] = calendar.HighlightWeekends;
-        data["accentColor"] = $"#{calendar.AccentColor.ToUInt32():X8}";
         data["timeZoneId"] = calendar.TimeZoneId;
     }
 
@@ -71,25 +73,11 @@ internal static class CalendarState {
             "sunday" => DayOfWeek.Sunday,
             _ => throw new JsonException("Invalid firstDayOfWeek.")
         };
-        var showHeader = CorePlugin.Required<bool>(data, "showHeader");
-        var showWeekdayNames = CorePlugin.Required<bool>(data, "showWeekdayNames");
-        var showAdjacentMonthDays = CorePlugin.Required<bool>(data, "showAdjacentMonthDays");
-        var showLunar = CorePlugin.Required<bool>(data, "showLunar");
-        var highlightWeekends = CorePlugin.Required<bool>(data, "highlightWeekends");
-        var accentRaw = CorePlugin.Required<string>(data, "accentColor");
-        if (!Color.TryParse(accentRaw, out var accentColor))
-            throw new JsonException($"Invalid accentColor: '{accentRaw}'.");
         var timeZoneId = CorePlugin.Required<string>(data, "timeZoneId");
         ValidateTimeZone(timeZoneId);
 
         calendar.Layout = layout;
         calendar.FirstDayOfWeek = firstDayOfWeek;
-        calendar.ShowHeader = showHeader;
-        calendar.ShowWeekdayNames = showWeekdayNames;
-        calendar.ShowAdjacentMonthDays = showAdjacentMonthDays;
-        calendar.ShowLunar = showLunar;
-        calendar.HighlightWeekends = highlightWeekends;
-        calendar.AccentColor = accentColor;
         calendar.TimeZoneId = timeZoneId;
     }
 

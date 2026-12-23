@@ -3,6 +3,7 @@ using Avalonia;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Sources.Directory;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.CorePlugin.Elements.Folder;
 
@@ -10,6 +11,10 @@ public enum FolderViewMode { Desktop, ExtraLargeIcons, LargeIcons, MediumIcons, 
 public enum FolderSort { Manual, Name, Modified, Type, Size }
 
 public sealed partial class FolderViewElement : Element {
+    internal static readonly ModelField<bool> AutoArrangeField = new("autoArrange", "自动排列", false, ShowInInspector: false);
+    internal static readonly ModelField<bool> SnapToGridField = new("snapToGrid", "对齐网格", true, ShowInInspector: false);
+    internal static readonly ModelField<bool> DescendingField = new("descending", "降序", false, ShowInInspector: false);
+
     [ObservableProperty] public partial string Path { get; set; } = string.Empty;
     [ObservableProperty] public partial FolderViewMode Mode { get; set; } = FolderViewMode.Desktop;
     [ObservableProperty] public partial int IconSize { get; set; } = 48;

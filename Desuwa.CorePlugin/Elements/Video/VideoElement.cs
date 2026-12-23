@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Video;
@@ -13,6 +14,13 @@ namespace Desuwa.CorePlugin.Elements.Video;
 public sealed partial class VideoElement : Element {
     internal const double MinSpeed = 0.1;
     internal const double MaxSpeed = 4.0;
+
+    internal static readonly ModelField<bool> IsMutedField = new("isMuted", "静音", true, ShowInInspector: false);
+    internal static readonly ModelField<double> VolumeField = new("volume", "音量", 0.5, 0, 1, ShowInInspector: false);
+    internal static readonly ModelField<double> PlaybackSpeedField = new("playbackSpeed", "播放速度", 1.0,
+        MinSpeed, MaxSpeed, ShowInInspector: false);
+    internal static readonly ModelField<bool> IsLoopingField = new("isLooping", "循环播放", true, ShowInInspector: false);
+    internal static readonly ModelField<bool> DisableAlphaField = new("disableAlpha", "禁用透明通道", false, ShowInInspector: false);
 
     public override PresentationActivity Activity => PresentationActivity.Animated;
 
@@ -54,12 +62,6 @@ internal static class VideoState {
         data["interpolation"] = MediaInterpolation.Write(video.InterpolationMode);
         data["alignmentX"] = video.AlignmentX.ToString();
         data["alignmentY"] = video.AlignmentY.ToString();
-        data["isMuted"] = video.IsMuted;
-        data["volume"] = ValidateRange(video.Volume, "volume", 0, 1);
-        data["playbackSpeed"] = ValidateRange(video.PlaybackSpeed, "playbackSpeed", VideoElement.MinSpeed, VideoElement.MaxSpeed);
-        data["isLooping"] = video.IsLooping;
-        if (video.DisableAlpha)
-            data["disableAlpha"] = true;
         if (video.SyncGroup.Trim() is { Length: > 0 } group)
             data["syncGroup"] = group;
     }
@@ -70,32 +72,17 @@ internal static class VideoState {
         var interpolation = MediaInterpolation.Read(data, BitmapInterpolationMode.LowQuality);
         var alignX = Choice<AlignmentX>(data, "alignmentX");
         var alignY = Choice<AlignmentY>(data, "alignmentY");
-        var muted = CorePlugin.Required<bool>(data, "isMuted");
-        var volume = ValidateRange(CorePlugin.Required<double>(data, "volume"), "volume", 0, 1);
-        var speed = ValidateRange(CorePlugin.Required<double>(data, "playbackSpeed"), "playbackSpeed",
-            VideoElement.MinSpeed, VideoElement.MaxSpeed);
-        var loop = CorePlugin.Required<bool>(data, "isLooping");
 
-        bool disableAlpha = data.ContainsKey("disableAlpha") && CorePlugin.Required<bool>(data, "disableAlpha");
         var group = data.ContainsKey("syncGroup") ? CorePlugin.Required<string>(data, "syncGroup").Trim() : string.Empty;
         data.Remove("alphaMode");
-        data.Remove("disableAlpha");
         data.Remove("syncGroup");
         video.Source = source;
         video.Stretch = stretch;
         video.InterpolationMode = interpolation;
         video.AlignmentX = alignX;
         video.AlignmentY = alignY;
-        video.IsMuted = muted;
-        video.Volume = volume;
-        video.PlaybackSpeed = speed;
-        video.IsLooping = loop;
-        video.DisableAlpha = disableAlpha;
         video.SyncGroup = group;
     }
-
-    static double ValidateRange(double value, string field, double min, double max) =>
-        value >= min && value <= max ? value : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 
     static T Choice<T>(JsonObject data, string key) where T : struct, Enum {
         var name = CorePlugin.Required<string>(data, key);

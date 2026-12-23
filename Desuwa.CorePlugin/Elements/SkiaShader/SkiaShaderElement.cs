@@ -2,8 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Paint;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.SkiaShader;
@@ -28,6 +29,30 @@ public sealed partial class SkiaShaderElement : Element {
     internal const double MinComplexity = 0.0;
     internal const double MaxComplexity = 1.0;
     internal const double StaticSpeedThreshold = 0.0001;
+
+    internal static readonly ModelField<Color> Color1Field = new("color1", "颜色 1", ShaderPresets.DefaultColor1,
+        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Color("color1", "颜色 1"));
+    internal static readonly ModelField<Color> Color2Field = new("color2", "颜色 2", ShaderPresets.DefaultColor2,
+        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Color("color2", "颜色 2"));
+    internal static readonly ModelField<Color> Color3Field = new("color3", "颜色 3", ShaderPresets.DefaultColor3,
+        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Color("color3", "颜色 3"));
+    internal static readonly ModelField<Color> Color4Field = new("color4", "颜色 4", ShaderPresets.DefaultColor4,
+        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Color("color4", "颜色 4"));
+    internal static readonly ModelField<double> SpeedField = new("speed", "速度", 1.0,
+        MinSpeed, MaxSpeed, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("speed", "速度", MinSpeed, MaxSpeed, defaultAmount: 0.5, smallChange: 0.1, dragStep: 0.05));
+    internal static readonly ModelField<double> ScaleField = new("scale", "缩放", 1.0,
+        MinScale, MaxScale, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("scale", "缩放", MinScale, MaxScale, defaultAmount: 0.5, smallChange: 0.1, dragStep: 0.05));
+    internal static readonly ModelField<double> IntensityField = new("intensity", "强度", 0.7,
+        MinIntensity, MaxIntensity, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("intensity", "强度", MinIntensity, MaxIntensity, "%", displayScale: 100, defaultAmount: 0.2, smallChange: 5, dragStep: 1, format: "0"));
+    internal static readonly ModelField<double> ComplexityField = new("complexity", "复杂度", 0.5,
+        MinComplexity, MaxComplexity, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("complexity", "复杂度", MinComplexity, MaxComplexity, "%", displayScale: 100, defaultAmount: 0.2, smallChange: 5, dragStep: 1, format: "0"));
+    internal static readonly ModelField<bool> IsPlayingField = new("isPlaying", "播放动画", true, ShowInInspector: false);
+    internal static readonly ModelField<bool> PointerReactiveField = new("pointerReactive", "鼠标交互", false, ShowInInspector: false);
+    internal static readonly ModelField<string> CustomSkslField = new("customSksl", "SkSL 代码", string.Empty, ShowInInspector: false);
 
     [ObservableProperty] public partial ShaderPreset Preset { get; set; } = ShaderPreset.MeshGradient;
     [ObservableProperty] public partial Color Color1 { get; set; } = ShaderPresets.DefaultColor1;
@@ -86,58 +111,12 @@ internal static class SkiaShaderState {
     internal static void Write(SkiaShaderElement shader, JsonObject data) {
         data["preset"] = Enum.GetName(shader.Preset)
             ?? throw new JsonException("Invalid shader preset.");
-        data["color1"] = FormatColor(shader.Color1);
-        data["color2"] = FormatColor(shader.Color2);
-        data["color3"] = FormatColor(shader.Color3);
-        data["color4"] = FormatColor(shader.Color4);
-        data["speed"] = Validate(shader.Speed, "speed", SkiaShaderElement.MinSpeed, SkiaShaderElement.MaxSpeed);
-        data["scale"] = Validate(shader.Scale, "scale", SkiaShaderElement.MinScale, SkiaShaderElement.MaxScale);
-        data["intensity"] = Validate(shader.Intensity, "intensity", SkiaShaderElement.MinIntensity, SkiaShaderElement.MaxIntensity);
-        data["complexity"] = Validate(shader.Complexity, "complexity", SkiaShaderElement.MinComplexity, SkiaShaderElement.MaxComplexity);
-        data["isPlaying"] = shader.IsPlaying;
-        data["pointerReactive"] = shader.PointerReactive;
-        data["customSksl"] = shader.CustomSksl ?? string.Empty;
     }
 
     internal static void Read(SkiaShaderElement shader, JsonObject data) {
         var presetName = CorePlugin.Required<string>(data, "preset");
         if (!Enum.TryParse<ShaderPreset>(presetName, out var preset) || Enum.GetName(preset) != presetName)
             throw new JsonException("Invalid shader preset.");
-
-        var color1 = BrushState.ReadColor(data, "color1");
-        var color2 = BrushState.ReadColor(data, "color2");
-        var color3 = BrushState.ReadColor(data, "color3");
-        var color4 = BrushState.ReadColor(data, "color4");
-        var speed = Validate(CorePlugin.Required<double>(data, "speed"), "speed",
-            SkiaShaderElement.MinSpeed, SkiaShaderElement.MaxSpeed);
-        var scale = Validate(CorePlugin.Required<double>(data, "scale"), "scale",
-            SkiaShaderElement.MinScale, SkiaShaderElement.MaxScale);
-        var intensity = Validate(CorePlugin.Required<double>(data, "intensity"), "intensity",
-            SkiaShaderElement.MinIntensity, SkiaShaderElement.MaxIntensity);
-        var complexity = Validate(CorePlugin.Required<double>(data, "complexity"), "complexity",
-            SkiaShaderElement.MinComplexity, SkiaShaderElement.MaxComplexity);
-        var isPlaying = CorePlugin.Required<bool>(data, "isPlaying");
-        var pointerReactive = CorePlugin.Required<bool>(data, "pointerReactive");
-        var customSksl = CorePlugin.Required<string>(data, "customSksl");
-
         shader.Preset = preset;
-        shader.Color1 = color1;
-        shader.Color2 = color2;
-        shader.Color3 = color3;
-        shader.Color4 = color4;
-        shader.Speed = speed;
-        shader.Scale = scale;
-        shader.Intensity = intensity;
-        shader.Complexity = complexity;
-        shader.IsPlaying = isPlaying;
-        shader.PointerReactive = pointerReactive;
-        shader.CustomSksl = customSksl;
     }
-
-    static string FormatColor(Color color) => $"#{color.ToUInt32():X8}";
-
-    static double Validate(double value, string field, double min, double max) =>
-        value >= min && value <= max
-            ? value
-            : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }

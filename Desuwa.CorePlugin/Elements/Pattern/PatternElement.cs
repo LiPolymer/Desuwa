@@ -2,8 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Paint;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.CorePlugin.Elements.Pattern;
 
@@ -13,6 +14,19 @@ public sealed partial class PatternElement : Element {
     internal const int MinPitch = 4, MaxPitch = 256;
     internal const int MinWeight = 1, MaxWeight = 50;
     internal const int MaxMotifAngle = 180;
+
+    internal static readonly ModelField<double> PitchField = new("pitch", "间距", 24,
+        MinPitch, MaxPitch, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("pitch", "间距", MinPitch, MaxPitch, "DIP", defaultAmount: 8));
+    internal static readonly ModelField<double> WeightPercentField = new("weightPercent", "粗细", 8,
+        MinWeight, MaxWeight, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("weightPercent", "粗细", MinWeight, MaxWeight, "%", defaultAmount: 4));
+    internal static readonly ModelField<double> MotifAngleField = new("motifAngle", "单元角度", 0,
+        -MaxMotifAngle, MaxMotifAngle, Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Number("motifAngle", "单元角度", -MaxMotifAngle, MaxMotifAngle, "°", defaultAmount: 15));
+    internal static readonly ModelField<Color> ColorField = new("color", "颜色", Color.FromArgb(96, 255, 255, 255),
+        Drivable: true, ShowInInspector: false,
+        Slot: DriverSlot.Color("color", "颜色"));
 
     [ObservableProperty] public partial PatternKind Kind { get; set; } = PatternKind.Dots;
     [ObservableProperty] public partial double Pitch { get; set; } = 24;
@@ -28,13 +42,6 @@ internal static class PatternState {
             PatternKind.Grid => "grid", PatternKind.Rules => "rules",
             _ => throw new JsonException("Unknown pattern.")
         };
-        data["pitch"] = Pitch(model.Pitch);
-        data["weightPercent"] = Weight(model.WeightPercent);
-        data["color"] = $"#{model.Color.ToUInt32():X8}";
-        if (model.MotifAngle != 0)
-            data["motifAngle"] = MotifAngle(model.MotifAngle);
-        else
-            data.Remove("motifAngle");
     }
 
     internal static void Read(PatternElement model, JsonObject data) {
@@ -43,19 +50,5 @@ internal static class PatternState {
             "grid" => PatternKind.Grid, "rules" => PatternKind.Rules,
             _ => throw new JsonException("Unknown pattern.")
         };
-        model.Pitch = Pitch(CorePlugin.Required<double>(data, "pitch"));
-        model.WeightPercent = Weight(CorePlugin.Required<double>(data, "weightPercent"));
-        model.Color = BrushState.ReadColor(data, "color");
-        model.MotifAngle = data.ContainsKey("motifAngle")
-            ? MotifAngle(CorePlugin.Required<double>(data, "motifAngle")) : 0;
     }
-
-    static double Pitch(double value) => value is >= PatternElement.MinPitch and <= PatternElement.MaxPitch
-        ? value : throw new JsonException("Invalid pattern pitch.");
-
-    static double Weight(double value) => value is >= PatternElement.MinWeight and <= PatternElement.MaxWeight
-        ? value : throw new JsonException("Invalid pattern weight.");
-
-    static double MotifAngle(double value) => value is >= -PatternElement.MaxMotifAngle and <= PatternElement.MaxMotifAngle
-        ? value : throw new JsonException("Invalid pattern motif angle.");
 }
