@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Immutable;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Driving;
 
@@ -32,8 +33,7 @@ public sealed class DriverStack : ObservableObject {
                 if (!seen.Add(op) || op.Parent != null && op.Parent != this)
                     throw new InvalidOperationException("Detach a driver before reparenting it.");
                 if (op.Parent == this) continue;
-                for (var parent = Owner?.Operation; parent != null; parent = parent.Parent?.Owner?.Operation)
-                    if (op == parent) throw new InvalidOperationException("A driver cannot contain itself.");
+                Owner?.Model?.CheckCycle(op);
             }
             Owner?.BeforeChange(this, new(nameof(Operations)));
             OnPropertyChanging();
@@ -50,18 +50,19 @@ public sealed class DriverStack : ObservableObject {
 /// <summary>Property stacks belong to the host, not the operations. Reading an empty slot does not edit the document.</summary>
 public sealed class DriverStackCollection : IEnumerable<KeyValuePair<string, DriverStack>> {
     Dictionary<string, DriverStack>? _items;
-    readonly DriverModel? _model;
+    internal ModelNode? Model { get; }
+    DriverModel? DriverOwner => Model as DriverModel;
     int _batch;
     bool _pending;
-    internal Driver? Operation => _model?.Operation;
-    internal DriverStackCollection Root => _model?.ParentCollection?.Root ?? this;
+    internal Driver? Operation => DriverOwner?.Operation;
+    internal DriverStackCollection Root => DriverOwner?.ParentCollection?.Root ?? this;
     public long Version { get; private set; }
     public long StructureVersion { get; private set; }
     public event Action? Changed;
     internal event PropertyChangingEventHandler? Changing;
 
     public DriverStackCollection() { }
-    internal DriverStackCollection(DriverModel owner) => _model = owner;
+    internal DriverStackCollection(ModelNode owner) => Model = owner;
 
     public int Count {
         get {
@@ -94,13 +95,14 @@ public sealed class DriverStackCollection : IEnumerable<KeyValuePair<string, Dri
 
     internal void BeforeChange(object sender, PropertyChangingEventArgs e) {
         Changing?.Invoke(sender, e);
-        _model?.ParentCollection?.BeforeChange(sender, e);
+        Model?.ParentNode?.Drivers.BeforeChange(sender, e);
     }
 
     internal void Notify(bool structure) {
         Version++;
         if (structure) StructureVersion++;
-        _model?.ParentCollection?.Notify(structure);
+        DriverOwner?.ParentCollection?.Notify(structure);
+        if (Model is OwnedModel child) child.Owner?.NotifyChild();
         if (_batch > 0) _pending = true;
         else Changed?.Invoke();
     }

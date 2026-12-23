@@ -5,6 +5,7 @@ using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Plugins;
 using IContainer = Desuwa.Framework.Elements.IContainer;
 
 namespace Desuwa.Framework.Scene;
@@ -36,7 +37,8 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
         if (BeforePropertyChange != null)
             model.PropertyChanging += BeforePropertyChange;
         model.PropertyChanged += OnPropertyChanged;
-        if (model is IDrivable owner) {
+        if (model is ModelNode owner) {
+            owner.ChildChanged += Changed;
             owner.Drivers.Changing += BeforePropertyChange;
             owner.Drivers.Changed += Changed;
         }
@@ -97,7 +99,8 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
             if (BeforePropertyChange != null)
                 model.PropertyChanging -= BeforePropertyChange;
             model.PropertyChanged -= OnPropertyChanged;
-            if (model is IDrivable owner) {
+            if (model is ModelNode owner) {
+                owner.ChildChanged -= Changed;
                 owner.Drivers.Changing -= BeforePropertyChange;
                 owner.Drivers.Changed -= Changed;
             }

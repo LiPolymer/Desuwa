@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Driving;
@@ -8,7 +9,7 @@ namespace Desuwa.Framework.Driving;
 /// Scene-global named variable whose base value may be static or driven by
 /// global signal sources and other scene variables (forming a DAG).
 /// </summary>
-public sealed partial class SceneVariable : ObservableObject, IDrivable {
+public sealed partial class SceneVariable : ModelNode {
     public const string ValueTarget = "value";
 
     public Guid Id { get; internal set; } = Guid.NewGuid();
@@ -22,7 +23,6 @@ public sealed partial class SceneVariable : ObservableObject, IDrivable {
     [ObservableProperty] public partial double Min { get; set; } = -100;
     [ObservableProperty] public partial double Max { get; set; } = 100;
     [ObservableProperty] public partial bool Clamp { get; set; }
-    public DriverStackCollection Drivers { get; } = new();
 
     partial void OnKindChanged(DriverValueKind value) {
         if (Value.Kind != value)
@@ -85,11 +85,14 @@ public sealed class VariableCollection : OwnedCollection<SceneVariable> {
     }
 
     void VisitDrivers(Action<Driver, IDrivable, Element?, string> visit) {
-        void AddFrom(IDrivable model, Element? element) {
+        void AddFrom(ModelNode model, Element? element) {
+            foreach (var child in model.OwnedChildren) AddFrom(child, element);
             if (model.Drivers.Count == 0) return;
             foreach (var (slot, stack) in model.Drivers)
-                foreach (var driver in DriverTree.Walk(stack.Operations))
+                foreach (var driver in DriverTree.Walk(stack.Operations)) {
                     visit(driver, model, element, slot);
+                    foreach (var child in driver.OwnedChildren) AddFrom(child, element);
+                }
         }
 
         void Walk(Element element) {

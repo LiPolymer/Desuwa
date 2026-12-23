@@ -6,7 +6,7 @@ using Desuwa.Framework.Driving;
 
 namespace Desuwa.Framework.Plugins;
 
-public abstract class ModelBuilder<T, TBuilder> where T : class where TBuilder : ModelBuilder<T, TBuilder> {
+public abstract partial class ModelBuilder<T, TBuilder> where T : class where TBuilder : ModelBuilder<T, TBuilder> {
     private protected readonly ModelRegistration Entry;
 
     private protected ModelBuilder(ModelRegistration entry) => Entry = entry;

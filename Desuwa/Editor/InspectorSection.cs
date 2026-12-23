@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
@@ -62,6 +63,24 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
             : registry[target.GetType()];
     }
 
+    public override IDisposable BindDriver(DriverField field, IDrivable target) {
+        Lifetime.ThrowIfCancellationRequested();
+        var slot = ResolveRegistration(target).GetDriverSlots().Single(s => s.Id == field.Slot);
+        if (field.Children.Count != 1)
+            throw new InvalidOperationException("A driver field needs one editor and no existing binding.");
+        var button = new DriverSlotButton(target, [slot], _workspace.ActiveLayer.Surface, _workspace, this, isInline: true);
+        button.AttachField(field.Editor);
+        field.AttachButton(button);
+        return new FieldBinding(field, button);
+    }
+
+    sealed class FieldBinding(DriverField field, DriverSlotButton button) : IDisposable {
+        public void Dispose() {
+            button.Dispose();
+            field.Children.Remove(button);
+        }
+    }
+
     Control? MountDrivers(IDrivable target) {
         var surface = _workspace.ActiveLayer.Surface;
         var slots = ResolveRegistration(target).GetDriverSlots();
@@ -80,6 +99,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         // Inspect the logical tree before templates exist. Never descend into the button we add.
         void Visit(ILogical node) {
             if (node is DriverField field) {
+                if (field.Children.Count != 1) return;
                 for (int i = 0; i < remaining.Count; i++) {
                     var slot = remaining[i];
                     if (slot.Id != field.Slot)

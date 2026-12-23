@@ -9,6 +9,7 @@ public abstract class ModelRegistration {
     delegate void StateCodec(object model, JsonObject data, DriverStateContext context);
     StateCodec? _write, _read;
     List<ModelField>? _fields;
+    List<ChildRegistration>? _children;
     List<DriverSlot>? _driverSlots;
     Dictionary<string, DriverSlot>? _driverSlotMap;
     InspectorRegistration? _single, _multi;
@@ -26,8 +27,18 @@ public abstract class ModelRegistration {
         (References ??= []).Add(slot);
     }
 
+    internal void AddChild(ChildRegistration child) {
+        ModelField.ValidateKey(child.Key);
+        if (Published || HasKey(child.Key))
+            throw new InvalidOperationException($"Cannot redefine child '{Id}.{child.Key}'.");
+        (_children ??= []).Add(child);
+    }
+
+    bool HasKey(string key) => _children?.Any(c => c.Key == key) == true ||
+        _fields?.Any(f => f.Id == key) == true || _driverSlotMap?.ContainsKey(key) == true;
+
     internal void AddField(ModelField field) {
-        if (Published || _fields?.Any(f => f.Id == field.Id) == true || _driverSlotMap?.ContainsKey(field.Id) == true)
+        if (Published || HasKey(field.Id))
             throw new InvalidOperationException($"Cannot redefine field '{Id}.{field.Id}'.");
         (_fields ??= []).Add(field);
     }
@@ -38,7 +49,8 @@ public abstract class ModelRegistration {
         if (Published)
             throw new InvalidOperationException($"Cannot add a driver slot to published registration '{Id}'.");
         _driverSlotMap ??= new(StringComparer.Ordinal);
-        if (_fields?.Any(f => f.Id == slot.Id && !f.Drivable) == true || !_driverSlotMap.TryAdd(slot.Id, slot))
+        if (_children?.Any(c => c.Key == slot.Id) == true ||
+            _fields?.Any(f => f.Id == slot.Id && !f.Drivable) == true || !_driverSlotMap.TryAdd(slot.Id, slot))
             throw new InvalidOperationException($"Duplicate driver slot '{slot.Id}' on '{Id}'.");
         (_driverSlots ??= []).Add(slot);
     }
@@ -72,13 +84,26 @@ public abstract class ModelRegistration {
     internal void WriteState(IDrivable model, JsonObject data, DriverStateContext context) {
         if (_write != null) InvokeCodec(_write, model, data, context);
         if (_fields != null) WriteFields(model, data, _fields, Id);
+        if (_children != null) {
+            foreach (var child in _children) {
+                if (data.ContainsKey(child.Key)) throw new JsonException($"Reserved child '{Id}.{child.Key}'.");
+                data.Add(child.Key, child.Write(model, context));
+            }
+        }
     }
 
     internal void ReadState(IDrivable model, JsonObject data, DriverStateContext context) {
         // Reserve persisted keys before passing the remaining state to the plugin.
         if (_fields != null) ReadFields(model, data, _fields, Id, retainTransient: _read != null);
+        if (_children != null) {
+            foreach (var child in _children)
+                if (data.Remove(child.Key, out var value)) child.Read(model, context, value);
+        }
         if (_read != null) {
             InvokeCodec(_read, model, data, context);
+            if (_children != null)
+                foreach (var child in _children)
+                    if (data.ContainsKey(child.Key)) throw new JsonException($"Reserved child '{Id}.{child.Key}'.");
             if (_fields == null || data.Count == 0) return;
             foreach (var field in _fields) {
                 if (field.Transient) data.Remove(field.Id);

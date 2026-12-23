@@ -11,6 +11,8 @@ public sealed class DriverStateContext {
     readonly PluginRegistry _registry;
     readonly bool _clone;
     HashSet<Guid>? _ids;
+    const int MaxOwnedDepth = 16;
+    int _ownedDepth;
     int _nodes;
     int _depth;
 
@@ -30,6 +32,62 @@ public sealed class DriverStateContext {
     void RegisterId(Guid id) {
         if (id == Guid.Empty || !(_ids ??= []).Add(id))
             throw new JsonException($"Invalid or duplicate ID '{id}'.");
+    }
+
+    // Each child is an independent driver editor root. Keep identity and ownership
+    // depth global, but resume the parent's operation budget after the child.
+    (int Nodes, int Depth) EnterChild() {
+        if (++_ownedDepth > MaxOwnedDepth) throw new JsonException("Owned model nesting is too deep.");
+        var parent = (_nodes, _depth);
+        _nodes = _depth = 0;
+        return parent;
+    }
+
+    void LeaveChild((int Nodes, int Depth) parent) {
+        (_nodes, _depth) = parent;
+        _ownedDepth--;
+    }
+
+    internal JsonObject WriteChild(IDrivable owner, OwnedModel model) {
+        if (!ReferenceEquals(model.Owner, owner) || _registry[model.GetType()] is not OwnedRegistration entry)
+            throw new JsonException("Invalid owned model registration or owner.");
+        var parent = EnterChild();
+        var record = model.Extensions?.DeepClone().AsObject() ?? new JsonObject();
+        record["type"] = entry.Id;
+        if (model.Id is { } id) {
+            RegisterId(id);
+            record["id"] = id;
+        }
+        var state = State(record);
+        entry.WriteState(model, state, this);
+        if (state.Count == 0) record.Remove("state");
+        WriteDrivers(record, model);
+        LeaveChild(parent);
+        return record;
+    }
+
+    internal T ReadChild<T>(JsonNode? node, T? existing = null) where T : OwnedModel {
+        var parent = EnterChild();
+        var record = Object(node);
+        var type = Take<string>(record, "type");
+        if (_registry.Find(type) is not OwnedRegistration entry || !typeof(T).IsAssignableFrom(entry.ModelType) ||
+            existing != null && existing.GetType() != entry.ModelType)
+            throw new JsonException($"Unexpected owned type '{type}' for {typeof(T).Name}.");
+        var child = existing ?? (T)entry.Create();
+        if (child.Id.HasValue) {
+            var id = Take<Guid>(record, "id");
+            RegisterId(id);
+            if (!_clone) child.Id = id;
+        } else if (record.ContainsKey("id")) {
+            throw new JsonException($"Unexpected identity on '{type}'.");
+        }
+        var state = State(record);
+        entry.ReadState(child, state, this);
+        if (state.Count == 0) record.Remove("state");
+        ReadDrivers(record, child);
+        child.Extensions = record.Count == 0 ? null : record;
+        LeaveChild(parent);
+        return child;
     }
 
     public void WriteDrivers(JsonObject record, IDrivable model) {

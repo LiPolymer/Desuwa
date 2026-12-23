@@ -51,8 +51,10 @@ public static class SceneFiles {
                     Visit(owner, driver, registration);
         }
 
-        void Visit(Element owner, IDrivable model, ModelRegistration? entry) {
+        void Visit(Element owner, ModelNode model, ModelRegistration? entry) {
             if (model is not Driver) VisitDrivers(owner, model);
+            foreach (var child in model.OwnedChildren)
+                Visit(owner, child, registry[child.GetType()]);
             if (entry?.References is not { } slots)
                 return;
             foreach (var slot in slots) {

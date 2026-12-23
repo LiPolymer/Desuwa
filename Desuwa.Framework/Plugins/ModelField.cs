@@ -92,6 +92,8 @@ public sealed record ModelField<T> : ModelField {
         this.Slot = Slot;
     }
 
+    public T DefaultValue => Unpack(Default);
+
     public static DriverValue Pack(T value) {
         if (typeof(T) == typeof(double)) {
             double n = (double)(object)value!;

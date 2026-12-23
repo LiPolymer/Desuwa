@@ -69,7 +69,7 @@ public sealed class ElementContext : IRuntimeContext, IDriverBindingContext {
         return values;
     }
 
-    /// <summary>Bind an arrangement or placement model owned by this element context.</summary>
+    /// <summary>Bind an arrangement, placement or owned child. Dispose the handle when the model leaves the view.</summary>
     public IDriverValues BindDrivers(IDrivable model, Action<IDriverValues> apply, out IDisposable handle, Visual? hoverLayer = null) {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(apply);

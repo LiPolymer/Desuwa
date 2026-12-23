@@ -51,20 +51,24 @@ public static class SceneActivity {
     }
 
     static PresentationActivity DriversActivity(
-        IDrivable model,
+        ModelNode model,
         PluginRegistry? registry,
         Dictionary<Guid, SceneVariable>? vars,
         HashSet<Guid>? visited = null,
         Arrangements.Arrangement? placementOwner = null) {
+        var activity = PresentationActivity.Static;
+        foreach (var child in model.OwnedChildren)
+            activity |= DriversActivity(child, registry, vars, visited);
         if (model.Drivers.Count == 0)
-            return PresentationActivity.Static;
+            return activity;
         var registration = placementOwner != null ? registry?[placementOwner].Placement
             : model is SceneVariable ? null : registry?[model.GetType()];
         var slots = registration?.GetDriverSlotMap();
-        var activity = PresentationActivity.Static;
         foreach (var (key, stack) in model.Drivers) {
             if (slots?.GetValueOrDefault(key)?.Active?.Invoke(model) == false) continue;
             foreach (var driver in DriverTree.Walk(stack.Operations, enabledOnly: true, registry)) {
+                foreach (var child in driver.OwnedChildren)
+                    activity |= DriversActivity(child, registry, vars, visited);
                 if (driver.SourceId == DriverSources.Variable) {
                     if (vars != null && driver.VariableId is { } id && vars.TryGetValue(id, out var variable)) {
                         visited ??= [];

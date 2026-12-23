@@ -1,11 +1,11 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Elements;
 
-public abstract partial class Element : ObservableObject, IDrivable {
+public abstract partial class Element : ModelNode {
     protected Element() => Modifiers = new ModifierCollection(this);
 
     public Guid Id { get; internal set; } = Guid.NewGuid();
@@ -25,5 +25,4 @@ public abstract partial class Element : ObservableObject, IDrivable {
     [ObservableProperty] public partial string Name { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsEnabled { get; set; } = true;
     [ObservableProperty] public partial bool IsLocked { get; set; }
-    public DriverStackCollection Drivers { get; } = new();
 }

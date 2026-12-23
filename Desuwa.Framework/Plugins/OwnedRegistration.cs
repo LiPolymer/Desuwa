@@ -1,0 +1,56 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Desuwa.Framework.Driving;
+
+namespace Desuwa.Framework.Plugins;
+
+public sealed class OwnedRegistration : ModelRegistration<OwnedModel> {
+    internal OwnedRegistration(string id, Type type, Func<OwnedModel> factory) : base(id, type, factory) { }
+}
+
+public sealed class OwnedBuilder<T> : ModelBuilder<T, OwnedBuilder<T>> where T : OwnedModel {
+    internal OwnedBuilder(OwnedRegistration entry) : base(entry) { }
+}
+
+internal sealed record ChildRegistration(string Key, Func<IDrivable, DriverStateContext, JsonNode?> Write,
+    Action<IDrivable, DriverStateContext, JsonNode?> Read);
+
+public abstract partial class ModelBuilder<T, TBuilder> {
+    /// <summary>A permanent child created and attached by the parent constructor.</summary>
+    public TBuilder Owned<TChild>(string key, Func<T, TChild> get) where TChild : OwnedModel {
+        ArgumentNullException.ThrowIfNull(get);
+        Entry.AddChild(new(key,
+            (model, context) => context.WriteChild(model, get((T)model)),
+            (model, context, node) => {
+                var child = get((T)model);
+                if (!ReferenceEquals(child.Owner, model)) throw new InvalidOperationException("Unattached fixed child.");
+                context.ReadChild<TChild>(node, child);
+            }));
+        return (TBuilder)this;
+    }
+
+    /// <summary>Allow any registered subtype assignable to the declared slot.</summary>
+    public TBuilder Owned<TChild>(string key, Func<T, OwnedSlot<TChild>> get) where TChild : OwnedModel {
+        ArgumentNullException.ThrowIfNull(get);
+        Entry.AddChild(new(key,
+            (model, context) => get((T)model).Value is { } child ? context.WriteChild(model, child) : null,
+            (model, context, node) => get((T)model).Value = node == null ? null : context.ReadChild<TChild>(node)));
+        return (TBuilder)this;
+    }
+
+    public TBuilder OwnedCollection<TChild>(string key, Func<T, OwnedList<TChild>> get) where TChild : OwnedModel {
+        ArgumentNullException.ThrowIfNull(get);
+        Entry.AddChild(new(key, (model, context) => {
+            var array = new JsonArray();
+            foreach (var child in get((T)model).Items) array.Add(context.WriteChild(model, child));
+            return array;
+        }, (model, context, node) => {
+            if (node is not JsonArray array) throw new JsonException($"Expected an array for '{key}'.");
+            var items = ImmutableList.CreateBuilder<TChild>();
+            foreach (var item in array) items.Add(context.ReadChild<TChild>(item));
+            get((T)model).Items = items.ToImmutable();
+        }));
+        return (TBuilder)this;
+    }
+}

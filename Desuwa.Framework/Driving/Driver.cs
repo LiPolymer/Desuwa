@@ -6,9 +6,10 @@ using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Driving;
 
-public abstract class DriverModel : ObservableObject, IDrivable {
-    private protected DriverModel() => Drivers = new(this);
-    public DriverStackCollection Drivers { get; }
+public abstract class DriverModel : ModelNode {
+    private protected DriverModel() { }
+    internal override ModelNode? ParentNode => ParentCollection?.Model;
+    internal override void NotifyChild() => Drivers.Notify(false);
     internal abstract Driver? Operation { get; }
     internal abstract DriverStackCollection? ParentCollection { get; }
 

@@ -71,6 +71,9 @@ public sealed class PluginBuilder {
         SceneMigration = upgrade;
     }
 
+    public OwnedBuilder<T> Model<T>(string id) where T : OwnedModel, new() =>
+        new(Add(new OwnedRegistration(Qualify(id), typeof(T), static () => new T())));
+
     public ElementBuilder<T> Element<T>(string id) where T : Element, new() =>
         new(Add(new ElementRegistration(Qualify(id), typeof(T), static () => new T())));
     public ArrangementBuilder<T> Arrangement<T>(string id) where T : Arrangement, new() =>
