@@ -22,7 +22,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
 
     public VideoView() => _present = Present;
     internal long PresentedFrames { get; private set; }
-    internal int OutputDivisor { get; private set; } = 1;
+    internal double OutputDivisor { get; private set; } = 1;
     internal VideoPlaybackMetrics? Playback => _playback?.Metrics;
     internal bool IsReady => _playback?.Ready == true;
     internal bool HasError => _playback?.Failed == true;
@@ -108,9 +108,9 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         _context!.InvalidatePresentation();
     }
 
-    // Reduce before importing into Skia only for substantial minification. Power-of-two
-    // steps keep textures stable during resizing, and all mirrors share the largest need.
-    int GetOutputDivisor() {
+    // Round up to a stable texture tier. Include 3/4 resolution so a 4K source
+    // covering a 1600p desktop need not cross the GPU bridge at full resolution.
+    double GetOutputDivisor() {
         if (_element is not { VideoWidth: > 0, VideoHeight: > 0 } model ||
             model.InterpolationMode == BitmapInterpolationMode.None || model.Stretch == Stretch.None ||
             Bounds.Width <= 0 || Bounds.Height <= 0 || TopLevel.GetTopLevel(this) is not { } root)
@@ -119,16 +119,15 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         var fitted = model.Stretch.CalculateSize(Bounds.Size, source);
         double x = fitted.Width / source.Width * root.RenderScaling;
         double y = fitted.Height / source.Height * root.RenderScaling;
-        if (Math.Max(x, y) > 0.5)
-            return 1;
         if (this.TransformToVisual(root) is { } transform) {
             x *= Math.Sqrt(transform.M11 * transform.M11 + transform.M12 * transform.M12);
             y *= Math.Sqrt(transform.M21 * transform.M21 + transform.M22 * transform.M22);
         }
+        double scale = Math.Max(x, y);
         int divisor = 1;
-        while (divisor < 16 && Math.Max(x, y) * divisor <= 0.5)
+        while (divisor < 16 && scale * divisor <= 0.5)
             divisor *= 2;
-        return divisor;
+        return divisor < 16 && scale * divisor <= 0.75 ? divisor * (4d / 3) : divisor;
     }
 
     protected override Size MeasureOverride(Size availableSize) {

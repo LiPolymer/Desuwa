@@ -33,6 +33,8 @@ internal sealed class ImagePresentation : IDisposable {
     }
 
     internal bool Active { get; private set; }
+    internal double Demand => Active ? _context.PresentationRate : 0;
+    internal ImagePlayback Playback => _playback;
     internal ImageFrame Frame => _frozen ?? _playback.Frame;
 
     void AttachmentChanged(object? sender, VisualTreeAttachmentEventArgs e) => PresentationChanged();
@@ -44,8 +46,10 @@ internal sealed class ImagePresentation : IDisposable {
             Thaw();
         // A modifier can detach this view without detaching the entire surface.
         bool active = _context.IsPresenting && TopLevel.GetTopLevel(_view) != null;
-        if (active == Active && !_context.IsExplicitlyPaused)
+        if (active == Active && !_context.IsExplicitlyPaused) {
+            _playback.UpdateDemand();
             return;
+        }
         Active = active;
         if (!Active)
             _context.CancelFrame(_present);

@@ -27,6 +27,9 @@ sealed class Program {
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            // Avalonia's default cache cannot retain even one 4K BGRA background
+            // between video redraws. Budget for several layers, not a reservation.
+            .With(new SkiaOptions { MaxGpuResourceSizeBytes = 192L * 1024 * 1024 })
             .UseDesuwaCoup(enableTransparency: true)
             #if DEBUG
             .WithDeveloperTools()

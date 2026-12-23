@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
@@ -19,6 +20,11 @@ internal sealed class VideoPlaybackMetrics {
     internal long Updates => Player?.Updates ?? 0;
     internal long Skipped => Player?.Skipped ?? 0;
     internal long Published { get; set; }
+    long _replaced;
+    internal long Replaced => Interlocked.Read(ref _replaced);
+    internal void RecordReplacement() => Interlocked.Increment(ref _replaced);
+    internal long ImportTicks { get; set; }
+    internal long Imports { get; set; }
     internal long SoftwareBytes { get; set; }
 }
 
@@ -70,7 +76,7 @@ internal sealed class VideoPlayback : IDisposable {
     readonly List<VideoView> _views = [];
     Stream? _stream;
     double _rate;
-    int _divisor = 1;
+    double _divisor = 1;
     bool _ended;
 
     internal VideoPlayback(VideoElement model, ElementContext context) {
@@ -100,7 +106,7 @@ internal sealed class VideoPlayback : IDisposable {
 
     internal void UpdateDemand() {
         double rate = 0;
-        int divisor = int.MaxValue;
+        double divisor = double.PositiveInfinity;
         Compositor? compositor = null;
         foreach (var view in _views) {
             if (view.Demand > 0) {
@@ -212,7 +218,11 @@ internal sealed class VideoPlayback : IDisposable {
     sealed class Stream(VideoPlayback owner) : IDisposable {
         readonly Lock _gate = new();
         VideoFrame? _pending;
-        bool _scheduled;
+        // Two imports can overlap the compositor round trip. The third texture
+        // remains available for the producer; only the newest waiting frame wins.
+        const int MaxImports = 2;
+        int _scheduled;
+        long _submitted, _published;
         bool _disposed;
         internal VideoPlaybackMetrics Metrics { get; } = new();
 
@@ -235,11 +245,16 @@ internal sealed class VideoPlayback : IDisposable {
                     frame.Dispose();
                     return;
                 }
-                _pending?.Dispose();
+                var replaced = _pending;
                 _pending = frame;
-                if (_scheduled)
+                if (replaced != null) {
+                    Metrics.RecordReplacement();
+                    replaced.Dispose();
                     return;
-                _scheduled = true;
+                }
+                if (_scheduled >= (frame.IsGpu ? MaxImports : 1))
+                    return;
+                _scheduled++;
             }
             Dispatcher.UIThread.Post(Present, DispatcherPriority.Render);
         }
@@ -249,25 +264,32 @@ internal sealed class VideoPlayback : IDisposable {
                 VideoFrame frame;
                 lock (_gate) {
                     if (_pending == null) {
-                        _scheduled = false;
+                        _scheduled--;
                         return;
                     }
                     frame = _pending;
                     _pending = null;
                 }
+                long sequence = ++_submitted;
                 using (frame) {
                     Bitmap bitmap;
                     try {
+                        long start = frame.IsGpu ? Stopwatch.GetTimestamp() : 0;
                         bitmap = await frame.TakeBitmapAsync();
+                        if (frame.IsGpu) {
+                            Metrics.ImportTicks += Stopwatch.GetTimestamp() - start;
+                            Metrics.Imports++;
+                        }
                     } catch (GpuException ex) {
                         System.Diagnostics.Trace.TraceWarning("{0}", ex);
                         Metrics.Player?.UseSoftware();
                         continue;
                     }
-                    if (_disposed || owner.Failed) {
+                    if (_disposed || owner.Failed || sequence < _published) {
                         bitmap.Dispose();
                         continue;
                     }
+                    _published = sequence;
                     Metrics.GpuOutput = frame.IsGpu;
                     Metrics.Published++;
                     if (!frame.IsGpu)

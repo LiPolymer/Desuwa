@@ -136,6 +136,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Service(static () => new VideoPlaybackService());
         builder.Service(static () => new ImagePlaybackService());
         builder.Diagnostics(static () => new VideoDiagnosticsProbe());
+        builder.Diagnostics(static () => new ImageDiagnosticsProbe());
         builder.Element<ImageElement>("image")
             .Catalog("图片 / 动图", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 16 },
                 creator: static async context => {
@@ -145,6 +146,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .FileSlot(MediaFiles.ImageSlot, static m => m.Source, static (m, source) => m.Source = source)
             .View<ImageView>()
             .Preview(PreviewMedia.Image)
+            .Field(ImageElement.IsPlayingField, static image => image.IsPlaying, static (image, value) => image.IsPlaying = value)
+            .Field(ImageElement.PlaybackSpeedField, static image => image.PlaybackSpeed, static (image, value) => image.PlaybackSpeed = value)
             .State(ImageState.Write, ImageState.Read)
             .Inspector<ImageInspector>("图片设置");
         builder.Element<ShortcutElement>("shortcut")

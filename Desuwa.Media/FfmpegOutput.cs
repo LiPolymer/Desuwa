@@ -29,7 +29,7 @@ internal readonly record struct VideoPicture(int Width, int Height, int Rotation
         return new(width, height, input.Rotation, alpha && !disableAlpha, alpha && disableAlpha, decoder);
     }
 
-    internal PixelSize Size(int divisor, bool preview) {
+    internal PixelSize Size(double divisor, bool preview) {
         double scale = Math.Min(1d / Math.Max(1, divisor), (preview ? 768d : 4096d) / Math.Max(Width, Height));
         return new(Math.Max(1, (int)Math.Round(Width * scale)), Math.Max(1, (int)Math.Round(Height * scale)));
     }

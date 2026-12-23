@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Video;
@@ -8,7 +9,8 @@ internal sealed class VideoDiagnosticsProbe : IDiagnosticsProbe {
     const string Explanation = "共享播放器只统计一次。GPU 输出表示使用共享纹理，不等于硬件解码。下方各屏分别统计收到的视频帧。切换播放器时速率显示为「—」。";
 
     readonly record struct ViewCounters(SceneSurface Surface, VideoPlaybackMetrics? Player, long Presented);
-    readonly record struct PlayerCounters(long Updates, long Skipped, long Published, long SoftwareBytes);
+    readonly record struct PlayerCounters(long Updates, long Skipped, long Published, long SoftwareBytes,
+        long Replaced, long ImportTicks, long Imports);
 
     sealed class Counters {
         internal readonly Dictionary<SceneSurface, int> SurfaceVideos = [];
@@ -56,7 +58,7 @@ internal sealed class VideoDiagnosticsProbe : IDiagnosticsProbe {
 
                 if (player != null && !_current.Players.ContainsKey(player))
                     _current.Players.Add(player, new(player.Updates, player.Skipped,
-                        player.Published, player.SoftwareBytes));
+                        player.Published, player.SoftwareBytes, player.Replaced, player.ImportTicks, player.Imports));
             }
 
             _current.SurfaceVideos.Add(surface, videos);
@@ -90,6 +92,7 @@ internal sealed class VideoDiagnosticsProbe : IDiagnosticsProbe {
         // was replaced. Changing only the mirrors leaves this interval valid.
         bool comparable = hasPrevious && total == _last.Players.Count;
         long updates = 0, skipped = 0, published = 0, bytes = 0;
+        long replaced = 0, importTicks = 0, imports = 0;
         _decoders.Clear();
 
         foreach (var (player, now) in _current.Players) {
@@ -107,6 +110,9 @@ internal sealed class VideoDiagnosticsProbe : IDiagnosticsProbe {
             skipped += now.Skipped - before.Skipped;
             published += now.Published - before.Published;
             bytes += now.SoftwareBytes - before.SoftwareBytes;
+            replaced += now.Replaced - before.Replaced;
+            importTicks += now.ImportTicks - before.ImportTicks;
+            imports += now.Imports - before.Imports;
         }
 
         string decoderSummary = _decoders.Count == 0 ? "—" : string.Join(" · ", _decoders
@@ -121,12 +127,16 @@ internal sealed class VideoDiagnosticsProbe : IDiagnosticsProbe {
             ? [
                 new("画面更新（次/秒）", Rate(updates / elapsedSeconds)),
                 new("跳过绘制（帧/秒）", Rate(skipped / elapsedSeconds)),
+                new("待发布帧被替换（帧/秒）", Rate(replaced / elapsedSeconds)),
+                new("GPU 导入往返（毫秒/帧）", imports > 0 ? Rate(importTicks * 1000d / Stopwatch.Frequency / imports) : "—"),
                 new("发布（帧/秒）", Rate(published / elapsedSeconds)),
                 new("软件输出（MiB/s）", Rate(bytes / elapsedSeconds / 1048576))
             ]
             : [
                 new("画面更新（次/秒）", "—"),
                 new("跳过绘制（帧/秒）", "—"),
+                new("待发布帧被替换（帧/秒）", "—"),
+                new("GPU 导入往返（毫秒/帧）", "—"),
                 new("发布（帧/秒）", "—"),
                 new("软件输出（MiB/s）", "—")
             ];

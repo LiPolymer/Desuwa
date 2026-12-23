@@ -16,6 +16,7 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
 
     ImageElement? _element;
     ImagePresentation? _presentation;
+    internal ImagePlayback? Playback => _presentation?.Playback;
 
     public void Mount(ImageElement element, ElementContext context) {
         _element = element;
@@ -71,7 +72,7 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
         }
 
         context.DrawRectangle(PlaceholderFill, PlaceholderBorder, new RoundedRect(bounds.Deflate(0.5), 8));
-        var label = frame.HasSource ? "无法读取图片" : "尚未选择图片";
+        var label = Playback?.Loading == true ? "正在加载图片…" : frame.HasSource ? "无法读取图片" : "尚未选择图片";
         var formatted = new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             Typeface.Default, 13, PlaceholderText);
         var origin = new Point((bounds.Width - formatted.Width) / 2, (bounds.Height - formatted.Height) / 2);

@@ -123,6 +123,7 @@ internal sealed class ImageViewport : Grid {
     internal void SetPlayer(AnimatedBitmapPlayer player, bool resetZoom = true) {
         ClearPlayer();
         _player = player;
+        player.FrameReady += OnFrameReady;
         _playing = player.IsAnimated;
         _loading.IsVisible = false;
         _message.IsVisible = false;
@@ -234,6 +235,8 @@ internal sealed class ImageViewport : Grid {
         }
     }
 
+    void OnFrameReady(long _) => _image.Source = _player!.Bitmap;
+
     void OnTick(object? sender, EventArgs e) {
         if (_player is not { IsAnimated: true } player || !_playing) {
             _timer.Stop();
@@ -242,8 +245,7 @@ internal sealed class ImageViewport : Grid {
         var now = Stopwatch.GetTimestamp();
         var delta = Stopwatch.GetElapsedTime(_lastTick, now);
         _lastTick = now;
-        if (player.Advance(delta, 1))
-            _image.InvalidateVisual();
+        player.Advance(delta, 1);
         _timer.Interval = ClampInterval(player.Remaining(1));
     }
 
@@ -369,10 +371,7 @@ internal sealed class ImageAssetPreview : IAssetPreview {
     async Task LoadAsync(string path) {
         _viewport.SetLoading(true);
         try {
-            var player = await Task.Run(() => {
-                _lifetime.Token.ThrowIfCancellationRequested();
-                return AnimatedBitmapPlayer.TryLoad(path, out var loaded) ? loaded : null;
-            }, _lifetime.Token);
+            var player = await Task.Run(() => AnimatedBitmapPlayer.Load(path), _lifetime.Token);
             if (_disposed) {
                 player?.Dispose();
                 return;
@@ -876,10 +875,7 @@ internal sealed class AlbumAssetPreview : IAssetPreview {
         using var request = _imageLoad = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _viewport.SetLoading(true);
         try {
-            var player = await Task.Run(() => {
-                request.Token.ThrowIfCancellationRequested();
-                return AnimatedBitmapPlayer.TryLoad(path, out var loaded) ? loaded : null;
-            }, request.Token);
+            var player = await Task.Run(() => AnimatedBitmapPlayer.Load(path), request.Token);
             if (request.IsCancellationRequested || _disposed) {
                 player?.Dispose();
                 return;
