@@ -21,11 +21,11 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
     VideoImage? _frame;
 
     public VideoView() => _present = Present;
-    public long PresentedFrames { get; private set; }
+    internal long PresentedFrames { get; private set; }
     internal int OutputDivisor { get; private set; } = 1;
-    public VideoPlaybackMetrics? Playback => _playback?.Metrics;
-    public bool IsReady => _playback?.Ready == true;
-    public bool HasError => _playback?.Failed == true;
+    internal VideoPlaybackMetrics? Playback => _playback?.Metrics;
+    internal bool IsReady => _playback?.Ready == true;
+    internal bool HasError => _playback?.Failed == true;
     internal double Demand => VisualRoot != null && _context is { IsPresenting: true } context
         ? context.PresentationRate : 0;
 

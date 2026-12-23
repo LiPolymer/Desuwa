@@ -1,129 +1,126 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
-using Desuwa.CorePlugin.Elements.Video;
+using System.Runtime.ExceptionServices;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Services;
 
 internal readonly record struct DisplayMetrics(string? Scene, int SharedBy, PauseReason Pause, bool Running,
-    double? Updates, int Videos, int Ready, int Errors, double? VideoFrames);
+    double? Updates, string? Details);
 
-internal readonly record struct VideoProducerMetrics(int ActivePlayers, int Players, int GpuOutputs, string DecoderSummary,
-    double? UpdatesPerSecond, double? SkippedPerSecond, double? PublishedPerSecond, double? SoftwareBytesPerSecond);
+// Read on the UI thread. Plugin-specific metrics come from registered IDiagnosticsProbe instances.
+internal sealed class DesktopSampler : IDisposable {
+    readonly IReadOnlyDictionary<nint, MountedMonitor> _mounted;
+    readonly DesktopPlaybackPolicy _playback;
+    readonly SceneLibrary _library;
+    readonly IReadOnlyList<IDiagnosticsProbe> _probes;
+    readonly List<SceneSurface> _surfaces = [];
+    SceneSurface?[] _displaySurfaces = [];
+    Dictionary<SceneSurface, long> _lastFrames = [], _currentFrames = [];
+    long _lastTimestamp;
+    bool _disposed;
 
-// Read on the UI thread. Screens receive frames independently, but several
-// views (even on different screens) can consume one player's published images.
-internal sealed class DesktopSampler(IReadOnlyDictionary<nint, MountedMonitor> mounted,
-    DesktopPlaybackPolicy playback, SceneLibrary library) {
-    readonly record struct SurfaceCounters(long Frames, int Videos);
-    readonly record struct ViewCounters(SceneSurface Surface, VideoPlaybackMetrics? Player, long Presented);
-    readonly record struct PlayerCounters(long Updates, long Skipped, long Published, long SoftwareBytes);
-
-    sealed class Counters {
-        internal readonly Dictionary<SceneSurface, SurfaceCounters> Surfaces = [];
-        internal readonly Dictionary<VideoView, ViewCounters> Videos = [];
-        internal readonly Dictionary<VideoPlaybackMetrics, PlayerCounters> Players = new(ReferenceEqualityComparer.Instance);
-        internal long Timestamp;
+    internal DesktopSampler(IReadOnlyDictionary<nint, MountedMonitor> mounted,
+        DesktopPlaybackPolicy playback, SceneLibrary library) {
+        _mounted = mounted;
+        _playback = playback;
+        _library = library;
+        _probes = library.Registry.CreateDiagnosticsProbes();
     }
 
-    Counters _last = new(), _current = new();
-    readonly Dictionary<(string? Decoder, bool? GpuOutput), int> _decoders = [];
+    internal IReadOnlyList<DiagnosticsContribution> Sample(IReadOnlyList<DisplayInfo> displays, Span<DisplayMetrics> results) {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        long timestamp = Stopwatch.GetTimestamp();
+        double elapsedSeconds = _lastTimestamp == 0 ? 0 : Stopwatch.GetElapsedTime(_lastTimestamp, timestamp).TotalSeconds;
+        _lastTimestamp = timestamp;
+        _surfaces.Clear();
+        if (_displaySurfaces.Length < displays.Count)
+            Array.Resize(ref _displaySurfaces, displays.Count);
 
-    internal VideoProducerMetrics Sample(IReadOnlyList<DisplayInfo> displays, Span<DisplayMetrics> results) {
-        _current.Timestamp = Stopwatch.GetTimestamp();
-        double seconds = Stopwatch.GetElapsedTime(_last.Timestamp, _current.Timestamp).TotalSeconds;
         for (int i = 0; i < displays.Count; i++) {
             var display = displays[i];
-            if (!mounted.TryGetValue(display.MonitorId, out var entry) ||
+            if (!_mounted.TryGetValue(display.MonitorId, out var entry) ||
                 !string.Equals(entry.PersistentId, display.PersistentId, StringComparison.OrdinalIgnoreCase)) {
+                _displaySurfaces[i] = null;
                 results[i] = default;
                 continue;
             }
 
             var surface = entry.Surface;
+            _displaySurfaces[i] = surface;
+            _surfaces.Add(surface);
+
             var frames = surface.DeliveredFrames;
-            double? updates = _last.Surfaces.TryGetValue(surface, out var previous) && seconds > 0
-                ? (frames - previous.Frames) / seconds : null;
-            int videos = 0, ready = 0, errors = 0;
-            long? presented = 0;
-            foreach (var host in surface.Hosts) {
-                if (host.View is not VideoView video)
-                    continue;
-                videos++;
-                if (video.HasError)
-                    errors++;
-                else if (video.IsReady)
-                    ready++;
-
-                var player = video.Playback;
-                var count = video.PresentedFrames;
-                _current.Videos.Add(video, new(surface, player, count));
-                if (_last.Videos.TryGetValue(video, out var before) && ReferenceEquals(before.Surface, surface) &&
-                    ReferenceEquals(before.Player, player) && count >= before.Presented)
-                    presented += count - before.Presented;
-                else
-                    presented = null;
-
-                if (player != null && !_current.Players.ContainsKey(player))
-                    _current.Players.Add(player, new(player.Updates, player.Skipped,
-                        player.Published, player.SoftwareBytes));
-            }
-
-            _current.Surfaces.Add(surface, new(frames, videos));
+            double? updates = elapsedSeconds > 0 && _lastFrames.TryGetValue(surface, out var previous)
+                ? (frames - previous) / elapsedSeconds : null;
+            _currentFrames[surface] = frames;
             results[i] = new DisplayMetrics(SceneName(entry.SceneId), entry.Instance.Session.SurfaceCount,
-                playback.Reason(display.MonitorId), surface.IsFrameLoopRunning, updates,
-                videos, ready, errors, previous.Videos == videos && seconds > 0 ? presented / seconds : null);
+                _playback.Reason(display.MonitorId), surface.IsFrameLoopRunning, updates, Details: null);
         }
-        var producers = ReadProducers(seconds);
-        (_last, _current) = (_current, _last);
-        _current.Surfaces.Clear();
-        _current.Videos.Clear();
-        _current.Players.Clear();
-        return producers;
+
+        IReadOnlyList<DiagnosticsContribution> contributions = _probes.Count == 0
+            ? []
+            : SampleProbes(displays.Count, results, elapsedSeconds);
+        (_lastFrames, _currentFrames) = (_currentFrames, _lastFrames);
+        _currentFrames.Clear();
+        return contributions;
     }
 
-    VideoProducerMetrics ReadProducers(double seconds) {
-        int active = 0, gpu = 0, total = _current.Players.Count;
-        // A partial delta would understate work when a player disappeared or
-        // was replaced. Changing only the mirrors leaves this interval valid.
-        bool comparable = _last.Timestamp != 0 && seconds > 0 && total == _last.Players.Count;
-        long updates = 0, skipped = 0, published = 0, bytes = 0;
-        _decoders.Clear();
-        foreach (var (player, now) in _current.Players) {
-            if (player.IsActive)
-                active++;
-            if (player.GpuOutput)
-                gpu++;
-            (string?, bool?) decoder = (player.Decoder, player.Published > 0 ? player.GpuOutput : null);
-            _decoders[decoder] = _decoders.GetValueOrDefault(decoder) + 1;
-            if (!comparable || !_last.Players.TryGetValue(player, out var before)) {
-                comparable = false;
+    List<DiagnosticsContribution> SampleProbes(int count, Span<DisplayMetrics> results, double elapsedSeconds) {
+        var contributions = new List<DiagnosticsContribution>(_probes.Count);
+        List<string>?[]? details = null;
+        foreach (var probe in _probes) {
+            if (probe.Sample(_surfaces, elapsedSeconds) is not { } contribution)
                 continue;
+            contributions.Add(contribution);
+            if (contribution.SurfaceSummaries is not { Count: > 0 } summaries)
+                continue;
+            for (int i = 0; i < count; i++) {
+                if (_displaySurfaces[i] is { } surface && summaries.TryGetValue(surface, out var summary) &&
+                    !string.IsNullOrEmpty(summary)) {
+                    details ??= new List<string>?[count];
+                    (details[i] ??= []).Add(summary);
+                }
             }
-            updates += now.Updates - before.Updates;
-            skipped += now.Skipped - before.Skipped;
-            published += now.Published - before.Published;
-            bytes += now.SoftwareBytes - before.SoftwareBytes;
         }
-        string decoderSummary = _decoders.Count == 0 ? "—" : string.Join(" · ", _decoders
-            .OrderBy(group => group.Key.Decoder, StringComparer.Ordinal).ThenBy(group => group.Key.GpuOutput)
-            .Select(group => {
-                var (decoder, output) = group.Key;
-                var outputName = output switch { true => "GPU", false => "软件", null => "未出帧" };
-                return $"{decoder ?? "未知"} / {outputName} ×{group.Value}";
-            }));
-        return comparable
-            ? new(active, total, gpu, decoderSummary, updates / seconds, skipped / seconds, published / seconds, bytes / seconds)
-            : new(active, total, gpu, decoderSummary, null, null, null, null);
+
+        if (details != null) {
+            for (int i = 0; i < count; i++) {
+                if (details[i] is { Count: > 0 } list)
+                    results[i] = results[i] with { Details = string.Join(" · ", list) };
+            }
+        }
+
+        return contributions;
     }
 
     string SceneName(string sceneId) {
-        foreach (var preset in library.Presets) {
+        foreach (var preset in _library.Presets) {
             if (preset.Id == sceneId)
                 return preset.Name;
         }
         return sceneId;
+    }
+
+    public void Dispose() {
+        if (_disposed)
+            return;
+        _disposed = true;
+        List<Exception>? errors = null;
+        foreach (var probe in _probes) {
+            try {
+                probe.Dispose();
+            } catch (Exception ex) {
+                (errors ??= []).Add(ex);
+            }
+        }
+        _surfaces.Clear();
+        _lastFrames.Clear();
+        _currentFrames.Clear();
+        if (errors is { Count: 1 })
+            ExceptionDispatchInfo.Throw(errors[0]);
+        if (errors is { Count: > 1 })
+            throw new AggregateException(errors);
     }
 }

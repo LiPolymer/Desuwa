@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Desuwa.Framework.Runtime;
 using Desuwa.Models;
 using Desuwa.Services;
 
@@ -27,12 +30,7 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
     [ObservableProperty] public partial string Managed { get; private set; } = "—";
     [ObservableProperty] public partial string Allocation { get; private set; } = "—";
     [ObservableProperty] public partial string Collections { get; private set; } = "—";
-    [ObservableProperty] public partial string Players { get; private set; } = "—";
-    [ObservableProperty] public partial string Decoders { get; private set; } = "—";
-    [ObservableProperty] public partial string Updates { get; private set; } = "—";
-    [ObservableProperty] public partial string Skipped { get; private set; } = "—";
-    [ObservableProperty] public partial string Published { get; private set; } = "—";
-    [ObservableProperty] public partial string SoftwareRate { get; private set; } = "—";
+    [ObservableProperty] public partial IReadOnlyList<DiagnosticsSectionViewModel> PluginSections { get; private set; } = [];
     [ObservableProperty] public partial DisplayDiagnostics[] Screens { get; private set; } = [];
 
     internal DiagnosticsViewModel(DesktopService desktop) => _desktop = desktop;
@@ -65,13 +63,13 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
         Status = baseline ? "正在采集 10 秒基线，请保持此页可见" : "正在读取进程数据…";
         ActionLabel = baseline ? "取消采集" : "采集 10 秒基线";
         Cpu = Gpu = Decode = Memory = Managed = Allocation = Collections = "—";
-        Players = Decoders = Updates = Skipped = Published = SoftwareRate = "—";
+        PluginSections = [];
         _ = SampleAsync(_run, baseline);
     }
 
     async Task SampleAsync(CancellationTokenSource source, bool baseline) {
         var token = source.Token;
-        var sampler = _desktop.CreateSampler();
+        using var sampler = _desktop.CreateSampler();
         try {
             using var process = await Task.Run(() => new ProcessSampler(), token);
             token.ThrowIfCancellationRequested();
@@ -126,18 +124,38 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
 
     void ReadScreens(DesktopSampler sampler) {
         var displays = _desktop.Displays;
-        var producers = sampler.Sample(displays, EnsureCapacity());
-        Players = $"活跃 {producers.ActivePlayers} / 共 {producers.Players} 个实例 · GPU 输出 {producers.GpuOutputs}";
-        Decoders = producers.DecoderSummary;
-        Updates = Rate(producers.UpdatesPerSecond);
-        Skipped = Rate(producers.SkippedPerSecond);
-        Published = Rate(producers.PublishedPerSecond);
-        SoftwareRate = Rate(producers.SoftwareBytesPerSecond / 1048576);
+        var contributions = sampler.Sample(displays, EnsureCapacity());
+        UpdateSections(contributions);
         for (int i = 0; i < displays.Count; i++)
             Screens[i].Update(displays[i], _metrics[i]);
     }
 
-    static string Rate(double? value) => value.HasValue ? $"{value:0.0}" : "—";
+    void UpdateSections(IReadOnlyList<DiagnosticsContribution> contributions) {
+        if (contributions.Count == 0) {
+            if (PluginSections.Count != 0)
+                PluginSections = [];
+            return;
+        }
+
+        bool sameShape = PluginSections.Count == contributions.Count;
+        for (int i = 0; sameShape && i < contributions.Count; i++)
+            sameShape = string.Equals(PluginSections[i].Title, contributions[i].Title, StringComparison.Ordinal);
+
+        if (sameShape) {
+            for (int i = 0; i < contributions.Count; i++)
+                PluginSections[i].Update(contributions[i]);
+            return;
+        }
+
+        var sections = new DiagnosticsSectionViewModel[contributions.Count];
+        for (int i = 0; i < contributions.Count; i++) {
+            var section = new DiagnosticsSectionViewModel();
+            section.Update(contributions[i]);
+            sections[i] = section;
+        }
+        PluginSections = sections;
+    }
+
     static string Percent(double? value) => value.HasValue ? $"{value:0.00}%" : "不可用";
     static string Size(double bytes) => bytes < 1048576 ? $"{bytes / 1024:0.0} KiB" : $"{bytes / 1048576:0.0} MiB";
 
@@ -145,17 +163,79 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
         var text = new StringBuilder().AppendLine($"Desuwa · {Status}")
             .AppendLine($"{Environment.OSVersion} · {Environment.ProcessorCount} 个逻辑处理器 · .NET {Environment.Version}")
             .AppendLine($"进程 CPU {Cpu} · GPU 最忙引擎 {Gpu} · GPU 视频解码 {Decode}")
-            .AppendLine($"工作集 {Memory} · 托管堆 {Managed} · 托管分配 {Allocation} · GC 0/1/2 代 {Collections}")
-            .AppendLine($"全桌面视频播放器（共享实例仅计一次）· {Players}")
-            .AppendLine($"实际解码器 / 最近输出 · {Decoders}")
-            .AppendLine($"画面更新 {Updates} 次/秒 · 跳过绘制 {Skipped} 帧/秒 · 发布 {Published} 帧/秒 · 软件输出 {SoftwareRate} MiB/s");
+            .AppendLine($"工作集 {Memory} · 托管堆 {Managed} · 托管分配 {Allocation} · GC 0/1/2 代 {Collections}");
+        foreach (var section in PluginSections) {
+            text.Append(section.Title);
+            if (!string.IsNullOrEmpty(section.HeaderSummary))
+                text.Append(" · ").Append(section.HeaderSummary);
+            text.AppendLine();
+            if (section.Metrics.Count > 0)
+                text.AppendLine(string.Join(" · ", section.Metrics.Select(static m => $"{m.Label} {m.Value}")));
+            foreach (var detail in section.Details)
+                text.AppendLine(detail.Text);
+        }
         foreach (var row in Screens) {
             text.AppendLine($"{row.Title} · {row.State}").AppendLine(row.Configuration);
-            if (row.Mounted)
-                text.AppendLine($"场景更新 {row.Rate} · {row.Video}");
+            if (row.Mounted) {
+                text.Append($"场景更新 {row.Rate}");
+                if (!string.IsNullOrEmpty(row.Details))
+                    text.Append(" · ").Append(row.Details);
+                text.AppendLine();
+            }
         }
         return text.ToString();
     }
+}
+
+public sealed partial class DiagnosticsSectionViewModel : ViewModelBase {
+    [ObservableProperty] public partial string Title { get; private set; } = "";
+    [ObservableProperty] public partial string? HeaderSummary { get; private set; }
+    [ObservableProperty] public partial bool HasMetrics { get; private set; }
+    [ObservableProperty] public partial IReadOnlyList<DiagnosticsMetricViewModel> Metrics { get; private set; } = [];
+    [ObservableProperty] public partial IReadOnlyList<DiagnosticsDetailViewModel> Details { get; private set; } = [];
+
+    internal void Update(DiagnosticsContribution contribution) {
+        Title = contribution.Title;
+        HeaderSummary = contribution.HeaderSummary;
+        HasMetrics = contribution.Metrics.Count > 0;
+
+        if (Metrics.Count == contribution.Metrics.Count) {
+            for (int i = 0; i < contribution.Metrics.Count; i++)
+                Metrics[i].Update(contribution.Metrics[i]);
+        } else {
+            var metrics = new DiagnosticsMetricViewModel[contribution.Metrics.Count];
+            for (int i = 0; i < metrics.Length; i++) {
+                var item = new DiagnosticsMetricViewModel();
+                item.Update(contribution.Metrics[i]);
+                metrics[i] = item;
+            }
+            Metrics = metrics;
+        }
+
+        if (Details.Count == contribution.Details.Count) {
+            for (int i = 0; i < contribution.Details.Count; i++)
+                Details[i].Text = contribution.Details[i];
+        } else {
+            var details = new DiagnosticsDetailViewModel[contribution.Details.Count];
+            for (int i = 0; i < details.Length; i++)
+                details[i] = new DiagnosticsDetailViewModel { Text = contribution.Details[i] };
+            Details = details;
+        }
+    }
+}
+
+public sealed partial class DiagnosticsMetricViewModel : ViewModelBase {
+    [ObservableProperty] public partial string Label { get; private set; } = "";
+    [ObservableProperty] public partial string Value { get; private set; } = "";
+
+    internal void Update(DiagnosticsMetric metric) {
+        Label = metric.Label;
+        Value = metric.Value;
+    }
+}
+
+public sealed partial class DiagnosticsDetailViewModel : ViewModelBase {
+    [ObservableProperty] public partial string Text { get; set; } = "";
 }
 
 public sealed partial class DisplayDiagnostics : ViewModelBase {
@@ -164,7 +244,7 @@ public sealed partial class DisplayDiagnostics : ViewModelBase {
     [ObservableProperty] public partial string Configuration { get; private set; } = "";
     [ObservableProperty] public partial bool Mounted { get; private set; }
     [ObservableProperty] public partial string Rate { get; private set; } = "";
-    [ObservableProperty] public partial string Video { get; private set; } = "";
+    [ObservableProperty] public partial string Details { get; private set; } = "";
 
     internal void Update(DisplayInfo display, DisplayMetrics metrics) {
         Mounted = metrics.Scene != null;
@@ -178,6 +258,8 @@ public sealed partial class DisplayDiagnostics : ViewModelBase {
         if (!Mounted) {
             Configuration = mode;
             State = display.StatusText;
+            Rate = "";
+            Details = "";
             return;
         }
         var sharing = metrics.SharedBy > 1 ? $"{metrics.SharedBy} 屏共享" : "独立场景";
@@ -191,13 +273,6 @@ public sealed partial class DisplayDiagnostics : ViewModelBase {
             _ => display.StatusText
         };
         Rate = metrics.Updates is { } updates ? $"{updates:0.0} FPS" : "—";
-        if (metrics.Videos == 0) {
-            Video = "无视频";
-            return;
-        }
-        var rate = metrics.VideoFrames is { } frames ? $"{frames:0.0} 帧/秒" : "—";
-        Video = $"视频就绪 {metrics.Ready}/{metrics.Videos} · 本屏交付 {rate}";
-        if (metrics.Errors > 0)
-            Video += $" · {metrics.Errors} 路异常";
+        Details = metrics.Details ?? "";
     }
 }

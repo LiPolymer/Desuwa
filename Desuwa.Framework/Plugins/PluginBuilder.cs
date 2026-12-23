@@ -30,6 +30,7 @@ public sealed class PluginBuilder {
     internal List<FileAssetKind> FileAssets { get; } = [];
     internal List<FileSceneFactory> FileScenes { get; } = [];
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
+    internal List<Func<IDiagnosticsProbe>> DiagnosticsProbes { get; } = [];
 
     public void FileAsset(string id, FileSlotType type, Func<string, CancellationToken, Task<Bitmap>> thumbnailAsync,
         Func<FileReference, Element>? createElement = null, bool isPlayable = false,
@@ -52,6 +53,12 @@ public sealed class PluginBuilder {
         EnsureMutable();
         ArgumentNullException.ThrowIfNull(load);
         PreviewLoaders.Add(load);
+    }
+
+    public void Diagnostics(Func<IDiagnosticsProbe> factory) {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(factory);
+        DiagnosticsProbes.Add(factory);
     }
 
     /// <summary>Upgrade this plugin's records in a legacy scene root before model construction.

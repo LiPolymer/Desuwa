@@ -135,6 +135,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Service(ServiceScope.Workspace, static () => new VideoSyncGroups());
         builder.Service(static () => new VideoPlaybackService());
         builder.Service(static () => new ImagePlaybackService());
+        builder.Diagnostics(static () => new VideoDiagnosticsProbe());
         builder.Element<ImageElement>("image")
             .Catalog("图片 / 动图", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 16 },
                 creator: static async context => {

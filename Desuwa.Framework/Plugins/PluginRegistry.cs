@@ -4,6 +4,7 @@ using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Plugins;
@@ -16,6 +17,7 @@ public sealed class PluginRegistry {
     readonly List<FileAssetKind> _fileAssets = [];
     readonly List<FileSceneFactory> _fileScenes = [];
     readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
+    readonly List<Func<IDiagnosticsProbe>> _diagnosticsProbes = [];
     readonly Dictionary<string, DriverSourceDescriptor> _driverSources = new(StringComparer.Ordinal);
 
     public IReadOnlyList<FileAssetKind> FileAssets => _fileAssets;
@@ -26,6 +28,23 @@ public sealed class PluginRegistry {
     public async Task PreparePreviewAsync(SceneSession session, CancellationToken token) {
         foreach (var load in _previewLoaders)
             await load(session, token);
+    }
+
+    public IReadOnlyList<IDiagnosticsProbe> CreateDiagnosticsProbes() {
+        if (_diagnosticsProbes.Count == 0)
+            return [];
+        var probes = new List<IDiagnosticsProbe>(_diagnosticsProbes.Count);
+        try {
+            foreach (var factory in _diagnosticsProbes) {
+                var probe = factory() ?? throw new InvalidOperationException("Diagnostics probe factory returned null.");
+                probes.Add(probe);
+            }
+            return probes;
+        } catch {
+            for (int i = probes.Count - 1; i >= 0; i--)
+                probes[i].Dispose();
+            throw;
+        }
     }
 
     public ServiceContainer CreateServiceScope(ServiceScope scope, IServiceProvider? parent = null) =>
@@ -151,5 +170,6 @@ public sealed class PluginRegistry {
         _fileAssets.AddRange(builder.FileAssets);
         _fileScenes.AddRange(builder.FileScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);
+        _diagnosticsProbes.AddRange(builder.DiagnosticsProbes);
     }
 }

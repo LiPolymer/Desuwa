@@ -11,15 +11,15 @@ using Desuwa.Media;
 namespace Desuwa.CorePlugin.Elements.Video;
 
 // Identity is the decoder lifetime, not the file name, display or scene ID.
-public sealed class VideoPlaybackMetrics {
+internal sealed class VideoPlaybackMetrics {
     internal FfmpegPlayer? Player { get; set; }
-    public bool IsActive { get; internal set; }
-    public string? Decoder { get; internal set; }
-    public bool GpuOutput { get; internal set; }
-    public long Updates => Player?.Updates ?? 0;
-    public long Skipped => Player?.Skipped ?? 0;
-    public long Published { get; internal set; }
-    public long SoftwareBytes { get; internal set; }
+    internal bool IsActive { get; set; }
+    internal string? Decoder { get; set; }
+    internal bool GpuOutput { get; set; }
+    internal long Updates => Player?.Updates ?? 0;
+    internal long Skipped => Player?.Skipped ?? 0;
+    internal long Published { get; set; }
+    internal long SoftwareBytes { get; set; }
 }
 
 internal sealed class VideoPlaybackService : IDisposable {
