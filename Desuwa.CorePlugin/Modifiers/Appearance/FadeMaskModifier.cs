@@ -1,11 +1,9 @@
 using System.Collections.Immutable;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
@@ -17,12 +15,15 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
-public sealed partial class FadeMaskModifier : Modifier {
-    static readonly ImmutableArray<ColorStop> Stops = [
+public sealed class FadeMaskModifier : Modifier {
+    static ImmutableArray<ColorStop> Stops => [
         new(0, Colors.White), new(.55, Colors.White), new(1, Color.FromArgb(0, 255, 255, 255))
     ];
 
-    [ObservableProperty] public partial BrushSpec? Mask { get; set; } = Down();
+    public FadeMaskModifier() => MaskModel = new(this, () => OnPropertyChanged(nameof(Mask)), Down());
+
+    public BrushModel MaskModel { get; }
+    public BrushSpec? Mask { get => MaskModel.Value; set => MaskModel.Value = value; }
 
     internal static LinearSpec Down() => new(Stops, new Point(.5, 0), new Point(.5, 1));
     internal static LinearSpec Up() => new(Stops, new Point(.5, 1), new Point(.5, 0));
@@ -34,35 +35,31 @@ public sealed partial class FadeMaskModifier : Modifier {
         builder.Modifier<FadeMaskModifier>("fade-mask")
             .Catalog("渐隐蒙版", "外观", static () => new FluentIcon { Icon = FluentGlyph.CircleHalfFill, FontSize = 16 })
             .Runtime<FadeMaskRuntime>()
-            .BrushSlot(static model => model.Mask, static (model, brush) => model.Mask = brush)
-            .Inspector<FadeMaskInspector>("渐隐蒙版")
-            .State(write: static (model, data) => data["mask"] = BrushState.Write(model.Mask),
-                read: static (model, data) => {
-                    if (!data.TryGetPropertyValue("mask", out var mask))
-                        throw new JsonException("Missing fade mask.");
-                    model.Mask = BrushState.Read(mask);
-                });
+            .Owned("mask", static model => model.MaskModel)
+            .Inspector<FadeMaskInspector>("渐隐蒙版");
     }
 }
 
 // Alpha acts on the enclosed layers, not on the wallpaper behind them.
 internal sealed class FadeMaskRuntime : Decorator, IModifierRuntime<FadeMaskModifier> {
     internal BrushResolver PaintSlot { get; } = new();
-    BrushSpec? _mask;
+    BrushBinding? _binding;
 
     public Decorator Mount(FadeMaskModifier model, ModifierContext context) {
         PaintSlot.Services = context.Services;
+        _binding = new(model.MaskModel, context.Element, UpdateMask, this);
         return this;
     }
 
-    public void Update(FadeMaskModifier model) {
-        _mask = model.Mask;
+    public void Update(FadeMaskModifier model) => UpdateMask();
+
+    void UpdateMask() {
         if (VisualRoot != null)
             UpdateMask(Bounds.Size);
     }
 
     void UpdateMask(Size size) {
-        OpacityMask = PaintSlot.Resolve(_mask, size);
+        OpacityMask = PaintSlot.Resolve(_binding?.Value, size);
         InvalidateVisual();
     }
 
@@ -73,7 +70,7 @@ internal sealed class FadeMaskRuntime : Decorator, IModifierRuntime<FadeMaskModi
 
     protected override Size ArrangeOverride(Size finalSize) {
         var size = base.ArrangeOverride(finalSize);
-        if (VisualRoot != null && _mask is ImageSpec)
+        if (VisualRoot != null && _binding?.Value is ImageSpec)
             UpdateMask(size);
         return size;
     }
@@ -85,7 +82,8 @@ internal sealed class FadeMaskRuntime : Decorator, IModifierRuntime<FadeMaskModi
     }
 
     public void Unmount() {
-        _mask = null;
+        _binding?.Dispose();
+        _binding = null;
         OpacityMask = null;
         PaintSlot.Dispose();
     }
@@ -108,12 +106,14 @@ internal sealed partial class FadeMaskInspector : UserControl, IInspector<FadeMa
     }
 
     public void Mount(FadeMaskModifier target, InspectorContext context) {
+        _brush.Model = target.MaskModel;
         _brush.Context = context;
         _brush.ResolveTarget = host => host.GetLayer(target);
     }
 
     public void Unmount() {
         _brush.Context = null;
+        _brush.Model = null;
         _brush.ResolveTarget = null;
     }
 }

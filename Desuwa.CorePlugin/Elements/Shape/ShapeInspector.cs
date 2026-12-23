@@ -30,7 +30,7 @@ public sealed partial class ShapeInspector : UserControl, IInspector<ShapeElemen
         InitializeComponent();
         _kind.ItemsSource = KindLabels;
         _pathStretch.ItemsSource = StretchLabels;
-        FillHost.Children.Add(_fill);
+        FillHost.Child = _fill;
         StrokeHost.Child = _stroke;
         AutomationProperties.SetName(_fill, "填充画刷");
         AutomationProperties.SetName(_stroke, "描边画刷");
@@ -118,6 +118,8 @@ public sealed partial class ShapeInspector : UserControl, IInspector<ShapeElemen
         _target = target;
         _pathData.Text = target.PathData;
         _pathError.IsVisible = !ShapeView.TryParsePath(target.PathData, out _);
+        _fill.Model = target.FillModel;
+        _stroke.Model = target.StrokeModel;
         _fill.Context = context;
         _fill.ResolveTarget = static host => host.View;
         _stroke.Context = context;
@@ -130,6 +132,7 @@ public sealed partial class ShapeInspector : UserControl, IInspector<ShapeElemen
         if (_target is not null)
             _target.PropertyChanged -= OnChanged;
         _target = null;
+        _fill.Model = _stroke.Model = null;
         _fill.Context = null;
         _fill.ResolveTarget = null;
         _stroke.Context = null;

@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using Desuwa.CorePlugin.Arrangements;
 using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Paint;
-using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Scene;
@@ -46,6 +45,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
 
     public void Register(PluginBuilder builder) {
         builder.MigrateScene(CoreSceneMigration.Upgrade);
+        BrushModel.Register(builder);
         AppearanceModifiers.Register(builder);
         TypographyModifier.Register(builder);
         MotionModifiers.Register(builder);
@@ -187,17 +187,13 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<ShapeElement>("shape")
             .Catalog("图形", "图形", static () => new FluentIcon { Icon = FluentGlyph.Shapes, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<ShapeElement?>(ShapeElement.CreateDefault()))
-            .BrushSlot(static m => m.Fill, static (m, brush) => m.Fill = brush)
-            .BrushSlot(static m => m.Stroke, static (m, brush) => m.Stroke = brush)
+            .Owned("fill", static m => m.FillModel)
+            .Owned("stroke", static m => m.StrokeModel)
             .View<ShapeView>()
             .Preview()
             .Gizmo<ShapeGizmo>()
             .Field(ShapeElement.CornerRadiusField, static shape => shape.CornerRadius, static (shape, value) => shape.CornerRadius = value)
             .Field(ShapeElement.StrokeThicknessField, static shape => shape.StrokeThickness, static (shape, value) => shape.StrokeThickness = value)
-            .Drive(DriverSlot.Color("fillColor", "填充颜色") with {
-                ReadBase = static model => DriverValue.FromColor(model is ShapeElement { Fill: SolidSpec solid } ? solid.Color : Colors.Transparent),
-                Active = static model => model is ShapeElement { Fill: SolidSpec }
-            })
             .State(ShapeState.Write, ShapeState.Read)
             .Inspector<ShapeInspector>("图形设置");
         builder.Element<PatternElement>("pattern")
@@ -210,8 +206,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<TypographyElement>("art-text")
             .Catalog("艺术字", "文本", static () => new FluentIcon { Icon = FluentGlyph.DrawText, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<TypographyElement?>(TypographyElement.CreateDefault()))
-            .BrushSlot(static m => m.Fill, static (m, brush) => m.Fill = brush)
-            .BrushSlot(static m => m.Stroke, static (m, brush) => m.Stroke = brush)
+            .Owned("fill", static m => m.FillModel)
+            .Owned("stroke", static m => m.StrokeModel)
             .View<TypographyView>()
             .Preview()
             .State(TypographyState.Write, TypographyState.Read)
@@ -237,8 +233,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         AudioDriverSources.Register(builder);
         builder.Element<AudioVisualizerElement>("audio-visualizer")
             .Catalog("音频频谱", "视觉", static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 16 })
-            .BrushSlot(static m => m.Fill, static (m, brush) => m.Fill = brush)
-            .BrushSlot(static m => m.PeakFill, static (m, brush) => m.PeakFill = brush)
+            .Owned("fill", static m => m.FillModel)
+            .Owned("peakFill", static m => m.PeakFillModel)
             .View<AudioVisualizerView>()
             .Preview()
             .State(AudioVisualizerState.Write, AudioVisualizerState.Read)

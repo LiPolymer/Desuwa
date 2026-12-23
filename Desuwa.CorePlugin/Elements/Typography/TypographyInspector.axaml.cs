@@ -144,6 +144,8 @@ public sealed partial class TypographyInspector : UserControl, IInspector<Typogr
 
     public void Mount(TypographyElement target, InspectorContext context) {
         _target = target;
+        _fill.Model = target.FillModel;
+        _stroke.Model = target.StrokeModel;
         _fill.Context = context;
         _fill.ResolveTarget = static host => host.View;
         _stroke.Context = context;
@@ -156,6 +158,7 @@ public sealed partial class TypographyInspector : UserControl, IInspector<Typogr
         if (_target is not null)
             _target.PropertyChanged -= OnChanged;
         _target = null;
+        _fill.Model = _stroke.Model = null;
         _fill.Context = null;
         _fill.ResolveTarget = null;
         _stroke.Context = null;

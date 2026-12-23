@@ -22,6 +22,9 @@ public partial class BrushEditorWindow : Window {
     SegmentedChoice _modes = null!;
     bool _hasAcrylic;
     Kind? _kind;
+    readonly List<IDisposable> _brushBindings = [];
+    BrushStopModel? _boundStop;
+    IDisposable? _stopColor, _stopOffset;
     bool _refreshing;
     bool CanEdit => !_refreshing && IsVisible && _editor.Context?.Lifetime.IsCancellationRequested != true;
     BrushSpec? Editing => CanEdit ? _editor.Value : null;
@@ -30,6 +33,7 @@ public partial class BrushEditorWindow : Window {
 
     internal void ShowFor(BrushEditor editor, Window owner) {
         _editor = editor;
+        Closed += (_, _) => ReleaseDrivers();
         _stops = new BrushEditorStops(editor);
         StopTrack.Child = _stops;
         PreviewFrame.Background = BrushEditor.Checker;
@@ -200,8 +204,11 @@ public partial class BrushEditorWindow : Window {
             GradientSpec gradient => gradient.Stops[_editor.SelectedStop].Color,
             _ => Color.FromRgb(48, 48, 48)
         };
-        ImmutableArray<ColorStop> Stops() => current is GradientSpec gradient ? gradient.Stops :
-            [new(0, color), new(1, color == Colors.White ? Colors.Black : Colors.White)];
+        ImmutableArray<ColorStop> Stops() {
+            if (current is GradientSpec gradient) return gradient.Stops;
+            if (_editor.Model?.StopValues is { Length: > 0 } saved) return saved;
+            return [new(0, color), new(1, color == Colors.White ? Colors.Black : Colors.White)];
+        }
         BrushSpec? next = kind switch {
             Kind.None => null,
             Kind.Solid => new SolidSpec(color),
@@ -220,6 +227,7 @@ public partial class BrushEditorWindow : Window {
             var value = _editor.Value;
             if (_kind != _editor.CurrentKind)
                 ShowKind(_editor.CurrentKind);
+            RefreshDrivers();
             Preview.Value = value;
             RefreshPreviewHint();
             if (value == null) return;
@@ -270,6 +278,7 @@ public partial class BrushEditorWindow : Window {
     }
 
     void ShowKind(Kind kind) {
+        ReleaseDrivers();
         _kind = kind;
         if (kind == Kind.Acrylic && !_hasAcrylic) {
             _hasAcrylic = true;
@@ -284,14 +293,16 @@ public partial class BrushEditorWindow : Window {
             Kind.None => 48,
             _ => 72
         };
-        Alpha.IsVisible = kind != Kind.None;
-        StopFields.IsVisible = StopOffset.IsVisible = GeometryFields.IsVisible = kind is Kind.Linear or Kind.Radial;
-        RadiusLabel.IsVisible = RadiusX.IsVisible = RadiusY.IsVisible = kind == Kind.Radial;
+        OpacityField.IsVisible = kind != Kind.None;
+        StopFields.IsVisible = OffsetField.IsVisible = GeometryFields.IsVisible = kind is Kind.Linear or Kind.Radial;
+        RadiusLabel.IsVisible = RadiusXField.IsVisible = RadiusYField.IsVisible = kind == Kind.Radial;
         ImageFields.IsVisible = kind == Kind.Image;
         AcrylicFields.IsVisible = FallbackFields.IsVisible = kind == Kind.Acrylic;
         ColorFields.IsVisible = kind is not (Kind.None or Kind.Image);
         ColorLabel.Text = kind switch { Kind.Linear or Kind.Radial => "色标颜色", Kind.Acrylic => "着色", _ => "颜色" };
-        ColorLabel.IsVisible = kind is not (Kind.Linear or Kind.Radial);
+        ColorFields.Slot = kind == Kind.Acrylic ? "tint" : "color";
+        FirstField.Slot = kind == Kind.Linear ? "start" : "center";
+        SecondField.Slot = kind == Kind.Linear ? "end" : "origin";
         AutomationProperties.SetName(ColorHex, $"{ColorLabel.Text} HEX");
         AutomationProperties.SetName(Picker, ColorLabel.Text);
         FirstLabel.Text = kind == Kind.Linear ? "起点" : "中心";
@@ -300,6 +311,66 @@ public partial class BrushEditorWindow : Window {
         AutomationProperties.SetName(FirstY, $"{FirstLabel.Text} Y（%）");
         AutomationProperties.SetName(SecondX, $"{SecondLabel.Text} X（%）");
         AutomationProperties.SetName(SecondY, $"{SecondLabel.Text} Y（%）");
+    }
+
+    void ReleaseDrivers() {
+        ReleaseStop();
+        foreach (var binding in _brushBindings) binding.Dispose();
+        _brushBindings.Clear();
+    }
+
+    void ReleaseStop() {
+        _stopColor?.Dispose();
+        _stopOffset?.Dispose();
+        _stopColor = _stopOffset = null;
+        _boundStop = null;
+    }
+
+    internal void RefreshDrivers() {
+        if (_editor.Model is not { } model || _editor.Context is not { } context ||
+            context.Lifetime.IsCancellationRequested || _kind is null or Kind.None || _kind != _editor.CurrentKind)
+            return;
+
+        void Bind(DriverField field) => _brushBindings.Add(context.BindDriver(field, model));
+        if (_brushBindings.Count == 0) {
+            Bind(OpacityField);
+            switch (_kind) {
+                case Kind.Solid:
+                    Bind(ColorFields);
+                    break;
+                case Kind.Linear or Kind.Radial:
+                    Bind(FirstField);
+                    Bind(SecondField);
+                    if (_kind == Kind.Radial) {
+                        Bind(RadiusXField);
+                        Bind(RadiusYField);
+                    }
+                    break;
+                case Kind.Image:
+                    Bind(ShiftXField);
+                    Bind(ShiftYField);
+                    Bind(ZoomField);
+                    break;
+                case Kind.Acrylic:
+                    Bind(ColorFields);
+                    Bind(FallbackFields);
+                    Bind(TintField);
+                    Bind(MaterialField);
+                    break;
+            }
+        }
+
+        if (_kind is not (Kind.Linear or Kind.Radial)) return;
+        var key = _editor.SelectedKey;
+        if (_boundStop is { } bound && bound.Id == key && bound.Owner == model) return;
+        ReleaseStop();
+        foreach (var stop in model.Stops.Items) {
+            if (stop.Id != key) continue;
+            _boundStop = stop;
+            _stopColor = context.BindDriver(ColorFields, stop);
+            _stopOffset = context.BindDriver(OffsetField, stop);
+            break;
+        }
     }
 
     void SetPoints(Point first, Point second) {

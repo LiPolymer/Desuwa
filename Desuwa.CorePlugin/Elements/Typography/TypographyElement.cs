@@ -27,8 +27,15 @@ public sealed partial class TypographyElement : Element, ITextElement {
     [ObservableProperty] public partial double LineHeight { get; set; } = 0;
     [ObservableProperty] public partial TextAlignment TextAlignment { get; set; } = TextAlignment.Center;
     [ObservableProperty] public partial bool WrapText { get; set; } = true;
-    [ObservableProperty] public partial BrushSpec? Fill { get; set; }
-    [ObservableProperty] public partial BrushSpec? Stroke { get; set; }
+    public TypographyElement() {
+        FillModel = new(this, () => OnPropertyChanged(nameof(Fill)));
+        StrokeModel = new(this, () => OnPropertyChanged(nameof(Stroke)));
+    }
+
+    public BrushModel FillModel { get; }
+    public BrushModel StrokeModel { get; }
+    public BrushSpec? Fill { get => FillModel.Value; set => FillModel.Value = value; }
+    public BrushSpec? Stroke { get => StrokeModel.Value; set => StrokeModel.Value = value; }
     [ObservableProperty] public partial double StrokeThickness { get; set; } = 0;
     [ObservableProperty] public partial bool Uppercase { get; set; } = false;
 
@@ -106,15 +113,6 @@ internal static class TypographyState {
             _ => throw new JsonException("Invalid typography textAlignment.")
         };
         data["wrapText"] = model.WrapText;
-        if (model.Fill is { } fill)
-            data["fill"] = BrushState.Write(fill);
-        else
-            data.Remove("fill");
-
-        if (model.Stroke is { } stroke)
-            data["stroke"] = BrushState.Write(stroke);
-        else
-            data.Remove("stroke");
 
         data["strokeThickness"] = ValidateRange(model.StrokeThickness, "strokeThickness", TypographyElement.MinStrokeThickness, TypographyElement.MaxStrokeThickness);
         data["uppercase"] = model.Uppercase;
@@ -133,8 +131,6 @@ internal static class TypographyState {
             _ => throw new JsonException("Invalid typography textAlignment.")
         };
         var wrap = CorePlugin.Required<bool>(data, "wrapText");
-        var fill = data.TryGetPropertyValue("fill", out var fillNode) ? BrushState.Read(fillNode) : null;
-        var stroke = data.TryGetPropertyValue("stroke", out var strokeNode) ? BrushState.Read(strokeNode) : null;
         var strokeThickness = ValidateRange(CorePlugin.Required<double>(data, "strokeThickness"), "strokeThickness", TypographyElement.MinStrokeThickness, TypographyElement.MaxStrokeThickness);
         var uppercase = CorePlugin.Required<bool>(data, "uppercase");
 
@@ -144,8 +140,6 @@ internal static class TypographyState {
         model.LineHeight = lineHeight;
         model.TextAlignment = alignment;
         model.WrapText = wrap;
-        model.Fill = fill;
-        model.Stroke = stroke;
         model.StrokeThickness = strokeThickness;
         model.Uppercase = uppercase;
     }

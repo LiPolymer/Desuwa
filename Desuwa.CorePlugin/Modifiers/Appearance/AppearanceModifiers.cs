@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 using FluentIcons.Avalonia.Fluent;
@@ -39,15 +38,11 @@ internal static class AppearanceModifiers {
         builder.Modifier<BackgroundModifier>("background")
             .Catalog("背景", "外观", static () => Icon(FluentGlyph.ColorBackground))
             .Runtime<BackgroundRuntime>()
-            .BrushSlot(static model => model.Brush, static (model, brush) => model.Brush = brush)
+            .Owned("brush", static model => model.BrushModel)
             .Inspector<BackgroundInspector>("背景")
             .State(write: static (model, data) => {
-                data["brush"] = BrushState.Write(model.Brush);
                 data["cornerRadius"] = Validate(model.CornerRadius, "cornerRadius");
             }, read: static (model, data) => {
-                if (!data.TryGetPropertyValue("brush", out var brush))
-                    throw new JsonException("Missing background brush.");
-                model.Brush = BrushState.Read(brush);
                 model.CornerRadius = Validate(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius");
             });
         builder.Modifier<OpacityModifier>("opacity")

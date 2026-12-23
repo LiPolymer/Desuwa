@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -44,9 +46,15 @@ public sealed class BrushEditor : UserControl {
     IDisposable? _gizmo;
     CancellationTokenRegistration _lifetime;
     int _selectedStop;
+    Guid _preferredStop;
+    ImmutableList<BrushStopModel> _observedStops = [];
+    readonly TextBlock _summary = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+    int _driverCount;
 
     public BrushEditor() {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };
+        Grid.SetColumn(_summary, 2);
+        row.Children.Add(_summary);
         row.Children.Add(new Border { Background = Checker, CornerRadius = _swatch.CornerRadius, Child = _swatch });
         Grid.SetColumn(_caption, 1);
         row.Children.Add(_caption);
@@ -61,7 +69,62 @@ public sealed class BrushEditor : UserControl {
 
     public BrushSpec? Value {
         get => GetValue(ValueProperty);
-        set => SetCurrentValue(ValueProperty, value);
+        set {
+            // The model assigns document identities to newly inserted stops.
+            if (Model is { } model) {
+                model.Value = value;
+                value = model.Value;
+            }
+            if (Value != value) SetCurrentValue(ValueProperty, value);
+        }
+    }
+
+    public BrushModel? Model {
+        get;
+        set {
+            if (field == value) return;
+            _window?.Close();
+            if (field != null) {
+                field.Stops.PropertyChanged -= OnStopsChanged;
+                field.Drivers.Changed -= UpdateSummary;
+            }
+            field = value;
+            if (field != null) {
+                field.Stops.PropertyChanged += OnStopsChanged;
+                field.Drivers.Changed += UpdateSummary;
+            }
+            ObserveStops();
+            UpdateSummary();
+        }
+    }
+
+    void OnStopsChanged(object? sender, PropertyChangedEventArgs e) {
+        if (!ObserveStops()) return;
+        UpdateSummary();
+        _window?.RefreshDrivers();
+    }
+
+    bool ObserveStops() {
+        var stops = Model?.Stops.Items ?? ImmutableList<BrushStopModel>.Empty;
+        if (_observedStops == stops) return false;
+        foreach (var stop in _observedStops) stop.Drivers.Changed -= UpdateSummary;
+        _observedStops = stops;
+        foreach (var stop in stops) stop.Drivers.Changed += UpdateSummary;
+        return true;
+    }
+
+    void UpdateSummary() {
+        int count = 0;
+        if (Context is { } context && Model is { BaseValue: not null } model) {
+            count = context.CountActiveDriverSlots(model);
+            if (model.BaseValue is GradientSpec)
+                foreach (var stop in _observedStops) count += context.CountActiveDriverSlots(stop);
+        }
+        if (count == _driverCount) return;
+        _driverCount = count;
+        _summary.IsVisible = count > 0;
+        _summary.Text = $"fx {count}";
+        AutomationProperties.SetName(_summary, $"{count} 个已驱动字段");
     }
 
     public InspectorContext? Context {
@@ -71,6 +134,7 @@ public sealed class BrushEditor : UserControl {
             _window?.Close();
             field = value;
             _swatch.Services = value?.Services;
+            UpdateSummary();
         }
     }
 
@@ -95,7 +159,9 @@ public sealed class BrushEditor : UserControl {
     internal int SelectedStop {
         get => _selectedStop;
         set {
-            var index = ClampStop(value);
+            if (Value is not GradientSpec gradient) return;
+            var index = Math.Clamp(value, 0, gradient.Stops.Length - 1);
+            _preferredStop = gradient.Stops[index].Key;
             if (_selectedStop == index) return;
             _selectedStop = index;
             _window?.Refresh();
@@ -103,15 +169,27 @@ public sealed class BrushEditor : UserControl {
         }
     }
 
-    int ClampStop(int index) => Value is GradientSpec gradient ? Math.Clamp(index, 0, gradient.Stops.Length - 1) : 0;
+    internal Guid SelectedKey => Value is GradientSpec gradient ? gradient.Stops[_selectedStop].Key : Guid.Empty;
+
+    int ResolveSelection() {
+        if (Value is not GradientSpec gradient) return 0;
+        var stops = gradient.Stops;
+        if (_preferredStop == Guid.Empty) _preferredStop = stops[0].Key;
+        if (_selectedStop < stops.Length && stops[_selectedStop].Key == _preferredStop) return _selectedStop;
+        for (int i = 0; i < stops.Length; i++)
+            if (stops[i].Key == _preferredStop) return i;
+        // Keep the missing key so undoing a removal restores the selection.
+        return Math.Min(_selectedStop, stops.Length - 1);
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
+        var previous = _selectedStop;
+        if (change.Property == ValueProperty) _selectedStop = ResolveSelection();
         base.OnPropertyChanged(change);
         if (change.Property != ValueProperty) return;
         _swatch.Value = Value;
         _caption.Text = Modes[(int)CurrentKind].Label;
-        var previous = _selectedStop;
-        _selectedStop = ClampStop(previous);
+        if (change.OldValue?.GetType() != Value?.GetType()) UpdateSummary();
         _window?.Refresh();
         UpdateGizmo();
         if (_selectedStop != previous)

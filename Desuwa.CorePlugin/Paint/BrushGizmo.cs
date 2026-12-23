@@ -94,7 +94,7 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
             return;
         _preview = value;
         if (_context.Target is BrushSurface surface)
-            surface.Value = value ?? _editor.Value;
+            surface.Preview(value);
         else if (_slot is { } slot) {
             slot.Preview(value);
             _context.Target.InvalidateVisual();
@@ -183,7 +183,8 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
         if (!Equals(ToolTip.GetTip(marker), label))
             ToolTip.SetTip(marker, label);
         inner.CornerRadius = new CornerRadius(stop < 0 ? MarkerSize / 2 : 2);
-        inner.BorderBrush = stop >= 0 && stop == _editor.SelectedStop ? _accent : Brushes.White;
+        inner.BorderBrush = stop >= 0 && Current is GradientSpec gradient && gradient.Stops[stop].Key == _editor.SelectedKey
+            ? _accent : Brushes.White;
         if (stop >= 0) {
             if (inner.Background is not SolidColorBrush solid || ReferenceEquals(solid, _accent))
                 inner.Background = solid = new SolidColorBrush();
@@ -279,8 +280,6 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
             var pixels = pointer.Position - _start;
             var local = pointer.Position.Transform(inverse) - _start.Transform(inverse);
             var delta = new Vector(local.X / size.Width, local.Y / size.Height);
-            var editor = owner._editor;
-            int selected = -1;
             string? readout = null;
             BrushSpec next;
 
@@ -294,7 +293,7 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
                 if (snap)
                     offset = Math.Clamp(Snap5(offset), 0, 1);
                 readout = $"色标 {offset * 100:0}%";
-                next = gradient with { Stops = BrushSpec.MoveStop(gradient.Stops, handle.Stop, offset, out selected) };
+                next = gradient with { Stops = BrushSpec.MoveStop(gradient.Stops, handle.Stop, offset, out _) };
             } else {
                 switch (original, handle.Part) {
                     case (LinearSpec l, Part.Start): {
@@ -370,8 +369,6 @@ internal sealed class BrushGizmo : Canvas, IGizmo<BrushEditor> {
             owner.Refresh();
             if (readout != null)
                 owner.ShowReadout(readout, pointer.Position);
-            if (selected >= 0)
-                editor.SelectedStop = selected;
         }
 
         public void Complete(GizmoPointer pointer) {

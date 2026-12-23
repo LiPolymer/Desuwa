@@ -96,7 +96,9 @@
                             <TextBlock x:Name="PreviewHint" Classes="caption" HorizontalAlignment="Center" />
                         </Grid>
                     </Border>
-                    <editing:ScrubNumber x:Name="Alpha" Label="不透明度（%）" Format="0.###" />
+                    <editing:DriverField x:Name="OpacityField" Slot="opacity">
+                        <editing:ScrubNumber x:Name="Alpha" Label="不透明度（%）" Format="0.###" />
+                    </editing:DriverField>
                     <StackPanel x:Name="StopFields" Spacing="2">
                         <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="2">
                             <TextBlock Classes="caption" Text="色标" FontWeight="SemiBold" />
@@ -128,32 +130,45 @@
                         <Decorator x:Name="StopTrack" Height="36" Margin="-2,0"
                                    ToolTip.Tip="单击空白处添加色标，拖动色标调整位置。" />
                     </StackPanel>
-                    <Grid x:Name="ColorFields" ColumnDefinitions="Auto,64,*,Auto">
-                        <TextBlock x:Name="ColorLabel" Classes="caption" Width="72" />
-                        <ColorPicker x:Name="Picker" Grid.Column="1" />
-                        <TextBox x:Name="ColorHex" Classes="hex" Grid.Column="2" Margin="8,0,0,0" />
-                        <editing:ScrubNumber x:Name="StopOffset" Grid.Column="3" Width="156" Margin="8,0,0,0"
-                                              Label="位置 %" Format="0.###" AutomationProperties.Name="色标位置（%）" />
-                    </Grid>
-                    <Grid x:Name="FallbackFields" ColumnDefinitions="72,64,*">
-                        <TextBlock Classes="caption" Text="回退颜色" />
-                        <ColorPicker x:Name="FallbackPicker" Grid.Column="1" AutomationProperties.Name="回退颜色" />
-                        <TextBox x:Name="FallbackHex" Classes="hex" Grid.Column="2" Margin="8,0,0,0"
-                                 AutomationProperties.Name="回退颜色 HEX" />
-                    </Grid>
+                    <editing:DriverField x:Name="ColorFields">
+                        <Grid ColumnDefinitions="72,64,*">
+                            <TextBlock x:Name="ColorLabel" Classes="caption" />
+                            <ColorPicker x:Name="Picker" Grid.Column="1" />
+                            <TextBox x:Name="ColorHex" Classes="hex" Grid.Column="2" Margin="8,0,0,0" />
+                        </Grid>
+                    </editing:DriverField>
+                    <editing:DriverField x:Name="OffsetField" Slot="offset">
+                        <editing:ScrubNumber x:Name="StopOffset" Label="色标位置（%）" Format="0.###" />
+                    </editing:DriverField>
+                    <editing:DriverField x:Name="FallbackFields" Slot="fallback">
+                        <Grid ColumnDefinitions="72,64,*">
+                            <TextBlock Classes="caption" Text="回退颜色" />
+                            <ColorPicker x:Name="FallbackPicker" Grid.Column="1" AutomationProperties.Name="回退颜色" />
+                            <TextBox x:Name="FallbackHex" Classes="hex" Grid.Column="2" Margin="8,0,0,0"
+                                     AutomationProperties.Name="回退颜色 HEX" />
+                        </Grid>
+                    </editing:DriverField>
                     <Grid x:Name="GeometryFields" ColumnDefinitions="64,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
                         <TextBlock Classes="hint" Text="相对尺寸" />
                         <TextBlock Classes="hint" Grid.Column="1" Text="X · 宽度 %" />
                         <TextBlock Classes="hint" Grid.Column="2" Text="Y · 高度 %" />
-                        <TextBlock x:Name="FirstLabel" Grid.Row="1" Classes="caption" />
+                        <editing:DriverField x:Name="FirstField" Grid.Row="1">
+                            <TextBlock x:Name="FirstLabel" Classes="caption" />
+                        </editing:DriverField>
                         <editing:ScrubNumber x:Name="FirstX" Grid.Row="1" Grid.Column="1" Format="0.###" />
                         <editing:ScrubNumber x:Name="FirstY" Grid.Row="1" Grid.Column="2" Format="0.###" />
-                        <TextBlock x:Name="SecondLabel" Grid.Row="2" Classes="caption" />
+                        <editing:DriverField x:Name="SecondField" Grid.Row="2">
+                            <TextBlock x:Name="SecondLabel" Classes="caption" />
+                        </editing:DriverField>
                         <editing:ScrubNumber x:Name="SecondX" Grid.Row="2" Grid.Column="1" Format="0.###" />
                         <editing:ScrubNumber x:Name="SecondY" Grid.Row="2" Grid.Column="2" Format="0.###" />
                         <TextBlock x:Name="RadiusLabel" Grid.Row="3" Classes="caption" Text="半径" />
-                        <editing:ScrubNumber x:Name="RadiusX" Grid.Row="3" Grid.Column="1" Format="0.###" AutomationProperties.Name="水平半径（%）" />
-                        <editing:ScrubNumber x:Name="RadiusY" Grid.Row="3" Grid.Column="2" Format="0.###" AutomationProperties.Name="垂直半径（%）" />
+                        <editing:DriverField x:Name="RadiusXField" Slot="radiusX" Grid.Row="3" Grid.Column="1">
+                            <editing:ScrubNumber x:Name="RadiusX" Format="0.###" AutomationProperties.Name="水平半径（%）" />
+                        </editing:DriverField>
+                        <editing:DriverField x:Name="RadiusYField" Slot="radiusY" Grid.Row="3" Grid.Column="2">
+                            <editing:ScrubNumber x:Name="RadiusY" Format="0.###" AutomationProperties.Name="垂直半径（%）" />
+                        </editing:DriverField>
                     </Grid>
                     <StackPanel x:Name="ImageFields" Spacing="8">
                         <editing:FilePicker x:Name="ImagePicker" AutomationProperties.Name="选择图片" />
@@ -164,14 +179,24 @@
                             <ComboBox x:Name="AlignX" Grid.Row="1" Grid.Column="1" AutomationProperties.Name="水平对齐" />
                             <ComboBox x:Name="AlignY" Grid.Row="1" Grid.Column="2" AutomationProperties.Name="垂直对齐" />
                             <TextBlock Grid.Row="2" Classes="caption" Text="偏移" />
-                            <editing:ScrubNumber x:Name="ShiftX" Grid.Row="2" Grid.Column="1" Label="X %" Format="0.###" AutomationProperties.Name="水平偏移（宽度 %）" />
-                            <editing:ScrubNumber x:Name="ShiftY" Grid.Row="2" Grid.Column="2" Label="Y %" Format="0.###" AutomationProperties.Name="垂直偏移（高度 %）" />
+                            <editing:DriverField x:Name="ShiftXField" Slot="offsetX" Grid.Row="2" Grid.Column="1">
+                                <editing:ScrubNumber x:Name="ShiftX" Label="X %" Format="0.###" AutomationProperties.Name="水平偏移（宽度 %）" />
+                            </editing:DriverField>
+                            <editing:DriverField x:Name="ShiftYField" Slot="offsetY" Grid.Row="2" Grid.Column="2">
+                                <editing:ScrubNumber x:Name="ShiftY" Label="Y %" Format="0.###" AutomationProperties.Name="垂直偏移（高度 %）" />
+                            </editing:DriverField>
                         </Grid>
-                        <editing:ScrubNumber x:Name="Zoom" Label="缩放（%）" Format="0.###" />
+                        <editing:DriverField x:Name="ZoomField" Slot="zoom">
+                            <editing:ScrubNumber x:Name="Zoom" Label="缩放（%）" Format="0.###" />
+                        </editing:DriverField>
                     </StackPanel>
                     <StackPanel x:Name="AcrylicFields" Spacing="8">
-                        <editing:ScrubNumber x:Name="TintAlpha" Label="着色不透明度（%）" Format="0.###" />
-                        <editing:ScrubNumber x:Name="MaterialAlpha" Label="材质不透明度（%）" Format="0.###" />
+                        <editing:DriverField x:Name="TintField" Slot="tintOpacity">
+                            <editing:ScrubNumber x:Name="TintAlpha" Label="着色不透明度（%）" Format="0.###" />
+                        </editing:DriverField>
+                        <editing:DriverField x:Name="MaterialField" Slot="materialOpacity">
+                            <editing:ScrubNumber x:Name="MaterialAlpha" Label="材质不透明度（%）" Format="0.###" />
+                        </editing:DriverField>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

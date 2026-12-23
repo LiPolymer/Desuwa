@@ -45,8 +45,15 @@ public sealed partial class ShapeElement : Element {
     internal const double MaxDashGap = 256;
 
     [ObservableProperty] public partial ShapeKind Kind { get; set; } = ShapeKind.Rectangle;
-    [ObservableProperty] public partial BrushSpec? Fill { get; set; } = new SolidSpec(Color.FromArgb(64, 255, 255, 255));
-    [ObservableProperty] public partial BrushSpec? Stroke { get; set; }
+    public ShapeElement() {
+        FillModel = new(this, () => OnPropertyChanged(nameof(Fill)), new SolidSpec(Color.FromArgb(64, 255, 255, 255)));
+        StrokeModel = new(this, () => OnPropertyChanged(nameof(Stroke)));
+    }
+
+    public BrushModel FillModel { get; }
+    public BrushModel StrokeModel { get; }
+    public BrushSpec? Fill { get => FillModel.Value; set => FillModel.Value = value; }
+    public BrushSpec? Stroke { get => StrokeModel.Value; set => StrokeModel.Value = value; }
     [ObservableProperty] public partial double StrokeThickness { get; set; } = 0;
     [ObservableProperty] public partial double CornerRadius { get; set; } = 16;
     [ObservableProperty] public partial int Sides { get; set; } = 6;
@@ -81,15 +88,6 @@ internal static class ShapeState {
             ShapeKind.CustomPath => "customPath",
             _ => throw new JsonException("Invalid shape kind.")
         };
-        if (shape.Fill is { } fill)
-            data["fill"] = BrushState.Write(fill);
-        else
-            data.Remove("fill");
-
-        if (shape.Stroke is { } stroke)
-            data["stroke"] = BrushState.Write(stroke);
-        else
-            data.Remove("stroke");
 
         data["sides"] = ValidateIntRange(shape.Sides, "sides", ShapeElement.MinSides, ShapeElement.MaxSides);
         data["innerRadiusRatio"] = ValidateRange(shape.InnerRadiusRatio, "innerRadiusRatio", ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio);
@@ -120,8 +118,6 @@ internal static class ShapeState {
             "customPath" => ShapeKind.CustomPath,
             _ => throw new JsonException("Invalid shape kind.")
         };
-        var fill = data.TryGetPropertyValue("fill", out var fillNode) ? BrushState.Read(fillNode) : null;
-        var stroke = data.TryGetPropertyValue("stroke", out var strokeNode) ? BrushState.Read(strokeNode) : null;
         var sides = ValidateIntRange(CorePlugin.Required<int>(data, "sides"), "sides", ShapeElement.MinSides, ShapeElement.MaxSides);
         var innerRadiusRatio = ValidateRange(CorePlugin.Required<double>(data, "innerRadiusRatio"), "innerRadiusRatio", ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio);
         var startAngle = ValidateRange(CorePlugin.Required<double>(data, "startAngle"), "startAngle", ShapeElement.MinAngle, ShapeElement.MaxAngle);
@@ -140,8 +136,6 @@ internal static class ShapeState {
         };
 
         shape.Kind = kind;
-        shape.Fill = fill;
-        shape.Stroke = stroke;
         shape.Sides = sides;
         shape.InnerRadiusRatio = innerRadiusRatio;
         shape.StartAngle = startAngle;

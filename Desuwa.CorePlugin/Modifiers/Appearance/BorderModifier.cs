@@ -19,7 +19,11 @@ namespace Desuwa.CorePlugin.Modifiers.Appearance;
 public sealed partial class BorderModifier : Modifier {
     internal const double MaxThickness = 256;
 
-    [ObservableProperty] public partial BrushSpec? Brush { get; set; } = new SolidSpec(Color.FromArgb(160, 255, 255, 255));
+    public BorderModifier() =>
+        BrushModel = new(this, () => OnPropertyChanged(nameof(Brush)), new SolidSpec(Color.FromArgb(160, 255, 255, 255)));
+
+    public BrushModel BrushModel { get; }
+    public BrushSpec? Brush { get => BrushModel.Value; set => BrushModel.Value = value; }
     [ObservableProperty] public partial double Thickness { get; set; } = 1.5;
     [ObservableProperty] public partial double CornerRadius { get; set; } = 12;
 
@@ -27,18 +31,14 @@ public sealed partial class BorderModifier : Modifier {
         builder.Modifier<BorderModifier>("border")
             .Catalog("边框", "外观", static () => new FluentIcon { Icon = FluentGlyph.BorderOutside, FontSize = 16 })
             .Runtime<BorderRuntime>()
-            .BrushSlot(static model => model.Brush, static (model, brush) => model.Brush = brush)
+            .Owned("brush", static model => model.BrushModel)
             .Inspector<BorderInspector>("边框")
             .State(write: static (model, data) => {
-                data["brush"] = BrushState.Write(model.Brush);
                 data["thickness"] = Validate(model.Thickness, "thickness", MaxThickness);
                 data["cornerRadius"] = Validate(model.CornerRadius, "cornerRadius", AppearanceModifiers.MaxDip);
             }, read: static (model, data) => {
-                if (!data.TryGetPropertyValue("brush", out var brush))
-                    throw new JsonException("Missing border brush.");
                 var thickness = Validate(CorePlugin.Required<double>(data, "thickness"), "thickness", MaxThickness);
                 var radius = Validate(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius", AppearanceModifiers.MaxDip);
-                model.Brush = BrushState.Read(brush);
                 model.Thickness = thickness;
                 model.CornerRadius = radius;
             });
@@ -51,30 +51,34 @@ public sealed partial class BorderModifier : Modifier {
 internal sealed class BorderRuntime : Decorator, IModifierRuntime<BorderModifier> {
     readonly BrushResolver _resolver = new();
     internal BrushResolver PaintSlot => _resolver;
-    BrushSpec? _brush;
+    BrushBinding? _binding;
     IBrush? _stroke;
     double _thickness;
     double _cornerRadius;
 
     public Decorator Mount(BorderModifier model, ModifierContext context) {
         _resolver.Services = context.Services;
+        _binding = new(model.BrushModel, context.Element, UpdateBrush, this);
         return this;
     }
 
     public void Update(BorderModifier model) {
-        _brush = model.Brush;
         _thickness = model.Thickness;
         _cornerRadius = model.CornerRadius;
         Padding = new Thickness(_thickness);
-        if (VisualRoot != null)
-            _stroke = _resolver.Resolve(_brush, Bounds.Size);
+        InvalidateVisual();
+    }
+
+    void UpdateBrush() {
+        if (VisualRoot == null)
+            return;
+        _stroke = _resolver.Resolve(_binding?.Value, Bounds.Size);
         InvalidateVisual();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
         base.OnAttachedToVisualTree(e);
-        _stroke = _resolver.Resolve(_brush, Bounds.Size);
-        InvalidateVisual();
+        UpdateBrush();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
@@ -84,8 +88,8 @@ internal sealed class BorderRuntime : Decorator, IModifierRuntime<BorderModifier
 
     protected override Size ArrangeOverride(Size finalSize) {
         var arranged = base.ArrangeOverride(finalSize);
-        if (VisualRoot != null && _brush is ImageSpec)
-            _stroke = _resolver.Resolve(_brush, arranged);
+        if (VisualRoot != null && _binding?.Value is ImageSpec image)
+            _stroke = _resolver.Resolve(image, arranged);
         return arranged;
     }
 
@@ -102,6 +106,8 @@ internal sealed class BorderRuntime : Decorator, IModifierRuntime<BorderModifier
     }
 
     public void Unmount() {
+        _binding?.Dispose();
+        _binding = null;
         _stroke = null;
         _resolver.Dispose();
     }
@@ -129,8 +135,15 @@ internal sealed class BorderInspector : AppearanceInspector<BorderModifier> {
 
     public override void Mount(BorderModifier target, InspectorContext context) {
         base.Mount(target, context);
+        _brush.Model = target.BrushModel;
         _brush.Context = context;
         _brush.ResolveTarget = host => host.GetLayer(target);
+    }
+
+    protected override void Detach() {
+        _brush.Context = null;
+        _brush.Model = null;
+        _brush.ResolveTarget = null;
     }
 
     protected override void ShowValues(BorderModifier target) {

@@ -34,7 +34,10 @@ public sealed class BrushResolver : IDisposable {
     /// Acrylic needs a visual layer; plain brush consumers receive its fallback color.
     /// </summary>
     public IBrush? Resolve(BrushSpec? value, Size targetSize) {
-        if (_requested != value)
+        // A driver can publish a new effective value on every frame of a gesture.
+        // Keep it as the restore target without replacing the gesture's preview.
+        if (_preview != null && (_preview.GetType() != value?.GetType() ||
+            _preview is ImageSpec image && value is ImageSpec next && image.Source != next.Source))
             _preview = null;
         _requested = value;
         return ResolveCurrent(_preview ?? value, targetSize);
