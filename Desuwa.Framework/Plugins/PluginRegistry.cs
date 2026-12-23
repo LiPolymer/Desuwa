@@ -11,7 +11,7 @@ namespace Desuwa.Framework.Plugins;
 public sealed class PluginRegistry {
     readonly Dictionary<string, ModelRegistration> _byId = new(StringComparer.Ordinal);
     readonly Dictionary<Type, ModelRegistration> _byType = [];
-    readonly Dictionary<Type, Func<object>> _services = [];
+    readonly Dictionary<Type, ServiceRegistration> _services = [];
     Action<int, JsonObject>? _sceneMigrations;
     readonly List<FileAssetKind> _fileAssets = [];
     readonly List<FileSceneFactory> _fileScenes = [];
@@ -27,6 +27,9 @@ public sealed class PluginRegistry {
         foreach (var load in _previewLoaders)
             await load(session, token);
     }
+
+    public ServiceContainer CreateServiceScope(ServiceScope scope, IServiceProvider? parent = null) =>
+        new(this, scope, parent);
 
     internal PluginRegistry() { }
 
@@ -106,7 +109,8 @@ public sealed class PluginRegistry {
 
     public ModelRegistration? Find(string id) => _byId.GetValueOrDefault(id);
 
-    internal object? CreateService(Type type) => _services.GetValueOrDefault(type)?.Invoke();
+    internal bool TryGetService(Type type, out ServiceRegistration registration) =>
+        _services.TryGetValue(type, out registration);
 
     internal void MigrateScene(int version, JsonObject root) =>
         _sceneMigrations?.Invoke(version, root);
@@ -141,8 +145,8 @@ public sealed class PluginRegistry {
             _byType.Add(entry.ModelType, entry);
             if (entry is DriverRegistration driver) _driverSources.Add(entry.Id, driver.DriverDescriptor);
         }
-        foreach (var (type, factory) in builder.Services)
-            _services.Add(type, factory);
+        foreach (var (type, registration) in builder.Services)
+            _services.Add(type, registration);
         _sceneMigrations += builder.SceneMigration;
         _fileAssets.AddRange(builder.FileAssets);
         _fileScenes.AddRange(builder.FileScenes);

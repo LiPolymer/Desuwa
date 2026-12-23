@@ -13,7 +13,7 @@ namespace Desuwa.Framework.Plugins;
 public sealed class PluginBuilder {
     readonly string _pluginId;
     readonly List<ModelRegistration> _registrations = [];
-    readonly Dictionary<Type, Func<object>> _services = [];
+    readonly Dictionary<Type, ServiceRegistration> _services = [];
 
     internal PluginBuilder(string pluginId) {
         ValidateId(pluginId);
@@ -24,7 +24,7 @@ public sealed class PluginBuilder {
 
     internal IReadOnlyList<ModelRegistration> Registrations => _registrations;
 
-    internal IReadOnlyDictionary<Type, Func<object>> Services => _services;
+    internal IReadOnlyDictionary<Type, ServiceRegistration> Services => _services;
 
     internal Action<int, JsonObject>? SceneMigration { get; private set; }
     internal List<FileAssetKind> FileAssets { get; } = [];
@@ -71,10 +71,23 @@ public sealed class PluginBuilder {
     public ModifierBuilder<T> Modifier<T>(string id) where T : Modifier, new() =>
         new(Add(new ModifierRegistration(Qualify(id), typeof(T), static () => new T())));
 
-    public void Service<T>(Func<T> factory) where T : class {
-        EnsureMutable();
+    public void Service<T>(Func<T> factory) where T : class =>
+        Service(ServiceScope.Scene, factory);
+
+    public void Service<T>(ServiceScope scope, Func<T> factory) where T : class {
         ArgumentNullException.ThrowIfNull(factory);
-        if (!_services.TryAdd(typeof(T), factory))
+        Service(scope, _ => factory());
+    }
+
+    public void Service<T>(Func<IServiceProvider, T> factory) where T : class =>
+        Service(ServiceScope.Scene, factory);
+
+    public void Service<T>(ServiceScope scope, Func<IServiceProvider, T> factory) where T : class {
+        EnsureMutable();
+        if (!Enum.IsDefined(scope))
+            throw new ArgumentOutOfRangeException(nameof(scope));
+        ArgumentNullException.ThrowIfNull(factory);
+        if (!_services.TryAdd(typeof(T), new ServiceRegistration(scope, factory)))
             throw new InvalidOperationException($"Service '{typeof(T)}' is already registered.");
     }
 

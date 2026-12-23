@@ -79,8 +79,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 };
             });
         Layouts.Register(builder);
-        builder.Service(static () => new FileIcons());
-        builder.Service(static () => new DirectoryWatcher());
+        builder.Service(ServiceScope.Application, static () => new FileIcons());
+        builder.Service(ServiceScope.Application, static () => new DirectoryWatcher());
         builder.Element<FolderViewElement>("folder-view")
             .Catalog("文件夹视图", "文件", static () => new FluentIcon { Icon = FluentGlyph.Folder, FontSize = 16 },
                 creator: static async context => {
@@ -91,7 +91,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<FolderView>()
             .State(FolderViewState.Write, FolderViewState.Read)
             .Inspector<FolderInspector>("文件夹视图设置");
-        builder.Service(() => new ClockService(timeProvider ?? TimeProvider.System));
+        builder.Service(ServiceScope.Application, () => new ClockService(timeProvider ?? TimeProvider.System));
         builder.Element<ClockElement>("clock")
             .Catalog("时钟", "时间", static () => new FluentIcon { Icon = FluentGlyph.Clock, FontSize = 16 })
             .View<ClockView>()
@@ -132,7 +132,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             Wallpaper(new VideoElement { Source = source, Stretch = Stretch.UniformToFill, IsMuted = true, IsLooping = true }, name));
         builder.FileScene(MediaFiles.AlbumSlot, static (source, name) =>
             Wallpaper(new SlideshowElement { Source = source, Stretch = Stretch.UniformToFill }, name));
-        builder.Service(static () => new VideoSyncGroups());
+        builder.Service(ServiceScope.Workspace, static () => new VideoSyncGroups());
         builder.Service(static () => new VideoPlaybackService());
         builder.Service(static () => new ImagePlaybackService());
         builder.Element<ImageElement>("image")
@@ -173,7 +173,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Preview(PreviewMedia.Video)
             .State(VideoState.Write, VideoState.Read)
             .Inspector<VideoInspector>("视频壁纸设置");
-        builder.Service(static () => new SystemStatsService());
+        builder.Service(ServiceScope.Application, static () => new SystemStatsService());
         builder.Element<SystemStatsElement>("system-stats")
             .Catalog("系统状态", "信息", static () => new FluentIcon { Icon = FluentGlyph.DataLine, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<SystemStatsElement?>(SystemStatsElement.CreateDefault()))
@@ -226,7 +226,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Preview()
             .State(CountdownState.Write, CountdownState.Read)
             .Inspector<CountdownInspector>("倒计时设置");
-        builder.Service(static () => new AudioCaptureService());
+        builder.Service(ServiceScope.Application, static () => new AudioCaptureService());
         Sources.ValueOperations.Register(builder);
         Sources.ConversionOperations.Register(builder);
         Sources.SignalOperations.Register(builder);
@@ -245,7 +245,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Preview()
             .State(SkiaShaderState.Write, SkiaShaderState.Read)
             .Inspector<SkiaShaderInspector>("着色器底纹设置");
-        builder.Service(static () => new MediaSessionService());
+        builder.Service(ServiceScope.Application, static () => new MediaSessionService());
         builder.Element<NowPlayingElement>("now-playing")
             .Catalog("正在播放", "信息", static () => new FluentIcon { Icon = FluentGlyph.MusicNote2Play, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<NowPlayingElement?>(NowPlayingElement.CreateDefault()))

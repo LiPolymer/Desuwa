@@ -78,14 +78,14 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         }
     }
 
-    internal DesktopService(Window main, SceneLibrary library, AssetServices assets, AppSettings settings) {
+    internal DesktopService(Window main, SceneLibrary library, IServiceProvider appServices, AppSettings settings) {
         _main = main;
         _library = library;
         _settings = settings;
         _screens = main.Screens;
 
         _assignments = new DisplayAssignmentStore(settings, library);
-        _pool = new SceneRuntimePool(library, assets, OnPoolSceneSaved, OnPoolStateChanged);
+        _pool = new SceneRuntimePool(library, appServices, OnPoolSceneSaved, OnPoolStateChanged);
         _mounts = new DesktopMountManager(_pool, UpdatePointerObserver, OnWindowClosing, OnWindowClosed);
         _playback = new DesktopPlaybackPolicy(settings, Mounted, OnPausedChanged);
         _idleStorage = new ScenePersistence(null, library.Registry);

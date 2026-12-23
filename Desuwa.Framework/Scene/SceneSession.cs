@@ -7,7 +7,7 @@ public enum ScenePurpose { Runtime, Editor, Preview, Thumbnail }
 
 public sealed class SceneSession : IDisposable {
     readonly HashSet<SceneSurface> _surfaces = [];
-    readonly SessionServices _services;
+    readonly ServiceContainer _services;
     SceneHistory? _history;
     bool _disposed;
 
@@ -37,7 +37,7 @@ public sealed class SceneSession : IDisposable {
         Document = document;
         Registry = registry;
         Scheduler = new SceneScheduler(_surfaces);
-        _services = new SessionServices(registry, sharedServices);
+        _services = new ServiceContainer(registry, ServiceScope.Scene, sharedServices);
     }
 
     // The editor operates on the mounted desktop, not a second copy of the document.
@@ -72,32 +72,5 @@ public sealed class SceneSession : IDisposable {
         _surfaces.Clear();
         _services.Dispose();
         Scheduler.Close();
-    }
-
-    sealed class SessionServices(PluginRegistry registry, IServiceProvider? sharedServices) : IServiceProvider, IDisposable {
-        readonly Dictionary<Type, object> _instances = [];
-        bool _disposed;
-
-        public object? GetService(Type serviceType) {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            // The host owns shared services; a scene does not dispose them.
-            if (sharedServices?.GetService(serviceType) is { } shared)
-                return shared;
-            if (_instances.TryGetValue(serviceType, out var instance))
-                return instance;
-            instance = registry.CreateService(serviceType);
-            if (instance is not null)
-                _instances.Add(serviceType, instance);
-            return instance;
-        }
-
-        public void Dispose() {
-            _disposed = true;
-            foreach (var service in _instances.Values) {
-                if (service is IDisposable disposable)
-                    disposable.Dispose();
-            }
-            _instances.Clear();
-        }
     }
 }

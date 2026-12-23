@@ -51,7 +51,8 @@ public partial class App : Application {
             var main = new MainWindow();
             _mainWindow = main;
             var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory, Plugins.Registry));
-            var displays = new DesktopService(main, library, assets, settings);
+            var appServices = Plugins.Registry.CreateServiceScope(ServiceScope.Application, assets);
+            var displays = new DesktopService(main, library, appServices, settings);
             _displays = displays;
             var model = new MainViewModel(displays, library, assets, settings, main, RequestExit);
             main.DataContext = model;
@@ -79,6 +80,7 @@ public partial class App : Application {
             desktop.Exit += (_, _) => {
                 model.Gallery.Dispose();
                 displays.Dispose();
+                appServices.Dispose();
                 Telemetry.Shutdown();
                 if (_restartAfterExit)
                     CrashReporter.StartSelf();
