@@ -24,11 +24,18 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
     SceneVariable[] _exposed = [];
     bool _pointerSubscribed;
     bool _inPlaceEditing;
+    bool _dirtyWhileEditing;
 
     internal SceneSession? SubSession => _subSession;
     internal SceneSurface? SubSurface => _subSurface;
 
-    internal void SetInPlaceEditing(bool editing) => _inPlaceEditing = editing;
+    internal void SetInPlaceEditing(bool editing) {
+        _inPlaceEditing = editing;
+        if (!editing && _dirtyWhileEditing) {
+            _dirtyWhileEditing = false;
+            RebuildSurface();
+        }
+    }
 
     public void Mount(PrefabElement element, ElementContext context) {
         _element = element;
@@ -68,10 +75,13 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
     }
 
     void OnPrefabChanged(Guid prefabId) {
-        if (_inPlaceEditing)
+        if (_element == null || _element.PrefabId != prefabId)
             return;
-        if (_element != null && _element.PrefabId == prefabId)
-            RebuildSurface();
+        if (_inPlaceEditing) {
+            _dirtyWhileEditing = true;
+            return;
+        }
+        RebuildSurface();
     }
 
     void OnParentPausedChanged(bool paused) => _subSurface?.SetAutomaticPause(paused);

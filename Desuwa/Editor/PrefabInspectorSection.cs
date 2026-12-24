@@ -30,6 +30,8 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     readonly PrefabActions? _actions;
     readonly Window _owner;
     readonly List<Action> _cleanup = [];
+    readonly Dictionary<Guid, Action> _fieldSyncs = [];
+    bool _selfEditing;
 
     internal PrefabInspectorSection(
         PrefabElement element,
@@ -54,8 +56,12 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     }
 
     void OnElementChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
-        if (e.PropertyName is nameof(PrefabElement.PrefabId) or nameof(PrefabElement.Overrides))
+        if (e.PropertyName == nameof(PrefabElement.PrefabId)) {
             Rebuild();
+        } else if (e.PropertyName == nameof(PrefabElement.Overrides) && !_selfEditing) {
+            foreach (var sync in _fieldSyncs.Values)
+                sync();
+        }
     }
 
     void OnPrefabChanged(Guid id) {
@@ -67,6 +73,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         foreach (var c in _cleanup)
             c();
         _cleanup.Clear();
+        _fieldSyncs.Clear();
         Children.Clear();
     }
 
@@ -223,7 +230,15 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         };
         trailing.Children.Add(resetButton);
 
-        var editor = CreateEditor(variable, current);
+        var (editor, syncEditor) = CreateEditor(variable, current);
+        _fieldSyncs[variable.Id] = () => {
+            bool overridden = _element.Overrides.TryGetValue(variable.Id, out var latest) && latest.Kind == variable.Kind;
+            resetButton.Opacity = overridden ? 1 : 0;
+            resetButton.IsHitTestVisible = overridden;
+            resetButton.IsEnabled = overridden;
+            resetButton.Focusable = overridden;
+            syncEditor(overridden ? latest : variable.Value);
+        };
         var slot = PrefabElement.CreateSlotForVariable(_element, variable);
         var driverButton = new DriverSlotButton(_element, [slot], _surface, _workspace, isInline: true);
         driverButton.AttachField(editor);
@@ -246,16 +261,25 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         return card;
     }
 
-    Control CreateEditor(SceneVariable variable, DriverValue current) {
+    (Control Editor, Action<DriverValue> Sync) CreateEditor(SceneVariable variable, DriverValue current) {
+        bool updating = false;
         void Commit(DriverValue value) {
+            if (updating) return;
             if (variable.Clamp && value.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                 value = value.Clamp(variable.Min, variable.Max);
-            if (value == variable.Value) {
-                if (_element.Overrides.ContainsKey(variable.Id))
-                    _element.RemoveOverride(variable.Id);
-            } else {
-                _element.SetOverride(variable.Id, value);
+            _selfEditing = true;
+            try {
+                if (value == variable.Value) {
+                    if (_element.Overrides.ContainsKey(variable.Id))
+                        _element.RemoveOverride(variable.Id);
+                } else {
+                    _element.SetOverride(variable.Id, value);
+                }
+            } finally {
+                _selfEditing = false;
             }
+            if (_fieldSyncs.TryGetValue(variable.Id, out var sync))
+                sync();
         }
 
         switch (variable.Kind) {
@@ -265,15 +289,20 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
                     variable.Clamp ? variable.Max : double.PositiveInfinity,
                     .1, variable.DisplayScale) { Value = current.AsVector() };
                 pair.Edited += v => Commit(DriverValue.FromVector(v));
-                return pair;
+                return (pair, value => {
+                    updating = true;
+                    try { pair.Value = value.AsVector(); } finally { updating = false; }
+                });
             }
             case DriverValueKind.Bool: {
                 var toggle = new ToggleSwitch { MinWidth = 0, OnContent = "开", OffContent = "关", IsChecked = current.AsBool() };
                 toggle.IsCheckedChanged += (_, _) => Commit(DriverValue.FromBool(toggle.IsChecked == true));
-                return toggle;
+                return (toggle, value => {
+                    updating = true;
+                    try { toggle.IsChecked = value.AsBool(); } finally { updating = false; }
+                });
             }
             case DriverValueKind.Color: {
-                bool updating = false;
                 var color = current.AsColor();
                 var picker = new ColorPicker {
                     Color = color,
@@ -296,18 +325,14 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
                 picker.ColorChanged += (_, e) => {
                     if (updating) return;
                     updating = true;
-                    try {
-                        hex.Text = DriverValue.FormatColor(e.NewColor);
-                        Commit(DriverValue.FromColor(e.NewColor));
-                    } finally { updating = false; }
+                    try { hex.Text = DriverValue.FormatColor(e.NewColor); } finally { updating = false; }
+                    Commit(DriverValue.FromColor(e.NewColor));
                 };
                 void CommitHex() {
                     if (updating || !Color.TryParse(hex.Text, out var parsed)) return;
                     updating = true;
-                    try {
-                        picker.Color = parsed;
-                        Commit(DriverValue.FromColor(parsed));
-                    } finally { updating = false; }
+                    try { picker.Color = parsed; } finally { updating = false; }
+                    Commit(DriverValue.FromColor(parsed));
                 }
                 hex.LostFocus += (_, _) => CommitHex();
                 hex.KeyDown += (_, e) => { if (e.Key == Key.Enter) CommitHex(); };
@@ -315,12 +340,24 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
                 Grid.SetColumn(hex, 1);
                 row.Children.Add(picker);
                 row.Children.Add(hex);
-                return row;
+                return (row, value => {
+                    updating = true;
+                    try {
+                        var c = value.AsColor();
+                        picker.Color = c;
+                        hex.Text = DriverValue.FormatColor(c);
+                    } finally { updating = false; }
+                });
             }
             case DriverValueKind.String: {
                 var box = new TextBox { Text = current.AsString(), PlaceholderText = "文本值", MinWidth = 0 };
                 box.TextChanging += (_, _) => Commit(DriverValue.FromString(box.Text));
-                return box;
+                return (box, value => {
+                    var text = value.AsString();
+                    if (box.Text == text) return;
+                    updating = true;
+                    try { box.Text = text; } finally { updating = false; }
+                });
             }
             default: {
                 bool clamped = variable.Clamp && double.IsFinite(variable.Min) && double.IsFinite(variable.Max) && variable.Max > variable.Min;
@@ -337,7 +374,10 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
                     Value = current.AsNumber() * variable.DisplayScale
                 };
                 number.ValueChanged += (_, e) => Commit(DriverValue.FromNumber(e.NewValue / variable.DisplayScale));
-                return number;
+                return (number, value => {
+                    updating = true;
+                    try { number.Value = value.AsNumber() * variable.DisplayScale; } finally { updating = false; }
+                });
             }
         }
     }

@@ -213,12 +213,14 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
 
     /// <summary>
     /// Instantiates a fresh copy of a prefab's content into <paramref name="targetDocument"/> for unpacking,
-    /// baking <paramref name="overrides"/> into cloned local variables and remapping all IDs.
+    /// baking <paramref name="overrides"/> into cloned local variables, migrating external instance
+    /// <paramref name="instanceDrivers"/> so they run before internal drivers, and remapping all IDs.
     /// </summary>
     public (Element Element, List<SceneVariable> AddedVariables) UnpackInto(
         PrefabDocument prefab,
         IReadOnlyDictionary<Guid, DriverValue> overrides,
-        SceneDocument targetDocument) {
+        SceneDocument targetDocument,
+        DriverStackCollection? instanceDrivers = null) {
         var addedVariables = new List<SceneVariable>();
         var varIdRemap = new Dictionary<Guid, Guid>();
         var usedNames = targetDocument.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -261,6 +263,21 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
 
         var driverIds = new HashSet<Guid>();
         foreach (var (clone, src) in varSources) {
+            // Migrate external drivers attached to this exposed variable so they run BEFORE internal drivers.
+            if (src.IsExposed && instanceDrivers != null) {
+                var slotId = PrefabElement.SlotIdFor(src.Id);
+                var externalOps = instanceDrivers.Get(slotId);
+                if (externalOps.Count > 0) {
+                    var eligible = externalOps.RemoveAll(op =>
+                        DriverTree.Walk(new[] { op }).Any(d => registry.FindDriver(d.SourceId)?.Scope == DriverSourceScope.Host));
+                    if (eligible.Count > 0) {
+                        var copied = DriverTree.Copy(eligible, registry);
+                        clone.Drivers.For(SceneVariable.ValueTarget).Operations =
+                            clone.Drivers.Get(SceneVariable.ValueTarget).AddRange(copied);
+                    }
+                }
+            }
+
             if (src.Drivers.Count == 0)
                 continue;
             var tempCtx = new DriverStateContext(registry);
@@ -269,7 +286,16 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             tempCtx.WriteDrivers(tempObj, src);
             if (tempObj.ContainsKey("drivers")) {
                 RemapVariableIds(tempObj["drivers"], varIdRemap);
-                DriverCodec.ReadDrivers(tempObj, clone.Drivers, registry, driverIds, clone: true);
+                var tempVar = new SceneVariable();
+                DriverCodec.ReadDrivers(tempObj, tempVar.Drivers, registry, driverIds, clone: true);
+                var tempStack = tempVar.Drivers.For(SceneVariable.ValueTarget);
+                var internalOps = tempStack.Operations;
+                if (internalOps.Count > 0) {
+                    // Detach from temp owner before attaching to clone so ownership stays clean.
+                    tempStack.Operations = [];
+                    var targetStack = clone.Drivers.For(SceneVariable.ValueTarget);
+                    targetStack.Operations = targetStack.Operations.AddRange(internalOps);
+                }
             }
         }
 

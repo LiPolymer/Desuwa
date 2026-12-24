@@ -138,6 +138,9 @@ internal sealed class PrefabActions {
             if (saveGlobal) {
                 prefabDoc = await ScopedAssetServices.PromotePrivateAssetsToGlobalAsync(
                     prefabDoc, _scoped.Bundle, _scoped.GlobalAssets, _scoped.GlobalPrefabs, CancellationToken.None);
+                // Also promote any nested scene-bundle prefabs referenced inside this newly created prefab.
+                await ScopedAssetServices.PromoteNestedPrefabsToGlobalAsync(
+                    prefabDoc, _scoped.Bundle, _scoped.GlobalAssets, _scoped.GlobalPrefabs, CancellationToken.None);
                 _scoped.GlobalPrefabs.Save(prefabDoc);
             } else {
                 var bundle = _bundles!.EnsureBundle(_sceneId!);
@@ -165,13 +168,9 @@ internal sealed class PrefabActions {
     internal async Task PromoteToGlobalAsync(PrefabElement element, Window owner) {
         if (_scoped == null || _scoped.Bundle == null)
             return;
-        var prefab = _scoped.Bundle.Prefabs.Load(element.PrefabId);
-        if (prefab == null)
-            return;
         try {
-            var promoted = await ScopedAssetServices.PromotePrivateAssetsToGlobalAsync(
-                prefab, _scoped.Bundle, _scoped.GlobalAssets, _scoped.GlobalPrefabs, CancellationToken.None);
-            _scoped.GlobalPrefabs.Save(promoted);
+            await ScopedAssetServices.PromotePrefabClosureToGlobalAsync(
+                element.PrefabId, _scoped.Bundle, _scoped.GlobalAssets, _scoped.GlobalPrefabs, CancellationToken.None);
         } catch (Exception ex) {
             await new FAContentDialog {
                 Title = "保存到全局预置库失败",
@@ -189,7 +188,7 @@ internal sealed class PrefabActions {
             return;
 
         var serializer = new PrefabSerializer(_session.Registry);
-        var (unpacked, addedVars) = serializer.UnpackInto(prefab, element.Overrides, _session.Document);
+        var (unpacked, addedVars) = serializer.UnpackInto(prefab, element.Overrides, _session.Document, element.Drivers);
         unpacked.Name = string.IsNullOrWhiteSpace(element.Name) ? prefab.Name : element.Name;
         unpacked.IsEnabled = element.IsEnabled;
         unpacked.IsLocked = element.IsLocked;

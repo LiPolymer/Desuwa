@@ -171,11 +171,8 @@ internal sealed partial class AssetBrowser {
         });
         if (tile.PrefabSource == PrefabSource.SceneBundle && _prefabs != null) {
             Add("保存到我的预置库", FluentGlyph.Save, async () => {
-                var doc = lib.Load(id);
-                if (doc == null) return;
-                var promoted = await ScopedAssetServices.PromotePrivateAssetsToGlobalAsync(
-                    doc, _prefabs.Bundle, _prefabs.GlobalAssets, _prefabs.GlobalPrefabs, CancellationToken.None);
-                _prefabs.GlobalPrefabs.Save(promoted);
+                await ScopedAssetServices.PromotePrefabClosureToGlobalAsync(
+                    id, _prefabs.Bundle, _prefabs.GlobalAssets, _prefabs.GlobalPrefabs, CancellationToken.None);
             });
         }
         menu.Items.Add(new FAMenuFlyoutSeparator());

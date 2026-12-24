@@ -104,6 +104,71 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
     }
 
     /// <summary>
+    /// Recursively promotes a prefab and all nested scene-bundle prefabs it references
+    /// (along with any private managed assets) into the global libraries.
+    /// </summary>
+    internal static async Task PromotePrefabClosureToGlobalAsync(
+        Guid rootPrefabId,
+        SceneBundle? bundle,
+        AssetLibrary globalAssets,
+        PrefabLibrary globalPrefabs,
+        CancellationToken token) {
+        if (bundle == null || rootPrefabId == Guid.Empty)
+            return;
+
+        var visited = new HashSet<Guid>();
+        var queue = new Queue<Guid>();
+        var ordered = new List<PrefabDocument>();
+        queue.Enqueue(rootPrefabId);
+        visited.Add(rootPrefabId);
+
+        while (queue.Count > 0) {
+            token.ThrowIfCancellationRequested();
+            var id = queue.Dequeue();
+            var doc = bundle.Prefabs.Load(id);
+            if (doc == null)
+                continue;
+            ordered.Add(doc);
+            EnqueueNestedPrefabIds(doc.Content.Root, visited, queue);
+        }
+
+        // Save dependencies before parents so consumers never observe missing references.
+        for (int i = ordered.Count - 1; i >= 0; i--) {
+            token.ThrowIfCancellationRequested();
+            var promoted = await PromotePrivateAssetsToGlobalAsync(ordered[i], bundle, globalAssets, globalPrefabs, token)
+                .ConfigureAwait(false);
+            globalPrefabs.Save(promoted);
+        }
+    }
+
+    internal static async Task PromoteNestedPrefabsToGlobalAsync(
+        PrefabDocument rootPrefab,
+        SceneBundle? bundle,
+        AssetLibrary globalAssets,
+        PrefabLibrary globalPrefabs,
+        CancellationToken token) {
+        if (bundle == null)
+            return;
+        var visited = new HashSet<Guid> { rootPrefab.Id };
+        var queue = new Queue<Guid>();
+        EnqueueNestedPrefabIds(rootPrefab.Content.Root, visited, queue);
+        while (queue.Count > 0) {
+            var nestedId = queue.Dequeue();
+            await PromotePrefabClosureToGlobalAsync(nestedId, bundle, globalAssets, globalPrefabs, token)
+                .ConfigureAwait(false);
+        }
+    }
+
+    static void EnqueueNestedPrefabIds(Desuwa.Framework.Elements.Element element, HashSet<Guid> visited, Queue<Guid> queue) {
+        if (element is PrefabElement pe && pe.PrefabId != Guid.Empty && visited.Add(pe.PrefabId))
+            queue.Enqueue(pe.PrefabId);
+        if (element is Desuwa.Framework.Elements.IContainer container) {
+            foreach (var child in container.Children)
+                EnqueueNestedPrefabIds(child, visited, queue);
+        }
+    }
+
+    /// <summary>
     /// Copies any scene-bundle-only managed assets referenced by <paramref name="prefab"/>
     /// into the global <see cref="AssetLibrary"/> and rewrites their IDs inside the prefab JSON.
     /// </summary>
