@@ -428,7 +428,7 @@ public partial class VariablesWindow : Window {
                 Add("范围与单位…", FluentGlyph.Options, () => OpenRangeFlyout(more));
             var exposeItem = Add("公开为参数", FluentGlyph.Globe,
                 () => ParametersWindow.ToggleVariable(window._workspace, variable));
-            Add("参数设置…", FluentGlyph.Options, () => window._workspace.ShowParameters(variable, SceneVariable.ValueTarget));
+            var parameterItem = Add("公开并配置…", FluentGlyph.Globe, () => window._workspace.ShowParameters(variable, SceneVariable.ValueTarget));
             Add("复制", FluentGlyph.Copy, () => window.AddVariable(variable.Kind, variable));
             var overrideSep = new FAMenuFlyoutSeparator();
             menu.Items.Add(overrideSep);
@@ -452,6 +452,10 @@ public partial class VariablesWindow : Window {
             });
             menu.Opening += (_, _) => {
                 exposeItem.Text = variable.IsExposed ? "取消公开" : "公开为参数";
+                parameterItem.Text = variable.IsExposed ? "在公开参数中定位…" : "公开并配置…";
+                parameterItem.IconSource = new FluentIconSource {
+                    Icon = variable.IsExposed ? FluentGlyph.Location : FluentGlyph.Globe
+                };
                 bool hasOverride = TryGetActiveOverride(out _);
                 overrideSep.IsVisible = adoptOverride.IsVisible = clearOverride.IsVisible = hasOverride;
                 bool used = window.Variables.CountReferences().ContainsKey(variable.Id);
