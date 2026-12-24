@@ -94,6 +94,9 @@
             <Setter Property="BorderThickness" Value="1.5" />
             <Setter Property="CornerRadius" Value="5" />
         </Style>
+        <Style Selector="GridSplitter:pointerover /template/ Border#Divider">
+            <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+        </Style>
     </Window.Styles>
     <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             CornerRadius="{DynamicResource OverlayCornerRadius}"
@@ -215,10 +218,22 @@
                 <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
                            Margin="20" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <Border x:Name="Insertion" Height="2" VerticalAlignment="Top" IsVisible="False" IsHitTestVisible="False" Background="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                <Grid x:Name="EditorPane" RowDefinitions="Auto,*">
-                    <Border x:Name="PreviewHost" />
-                    <ScrollViewer Grid.Row="1" x:Name="EditorScroll" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="Editors" Margin="6" Spacing="8" />
+                <Grid x:Name="EditorPane" RowDefinitions="160,6,*">
+                    <Border x:Name="PreviewHost" Margin="4,0,4,2" />
+                    <GridSplitter x:Name="PreviewSplitter" Grid.Row="1" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Cursor="SizeNorthSouth"
+                                  AutomationProperties.Name="调整预览区域高度">
+                        <GridSplitter.Template>
+                            <ControlTemplate>
+                                <Border Background="Transparent">
+                                    <Border x:Name="Divider" Height="2" Width="36" CornerRadius="1" HorizontalAlignment="Center"
+                                            VerticalAlignment="Center" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                </Border>
+                            </ControlTemplate>
+                        </GridSplitter.Template>
+                    </GridSplitter>
+                    <ScrollViewer Grid.Row="2" x:Name="EditorScroll" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="Editors" Margin="6,4,6,8" Spacing="8" />
                     </ScrollViewer>
                 </Grid>
             </Grid>

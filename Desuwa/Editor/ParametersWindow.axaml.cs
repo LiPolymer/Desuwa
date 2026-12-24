@@ -257,6 +257,12 @@ public partial class ParametersWindow : Window {
         Scope.IsVisible = _page == Page.Pick;
         Rows.IsVisible = Filters.IsVisible = _page is Page.Manage or Page.Pick;
         EditorPane.IsVisible = !Rows.IsVisible;
+        bool isPreview = _page == Page.Preview;
+        PreviewHost.IsVisible = PreviewSplitter.IsVisible = isPreview;
+        EditorPane.RowDefinitions[0].MinHeight = isPreview ? 104 : 0;
+        EditorPane.RowDefinitions[0].MaxHeight = isPreview ? 300 : 0;
+        EditorPane.RowDefinitions[0].Height = isPreview ? new GridLength(160) : new GridLength(0);
+        EditorPane.RowDefinitions[1].Height = isPreview ? new GridLength(6) : new GridLength(0);
         EmptyHint.IsVisible = false;
         Apply.IsVisible = _page is Page.Pick or Page.Edit;
         ClearEditors();
@@ -687,25 +693,124 @@ public partial class ParametersWindow : Window {
     }
 
     void RenderPreview() {
-        var preview = _preview = new ParameterPreview(Surface) { Height = 160 };
+        var preview = _preview = new ParameterPreview(Surface);
         PreviewHost.Child = preview;
+
+        var summaryText = new TextBlock {
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        summaryText.Bind(TextBlock.ForegroundProperty, summaryText.GetResourceObservable("TextFillColorSecondaryBrush"));
+        var resetAll = new Button {
+            Content = "全部重置",
+            FontSize = 12,
+            Padding = new Thickness(8, 3),
+            MinHeight = 26,
+            IsEnabled = false
+        };
+        Grid.SetColumn(resetAll, 1);
+        var summaryBar = new Grid {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 8,
+            Margin = new Thickness(0, 0, 0, 2),
+            Children = { summaryText, resetAll }
+        };
+        var summaryDivider = new Border { Height = 1, Margin = new Thickness(0, 0, 0, 2) };
+        summaryDivider.Bind(Border.BackgroundProperty, summaryDivider.GetResourceObservable("DividerStrokeColorDefaultBrush"));
+        Editors.Children.Add(summaryBar);
+        Editors.Children.Add(summaryDivider);
+
+        var modified = new HashSet<Guid>();
+        var resetActions = new List<Action>();
+        void UpdateSummary() {
+            int count = modified.Count;
+            summaryText.Text = count == 0 ? "尚未调整参数" : $"已试用调整 {count} 项";
+            resetAll.IsEnabled = count > 0;
+        }
+        resetAll.Click += (_, _) => {
+            if (_preview != preview) return;
+            foreach (var reset in resetActions) reset();
+        };
+        UpdateSummary();
+
         foreach (var group in _resolved.Values.GroupBy(p => p.Group)) {
-            if (group.Key.Length > 0) Editors.Children.Add(new TextBlock { Text = group.Key, FontWeight = FontWeight.SemiBold });
+            if (group.Key.Length > 0) {
+                var heading = new TextBlock {
+                    Text = group.Key,
+                    FontSize = 12,
+                    FontWeight = FontWeight.SemiBold,
+                    Margin = new Thickness(0, 4, 0, 0)
+                };
+                heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("TextFillColorSecondaryBrush"));
+                Editors.Children.Add(heading);
+            }
             foreach (var parameter in group) {
                 var initial = parameter.DefaultValue;
-                var reset = new Button { Content = "重置", IsEnabled = false };
+                var dot = new Border {
+                    Width = 6,
+                    Height = 6,
+                    CornerRadius = new CornerRadius(3),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsVisible = false
+                };
+                dot.Bind(Border.BackgroundProperty, dot.GetResourceObservable("AccentFillColorDefaultBrush"));
+                ToolTip.SetTip(dot, "已偏离默认值");
+
+                var label = new TextBlock {
+                    Text = parameter.Name,
+                    FontSize = 12.5,
+                    FontWeight = FontWeight.Medium,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var unit = parameter.Descriptor.Unit;
+                ToolTip.SetTip(label, string.IsNullOrEmpty(unit) ? parameter.Source.Path : $"{parameter.Source.Path} · 单位 {unit}");
+
+                var nameGroup = new StackPanel {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { dot, label }
+                };
+
+                var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+                if (parameter.HasDrivers)
+                    trailing.Children.Add(CreateFxBadge("此参数受驱动器控制，修改的是其基础值"));
+
+                var reset = new Button { Content = "重置", FontSize = 11.5, Padding = new Thickness(7, 2), MinHeight = 24, IsEnabled = false };
+                trailing.Children.Add(reset);
+
                 var (editor, sync) = parameter.CreateEditor(initial, value => {
                     if (_preview != preview) return;
-                    reset.IsEnabled = value != initial;
-                    if (reset.IsEnabled) preview.Set(parameter.Id, value);
-                    else preview.Reset(parameter.Id);
+                    bool changed = value != initial;
+                    dot.IsVisible = reset.IsEnabled = changed;
+                    if (changed) {
+                        modified.Add(parameter.Id);
+                        preview.Set(parameter.Id, value);
+                    } else {
+                        modified.Remove(parameter.Id);
+                        preview.Reset(parameter.Id);
+                    }
+                    UpdateSummary();
                 }, Surface.Root.Services);
                 AutomationProperties.SetName(editor, parameter.Name);
-                reset.Click += (_, _) => { sync(initial); preview.Reset(parameter.Id); reset.IsEnabled = false; };
-                Grid.SetColumn(reset, 1);
-                Editors.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = {
-                    new TextBlock { Text = parameter.Name, VerticalAlignment = VerticalAlignment.Center }, reset
-                } });
+
+                void ResetItem() {
+                    if (!modified.Remove(parameter.Id)) return;
+                    sync(initial);
+                    preview.Reset(parameter.Id);
+                    dot.IsVisible = reset.IsEnabled = false;
+                    UpdateSummary();
+                }
+                reset.Click += (_, _) => ResetItem();
+                resetActions.Add(ResetItem);
+
+                Grid.SetColumn(trailing, 1);
+                Editors.Children.Add(new Grid {
+                    ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                    ColumnSpacing = 6,
+                    Children = { nameGroup, trailing }
+                });
                 Editors.Children.Add(editor);
             }
         }
