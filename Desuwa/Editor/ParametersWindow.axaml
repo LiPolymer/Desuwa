@@ -13,43 +13,121 @@
     </Window.Background>
     <Window.Styles>
         <Style Selector="ListBoxItem">
-            <Setter Property="Padding" Value="6,2" />
-            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="MinHeight" Value="38" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="Border.valuePill">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Padding" Value="7,2" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="MaxWidth" Value="164" />
+        </Style>
+        <Style Selector="Border.valuePill.missing">
+            <Setter Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorCautionBrush}" />
+        </Style>
+        <Style Selector="TextBlock.valueText">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        <Style Selector="Border.valuePill.missing TextBlock.valueText">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+            <Setter Property="FontWeight" Value="Medium" />
+        </Style>
+        <Style Selector="icons|FluentIcon.sourceIcon">
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="icons|FluentIcon.sourceIcon.missing">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+        </Style>
+        <Style Selector="StackPanel.rowActions">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+        <Style Selector="ListBoxItem:pointerover StackPanel.rowActions">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+        </Style>
+        <Style Selector="ListBoxItem:selected StackPanel.rowActions">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+        </Style>
+        <Style Selector="ListBoxItem:pointerover Border.valuePill.replaceable">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+        <Style Selector="ListBoxItem:selected Border.valuePill.replaceable">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
     </Window.Styles>
     <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             CornerRadius="{DynamicResource OverlayCornerRadius}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
         <Grid RowDefinitions="48,Auto,*,Auto,32">
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="5" Margin="0,0,8,0">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="4" Margin="0,0,8,0">
                 <StackPanel Orientation="Horizontal" Spacing="8" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
                     <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="Heading" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="Heading" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
-                <Button x:Name="Back" Grid.Column="1" Content="返回" />
-                <Button x:Name="Preview" Grid.Column="2" Content="预览" />
-                <ToggleButton x:Name="PickField" Grid.Column="3" Content="拾取" ToolTip.Tip="点击属性公开，按住 Shift 连续拾取，Esc 退出" />
-                <Button x:Name="AddSource" Grid.Column="4" Classes="accent" Content="添加…" ToolTip.Tip="从属性或变量列表添加" />
-                <Button x:Name="Dismiss" Grid.Column="5" Classes="tool" AutomationProperties.Name="关闭参数窗口" ToolTip.Tip="关闭 (Esc)">
+                <Button x:Name="Back" Grid.Column="1" Classes="tool" Width="32" Height="32"
+                        AutomationProperties.Name="返回参数列表" ToolTip.Tip="返回参数列表 (Esc)">
+                    <icons:FluentIcon Icon="ArrowLeft" FontSize="15" />
+                </Button>
+                <Button x:Name="Preview" Grid.Column="2" Classes="tool" Width="32" Height="32"
+                        AutomationProperties.Name="预览参数" ToolTip.Tip="在独立场景中预览参数">
+                    <icons:FluentIcon Icon="Eye" FontSize="15" />
+                </Button>
+                <ToggleButton x:Name="PickField" Grid.Column="3" Classes="tool" Width="32" Height="32"
+                              AutomationProperties.Name="拾取属性" ToolTip.Tip="点击属性公开，按住 Shift 连续拾取，Esc 退出">
+                    <icons:FluentIcon Icon="Eyedropper" FontSize="15" />
+                </ToggleButton>
+                <Button x:Name="AddGroup" Grid.Column="4" Classes="tool" Width="32" Height="32"
+                        AutomationProperties.Name="新建分组" ToolTip.Tip="新建分组">
+                    <icons:FluentIcon Icon="FolderAdd" FontSize="15" />
+                </Button>
+                <Button x:Name="AddSource" Grid.Column="5" Classes="accent" Padding="10,4" MinHeight="30"
+                        ToolTip.Tip="从属性或变量列表添加" AutomationProperties.Name="添加参数">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <icons:FluentIcon Icon="Add" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock Text="添加" FontSize="12" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="Dismiss" Grid.Column="6" Classes="tool" Width="32" Height="32"
+                        AutomationProperties.Name="关闭参数窗口" ToolTip.Tip="关闭 (Esc)">
                     <icons:FluentIcon Icon="Dismiss" FontSize="16" />
                 </Button>
             </Grid>
-            <Grid x:Name="Filters" Grid.Row="1" Margin="14,0,14,8" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+            <Grid x:Name="Filters" Grid.Row="1" Margin="14,0,14,8" ColumnDefinitions="Auto,*" ColumnSpacing="6">
                 <ComboBox x:Name="Scope" AutomationProperties.Name="来源范围">
                     <ComboBoxItem Content="所选元素" />
                     <ComboBoxItem Content="变量" />
                     <ComboBoxItem Content="全部来源" />
                     <ComboBoxItem x:Name="ContextScope" Content="当前属性" />
                 </ComboBox>
-                <TextBox x:Name="Search" Grid.Column="1" PlaceholderText="搜索参数、分组或来源" AutomationProperties.Name="搜索参数或来源" />
-                <Button x:Name="AddGroup" Grid.Column="2" Content="新建分组" />
+                <TextBox x:Name="Search" Grid.Column="1" PlaceholderText="搜索参数、分组或来源" AutomationProperties.Name="搜索参数或来源">
+                    <TextBox.InnerRightContent>
+                        <Button x:Name="ClearSearch" IsVisible="False" Margin="0,0,2,0"
+                                Width="24" Height="24" Classes="tool" VerticalAlignment="Center"
+                                AutomationProperties.Name="清除搜索" ToolTip.Tip="清除搜索 (Esc)">
+                            <icons:FluentIcon Icon="Dismiss" FontSize="12" />
+                        </Button>
+                    </TextBox.InnerRightContent>
+                </TextBox>
             </Grid>
             <Grid Grid.Row="2" Margin="10,0" ClipToBounds="True">
                 <ListBox x:Name="Rows" Background="Transparent" AutomationProperties.Name="参数列表">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="editor:ParameterRow">
-                            <Grid ColumnDefinitions="24,*,Auto" Background="Transparent" ToolTip.Tip="{Binding Path}" AutomationProperties.Name="{Binding Title}">
+                            <Grid ColumnDefinitions="24,Auto,*,Auto" Background="Transparent" ToolTip.Tip="{Binding Path}" AutomationProperties.Name="{Binding Title}">
                                 <Border Background="Transparent" Cursor="SizeAll" IsVisible="{Binding CanMove}"
                                         ToolTip.Tip="拖动排序或移入分组" PointerPressed="OnGripPressed">
                                     <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" VerticalAlignment="Center" />
@@ -61,22 +139,48 @@
                                         <icons:FluentIcon Icon="ChevronDown" FontSize="12" IsVisible="{Binding Expanded}" />
                                     </Grid>
                                 </Button>
-                                <Grid Grid.Column="1" Classes="nameHost" Background="Transparent" DoubleTapped="OnNameDoubleTapped">
-                                    <StackPanel VerticalAlignment="Center">
+                                <Border Grid.Column="1" Width="20" Margin="0,0,4,0" IsVisible="{Binding ShowSourceIcon}" VerticalAlignment="Center">
+                                    <icons:FluentIcon Classes="sourceIcon" Classes.missing="{Binding IsMissing}" Icon="{Binding SourceIcon}" />
+                                </Border>
+                                <Grid Grid.Column="2" Classes="nameHost" Background="Transparent" VerticalAlignment="Center" DoubleTapped="OnNameDoubleTapped">
+                                    <StackPanel VerticalAlignment="Center" Spacing="1">
                                         <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="{Binding Weight}" />
-                                        <TextBlock Text="{Binding Path}" IsVisible="{Binding IsCandidate}" TextTrimming="CharacterEllipsis" FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{Binding ShortPath}" IsVisible="{Binding ShowSubtitle}" TextTrimming="CharacterEllipsis" FontSize="11.5"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>
                                 </Grid>
-                                <Border Grid.Column="2" Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="5" Padding="7,2" Margin="8,0,0,0"
-                                        VerticalAlignment="Center" MaxWidth="164" DoubleTapped="OnValueDoubleTapped" ToolTip.Tip="{Binding ValueTip}">
-                                    <TextBlock FontSize="12" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="1" />
-                                </Border>
+                                <Panel Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Summary}" IsVisible="{Binding IsGroup}" FontSize="11.5" Margin="4,0"
+                                               VerticalAlignment="Center" HorizontalAlignment="Right"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                    <Border Classes="valuePill" Classes.missing="{Binding IsMissing}" Classes.replaceable="{Binding CanMove}"
+                                            IsVisible="{Binding !IsGroup}"
+                                            DoubleTapped="OnValueDoubleTapped" ToolTip.Tip="{Binding ValueTip}">
+                                        <TextBlock Classes="valueText" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                    </Border>
+                                    <StackPanel Classes="rowActions" Orientation="Horizontal" Spacing="2"
+                                                VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                IsVisible="{Binding CanMove}">
+                                        <Button Classes="tool" Width="26" Height="26" IsEnabled="{Binding HasSource}"
+                                                Click="OnLocateClick" ToolTip.Tip="定位来源" AutomationProperties.Name="定位来源">
+                                            <icons:FluentIcon Icon="Location" FontSize="13.5" />
+                                        </Button>
+                                        <Button Classes="tool" Width="26" Height="26"
+                                                Click="OnEditValueClick" ToolTip.Tip="{Binding EditActionTip}" AutomationProperties.Name="{Binding EditActionTip}">
+                                            <icons:FluentIcon Icon="{Binding EditActionIcon}" FontSize="13.5" />
+                                        </Button>
+                                        <Button Classes="tool" Width="26" Height="26"
+                                                Click="OnRemoveClick" ToolTip.Tip="取消公开 (Delete)" AutomationProperties.Name="取消公开">
+                                            <icons:FluentIcon Icon="Delete" FontSize="13.5" />
+                                        </Button>
+                                    </StackPanel>
+                                </Panel>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" IsHitTestVisible="False"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
+                           Margin="20" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <Border x:Name="Insertion" Height="2" VerticalAlignment="Top" IsVisible="False" IsHitTestVisible="False" Background="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                 <Grid x:Name="EditorPane" RowDefinitions="Auto,*">
                     <Border x:Name="PreviewHost" />

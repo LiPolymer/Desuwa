@@ -16,6 +16,9 @@ using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
+using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
 
@@ -24,10 +27,28 @@ internal sealed record ParameterRow(string Group, ParameterDefinition? Definitio
     public bool CanMove => Definition != null;
     public bool IsGroup => Definition == null && Source == null;
     public bool IsCandidate => Definition == null && Source != null;
+    public bool HasSource => Source != null;
+    public bool IsMissing => Definition != null && Source == null;
+    public bool ShowSourceIcon => !IsGroup;
+    public bool ShowSubtitle => !IsGroup && ShortPath.Length > 0;
     public FontWeight Weight => IsGroup ? FontWeight.SemiBold : FontWeight.Normal;
     public string Title => Definition?.Name ?? Source?.Label ?? GroupTitle(Group);
     public string Path => Source?.Path ?? (IsGroup ? "双击名称重命名，拖动已有参数到此分组" : $"找不到来源 · {Definition!.Target}");
-    public string ValueTip => CanMove ? Source == null ? "双击修复来源" : $"{Summary} · 双击编辑默认值" : Path;
+    public string ShortPath => IsCandidate
+        ? Source!.Path
+        : IsMissing
+            ? $"找不到来源 · {Definition!.Target}"
+            : Source?.Path ?? "";
+    public FluentGlyph SourceIcon => Source switch {
+        null when IsMissing => FluentGlyph.Warning,
+        { IsOwned: true } => FluentGlyph.Cube,
+        { Model: SceneVariable } => FluentGlyph.Braces,
+        { Model: Driver } => FluentGlyph.Flash,
+        _ => FluentGlyph.Tag
+    };
+    public FluentGlyph EditActionIcon => IsMissing ? FluentGlyph.ArrowSwap : FluentGlyph.Edit;
+    public string EditActionTip => IsMissing ? "修复来源…" : "编辑默认值";
+    public string ValueTip => CanMove ? Source == null ? "点击或双击修复来源" : $"{Summary} · 双击编辑默认值" : Path;
     public static string GroupTitle(string group) => group.Length == 0 ? "未分组" : group;
 }
 
@@ -74,7 +95,14 @@ public partial class ParametersWindow : Window {
         AddGroup.Click += (_, _) => NewGroup();
         Apply.Click += (_, _) => Accept();
         Scope.SelectionChanged += (_, _) => Filter();
-        Search.TextChanging += (_, _) => Filter();
+        Search.TextChanging += (_, _) => {
+            ClearSearch.IsVisible = !string.IsNullOrEmpty(Search.Text);
+            Filter();
+        };
+        ClearSearch.Click += (_, _) => {
+            Search.Clear();
+            Search.Focus();
+        };
         Rows.SelectionChanged += (_, _) => { if (!_refreshing) SelectRow(); };
         Rows.ContextRequested += OnContext;
         KeyDown += OnPanelKey;
@@ -319,7 +347,7 @@ public partial class ParametersWindow : Window {
         _refreshing = false;
         EmptyHint.IsVisible = rows.Count == 0;
         EmptyHint.Text = _page == Page.Pick ? "没有可用来源，请更改范围或搜索词。" : query.Length > 0
-            ? "没有匹配的参数" : "点击「拾取」选择属性，或从「添加」中选择参数";
+            ? "没有匹配的参数" : "点击「拾取」选择属性，或点「添加」从列表中选择";
         SelectRow();
     }
 
@@ -334,7 +362,7 @@ public partial class ParametersWindow : Window {
             _selectedGroup = Current is { IsGroup: true } row ? row.Group : null;
             Status(_picker.IsPicking ? "点击属性公开 · Shift 连续拾取 · Esc 退出" :
                 _selectedGroup != null && _emptyGroups.Contains(_selectedGroup) ? "将已有参数移入此分组，空分组不会保存" :
-                "双击名称或 F2 重命名 · 双击值编辑 · 右键更多 · Delete 取消公开");
+                "双击名称或 F2 重命名 · 悬停显示快捷操作 · 右键更多");
         } else if (_page == Page.Pick) {
             var conflict = Current?.Source is { } source ? Conflict(source, _replace) : null;
             bool existing = conflict != null && _replace == null && conflict.Target == Current?.Source?.Target;
@@ -435,6 +463,27 @@ public partial class ParametersWindow : Window {
         OpenValue(row);
     }
 
+    void OnLocateClick(object? sender, RoutedEventArgs e) {
+        if (sender is not Control { DataContext: ParameterRow { Source: { } source } row }) return;
+        e.Handled = true;
+        Rows.SelectedItem = row;
+        _locate(source);
+    }
+
+    void OnEditValueClick(object? sender, RoutedEventArgs e) {
+        if (sender is not Control { DataContext: ParameterRow row }) return;
+        e.Handled = true;
+        Rows.SelectedItem = row;
+        OpenValue(row);
+    }
+
+    void OnRemoveClick(object? sender, RoutedEventArgs e) {
+        if (sender is not Control { DataContext: ParameterRow row }) return;
+        e.Handled = true;
+        Rows.SelectedItem = row;
+        Remove(row);
+    }
+
     void OpenValue(ParameterRow row) {
         if (row.IsGroup) Toggle(row);
         else if (row.Definition is not { } definition) Accept();
@@ -510,32 +559,58 @@ public partial class ParametersWindow : Window {
         if (pointer && Hit(point)?.DataContext is ParameterRow hit) Rows.SelectedItem = hit;
         if (Current is not { } row) return;
         e.Handled = true;
-        var menu = new MenuFlyout();
-        MenuItem Command(string label, Action action, bool enabled = true) {
-            var item = new MenuItem { Header = label, IsEnabled = enabled };
-            item.Click += (_, _) => { if (ReferenceEquals(Current, row)) action(); };
+        var menu = new FAMenuFlyout();
+        FAMenuFlyoutItem Command(string label, FluentGlyph icon, Action action, bool enabled = true) {
+            var item = new FAMenuFlyoutItem {
+                Text = label,
+                IconSource = new FluentIconSource { Icon = icon },
+                IsEnabled = enabled
+            };
+            item.Click += (_, _) => {
+                menu.Hide();
+                if (ReferenceEquals(Current, row)) action();
+            };
             return item;
         }
-        menu.Items.Add(Command("重命名", () => Rename(row)));
+        menu.Items.Add(Command("重命名", FluentGlyph.Rename, () => Rename(row)));
         if (row.Definition is { } definition) {
             if (row.Source is { } source) {
-                menu.Items.Add(Command("编辑默认值…", () => OpenValue(row)));
-                menu.Items.Add(Command("定位来源", () => _locate(source)));
+                menu.Items.Add(Command("编辑默认值…", FluentGlyph.Edit, () => OpenValue(row)));
+                menu.Items.Add(Command("定位来源", FluentGlyph.Location, () => _locate(source)));
             }
-            menu.Items.Add(Command(row.Source == null ? "修复来源…" : "更换来源…", () => Pick(definition.Id)));
-            var move = new MenuItem { Header = "移至分组" };
-            foreach (var group in Groups().Append("").Distinct())
-                move.Items.Add(Command(ParameterRow.GroupTitle(group), () => Move(definition, new(group)), group != row.Group));
+            menu.Items.Add(Command(row.Source == null ? "修复来源…" : "更换来源…", FluentGlyph.ArrowSwap, () => Pick(definition.Id)));
+            var move = new FAMenuFlyoutSubItem {
+                Text = "移至分组",
+                IconSource = new FluentIconSource { Icon = FluentGlyph.FolderArrowRight }
+            };
+            foreach (var group in Groups().Append("").Distinct()) {
+                var targetGroup = group;
+                var targetItem = new FAMenuFlyoutItem {
+                    Text = ParameterRow.GroupTitle(targetGroup),
+                    IconSource = new FluentIconSource { Icon = FluentGlyph.Folder },
+                    IsEnabled = targetGroup != row.Group
+                };
+                targetItem.Click += (_, _) => {
+                    menu.Hide();
+                    if (ReferenceEquals(Current, row)) Move(definition, new(targetGroup));
+                };
+                move.Items.Add(targetItem);
+            }
             menu.Items.Add(move);
             int index = _definitions.IndexOf(definition);
             int previous = _definitions.FindLastIndex(index, d => d.Id != definition.Id && d.Group == row.Group);
             int next = _definitions.FindIndex(index, d => d.Id != definition.Id && d.Group == row.Group);
-            menu.Items.Add(Command("上移", () => Move(definition, new(row.Group, _definitions[previous])), previous >= 0));
-            menu.Items.Add(Command("下移", () => Move(definition, new(row.Group, _definitions[next], true)), next >= 0));
-            menu.Items.Add(Command("取消公开", () => Remove(row)));
+            menu.Items.Add(Command("上移", FluentGlyph.ArrowUp, () => Move(definition, new(row.Group, _definitions[previous])), previous >= 0));
+            menu.Items.Add(Command("下移", FluentGlyph.ArrowDown, () => Move(definition, new(row.Group, _definitions[next], true)), next >= 0));
+            menu.Items.Add(new FAMenuFlyoutSeparator());
+            menu.Items.Add(Command("取消公开", FluentGlyph.Delete, () => Remove(row)));
         } else {
-            menu.Items.Add(Command(row.Expanded ? "折叠" : "展开", () => Toggle(row)));
-            if (_emptyGroups.Contains(row.Group)) menu.Items.Add(Command("删除空分组", () => Remove(row)));
+            menu.Items.Add(Command(row.Expanded ? "折叠" : "展开",
+                row.Expanded ? FluentGlyph.ChevronUp : FluentGlyph.ChevronDown, () => Toggle(row)));
+            if (_emptyGroups.Contains(row.Group)) {
+                menu.Items.Add(new FAMenuFlyoutSeparator());
+                menu.Items.Add(Command("删除空分组", FluentGlyph.Delete, () => Remove(row)));
+            }
         }
         menu.ShowAt(Rows, pointer);
     }
