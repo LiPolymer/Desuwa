@@ -21,6 +21,7 @@ internal sealed class EditorLayer : IDisposable {
     readonly EditorWorkspace _workspace;
     readonly PluginRegistry _registry;
     readonly SceneSurface _surface;
+    readonly Visual _coordinateRoot;
     readonly SelectionOutline _outline;
     readonly OverlayGeometry _geometry;
     readonly List<GizmoSlot> _mounted = [];
@@ -40,10 +41,12 @@ internal sealed class EditorLayer : IDisposable {
     internal ElementHost? HoveredHost => _hover;
     internal bool GeometryPending => _geometry.Pending;
 
-    internal EditorLayer(EditorWorkspace workspace, PluginRegistry registry, SceneSurface surface, Canvas overlay) {
+    internal EditorLayer(EditorWorkspace workspace, PluginRegistry registry, SceneSurface surface, Canvas overlay,
+        Visual? coordinateRoot = null) {
         _workspace = workspace;
         _registry = registry;
         _surface = surface;
+        _coordinateRoot = coordinateRoot ?? surface;
         Overlay = overlay;
         _outline = new SelectionOutline(this);
         _geometry = new OverlayGeometry(surface, SyncGeometry);
@@ -60,7 +63,7 @@ internal sealed class EditorLayer : IDisposable {
 
     // Both windows cover exactly the same monitor in DIPs. Transform within the scene
     // instead of walking across disconnected Avalonia roots or applying DPI twice.
-    internal Matrix Transform(Visual visual) => visual.TransformToVisual(_surface) ?? default;
+    internal Matrix Transform(Visual visual) => visual.TransformToVisual(_coordinateRoot) ?? default;
     internal bool Contains(Element element) => _hosts.ContainsKey(element);
 
     internal Matrix ChildSpace(IContainer parent) {

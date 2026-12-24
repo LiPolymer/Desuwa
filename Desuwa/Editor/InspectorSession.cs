@@ -157,7 +157,7 @@ internal sealed class InspectorSession : IDisposable {
         }
 
         if (!multi && first is PrefabElement prefabElement) {
-            _prefabSection ??= new PrefabInspectorSection(prefabElement, _workspace, _prefabResolver, _prefabActions, _window);
+            _prefabSection ??= new PrefabInspectorSection(prefabElement, _workspace, _workspace.ActiveLayer.Surface, _prefabResolver, _prefabActions, _window);
             Show(InspectorTab.Component, _prefabSection);
             _window.ComponentTab.IconSource = new FluentIconSource { Icon = Icon.Cube };
             specs.Add(new TabSpec(InspectorTab.Component, "预置"));

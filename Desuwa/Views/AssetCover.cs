@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
@@ -18,9 +19,18 @@ internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, Ass
     bool _selected;
     internal AssetEntry Entry => entry;
     internal AssetId Id => entry.Reference.AssetId;
+    internal Guid? PrefabId { get; init; }
+    internal PrefabSource PrefabSource { get; init; }
+    internal PrefabLibrary? PrefabOwner { get; init; }
+    internal AssetLibrary? BundleAssetLibrary { get; init; }
+    internal bool IsSceneBundle { get; init; }
+    internal bool IsPrefab => PrefabId.HasValue;
     public string Kind => kind;
     public string FileSize => size;
-    public string GroupName => entry.Group.Length == 0 ? "未分组" : entry.Group;
+    public string GroupName => IsPrefab
+        ? (PrefabSource == PrefabSource.SceneBundle ? "当前壁纸" : "我的预置库")
+        : IsSceneBundle ? "当前壁纸"
+        : (entry.Group.Length == 0 ? "未分组" : entry.Group);
     public bool Album => entry.IsDirectory;
     public bool Playable => playable;
     internal bool Missing => missing;
@@ -28,8 +38,9 @@ internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, Ass
     public bool Selected { get => _selected; internal set => SetProperty(ref _selected, value); }
     public string Name => entry.Name;
     public bool Favorite => entry.IsFavorite;
-    public string Caption => missing ? $"素材缺失 · {kind}" : $"{kind} · {size}";
-    public string Description => $"{Name}\n{Caption} · {GroupName}" + (entry.Tags.Length == 0 ? "" : $"\n#{string.Join("  #", entry.Tags)}");
+    public string Caption => IsPrefab ? $"{kind} · {GroupName}" : missing ? $"素材缺失 · {kind}" : IsSceneBundle ? $"{kind} · 当前壁纸" : $"{kind} · {size}";
+    public string Description => $"{Name}\n{Caption}" + (IsPrefab ? "\n拖到桌面创建实例，双击或右键编辑" :
+        $" · {GroupName}" + (entry.Tags.Length == 0 ? "" : $"\n#{string.Join("  #", entry.Tags)}"));
 }
 
 internal sealed class AssetCover : Grid {
@@ -77,6 +88,14 @@ internal sealed class AssetCover : Grid {
         }
         _tile = tile;
         _fallback.IsVisible = true;
+        if (tile?.IsPrefab == true) {
+            _fallback.Icon = Icon.Cube;
+            _fallback.FontSize = 26;
+            _fallback.Opacity = 0.88;
+            return;
+        }
+        _fallback.FontSize = 20;
+        _fallback.Opacity = 0.6;
         _fallback.Icon = tile?.Missing == true ? Icon.Warning : tile?.Entry.IsDirectory == true ? Icon.Folder : Icon.ImageMultiple;
         if (tile == null || tile.Missing)
             return;

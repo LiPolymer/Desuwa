@@ -9,42 +9,16 @@ namespace Desuwa.Editor;
 
 public partial class EditorAssetsWindow : Window {
     AssetPreviewWindow? _preview;
-    PrefabBrowserPanel? _prefabBrowser;
 
     public EditorAssetsWindow() => InitializeComponent();
 
     internal void ShowFor(AssetLibrary library, Window owner, ScopedAssetServices? scoped = null, Action<Guid>? editPrefab = null) {
-        var assetBrowser = new AssetBrowser(library);
+        var assetBrowser = new AssetBrowser(library, prefabs: scoped, editPrefab: editPrefab);
         assetBrowser.Invoked += entry => Preview(library, assetBrowser, entry);
         BrowserHost.Child = assetBrowser;
 
-        if (scoped != null) {
-            ModeBar.IsVisible = true;
-            _prefabBrowser = new PrefabBrowserPanel(scoped, editPrefab, this);
-            bool switching = false;
-            AssetsTab.IsCheckedChanged += (_, _) => {
-                if (switching) return;
-                switching = true;
-                AssetsTab.IsChecked = true;
-                PrefabsTab.IsChecked = false;
-                BrowserHost.Child = assetBrowser;
-                switching = false;
-            };
-            PrefabsTab.IsCheckedChanged += (_, _) => {
-                if (switching) return;
-                switching = true;
-                PrefabsTab.IsChecked = true;
-                AssetsTab.IsChecked = false;
-                BrowserHost.Child = _prefabBrowser;
-                switching = false;
-            };
-        }
-
         Dismiss.Click += (_, _) => Close();
-        Closed += (_, _) => {
-            _preview?.Close();
-            _prefabBrowser?.Dispose();
-        };
+        Closed += (_, _) => _preview?.Close();
         KeyDown += (_, e) => {
             if (!e.Handled && e.Key == Key.Escape) {
                 e.Handled = true;

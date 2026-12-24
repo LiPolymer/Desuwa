@@ -31,6 +31,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
     internal DriverEngine Drivers { get; }
     public SceneDocument Document => Session.Document;
     public VariableOverrides VariableOverrides => Session.VariableOverrides;
+    public IServiceProvider Services => Session.Services;
     public PluginRegistry Registry => Session.Registry;
     public string? DisplayName { get; }
     public ElementContext Root => _root.Context;
@@ -125,6 +126,23 @@ public sealed class SceneSurface : Decorator, IDisposable {
 
     public ElementContext? Find(Guid id) => _contexts.GetValueOrDefault(id);
     public ElementHost? FindHost(Guid id) => _contexts.TryGetValue(id, out var context) ? context.Host : null;
+
+    /// <summary>Gets the live nested session and surface of a mounted <see cref="Prefabs.PrefabElement"/> for in-place editing.</summary>
+    public bool TryGetPrefabTarget(Guid elementId, out SceneSession? session, out SceneSurface? surface, out Action<bool>? setInPlaceEditing) {
+        if (_contexts.TryGetValue(elementId, out var ctx) &&
+            ctx.Host.View is Prefabs.PrefabElementView view &&
+            view.SubSession != null &&
+            view.SubSurface != null) {
+            session = view.SubSession;
+            surface = view.SubSurface;
+            setInPlaceEditing = view.SetInPlaceEditing;
+            return true;
+        }
+        session = null;
+        surface = null;
+        setInPlaceEditing = null;
+        return false;
+    }
 
     public void SetPaused(bool paused) {
         if (_disposed || IsExplicitlyPaused == paused)

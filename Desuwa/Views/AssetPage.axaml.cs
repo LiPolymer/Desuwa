@@ -17,6 +17,7 @@ namespace Desuwa.Views;
 public partial class AssetPage : UserControl {
     AssetPageViewModel? _model;
     AssetBrowser? _browser;
+    ScopedAssetServices? _scoped;
     AssetPreviewWindow? _preview;
     bool _wide;
     CancellationTokenSource? _loading;
@@ -37,7 +38,8 @@ public partial class AssetPage : UserControl {
         if (DataContext is not AssetPageViewModel model)
             return;
         _model = model;
-        _browser = new AssetBrowser(model.Library, manager: model);
+        _scoped = model.Prefabs != null ? new ScopedAssetServices(null, model.Library, model.Prefabs) : null;
+        _browser = new AssetBrowser(model.Library, manager: model, prefabs: _scoped);
         _browser.SelectionChanged += ShowSelection;
         _browser.Invoked += Preview;
         _browser.ContextRequested += ShowContextMenu;
@@ -64,6 +66,8 @@ public partial class AssetPage : UserControl {
         }
         _preview?.Close();
         _preview = null;
+        _scoped?.Dispose();
+        _scoped = null;
         _editing = null;
         ClearThumbnail();
         base.OnUnloaded(e);
@@ -180,7 +184,9 @@ public partial class AssetPage : UserControl {
     void ShowActions(Control target, bool atPointer) {
         if (_model is not { IsBusy: false } model || _browser?.Selection is not { Count: > 0 } selection)
             return;
-        var entries = selection.ToArray();
+        var entries = selection.Where(static e => e.KindId != Desuwa.Framework.Prefabs.PrefabPlugin.ElementTypeId).ToArray();
+        if (entries.Length == 0)
+            return;
         var menu = new FAMenuFlyout();
         void Add(string label, Func<Task> action) {
             var item = new FAMenuFlyoutItem { Text = label };
@@ -280,7 +286,8 @@ public partial class AssetPage : UserControl {
             DetailToggle.IsChecked = false;
         Details.IsVisible = Managed.IsVisible && DetailToggle.IsChecked == true;
         MainColumn.IsVisible = _wide || !Details.IsVisible;
-        var entry = selected is [var single] ? _model.Library.Find(single.Reference.AssetId) : null;
+        var isSinglePrefab = selected is [var prefabItem] && prefabItem.KindId == Desuwa.Framework.Prefabs.PrefabPlugin.ElementTypeId;
+        var entry = !isSinglePrefab && selected is [var single] ? _model.Library.Find(single.Reference.AssetId) : null;
         if (_editing?.Reference.AssetId != entry?.Reference.AssetId)
             _editing = null;
         if (!Managed.IsVisible || !Details.IsVisible) {
@@ -290,10 +297,12 @@ public partial class AssetPage : UserControl {
         Single.IsVisible = DetailFavorite.IsVisible = entry != null;
         DetailHint.IsVisible = entry == null;
         MoveSelection.IsVisible = selected.Count > 1;
-        DetailTitle.Text = selected.Count > 1 ? $"已选择 {selected.Count} 项" : "素材详情";
+        DetailTitle.Text = isSinglePrefab ? "预置详情" : selected.Count > 1 ? $"已选择 {selected.Count} 项" : "素材详情";
         if (entry == null) {
             ClearThumbnail();
-            DetailHint.Text = selected.Count > 1 ? "可批量整理、导出或移除素材。" : "选择素材以查看详情和引用位置。";
+            DetailHint.Text = isSinglePrefab
+                ? $"{selected[0].Name}\nElement 预置 · 我的预置库\n可在编辑器的素材库中拖到桌面实例化，或右键重命名/删除。"
+                : selected.Count > 1 ? "可批量整理、导出或移除素材。" : "选择素材以查看详情和引用位置。";
             return;
         }
         SetEditor(entry);

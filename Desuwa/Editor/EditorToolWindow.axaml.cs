@@ -35,12 +35,22 @@ public partial class EditorToolWindow : Window {
 
     public EditorToolWindow() => InitializeComponent();
 
-    internal void Initialize(Window main, HierarchyCommands commands, int targetDisplayCount, string? prefabBreadcrumb = null) {
+    internal void Initialize(Window main, HierarchyCommands commands, int targetDisplayCount,
+        string? prefabBreadcrumb = null, Action<bool>? onDimBackgroundChanged = null) {
         if (!string.IsNullOrWhiteSpace(prefabBreadcrumb)) {
             PrefabBreadcrumb.Text = prefabBreadcrumb;
             PrefabBanner.IsVisible = true;
+            if (onDimBackgroundChanged != null) {
+                DimBackgroundToggle.IsVisible = true;
+                DimBackgroundToggle.IsChecked = false;
+                DimBackgroundToggle.IsCheckedChanged += (_, _) =>
+                    onDimBackgroundChanged(DimBackgroundToggle.IsChecked == true);
+            } else {
+                DimBackgroundToggle.IsVisible = false;
+            }
         } else {
             PrefabBanner.IsVisible = false;
+            DimBackgroundToggle.IsVisible = false;
         }
         var theme = Bind(RequestedThemeVariantProperty, main.GetObservable(ActualThemeVariantProperty));
         Closed += (_, _) => theme.Dispose();

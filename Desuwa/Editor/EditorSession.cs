@@ -22,7 +22,12 @@ internal sealed class EditorOverrideController(Action<Guid> remove, Action commi
     internal void CommitPruning() => commitPruning();
 }
 
-internal sealed record EditorPrefabContext(string Breadcrumb, Action SavePrefab);
+internal sealed record EditorPrefabContext(
+    string Breadcrumb,
+    Action SavePrefab,
+    SceneSurface? InPlaceSurface = null,
+    SceneSurface? InPlaceCoordinateRoot = null,
+    Action<bool>? SetBackgroundDimmed = null);
 
 internal sealed class EditorSession : IDisposable {
     // Attach only input canvases to the icon host, even when the scene is under the icons.
@@ -51,7 +56,7 @@ internal sealed class EditorSession : IDisposable {
         EditorOverrideController? overrides = null,
         string? sceneId = null,
         SceneBundleManager? bundles = null,
-        Action<Guid>? openPrefabEditor = null,
+        Action<Guid, Guid?>? openPrefabEditor = null,
         EditorPrefabContext? prefabContext = null) {
         _finish = finish;
         _overrides = overrides;
@@ -78,7 +83,8 @@ internal sealed class EditorSession : IDisposable {
             return "没有正在显示此壁纸的显示器。";
 
         foreach (var (monitor, desktop) in targets) {
-            if (desktop.Content is not SceneSurface surface)
+            var surface = _prefabContext?.InPlaceSurface ?? desktop.Content as SceneSurface;
+            if (surface == null)
                 return "目标显示器的画布不可用。";
 
             var window = new EditorOverlayWindow(monitor);
@@ -95,7 +101,7 @@ internal sealed class EditorSession : IDisposable {
             if (!result.Succeeded)
                 return result.FailureReason ?? "无法挂载编辑层。";
 
-            _workspace.Add(surface, window.Canvas);
+            _workspace.Add(surface, window.Canvas, _prefabContext?.InPlaceCoordinateRoot);
             DragDrop.SetAllowDrop(window.Canvas, true);
             DragDrop.AddDragEnterHandler(window.Canvas, OnAssetDrag);
             DragDrop.AddDragOverHandler(window.Canvas, OnAssetDrag);
@@ -117,7 +123,7 @@ internal sealed class EditorSession : IDisposable {
             _assets = null;
             _tools.AssetsButton.IsChecked = false;
         };
-        _assets.ShowFor(_library!, _tools, _scoped, _prefabs?.CanEditPrefabs == true ? id => _prefabs.EditPrefab(new PrefabElement { PrefabId = id }) : null);
+        _assets.ShowFor(_library!, _tools, _scoped, _prefabs?.CanEditPrefabs == true ? id => _prefabs.EditPrefabById(id) : null);
     }
 
     void ToggleVariables(object? sender, RoutedEventArgs e) {
@@ -183,7 +189,7 @@ internal sealed class EditorSession : IDisposable {
     }
 
     void OpenTools(Window main, int displayCount) {
-        _tools.Initialize(main, _commands, displayCount, _prefabContext?.Breadcrumb);
+        _tools.Initialize(main, _commands, displayCount, _prefabContext?.Breadcrumb, _prefabContext?.SetBackgroundDimmed);
         _session.History.Changed += UpdateHistory;
         _tools.UndoButton.Click += Undo;
         _tools.RedoButton.Click += Redo;

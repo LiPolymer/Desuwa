@@ -30,6 +30,7 @@ internal sealed class ExternalAssetRow(ExternalUse use) {
 
 public sealed partial class AssetPageViewModel : ViewModelBase {
     internal AssetLibrary Library { get; }
+    internal PrefabLibrary? Prefabs { get; }
     internal AssetDependencyIndex Dependencies { get; }
     internal Window Owner => _owner;
     internal Guid? CurrentGroup { get; set; }
@@ -39,8 +40,9 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
     readonly Action<AssetEntry> _createWallpaper;
 
     internal AssetPageViewModel(AssetLibrary library, PluginRegistry registry, AssetDependencyIndex dependencies,
-        Window owner, Action<AssetEntry> createWallpaper) {
+        Window owner, Action<AssetEntry> createWallpaper, PrefabLibrary? prefabs = null) {
         Library = library;
+        Prefabs = prefabs;
         Dependencies = dependencies;
         _registry = registry;
         _owner = owner;

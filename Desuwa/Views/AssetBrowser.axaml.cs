@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using Desuwa.ViewModels;
 using FluentAvalonia.UI.Controls;
@@ -18,9 +19,12 @@ namespace Desuwa.Views;
 
 internal sealed partial class AssetBrowser : UserControl {
     readonly AssetLibrary _library;
+    readonly ScopedAssetServices? _prefabs;
+    readonly Action<Guid>? _editPrefab;
     readonly FileSlotType? _filter;
     readonly HashSet<AssetId> _selected = [];
     AssetThumbnails? _thumbnails;
+    AssetThumbnails? _bundleThumbnails;
     CancellationTokenSource? _scan;
     AssetTile[] _catalog = [];
     AssetTile[] _items = [];
@@ -38,8 +42,11 @@ internal sealed partial class AssetBrowser : UserControl {
     internal event Action<AssetEntry>? Invoked;
     internal new event Action? ContextRequested;
 
-    internal AssetBrowser(AssetLibrary library, FileSlotType? filter = null, AssetPageViewModel? manager = null) {
+    internal AssetBrowser(AssetLibrary library, FileSlotType? filter = null, AssetPageViewModel? manager = null,
+        ScopedAssetServices? prefabs = null, Action<Guid>? editPrefab = null) {
         _library = library;
+        _prefabs = prefabs;
+        _editPrefab = editPrefab;
         _filter = filter;
         _manager = manager;
         InitializeComponent();
@@ -68,13 +75,28 @@ internal sealed partial class AssetBrowser : UserControl {
         };
         Loaded += (_, _) => {
             _thumbnails = new AssetThumbnails(library);
+            _bundleThumbnails = _prefabs?.Bundle != null ? new AssetThumbnails(_prefabs.Bundle.Assets) : null;
             library.Changed += Reload;
+            if (_prefabs != null) {
+                _prefabs.GlobalPrefabs.ListChanged += Reload;
+                if (_prefabs.Bundle != null) {
+                    _prefabs.Bundle.Prefabs.ListChanged += Reload;
+                    _prefabs.Bundle.Assets.Changed += Reload;
+                }
+            }
             if (_manager != null)
                 _manager.RefreshRequested += Rescan;
             Rescan();
         };
         Unloaded += (_, _) => {
             library.Changed -= Reload;
+            if (_prefabs != null) {
+                _prefabs.GlobalPrefabs.ListChanged -= Reload;
+                if (_prefabs.Bundle != null) {
+                    _prefabs.Bundle.Prefabs.ListChanged -= Reload;
+                    _prefabs.Bundle.Assets.Changed -= Reload;
+                }
+            }
             if (_manager != null)
                 _manager.RefreshRequested -= Rescan;
             CancelSelectionGesture();
@@ -84,6 +106,8 @@ internal sealed partial class AssetBrowser : UserControl {
             _press = null;
             _thumbnails?.Dispose();
             _thumbnails = null;
+            _bundleThumbnails?.Dispose();
+            _bundleThumbnails = null;
             _known = [];
             Assets.ItemsSource = _items = _catalog = [];
         };
@@ -167,6 +191,60 @@ internal sealed partial class AssetBrowser : UserControl {
                     result.Add(entry.Reference.AssetId, new AssetTile(entry, kind?.Type.Name ?? entry.KindId ?? "未知类型", missing, thumbnails,
                         size, kind?.IsPlayable == true));
                 }
+
+                // Merge scene-bundle assets and prefabs into the unified asset browser when unfiltered.
+                if (_filter == null && _prefabs != null) {
+                    if (_prefabs.Bundle != null && _bundleThumbnails is { } bundleThumbs) {
+                        var bundleAssets = _prefabs.Bundle.Assets;
+                        foreach (var entry in bundleAssets.Entries) {
+                            request.Token.ThrowIfCancellationRequested();
+                            if (result.ContainsKey(entry.Reference.AssetId))
+                                continue;
+                            var path = bundleAssets.Resolve(entry.Reference);
+                            var kind = bundleAssets.Kind(entry);
+                            var missing = path == null || !(kind?.Type.Exists(path) ??
+                                (entry.IsDirectory ? Directory.Exists(path) : File.Exists(path)));
+                            var size = missing ? "缺失" : DescribeSize(path!, entry.IsDirectory, request.Token);
+                            result.Add(entry.Reference.AssetId, new AssetTile(entry, kind?.Type.Name ?? entry.KindId ?? "未知类型",
+                                missing, bundleThumbs, size, kind?.IsPlayable == true) {
+                                IsSceneBundle = true,
+                                BundleAssetLibrary = bundleAssets
+                            });
+                        }
+                    }
+
+                    void AddPrefabs(PrefabLibrary lib, PrefabSource source) {
+                        var isBundle = source == PrefabSource.SceneBundle;
+                        var groupName = isBundle ? "当前壁纸" : "我的预置库";
+                        foreach (var row in lib.List()) {
+                            request.Token.ThrowIfCancellationRequested();
+                            var assetId = new AssetId(row.Id);
+                            if (result.ContainsKey(assetId))
+                                continue;
+                            var synth = new AssetEntry(
+                                new FileReference.Managed(assetId, PrefabSerializer.FileExtension),
+                                row.Name,
+                                IsDirectory: false,
+                                KindId: PrefabPlugin.ElementTypeId,
+                                IsFavorite: false,
+                                Tags: ["预置"],
+                                GroupId: null,
+                                Group: groupName,
+                                AddedAt: row.UpdatedAt,
+                                LastUsedAt: null);
+                            result.Add(assetId, new AssetTile(synth, "预置", false, thumbnails, "预置", false) {
+                                PrefabId = row.Id,
+                                PrefabSource = source,
+                                PrefabOwner = lib,
+                                IsSceneBundle = isBundle
+                            });
+                        }
+                    }
+                    if (_prefabs.Bundle != null)
+                        AddPrefabs(_prefabs.Bundle.Prefabs, PrefabSource.SceneBundle);
+                    AddPrefabs(_prefabs.GlobalPrefabs, PrefabSource.GlobalLibrary);
+                }
+
                 return result;
             }, request.Token);
             if (request.IsCancellationRequested)
@@ -235,6 +313,7 @@ internal sealed partial class AssetBrowser : UserControl {
                 2 => entry.LastUsedAt != null,
                 3 => item.Missing,
                 4 => _ownerCount?.Invoke(item.Id) == 0,
+                5 => item.IsSceneBundle,
                 _ => true
             };
         });

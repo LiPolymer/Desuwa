@@ -24,14 +24,14 @@ internal sealed class PrefabActions {
     readonly ScopedAssetServices? _scoped;
     readonly string? _sceneId;
     readonly SceneBundleManager? _bundles;
-    readonly Action<Guid>? _openPrefabEditor;
+    readonly Action<Guid, Guid?>? _openPrefabEditor;
 
     internal PrefabActions(
         SceneSession session,
         EditorWorkspace workspace,
         string? sceneId,
         SceneBundleManager? bundles,
-        Action<Guid>? openPrefabEditor) {
+        Action<Guid, Guid?>? openPrefabEditor) {
         _session = session;
         _workspace = workspace;
         _scoped = session.Services.Get<ScopedAssetServices>();
@@ -70,7 +70,12 @@ internal sealed class PrefabActions {
 
     internal void EditPrefab(PrefabElement element) {
         if (CanEditPrefabs && element.PrefabId != Guid.Empty)
-            _openPrefabEditor!(element.PrefabId);
+            _openPrefabEditor!(element.PrefabId, element.Id);
+    }
+
+    internal void EditPrefabById(Guid prefabId) {
+        if (CanEditPrefabs && prefabId != Guid.Empty)
+            _openPrefabEditor!(prefabId, null);
     }
 
     internal async Task SaveAsPrefabAsync(Element sourceElement, Window owner) {

@@ -20,7 +20,15 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
     IPrefabResolver? _resolver;
     SceneSession? _subSession;
     SceneSurface? _subSurface;
+    IDisposable? _driverHandle;
+    SceneVariable[] _exposed = [];
     bool _pointerSubscribed;
+    bool _inPlaceEditing;
+
+    internal SceneSession? SubSession => _subSession;
+    internal SceneSurface? SubSurface => _subSurface;
+
+    internal void SetInPlaceEditing(bool editing) => _inPlaceEditing = editing;
 
     public void Mount(PrefabElement element, ElementContext context) {
         _element = element;
@@ -60,6 +68,8 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
     }
 
     void OnPrefabChanged(Guid prefabId) {
+        if (_inPlaceEditing)
+            return;
         if (_element != null && _element.PrefabId == prefabId)
             RebuildSurface();
     }
@@ -116,13 +126,17 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             return;
         }
 
-        var subPurpose = _parentContext.Purpose == ScenePurpose.Thumbnail
-            ? ScenePurpose.Thumbnail
-            : ScenePurpose.Preview;
+        // Preserve editable runtime mode when hosted in an editable parent scene so in-place editing works seamlessly.
+        var subPurpose = _parentContext.Purpose switch {
+            ScenePurpose.Thumbnail => ScenePurpose.Thumbnail,
+            ScenePurpose.Preview => ScenePurpose.Preview,
+            _ => ScenePurpose.Runtime
+        };
         var subServices = new NestedPrefabServiceProvider(_parentContext.Services, guard.Enter(_element.PrefabId));
         var session = new SceneSession(prefab.Content, _parentContext.Surface.Registry, subPurpose, subServices);
         try {
-            ApplyOverrides(session, prefab.Content, _element.Overrides);
+            _exposed = prefab.Content.Variables.Where(static v => v.IsExposed).ToArray();
+            ApplyOverrides(session, _exposed, _element.Overrides);
             var surface = session.CreateSurface(_parentContext.DisplayName);
             // Let nested prefab content follow the parent placement bounds without unexpected clipping.
             surface.ClipToBounds = false;
@@ -131,27 +145,63 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             _subSession = session;
             _subSurface = surface;
             Child = surface;
+
+            if (_exposed.Length > 0) {
+                var slots = new Dictionary<string, DriverSlot>(_exposed.Length, StringComparer.Ordinal);
+                foreach (var variable in _exposed) {
+                    var slot = PrefabElement.CreateSlotForVariable(_element, variable);
+                    slots[slot.Id] = slot;
+                }
+                _parentContext.BindDrivers(slots, ApplyDrivenVariables, out _driverHandle);
+            }
+
             OnSubPointerRequirementChanged();
         } catch {
+            _driverHandle?.Dispose();
+            _driverHandle = null;
+            _exposed = [];
             session.Dispose();
             Child = Placeholder("预置加载失败");
         }
     }
 
+    void ApplyDrivenVariables(IDriverValues values) {
+        if (_element == null || _subSession == null || _exposed.Length == 0)
+            return;
+        var resolved = new Dictionary<Guid, DriverValue>(_exposed.Length);
+        foreach (var variable in _exposed) {
+            var baseValue = _element.Overrides.TryGetValue(variable.Id, out var ov) && ov.Kind == variable.Kind
+                ? ov : variable.Value;
+            var slotId = PrefabElement.SlotIdFor(variable.Id);
+            var next = variable.Kind switch {
+                DriverValueKind.Vector2 => DriverValue.FromVector(values.GetVector(slotId, baseValue.AsVector())),
+                DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(slotId, baseValue.AsBool())),
+                DriverValueKind.Color => DriverValue.FromColor(values.GetColor(slotId, baseValue.AsColor())),
+                DriverValueKind.String => DriverValue.FromString(values.GetString(slotId, baseValue.AsString())),
+                _ => DriverValue.FromNumber(values.GetNumber(slotId, baseValue.AsNumber()))
+            };
+            if (variable.Clamp && next.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
+                next = next.Clamp(variable.Min, variable.Max);
+            resolved[variable.Id] = next;
+        }
+        _subSession.VariableOverrides.ReplaceAll(resolved);
+    }
+
     void SyncOverrides() {
         if (_element == null || _subSession == null)
             return;
-        ApplyOverrides(_subSession, _subSession.Document, _element.Overrides);
+        if (_element.Drivers.Count == 0)
+            ApplyOverrides(_subSession, _exposed, _element.Overrides);
     }
 
-    static void ApplyOverrides(SceneSession session, SceneDocument doc, IReadOnlyDictionary<Guid, DriverValue> overrides) {
-        if (overrides.Count == 0) {
+    static void ApplyOverrides(SceneSession session, SceneVariable[] exposed, IReadOnlyDictionary<Guid, DriverValue> overrides) {
+        if (overrides.Count == 0 || exposed.Length == 0) {
             session.VariableOverrides.Clear();
             return;
         }
         var filtered = new Dictionary<Guid, DriverValue>();
-        foreach (var variable in doc.Variables) {
-            if (variable.IsExposed && overrides.TryGetValue(variable.Id, out var ov) && ov.Kind == variable.Kind)
+        foreach (var variable in exposed) {
+            if (overrides.TryGetValue(variable.Id, out var ov) && ov.Kind == variable.Kind)
                 filtered[variable.Id] = ov;
         }
         session.VariableOverrides.ReplaceAll(filtered);
@@ -159,6 +209,9 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
 
     void DisposeSurface() {
         SetPointerSubscribed(false);
+        _driverHandle?.Dispose();
+        _driverHandle = null;
+        _exposed = [];
         if (_subSurface != null) {
             _subSurface.PointerPreviewRequirementChanged -= OnSubPointerRequirementChanged;
             Child = null;

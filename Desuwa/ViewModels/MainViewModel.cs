@@ -19,7 +19,7 @@ public partial class MainViewModel : ViewModelBase {
         Assets = new AssetPageViewModel(assets.Library, library.Registry, dependencies, owner, entry => {
             Gallery.CreateFromAsset(entry);
             owner.ShowGallery();
-        });
+        }, assets.Prefabs);
         Settings = new SettingsViewModel(displays, library, settings, exit);
         Gallery.LibraryChanged += Settings.Displays.RefreshLibrary;
         Diagnostics = new DiagnosticsViewModel(displays);

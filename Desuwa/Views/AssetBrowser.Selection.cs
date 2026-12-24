@@ -9,9 +9,14 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Desuwa.Editor;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
+using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Views;
 
@@ -90,16 +95,104 @@ internal sealed partial class AssetBrowser {
         if (buttons.IsRightButtonPressed) {
             if (!tile.Selected)
                 Choose(index, KeyModifiers.None);
-            ContextRequested?.Invoke();
+            if (tile.IsPrefab)
+                ShowPrefabContextMenu(tile);
+            else if (tile.IsSceneBundle && tile.BundleAssetLibrary is { } bundleLib)
+                ShowSceneBundleAssetMenu(tile, bundleLib);
+            else
+                ContextRequested?.Invoke();
             return;
         }
         // A plain press on a multi-selection may be the start of a batch drag.
         if (!tile.Selected || Selection.Count == 1 || e.KeyModifiers != KeyModifiers.None || e.ClickCount == 2)
             Choose(index, e.KeyModifiers);
-        if (e.ClickCount == 2 && Selection.Count == 1 && tile.Selected)
-            Invoked?.Invoke(tile.Entry);
-        else if (_filter == null && tile.Selected)
+        if (e.ClickCount == 2 && Selection.Count == 1 && tile.Selected) {
+            if (tile.IsPrefab && tile.PrefabId is { } prefabId)
+                _editPrefab?.Invoke(prefabId);
+            else
+                Invoked?.Invoke(tile.Entry);
+        } else if (_filter == null && tile.Selected) {
             BeginSelectionGesture(e, tile);
+        }
+    }
+
+    void ShowSceneBundleAssetMenu(AssetTile tile, AssetLibrary bundleLib) {
+        var menu = new FAMenuFlyout();
+        var promote = new FAMenuFlyoutItem {
+            Text = "保存到我的素材库",
+            IconSource = new FluentIconSource { Icon = FluentGlyph.Save }
+        };
+        promote.Click += async (_, _) => {
+            menu.Hide();
+            if (bundleLib.Resolve(tile.Entry.Reference) is not { } path)
+                return;
+            try {
+                if (tile.Entry.IsDirectory) {
+                    var members = Directory.EnumerateFiles(path)
+                        .OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal)
+                        .ToArray();
+                    await _library.ImportAlbumAsync(tile.Entry.Name, members, CancellationToken.None);
+                } else {
+                    await _library.ImportAsync(path, CancellationToken.None);
+                }
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                Status.Text = ex.Message;
+            }
+        };
+        menu.Items.Add(promote);
+        menu.ShowAt(this);
+    }
+
+    void ShowPrefabContextMenu(AssetTile tile) {
+        if (tile.PrefabId is not { } id || tile.PrefabOwner is not { } lib)
+            return;
+        var menu = new FAMenuFlyout();
+        FAMenuFlyoutItem Add(string text, FluentGlyph glyph, Action click) {
+            var item = new FAMenuFlyoutItem { Text = text, IconSource = new FluentIconSource { Icon = glyph } };
+            item.Click += (_, _) => { menu.Hide(); click(); };
+            menu.Items.Add(item);
+            return item;
+        }
+        if (_editPrefab != null)
+            Add("编辑预置", FluentGlyph.Edit, () => _editPrefab(id));
+        Add("重命名…", FluentGlyph.Rename, async () => {
+            var owner = TopLevel.GetTopLevel(this) as Window;
+            if (owner == null) return;
+            var input = new TextBox { Text = tile.Name, MaxLength = 128 };
+            var res = await new FAContentDialog {
+                Title = "重命名预置",
+                Content = input,
+                PrimaryButtonText = "保存",
+                CloseButtonText = "取消",
+                DefaultButton = FAContentDialogButton.Primary
+            }.ShowAsync(owner);
+            if (res == FAContentDialogResult.Primary && !string.IsNullOrWhiteSpace(input.Text))
+                lib.Rename(id, input.Text);
+        });
+        if (tile.PrefabSource == PrefabSource.SceneBundle && _prefabs != null) {
+            Add("保存到我的预置库", FluentGlyph.Save, async () => {
+                var doc = lib.Load(id);
+                if (doc == null) return;
+                var promoted = await ScopedAssetServices.PromotePrivateAssetsToGlobalAsync(
+                    doc, _prefabs.Bundle, _prefabs.GlobalAssets, _prefabs.GlobalPrefabs, CancellationToken.None);
+                _prefabs.GlobalPrefabs.Save(promoted);
+            });
+        }
+        menu.Items.Add(new FAMenuFlyoutSeparator());
+        Add("删除", FluentGlyph.Delete, async () => {
+            var owner = TopLevel.GetTopLevel(this) as Window;
+            if (owner == null) return;
+            var res = await new FAContentDialog {
+                Title = "删除预置",
+                Content = $"确定要删除预置“{tile.Name}”吗？引用此预置的实例将显示为缺失。",
+                PrimaryButtonText = "删除",
+                CloseButtonText = "取消",
+                DefaultButton = FAContentDialogButton.Close
+            }.ShowAsync(owner);
+            if (res == FAContentDialogResult.Primary)
+                lib.Delete(id);
+        });
+        menu.ShowAt(this);
     }
 
     void BeginSelectionGesture(PointerPressedEventArgs e, AssetTile? tile) {
@@ -156,6 +249,18 @@ internal sealed partial class AssetBrowser {
         if (((Vector)(point - _origin)).Length < 6)
             return;
         CancelSelectionGesture();
+        if (tile.IsPrefab && tile.PrefabId is { } dragPrefabId) {
+            var pItem = new DataTransferItem();
+            pItem.Set(PrefabDrag.Format, new PrefabDragData(dragPrefabId, tile.Name));
+            var pData = new DataTransfer();
+            pData.Add(pItem);
+            try {
+                await DragDrop.DoDragDropAsync(press, pData, DragDropEffects.Copy);
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or COMException) {
+                Status.Text = ex.Message;
+            }
+            return;
+        }
         var copy = Selection.Count == 1 && !tile.Missing;
         if (!copy && _manager == null)
             return;
@@ -174,7 +279,7 @@ internal sealed partial class AssetBrowser {
         data.Add(item);
         try {
             if (await DragDrop.DoDragDropAsync(press, data, effects) == DragDropEffects.Copy && copy)
-                await _library.MarkUsedAsync(tile.Id, CancellationToken.None);
+                await (tile.BundleAssetLibrary ?? _library).MarkUsedAsync(tile.Id, CancellationToken.None);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or COMException) {
             Status.Text = ex.Message;
         }

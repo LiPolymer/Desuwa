@@ -287,7 +287,10 @@ public partial class VariablesWindow : Window {
                     Arrangement => "布局", Placement => "位置与尺寸", _ => "组件"
                 };
                 string label = slotId;
-                if (model is not Placement) {
+                if (model is Desuwa.Framework.Prefabs.PrefabElement pe && Desuwa.Framework.Prefabs.PrefabElement.TryParseVariableId(slotId, out var varId)) {
+                    var resolver = _surface.Services.Get<Desuwa.Framework.Prefabs.IPrefabResolver>();
+                    label = resolver?.Resolve(pe.PrefabId)?.Content.Variables.FirstOrDefault(v => v.Id == varId)?.Name ?? "预置参数";
+                } else if (model is not Placement) {
                     var entry = _surface.Registry[model.GetType()];
                     label = entry.GetDriverSlots().FirstOrDefault(slot => slot.Id == slotId)?.Label ?? slotId;
                 }

@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Prefabs;
+using Desuwa.Framework.Runtime;
 using Desuwa.Services;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
@@ -24,6 +25,7 @@ namespace Desuwa.Editor;
 internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     readonly PrefabElement _element;
     readonly EditorWorkspace _workspace;
+    readonly SceneSurface _surface;
     readonly IPrefabResolver? _resolver;
     readonly PrefabActions? _actions;
     readonly Window _owner;
@@ -32,11 +34,13 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     internal PrefabInspectorSection(
         PrefabElement element,
         EditorWorkspace workspace,
+        SceneSurface surface,
         IPrefabResolver? resolver,
         PrefabActions? actions,
         Window owner) {
         _element = element;
         _workspace = workspace;
+        _surface = surface;
         _resolver = resolver;
         _actions = actions;
         _owner = owner;
@@ -219,12 +223,17 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         };
         trailing.Children.Add(resetButton);
 
+        var editor = CreateEditor(variable, current);
+        var slot = PrefabElement.CreateSlotForVariable(_element, variable);
+        var driverButton = new DriverSlotButton(_element, [slot], _surface, _workspace, isInline: true);
+        driverButton.AttachField(editor);
+        _cleanup.Add(driverButton.Dispose);
+        trailing.Children.Add(driverButton);
+
         var headerRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, MinHeight = 22 };
         Grid.SetColumn(trailing, 1);
         headerRow.Children.Add(label);
         headerRow.Children.Add(trailing);
-
-        var editor = CreateEditor(variable, current);
 
         var card = new Border {
             CornerRadius = new CornerRadius(6),

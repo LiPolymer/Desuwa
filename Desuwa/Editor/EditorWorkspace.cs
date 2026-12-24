@@ -97,8 +97,8 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
             SetVariableOverrideBypass(id, false);
     }
 
-    public void Add(SceneSurface surface, Canvas overlay) {
-        var layer = new EditorLayer(this, registry, surface, overlay);
+    public void Add(SceneSurface surface, Canvas overlay, Visual? coordinateRoot = null) {
+        var layer = new EditorLayer(this, registry, surface, overlay, coordinateRoot);
         _layers.Add(layer);
         _active ??= layer;
         layer.Rebuild();
