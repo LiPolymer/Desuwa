@@ -28,6 +28,9 @@ public partial class EditorToolWindow : Window {
 
     internal event Action? SaveRequested;
     internal event Action? FinishRequested;
+    internal event Action? ExitPickingRequested;
+    internal void SetPicking(bool active) => PickingBanner.IsVisible = active;
+    void OnExitPickingClick(object? sender, RoutedEventArgs e) => ExitPickingRequested?.Invoke();
     readonly HierarchyTree _tree = new();
     readonly List<Window> _hiddenChildren = [];
     HierarchyCommands _commands = null!;

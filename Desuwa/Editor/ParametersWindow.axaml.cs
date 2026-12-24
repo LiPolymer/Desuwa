@@ -115,6 +115,7 @@ public partial class ParametersWindow : Window {
             workspace.SelectionChanged -= SelectionChanged;
             _picker.PickingChanged -= PickingChanged;
             _picker.Dispose();
+            PickingStateChanged?.Invoke(false);
             _observer.Dispose();
             _observer = null;
             ClearEditors();
@@ -123,8 +124,12 @@ public partial class ParametersWindow : Window {
         this.ShowBeside(owner);
     }
 
+    internal event Action<bool>? PickingStateChanged;
+    internal void StopPicking() => _picker.IsPicking = false;
+
     void PickingChanged() {
         PickField.IsChecked = _picker.IsPicking;
+        PickingStateChanged?.Invoke(_picker.IsPicking);
         SelectRow();
     }
 

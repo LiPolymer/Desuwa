@@ -75,6 +75,7 @@ internal sealed class EditorSession : IDisposable {
         _tools.ParametersButton.IsCheckedChanged += ToggleParameters;
         _tools.SaveRequested += Save;
         _tools.FinishRequested += RequestFinish;
+        _tools.ExitPickingRequested += () => _parameters?.StopPicking();
         _workspace = new EditorWorkspace(session.Registry, session.History);
         if (_scoped != null && prefabContext == null)
             _prefabs = new PrefabActions(session, _workspace, sceneId, bundles, openPrefabEditor);
@@ -150,7 +151,10 @@ internal sealed class EditorSession : IDisposable {
             return;
         }
         _parameters = new ParametersWindow();
+        _parameters.PickingStateChanged += _tools.SetPicking;
         _parameters.Closed += (_, _) => {
+            if (_parameters != null) _parameters.PickingStateChanged -= _tools.SetPicking;
+            _tools.SetPicking(false);
             _parameters = null;
             _tools.ParametersButton.IsChecked = false;
         };
