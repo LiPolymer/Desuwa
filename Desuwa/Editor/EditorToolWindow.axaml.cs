@@ -35,7 +35,13 @@ public partial class EditorToolWindow : Window {
 
     public EditorToolWindow() => InitializeComponent();
 
-    internal void Initialize(Window main, HierarchyCommands commands, int targetDisplayCount) {
+    internal void Initialize(Window main, HierarchyCommands commands, int targetDisplayCount, string? prefabBreadcrumb = null) {
+        if (!string.IsNullOrWhiteSpace(prefabBreadcrumb)) {
+            PrefabBreadcrumb.Text = prefabBreadcrumb;
+            PrefabBanner.IsVisible = true;
+        } else {
+            PrefabBanner.IsVisible = false;
+        }
         var theme = Bind(RequestedThemeVariantProperty, main.GetObservable(ActualThemeVariantProperty));
         Closed += (_, _) => theme.Dispose();
         Closing += OnWindowClosing;

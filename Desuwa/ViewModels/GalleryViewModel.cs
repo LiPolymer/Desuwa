@@ -151,7 +151,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         _library = library;
         _owner = owner;
         _previews = new GalleryPreviews(library, assets);
-        _packages = new WallpaperPackageService(library, _assets);
+        _packages = new WallpaperPackageService(library, _assets, assets.Prefabs);
         Notice = library.RecoveryNotice;
         _desktop.SceneSaved += OnSceneSaved;
         _desktop.ActiveSceneChanged += Refresh;

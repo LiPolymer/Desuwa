@@ -24,6 +24,7 @@ public sealed class SceneLibrary {
     internal string BaseDirectory { get; }
     internal PluginRegistry Registry { get; }
     internal VariableOverrideStore Overrides { get; }
+    internal SceneBundleManager Bundles { get; }
     public IReadOnlyList<ScenePresetInfo> Presets => _presets;
     internal event Action? Changed;
     public string? RecoveryNotice { get; private set; }
@@ -35,6 +36,7 @@ public sealed class SceneLibrary {
         _indexPath = Path.Combine(_scenesDir, "library.json");
         _serializer = new SceneSerializer(registry);
         Overrides = new VariableOverrideStore(_scenesDir);
+        Bundles = new SceneBundleManager(_scenesDir, registry);
         Directory.CreateDirectory(_scenesDir);
         LoadIndex();
         if (_presets.Count != 0 || RecoveryNotice != null)
@@ -77,6 +79,7 @@ public sealed class SceneLibrary {
         var source = _presets[index];
         var copy = Insert(NextName($"{source.Name} 副本"), ReadSnapshot(source.Id), index + 1, DateTimeOffset.Now);
         Overrides.Duplicate(source.Id, copy.Id);
+        Bundles.Duplicate(source.Id, copy.Id);
         return copy;
     }
 
@@ -85,9 +88,16 @@ public sealed class SceneLibrary {
         WriteAtomic(destinationPath, snapshot);
     }
 
+    internal static string GenerateId() => Guid.NewGuid().ToString("N")[..12];
+
     internal ScenePresetInfo ImportSnapshot(byte[] snapshot, string? name = null) {
         var title = string.IsNullOrWhiteSpace(name) ? "导入的壁纸" : name.Trim();
         return Insert(NextName(title), snapshot, 0, DateTimeOffset.Now);
+    }
+
+    internal ScenePresetInfo ImportSnapshotWithId(string id, byte[] snapshot, string? name = null) {
+        var title = string.IsNullOrWhiteSpace(name) ? "导入的壁纸" : name.Trim();
+        return InsertWithId(id, NextName(title), snapshot, 0, DateTimeOffset.Now);
     }
 
     internal byte[] ReadSnapshot(string id) {
@@ -97,8 +107,10 @@ public sealed class SceneLibrary {
         return snapshot ?? throw new IOException(file.Notice ?? "找不到壁纸场景文件。");
     }
 
-    ScenePresetInfo Insert(string name, byte[] snapshot, int index, DateTimeOffset updatedAt) {
-        var id = Guid.NewGuid().ToString("N")[..12];
+    ScenePresetInfo Insert(string name, byte[] snapshot, int index, DateTimeOffset updatedAt) =>
+        InsertWithId(GenerateId(), name, snapshot, index, updatedAt);
+
+    ScenePresetInfo InsertWithId(string id, string name, byte[] snapshot, int index, DateTimeOffset updatedAt) {
         var preset = new ScenePresetInfo(id, name, updatedAt);
         var path = ScenePath(id);
         WriteAtomic(path, snapshot, overwrite: false);
@@ -136,6 +148,7 @@ public sealed class SceneLibrary {
         TryDeleteFile(ScenePath(id));
         TryDeleteFile(ScenePath(id) + ".bak");
         Overrides.Delete(id);
+        Bundles.Delete(id);
         return true;
     }
 

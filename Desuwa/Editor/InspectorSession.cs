@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
@@ -21,7 +22,10 @@ internal sealed class InspectorSession : IDisposable {
     readonly EditorWorkspace _workspace;
     readonly PluginRegistry _registry;
     readonly EditorToolWindow _window;
+    readonly IPrefabResolver? _prefabResolver;
+    readonly PrefabActions? _prefabActions;
     readonly List<InspectorSection> _sections = [];
+    PrefabInspectorSection? _prefabSection;
     readonly Dictionary<InspectorTab, StackPanel> _tabPages = [];
     readonly Dictionary<InspectorTab, FANavigationViewItem> _tabItems;
     readonly TextBlock _multiHint = new() {
@@ -39,10 +43,13 @@ internal sealed class InspectorSession : IDisposable {
     InspectorTab? _activeTab;
     bool _syncingNav;
 
-    internal InspectorSession(EditorWorkspace workspace, PluginRegistry registry, EditorToolWindow window) {
+    internal InspectorSession(EditorWorkspace workspace, PluginRegistry registry, EditorToolWindow window,
+        IPrefabResolver? prefabResolver = null, PrefabActions? prefabActions = null) {
         _workspace = workspace;
         _registry = registry;
         _window = window;
+        _prefabResolver = prefabResolver;
+        _prefabActions = prefabActions;
         _tabItems = new Dictionary<InspectorTab, FANavigationViewItem> {
             [InspectorTab.Placement] = window.PlacementTab,
             [InspectorTab.Component] = window.ComponentTab,
@@ -149,7 +156,12 @@ internal sealed class InspectorSession : IDisposable {
             }
         }
 
-        if (_selection.All(element => element.GetType() == first.GetType())) {
+        if (!multi && first is PrefabElement prefabElement) {
+            _prefabSection ??= new PrefabInspectorSection(prefabElement, _workspace, _prefabResolver, _prefabActions, _window);
+            Show(InspectorTab.Component, _prefabSection);
+            _window.ComponentTab.IconSource = new FluentIconSource { Icon = Icon.Cube };
+            specs.Add(new TabSpec(InspectorTab.Component, "预置"));
+        } else if (_selection.All(element => element.GetType() == first.GetType())) {
             var type = first.GetType();
             var entry = _registry[first];
             if (Include(InspectorTab.Component, entry, _selection, "组件设置")) {
@@ -312,6 +324,8 @@ internal sealed class InspectorSession : IDisposable {
         _syncingNav = true;
         try {
             _picker = null;
+            _prefabSection?.Dispose();
+            _prefabSection = null;
             _modifiers?.Dispose();
             _modifiers = null;
             foreach (var section in _sections)

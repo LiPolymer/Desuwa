@@ -226,6 +226,25 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         var duplicate = Add("创建副本", duplicateSelection);
         var enable = Add("启用", () => _commands.SetEnabled(true));
         var disable = Add("停用", () => _commands.SetEnabled(false));
+        var prefabSep = new FAMenuFlyoutSeparator();
+        menu.Items.Add(prefabSep);
+        var savePrefab = Add("保存为预置…", () => {
+            if (_commands.Prefabs is { } pf && _commands.Owner is { } owner && _commands.Selection.Count == 1)
+                _ = pf.SaveAsPrefabAsync(_commands.Selection[0], owner);
+        });
+        var editPrefab = Add("编辑预置", () => {
+            if (_commands.Prefabs is { } pf && _commands.Selection is [Desuwa.Framework.Prefabs.PrefabElement pe])
+                pf.EditPrefab(pe);
+        });
+        var unpackPrefab = Add("解包为普通组件", () => {
+            if (_commands.Prefabs is { } pf && _commands.Selection is [Desuwa.Framework.Prefabs.PrefabElement pe])
+                pf.Unpack(pe);
+        });
+        var promotePrefab = Add("保存到我的预置库", () => {
+            if (_commands.Prefabs is { } pf && _commands.Owner is { } owner &&
+                _commands.Selection is [Desuwa.Framework.Prefabs.PrefabElement pe])
+                _ = pf.PromoteToGlobalAsync(pe, owner);
+        });
         menu.Items.Add(new FAMenuFlyoutSeparator());
         var delete = Add("删除", _commands.Delete);
         menu.Opening += (_, _) => {
@@ -235,6 +254,16 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
             duplicate.IsEnabled = canDuplicate();
             enable.IsVisible = _commands.CanEdit && selection.Any(element => !element.IsEnabled);
             disable.IsVisible = _commands.CanEdit && selection.Any(element => element.IsEnabled);
+            var pf = _commands.Prefabs;
+            bool isPrefabSelected = selection.Count == 1 && selection[0] is Desuwa.Framework.Prefabs.PrefabElement;
+            prefabSep.IsVisible = pf != null;
+            savePrefab.IsVisible = pf != null && !isPrefabSelected;
+            savePrefab.IsEnabled = pf?.CanSaveAsPrefab(selection) == true;
+            editPrefab.IsVisible = pf != null && isPrefabSelected;
+            editPrefab.IsEnabled = pf?.CanEditPrefab(selection) == true;
+            unpackPrefab.IsVisible = pf != null && isPrefabSelected;
+            unpackPrefab.IsEnabled = pf?.CanUnpack(selection) == true;
+            promotePrefab.IsVisible = pf?.CanPromoteToGlobal(selection) == true;
             delete.IsEnabled = _commands.CanDelete;
         };
         return menu;

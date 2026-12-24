@@ -24,17 +24,28 @@
             CornerRadius="{DynamicResource OverlayCornerRadius}">
         <Grid>
             <!-- 展开态：完整编辑器 -->
-            <Grid x:Name="ExpandedRoot" RowDefinitions="48,*,54">
+            <Grid x:Name="ExpandedRoot" RowDefinitions="Auto,48,*,54">
+                <Border x:Name="PrefabBanner" Grid.ColumnSpan="3" IsVisible="False"
+                        Padding="12,6" BorderThickness="0,0,0,1"
+                        Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock x:Name="PrefabBreadcrumb" FontSize="12.5" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Button Grid.Column="1" Classes="accent" Padding="10,4" Content="保存并返回"
+                                Click="OnFinishClick" ToolTip.Tip="保存预置并返回主场景" />
+                    </Grid>
+                </Border>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="9*" MinWidth="210" />
                     <ColumnDefinition Width="8" />
                     <ColumnDefinition Width="12*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
                     <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
                     <TextBlock Text="场景树" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
                     <ToggleButton x:Name="VariablesButton" Classes="tool"
                                   AutomationProperties.Name="变量"
                                   ToolTip.Tip="场景变量">
@@ -46,7 +57,7 @@
                         <icons:FluentIcon Icon="ImageMultiple" FontSize="16" />
                     </ToggleButton>
                 </StackPanel>
-                <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto">
+                <Grid Grid.Row="1" Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto">
                     <Border Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
                         <TextBlock Margin="12,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                     </Border>
@@ -64,9 +75,9 @@
                     </Button>
                 </Grid>
 
-                <Border Grid.Row="2" Grid.ColumnSpan="3" BorderThickness="0,1,0,0"
+                <Border Grid.Row="3" Grid.ColumnSpan="3" BorderThickness="0,1,0,0"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" />
-                <Grid Grid.Row="1" Grid.RowSpan="2" RowDefinitions="Auto,*,Auto,54" KeyDown="OnHierarchyKeyDown">
+                <Grid Grid.Row="2" Grid.RowSpan="2" RowDefinitions="Auto,*,Auto,54" KeyDown="OnHierarchyKeyDown">
                     <StackPanel Margin="16,4,12,8" Spacing="4">
                         <TextBox x:Name="Search" PlaceholderText="搜索组件" AutomationProperties.Name="搜索组件"
                                  ToolTip.Tip="按名称、类型或状态搜索（如「图形 停用」）&#10;Ctrl+F 搜索，Enter / Shift+Enter 切换结果，↓ 跳到结果">
@@ -116,7 +127,7 @@
                     </Grid>
                 </Grid>
 
-                <GridSplitter Grid.Column="1" Grid.RowSpan="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                <GridSplitter Grid.Column="1" Grid.Row="1" Grid.RowSpan="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                               HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Cursor="SizeWestEast"
                               AutomationProperties.Name="调整场景树和属性宽度">
                     <GridSplitter.Template>
@@ -128,10 +139,10 @@
                     </GridSplitter.Template>
                 </GridSplitter>
 
-                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="EmptyHint" Text="选择桌面组件以查看和编辑属性" TextWrapping="Wrap"
+                <TextBlock Grid.Row="2" Grid.Column="2" x:Name="EmptyHint" Text="选择桌面组件以查看和编辑属性" TextWrapping="Wrap"
                            Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <ui:FANavigationView Grid.Row="1" Grid.Column="2" x:Name="InspectorNav" IsVisible="False"
+                <ui:FANavigationView Grid.Row="2" Grid.Column="2" x:Name="InspectorNav" IsVisible="False"
                                      PaneDisplayMode="LeftCompact" CompactPaneLength="48"
                                      IsPaneOpen="False" IsPaneToggleButtonVisible="False"
                                      IsBackButtonVisible="False" IsSettingsVisible="False"
@@ -154,7 +165,7 @@
                 </ui:FANavigationView>
 
                 <!-- 右下角操作栏：同步提示（左）+ 保存/完成按钮（右对齐）+ 缩放手柄 -->
-                <Grid Grid.Row="2" Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="12,0,28,0">
+                <Grid Grid.Row="3" Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="12,0,28,0">
                     <TextBlock x:Name="SyncHint" FontSize="12" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" IsVisible="False"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -169,7 +180,7 @@
                         <Button Classes="accent" Content="完成" Click="OnFinishClick" />
                     </StackPanel>
                 </Grid>
-                <Border Grid.Row="2" Grid.Column="2" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                <Border Grid.Row="3" Grid.Column="2" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                         Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize">
                     <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />

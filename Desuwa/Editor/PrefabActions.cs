@@ -1,0 +1,204 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Elements;
+using Desuwa.Framework.Prefabs;
+using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
+using Desuwa.Services;
+using FluentAvalonia.UI.Controls;
+
+namespace Desuwa.Editor;
+
+/// <summary>
+/// Editor actions for creating, promoting, and unpacking Element Prefabs.
+/// </summary>
+internal sealed class PrefabActions {
+    readonly SceneSession _session;
+    readonly EditorWorkspace _workspace;
+    readonly ScopedAssetServices? _scoped;
+    readonly string? _sceneId;
+    readonly SceneBundleManager? _bundles;
+    readonly Action<Guid>? _openPrefabEditor;
+
+    internal PrefabActions(
+        SceneSession session,
+        EditorWorkspace workspace,
+        string? sceneId,
+        SceneBundleManager? bundles,
+        Action<Guid>? openPrefabEditor) {
+        _session = session;
+        _workspace = workspace;
+        _scoped = session.Services.Get<ScopedAssetServices>();
+        _sceneId = sceneId;
+        _bundles = bundles;
+        _openPrefabEditor = openPrefabEditor;
+    }
+
+    internal bool CanEditPrefabs => _openPrefabEditor != null && _scoped != null;
+
+    internal bool CanSaveAsPrefab(IReadOnlyList<Element> selection) =>
+        selection.Count == 1 &&
+        selection[0] is IContainer &&
+        selection[0].Parent != null &&
+        _scoped != null;
+
+    internal bool CanEditPrefab(IReadOnlyList<Element> selection) =>
+        CanEditPrefabs &&
+        selection.Count == 1 &&
+        selection[0] is PrefabElement pe &&
+        pe.PrefabId != Guid.Empty &&
+        _scoped!.Describe(pe.PrefabId) != null;
+
+    internal bool CanUnpack(IReadOnlyList<Element> selection) =>
+        selection.Count == 1 &&
+        selection[0] is PrefabElement pe &&
+        pe.Parent != null &&
+        pe.PrefabId != Guid.Empty &&
+        _scoped?.Resolve(pe.PrefabId) != null;
+
+    internal bool CanPromoteToGlobal(IReadOnlyList<Element> selection) =>
+        selection.Count == 1 &&
+        selection[0] is PrefabElement pe &&
+        pe.PrefabId != Guid.Empty &&
+        _scoped?.Describe(pe.PrefabId)?.Source == PrefabSource.SceneBundle;
+
+    internal void EditPrefab(PrefabElement element) {
+        if (CanEditPrefabs && element.PrefabId != Guid.Empty)
+            _openPrefabEditor!(element.PrefabId);
+    }
+
+    internal async Task SaveAsPrefabAsync(Element sourceElement, Window owner) {
+        if (_scoped == null || sourceElement is not IContainer container || sourceElement.Parent is not { } parent)
+            return;
+
+        bool canSaveLocal = !string.IsNullOrEmpty(_sceneId) && _bundles != null;
+        var defaultName = string.IsNullOrWhiteSpace(sourceElement.Name) ? "新预置" : sourceElement.Name.Trim();
+        var nameBox = new TextBox { Text = defaultName, PlaceholderText = "输入预置名称", MaxLength = 128 };
+        var globalRadio = new RadioButton { Content = "保存到我的全局预置库（可跨壁纸复用）", GroupName = "PrefabTarget", IsChecked = false };
+        var localRadio = new RadioButton { Content = "仅保存到当前壁纸素材集", GroupName = "PrefabTarget", IsChecked = false, IsEnabled = canSaveLocal };
+
+        var dialog = new FAContentDialog {
+            Title = "保存为预置",
+            PrimaryButtonText = "保存并替换",
+            CloseButtonText = "取消",
+            DefaultButton = FAContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false
+        };
+
+        void UpdatePrimary() =>
+            dialog.IsPrimaryButtonEnabled =
+                !string.IsNullOrWhiteSpace(nameBox.Text) &&
+                (globalRadio.IsChecked == true || localRadio.IsChecked == true);
+
+        nameBox.TextChanging += (_, _) => UpdatePrimary();
+        globalRadio.IsCheckedChanged += (_, _) => UpdatePrimary();
+        localRadio.IsCheckedChanged += (_, _) => UpdatePrimary();
+
+        dialog.Content = new StackPanel {
+            Spacing = 10,
+            MinWidth = 340,
+            Children = {
+                new TextBlock { Text = "预置名称" },
+                nameBox,
+                new TextBlock { Text = "保存位置（必选）", Margin = new Avalonia.Thickness(0, 4, 0, 0) },
+                globalRadio,
+                localRadio,
+                new TextBlock {
+                    Text = "内部引用的外层变量（含依赖链）将自动提取为预置局部变量；完成后原容器将自动替换为预置实例。",
+                    FontSize = 12,
+                    Opacity = 0.75,
+                    TextWrapping = TextWrapping.Wrap
+                }
+            }
+        };
+
+        if (await dialog.ShowAsync(owner) != FAContentDialogResult.Primary)
+            return;
+
+        bool saveGlobal = globalRadio.IsChecked == true;
+        var prefabName = nameBox.Text!.Trim();
+
+        try {
+            var serializer = new PrefabSerializer(_session.Registry);
+            var extracted = serializer.ExtractContainerDocument(_session.Document, container);
+            var prefabId = Guid.NewGuid();
+            var prefabDoc = new PrefabDocument(prefabId, prefabName, PrefabKind.Element, extracted);
+
+            if (saveGlobal) {
+                prefabDoc = await ScopedAssetServices.PromotePrivateAssetsToGlobalAsync(
+                    prefabDoc, _scoped.Bundle, _scoped.GlobalAssets, _scoped.GlobalPrefabs, CancellationToken.None);
+                _scoped.GlobalPrefabs.Save(prefabDoc);
+            } else {
+                var bundle = _bundles!.EnsureBundle(_sceneId!);
+                _scoped.AttachBundle(bundle);
+                bundle.Prefabs.Save(prefabDoc);
+            }
+
+            // Replace the original container with a linked PrefabElement, keeping its index and placements.
+            var instance = new PrefabElement {
+                Name = prefabName,
+                PrefabId = prefabId,
+                IsEnabled = sourceElement.IsEnabled,
+                IsLocked = sourceElement.IsLocked
+            };
+            ReplaceInParent(parent, sourceElement, instance);
+        } catch (Exception ex) {
+            await new FAContentDialog {
+                Title = "保存预置失败",
+                Content = ex.Message,
+                CloseButtonText = "确定"
+            }.ShowAsync(owner);
+        }
+    }
+
+    internal async Task PromoteToGlobalAsync(PrefabElement element, Window owner) {
+        if (_scoped == null || _scoped.Bundle == null)
+            return;
+        var prefab = _scoped.Bundle.Prefabs.Load(element.PrefabId);
+        if (prefab == null)
+            return;
+        try {
+            var promoted = await ScopedAssetServices.PromotePrivateAssetsToGlobalAsync(
+                prefab, _scoped.Bundle, _scoped.GlobalAssets, _scoped.GlobalPrefabs, CancellationToken.None);
+            _scoped.GlobalPrefabs.Save(promoted);
+        } catch (Exception ex) {
+            await new FAContentDialog {
+                Title = "保存到全局预置库失败",
+                Content = ex.Message,
+                CloseButtonText = "确定"
+            }.ShowAsync(owner);
+        }
+    }
+
+    internal void Unpack(PrefabElement element) {
+        if (_scoped == null || element.Parent is not { } parent)
+            return;
+        var prefab = _scoped.Resolve(element.PrefabId);
+        if (prefab == null)
+            return;
+
+        var serializer = new PrefabSerializer(_session.Registry);
+        var (unpacked, addedVars) = serializer.UnpackInto(prefab, element.Overrides, _session.Document);
+        unpacked.Name = string.IsNullOrWhiteSpace(element.Name) ? prefab.Name : element.Name;
+        unpacked.IsEnabled = element.IsEnabled;
+        unpacked.IsLocked = element.IsLocked;
+
+        _workspace.EditStructure(() => {
+            foreach (var variable in addedVars)
+                _session.Document.Variables.Add(variable);
+            ReplaceCore(parent, element, unpacked);
+        }, [unpacked]);
+    }
+
+    void ReplaceInParent(IContainer parent, Element original, Element replacement) =>
+        _workspace.EditStructure(() => ReplaceCore(parent, original, replacement), [replacement]);
+
+    static void ReplaceCore(IContainer parent, Element original, Element replacement) =>
+        SceneSerializer.ReplaceElement(parent, original, replacement);
+}

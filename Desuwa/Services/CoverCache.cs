@@ -18,7 +18,7 @@ internal sealed class CoverCache(string baseDirectory) {
     readonly string _directory = Path.GetFullPath(Path.Combine(baseDirectory, "cache", "covers"));
 
     internal static CoverKey Identify(string id, byte[] sceneBytes, IEnumerable<MediaReference> media, CancellationToken token,
-        byte[]? overrideBytes = null) {
+        byte[]? overrideBytes = null, IEnumerable<byte[]>? prefabBytes = null) {
         token.ThrowIfCancellationRequested();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData("Desuwa.cover.v4"u8);
@@ -27,6 +27,12 @@ internal sealed class CoverCache(string baseDirectory) {
         AppendNumber(overrideBytes?.Length ?? 0);
         if (overrideBytes is { Length: > 0 })
             hash.AppendData(overrideBytes);
+        if (prefabBytes != null) {
+            foreach (var bytes in prefabBytes) {
+                AppendNumber(bytes.Length);
+                hash.AppendData(bytes);
+            }
+        }
         foreach (var reference in media) {
             token.ThrowIfCancellationRequested();
             AppendNumber(reference.Type.IsDirectory ? 1 : 0);

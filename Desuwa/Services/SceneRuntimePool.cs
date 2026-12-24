@@ -14,6 +14,7 @@ namespace Desuwa.Services;
 internal sealed class SceneRuntimeInstance : IDisposable {
     readonly Action<string> _onSaved;
     readonly Action _onStateChanged;
+    readonly IDisposable? _scopedServices;
     bool _subscribed;
     bool _disposed;
 
@@ -27,12 +28,14 @@ internal sealed class SceneRuntimeInstance : IDisposable {
         ScenePersistence storage,
         SceneSession session,
         Action<string> onSaved,
-        Action onStateChanged) {
+        Action onStateChanged,
+        IDisposable? scopedServices = null) {
         SceneId = sceneId;
         Storage = storage;
         Session = session;
         _onSaved = onSaved;
         _onStateChanged = onStateChanged;
+        _scopedServices = scopedServices;
     }
 
     internal void AttachEvents() {
@@ -57,6 +60,7 @@ internal sealed class SceneRuntimeInstance : IDisposable {
         _disposed = true;
         DetachEvents();
         Session.Dispose();
+        _scopedServices?.Dispose();
     }
 
     public void Dispose() {
@@ -181,9 +185,8 @@ internal sealed class SceneRuntimePool : IDisposable {
             storage = loaded;
         }
 
-        var session = new SceneSession(storage.Document, _library.Registry, sharedServices: WorkspaceServices);
-        session.VariableOverrides.ReplaceAll(_library.Overrides.Load(sceneId));
-        var instance = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged);
+        var (session, scoped) = CreateSession(sceneId, storage.Document);
+        var instance = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged, scoped);
         instance.AttachEvents();
         _active.Add(sceneId, instance);
         return instance;
@@ -195,10 +198,28 @@ internal sealed class SceneRuntimePool : IDisposable {
         if (!TryLoadStorage(sceneId, out var storage, out error))
             return false;
 
-        var session = new SceneSession(storage.Document, _library.Registry, sharedServices: WorkspaceServices);
-        session.VariableOverrides.ReplaceAll(_library.Overrides.Load(sceneId));
-        replacement = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged);
+        var (session, scoped) = CreateSession(sceneId, storage.Document);
+        replacement = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged, scoped);
         return true;
+    }
+
+    (SceneSession Session, IDisposable? Scoped) CreateSession(string sceneId, SceneDocument document) {
+        var workspace = WorkspaceServices;
+        ScopedAssetServices? scoped = null;
+        IServiceProvider shared = workspace;
+        if (workspace.GetService(typeof(AssetLibrary)) is AssetLibrary globalAssets &&
+            workspace.GetService(typeof(PrefabLibrary)) is PrefabLibrary globalPrefabs) {
+            scoped = new ScopedAssetServices(_library.Bundles.GetBundle(sceneId), globalAssets, globalPrefabs);
+            shared = new ChainedServiceProvider(scoped, workspace);
+        }
+        var session = new SceneSession(document, _library.Registry, sharedServices: shared);
+        session.VariableOverrides.ReplaceAll(_library.Overrides.Load(sceneId));
+        return (session, scoped);
+    }
+
+    sealed class ChainedServiceProvider(IServiceProvider primary, IServiceProvider fallback) : IServiceProvider {
+        public object? GetService(Type serviceType) =>
+            primary.GetService(serviceType) ?? fallback.GetService(serviceType);
     }
 
     internal void CommitReload(string sceneId, SceneRuntimeInstance replacement) {

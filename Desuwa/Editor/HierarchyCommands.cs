@@ -8,14 +8,18 @@ using Avalonia.Controls;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Editor;
 
-internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace workspace, Action openCatalog) {
+internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace workspace, Action openCatalog,
+    PrefabActions? prefabs = null, Func<Window>? getOwner = null) {
     readonly SceneSerializer _serializer = new(scene.Registry);
     internal Element Root => scene.Document.Root;
     internal PluginRegistry Registry => scene.Registry;
+    internal PrefabActions? Prefabs => prefabs;
+    internal Window? Owner => getOwner?.Invoke();
     internal IReadOnlyList<Element> Selection => workspace.Selection;
     // A workspace selection always consists of siblings.
     internal bool CanEdit => Selection.Count != 0 && BelongsToDocument(Selection[0]);
@@ -86,6 +90,9 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
         Insert(destination, element, name, point.Transform(inverse));
         return true;
     }
+
+    internal bool DropPrefab(Canvas overlay, Point point, Guid prefabId, string name) =>
+        DropElement(overlay, point, new PrefabElement { Name = name, PrefabId = prefabId }, name);
 
     void Insert(IContainer destination, Element element, string name, Point point) {
         if (element.Parent != null || element == Root)

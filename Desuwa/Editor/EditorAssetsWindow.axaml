@@ -13,7 +13,7 @@
     <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             CornerRadius="{DynamicResource OverlayCornerRadius}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-        <Grid RowDefinitions="48,*,26">
+        <Grid RowDefinitions="48,Auto,*,26">
             <Grid ColumnDefinitions="*,Auto">
                 <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10"
                       Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
@@ -29,8 +29,12 @@
                     <icons:FluentIcon Icon="Dismiss" FontSize="16" />
                 </Button>
             </Grid>
-            <Decorator x:Name="BrowserHost" Grid.Row="1" Margin="16,2,16,0" />
-            <Border Grid.Row="2" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+            <StackPanel x:Name="ModeBar" Grid.Row="1" Orientation="Horizontal" Spacing="6" Margin="16,0,16,8" IsVisible="False">
+                <ToggleButton x:Name="AssetsTab" Content="素材" IsChecked="True" Padding="12,4" />
+                <ToggleButton x:Name="PrefabsTab" Content="预置" IsChecked="False" Padding="12,4" />
+            </StackPanel>
+            <Decorator x:Name="BrowserHost" Grid.Row="2" Margin="16,2,16,0" />
+            <Border Grid.Row="3" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                     Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize"
                     AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">
                 <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14"

@@ -1,0 +1,201 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using Desuwa.Framework.Assets;
+using Desuwa.Framework.Editing;
+using Desuwa.Framework.Prefabs;
+
+namespace Desuwa.Services;
+
+/// <summary>
+/// Two-tier service provider that resolves managed files and prefabs from a scene's local
+/// bundle first, falling back to the user's global asset and prefab libraries.
+/// </summary>
+internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPrefabResolver, IDisposable {
+    SceneBundle? _bundle;
+    readonly AssetLibrary _globalAssets;
+    readonly PrefabLibrary _globalPrefabs;
+    readonly AssetPickerService _picker;
+    bool _disposed;
+
+    internal SceneBundle? Bundle => _bundle;
+    internal AssetLibrary GlobalAssets => _globalAssets;
+    internal PrefabLibrary GlobalPrefabs => _globalPrefabs;
+
+    public event Action<Guid>? PrefabChanged;
+
+    internal ScopedAssetServices(SceneBundle? bundle, AssetLibrary globalAssets, PrefabLibrary globalPrefabs) {
+        _bundle = bundle;
+        _globalAssets = globalAssets;
+        _globalPrefabs = globalPrefabs;
+        _picker = new AssetPickerService(globalAssets);
+
+        _globalPrefabs.Changed += OnPrefabChanged;
+        if (_bundle != null)
+            _bundle.Prefabs.Changed += OnPrefabChanged;
+    }
+
+    internal void AttachBundle(SceneBundle bundle) {
+        if (ReferenceEquals(_bundle, bundle))
+            return;
+        if (_bundle != null)
+            _bundle.Prefabs.Changed -= OnPrefabChanged;
+        _bundle = bundle;
+        _bundle.Prefabs.Changed += OnPrefabChanged;
+    }
+
+    void OnPrefabChanged(Guid id) => PrefabChanged?.Invoke(id);
+
+    public object? GetService(Type serviceType) {
+        if (serviceType == typeof(IFileResolver) || serviceType == typeof(IPrefabResolver) || serviceType == typeof(ScopedAssetServices))
+            return this;
+        if (serviceType == typeof(AssetLibrary))
+            return _globalAssets;
+        if (serviceType == typeof(PrefabLibrary))
+            return _globalPrefabs;
+        if (serviceType == typeof(IFilePickerService))
+            return _picker;
+        return null;
+    }
+
+    public string? Resolve(FileReference reference) {
+        if (reference is FileReference.External ext)
+            return ext.Path;
+        if (_bundle?.Assets.Resolve(reference) is { } local)
+            return local;
+        return _globalAssets.Resolve(reference);
+    }
+
+    public string DisplayName(FileReference reference) {
+        if (reference is FileReference.External ext)
+            return Path.GetFileName(Path.TrimEndingDirectorySeparator(ext.Path));
+        if (reference is FileReference.Managed managed && _bundle?.Assets.Find(managed.AssetId) != null)
+            return _bundle.Assets.DisplayName(reference);
+        return _globalAssets.DisplayName(reference);
+    }
+
+    public PrefabDocument? Resolve(Guid id) =>
+        _bundle?.Prefabs.Load(id) ?? _globalPrefabs.Load(id);
+
+    public PrefabEntryInfo? Describe(Guid id) {
+        if (_bundle?.Prefabs.FindMeta(id) is { } local)
+            return new PrefabEntryInfo(local.Id, local.Name, PrefabSerializer.ParseKind(local.Kind),
+                PrefabSource.SceneBundle, local.Description, local.UpdatedAt);
+        if (_globalPrefabs.FindMeta(id) is { } global)
+            return new PrefabEntryInfo(global.Id, global.Name, PrefabSerializer.ParseKind(global.Kind),
+                PrefabSource.GlobalLibrary, global.Description, global.UpdatedAt);
+        return null;
+    }
+
+    internal byte[]? ReadPrefabRawBytes(Guid id) =>
+        _bundle?.Prefabs.ReadRawBytes(id) ?? _globalPrefabs.ReadRawBytes(id);
+
+    internal PrefabLibrary? OwnerLibraryOf(Guid id) {
+        if (_bundle?.Prefabs.Exists(id) == true)
+            return _bundle.Prefabs;
+        if (_globalPrefabs.Exists(id))
+            return _globalPrefabs;
+        return null;
+    }
+
+    /// <summary>
+    /// Copies any scene-bundle-only managed assets referenced by <paramref name="prefab"/>
+    /// into the global <see cref="AssetLibrary"/> and rewrites their IDs inside the prefab JSON.
+    /// </summary>
+    internal static async Task<PrefabDocument> PromotePrivateAssetsToGlobalAsync(
+        PrefabDocument prefab,
+        SceneBundle? bundle,
+        AssetLibrary globalAssets,
+        PrefabLibrary serializerHost,
+        CancellationToken token) {
+        if (bundle == null)
+            return prefab;
+
+        var rawBytes = serializerHost.Serializer.Serialize(prefab);
+        if (JsonNode.Parse(rawBytes) is not JsonObject rootNode)
+            return prefab;
+
+        var assetIds = new HashSet<AssetId>();
+        CollectManagedAssetIds(rootNode["content"], assetIds);
+        if (assetIds.Count == 0)
+            return prefab;
+
+        var remap = new Dictionary<Guid, FileReference.Managed>();
+        foreach (var id in assetIds) {
+            token.ThrowIfCancellationRequested();
+            if (globalAssets.FindIncludingRemoved(id) != null)
+                continue;
+            if (bundle.Assets.FindIncludingRemoved(id) is not { } local)
+                continue;
+            var (entry, path) = local;
+            FileReference.Managed promoted;
+            if (entry.IsDirectory) {
+                var memberFiles = Directory.EnumerateFiles(path)
+                    .OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal)
+                    .ToArray();
+                promoted = await globalAssets.ImportAlbumAsync(entry.Name, memberFiles, token).ConfigureAwait(false);
+            } else {
+                promoted = await globalAssets.ImportAsync(path, token).ConfigureAwait(false);
+            }
+            remap[id.Value] = promoted;
+        }
+
+        if (remap.Count == 0)
+            return prefab;
+
+        RewriteManagedAssetIds(rootNode["content"], remap);
+        return serializerHost.Serializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(rootNode));
+    }
+
+    internal static void CollectManagedAssetIds(JsonNode? node, HashSet<AssetId> ids) {
+        if (node is JsonArray array) {
+            foreach (var item in array)
+                CollectManagedAssetIds(item, ids);
+            return;
+        }
+        if (node is not JsonObject obj)
+            return;
+        if (obj.TryGetPropertyValue("$asset", out var idNode) &&
+            idNode is JsonValue val && val.TryGetValue<string>(out var text) &&
+            Guid.TryParse(text, out var id) && id != Guid.Empty) {
+            ids.Add(new AssetId(id));
+            return;
+        }
+        foreach (var pair in obj)
+            CollectManagedAssetIds(pair.Value, ids);
+    }
+
+    internal static void RewriteManagedAssetIds(JsonNode? node, IReadOnlyDictionary<Guid, FileReference.Managed> remap) {
+        if (node is JsonArray array) {
+            foreach (var item in array)
+                RewriteManagedAssetIds(item, remap);
+            return;
+        }
+        if (node is not JsonObject obj)
+            return;
+        if (obj.TryGetPropertyValue("$asset", out var idNode) &&
+            idNode is JsonValue val && val.TryGetValue<string>(out var text) &&
+            Guid.TryParse(text, out var oldId) && remap.TryGetValue(oldId, out var target)) {
+            obj["$asset"] = target.AssetId.ToString("D");
+            if (obj.ContainsKey("extension"))
+                obj["extension"] = target.Extension;
+            return;
+        }
+        foreach (var pair in obj)
+            RewriteManagedAssetIds(pair.Value, remap);
+    }
+
+    public void Dispose() {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _globalPrefabs.Changed -= OnPrefabChanged;
+        if (_bundle != null)
+            _bundle.Prefabs.Changed -= OnPrefabChanged;
+    }
+}

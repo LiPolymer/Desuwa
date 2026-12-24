@@ -68,18 +68,22 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
         var file = new SceneFile(library.GetScenePath(id), Serializer);
         await _render.WaitAsync(token);
         try {
-            var (document, overrides, key, cached) = await Task.Run(() => {
+            var (document, overrides, scoped, key, cached) = await Task.Run(() => {
                 var scene = file.Load(out var bytes) ?? throw new IOException(file.Notice ?? "找不到场景。");
                 var overrideBytes = library.Overrides.ReadRawBytes(id);
                 var overrideMap = library.Overrides.Load(id);
-                var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, assets.Library), token, overrideBytes);
-                return (scene, overrideMap, key, _cache.Read(key));
+                var bundle = library.Bundles.GetBundle(id);
+                var scoped = new ScopedAssetServices(bundle, assets.Library, assets.Prefabs);
+                var prefabPayloads = CollectPrefabBytesForCover(scene, scoped);
+                var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, assets.Library), token, overrideBytes, prefabPayloads);
+                return (scene, overrideMap, scoped, key, _cache.Read(key));
             }, token);
+            using var scopedLifetime = scoped;
             var hasMotion = SceneActivity.Get(document, Registry) != PresentationActivity.Static;
             if (cached != null)
                 return (cached, hasMotion);
             token.ThrowIfCancellationRequested();
-            using var preview = await GalleryPreview.CreateAsync(document, Registry, assets, ScenePurpose.Thumbnail, token, overrides);
+            using var preview = await GalleryPreview.CreateAsync(document, Registry, scoped, ScenePurpose.Thumbnail, token, overrides);
             var bitmap = preview.Capture(mount);
             try {
                 await Task.Run(() => _cache.Write(key, bitmap, token), token);
@@ -93,22 +97,50 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
         }
     }
 
+    static List<byte[]> CollectPrefabBytesForCover(SceneDocument document, ScopedAssetServices scoped) {
+        var result = new List<byte[]>();
+        var seen = new HashSet<Guid>();
+        var queue = new Queue<Guid>();
+        void Scan(Desuwa.Framework.Elements.Element el) {
+            if (el is Desuwa.Framework.Prefabs.PrefabElement pe && pe.PrefabId != Guid.Empty && seen.Add(pe.PrefabId))
+                queue.Enqueue(pe.PrefabId);
+            if (el is Desuwa.Framework.Elements.IContainer c) {
+                foreach (var child in c.Children)
+                    Scan(child);
+            }
+        }
+        Scan(document.Root);
+        while (queue.Count > 0) {
+            var id = queue.Dequeue();
+            var bytes = scoped.ReadPrefabRawBytes(id);
+            if (bytes == null)
+                continue;
+            result.Add(bytes);
+            if (scoped.Resolve(id) is { } doc)
+                Scan(doc.Content.Root);
+        }
+        return result;
+    }
+
     internal async Task<GalleryPreview> AnimateAsync(string id, CancellationToken token) {
         var file = new SceneFile(library.GetScenePath(id), Serializer);
-        var (scene, overrides) = await Task.Run(() => (
+        var (scene, overrides, scoped) = await Task.Run(() => (
             file.Load(out _) ?? throw new IOException(file.Notice),
-            library.Overrides.Load(id)), token);
-        return await GalleryPreview.CreateAsync(scene, Registry, assets, ScenePurpose.Preview, token, overrides);
+            library.Overrides.Load(id),
+            new ScopedAssetServices(library.Bundles.GetBundle(id), assets.Library, assets.Prefabs)), token);
+        return await GalleryPreview.CreateAsync(scene, Registry, scoped, ScenePurpose.Preview, token, overrides, scoped);
     }
 }
 
 internal sealed class GalleryPreview : IDisposable {
     readonly SceneSession _session;
+    readonly IDisposable? _ownedServices;
     internal Viewbox View { get; }
     internal SceneSurface Surface { get; }
 
-    GalleryPreview(SceneSession session) {
+    GalleryPreview(SceneSession session, IDisposable? ownedServices = null) {
         _session = session;
+        _ownedServices = ownedServices;
         var surface = Surface = session.CreateSurface();
         // Preserve desktop coordinates (pins, typography, nested clipping) before scaling the whole scene.
         surface.Width = 1920;
@@ -118,19 +150,20 @@ internal sealed class GalleryPreview : IDisposable {
     }
 
     internal static async Task<GalleryPreview> CreateAsync(SceneDocument document, PluginRegistry registry,
-        AssetServices assets, ScenePurpose purpose, CancellationToken token,
-        IReadOnlyDictionary<Guid, DriverValue>? overrides = null) {
+        IServiceProvider services, ScenePurpose purpose, CancellationToken token,
+        IReadOnlyDictionary<Guid, DriverValue>? overrides = null, IDisposable? ownedServices = null) {
         token.ThrowIfCancellationRequested();
-        var session = new SceneSession(document, registry, purpose, assets);
+        var session = new SceneSession(document, registry, purpose, services);
         if (overrides is { Count: > 0 })
             session.VariableOverrides.ReplaceAll(overrides);
         try {
-            var preview = new GalleryPreview(session);
+            var preview = new GalleryPreview(session, ownedServices);
             await registry.PreparePreviewAsync(session, token);
             token.ThrowIfCancellationRequested();
             return preview;
         } catch {
             session.Dispose();
+            ownedServices?.Dispose();
             throw;
         }
     }
@@ -157,5 +190,6 @@ internal sealed class GalleryPreview : IDisposable {
     public void Dispose() {
         View.Child = null;
         _session.Dispose();
+        _ownedServices?.Dispose();
     }
 }

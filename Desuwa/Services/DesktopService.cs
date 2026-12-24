@@ -11,6 +11,9 @@ using Desuwa.Coup;
 using Desuwa.Coup.Avalonia;
 using Desuwa.Editor;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Prefabs;
+using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 using Desuwa.Models;
 using Desuwa.Views;
 using static Desuwa.Services.DisplayAssignmentStore;
@@ -38,8 +41,35 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     EditorSession? _editor;
     string? _editingSceneId;
     List<MonitorInfo>? _editingMonitors;
+    PrefabEditSession? _prefabEdit;
     bool _suppressHostStateRefresh;
     bool _disposed;
+
+    sealed class PrefabEditSession(
+        string returnSceneId,
+        PrefabDocument prefab,
+        PrefabLibrary ownerLibrary,
+        SceneSession session,
+        ScenePersistence storage,
+        List<(MountedMonitor Entry, SceneSurface Original, SceneSurface Preview)> swaps) : IDisposable {
+        internal string ReturnSceneId => returnSceneId;
+        internal PrefabDocument Prefab => prefab;
+        internal PrefabLibrary OwnerLibrary => ownerLibrary;
+        internal SceneSession Session => session;
+        internal ScenePersistence Storage => storage;
+        internal List<(MountedMonitor Entry, SceneSurface Original, SceneSurface Preview)> Swaps => swaps;
+
+        public void Dispose() {
+            foreach (var (entry, original, preview) in swaps) {
+                if (ReferenceEquals(entry.Window.Content, preview))
+                    entry.Window.Content = original;
+                preview.Dispose();
+            }
+            swaps.Clear();
+            session.Dispose();
+            storage.Dispose();
+        }
+    }
 
     [ObservableProperty] public partial ScenePersistence Storage { get; private set; }
     [ObservableProperty] public partial IReadOnlyList<DisplayInfo> Displays { get; private set; } = [];
@@ -516,7 +546,14 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             var overrides = new EditorOverrideController(
                 id => _pool.RemoveVariableOverride(sceneId, id),
                 () => _pool.PruneVariableOverrides(sceneId, instance.Session.Document.Variables));
-            _editor = new EditorSession(instance.Session, instance.Storage, FinishEditing, overrides);
+            _editor = new EditorSession(
+                instance.Session,
+                instance.Storage,
+                FinishEditing,
+                overrides,
+                sceneId: sceneId,
+                bundles: _library.Bundles,
+                openPrefabEditor: prefabId => Dispatcher.UIThread.Post(() => EditPrefab(sceneId, prefabId)));
             UpdatePauseEvaluation();
             UpdatePointerObserver();
             ClearPointerPreview(sceneId);
@@ -547,6 +584,90 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         return false;
     }
 
+    internal void EditPrefab(string returnSceneId, Guid prefabId) {
+        if (_host is not { IsRecovering: false, CurrentMode: not CoupMode.Detached } host)
+            return;
+        if (!_pool.TryGet(returnSceneId, out var instance))
+            return;
+        var scoped = instance.Session.Services.Get<ScopedAssetServices>();
+        var ownerLibrary = scoped?.OwnerLibraryOf(prefabId);
+        var prefab = ownerLibrary?.Load(prefabId);
+        if (scoped == null || ownerLibrary == null || prefab == null) {
+            Notice = "找不到要编辑的预置。";
+            return;
+        }
+
+        // Save and tear down the parent scene editor without popping the main window.
+        CloseEditorInternal(saveAndTouch: true);
+
+        var targets = new List<(MonitorInfo Monitor, DesktopWindow Desktop)>();
+        var swaps = new List<(MountedMonitor Entry, SceneSurface Original, SceneSurface Preview)>();
+        var prefabSession = new SceneSession(prefab.Content, _library.Registry, sharedServices: scoped);
+        var prefabStorage = new ScenePersistence(null, _library.Registry);
+
+        try {
+            foreach (var monitor in host.Monitors) {
+                if (Mounted.TryGetValue(monitor.MonitorId, out var entry) &&
+                    string.Equals(entry.SceneId, returnSceneId, StringComparison.Ordinal)) {
+                    var previewSurface = prefabSession.CreateSurface(monitor.DeviceName);
+                    swaps.Add((entry, entry.Surface, previewSurface));
+                    entry.Window.Content = previewSurface;
+                    targets.Add((monitor, entry.Window));
+                }
+            }
+            if (targets.Count == 0) {
+                prefabSession.Dispose();
+                prefabStorage.Dispose();
+                return;
+            }
+
+            var returnName = _library.Presets.FirstOrDefault(p => p.Id == returnSceneId)?.Name ?? "主场景";
+            var prefabContext = new EditorPrefabContext(
+                $"{returnName}  ›  预置：{prefab.Name}",
+                () => ownerLibrary.Save(prefab with { Content = prefabSession.Document }));
+
+            _prefabEdit = new PrefabEditSession(returnSceneId, prefab, ownerLibrary, prefabSession, prefabStorage, swaps);
+            _editingSceneId = returnSceneId;
+            _editingMonitors = targets.Select(static t => t.Monitor).ToList();
+            _editor = new EditorSession(
+                prefabSession,
+                prefabStorage,
+                FinishPrefabEditing,
+                prefabContext: prefabContext);
+            UpdatePauseEvaluation();
+            UpdatePointerObserver();
+            ClearPointerPreview(returnSceneId);
+            var error = _editor.Open(_main, host, targets);
+            if (error != null) {
+                FinishPrefabEditing();
+                Notice = $"无法编辑预置：{error}";
+                return;
+            }
+            RefreshDisplays();
+        } catch (Exception ex) {
+            FinishPrefabEditing();
+            Notice = $"无法编辑预置：{ex.Message}";
+        }
+    }
+
+    void FinishPrefabEditing() {
+        var edit = _prefabEdit;
+        if (edit == null) {
+            FinishEditing();
+            return;
+        }
+        try {
+            edit.OwnerLibrary.Save(edit.Prefab with { Content = edit.Session.Document });
+        } catch (Exception ex) {
+            Notice = $"保存预置失败：{ex.Message}";
+        }
+        _prefabEdit = null;
+        CloseEditorInternal(saveAndTouch: false);
+        edit.Dispose();
+        if (!_disposed && !EditScene(edit.ReturnSceneId))
+            ShowMainWindow();
+    }
+
     internal void EditDesktop() {
         var editable = GetEditableSceneIds().FirstOrDefault();
         if (editable != null)
@@ -569,6 +690,10 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         _editingSceneId = null;
         _editingMonitors = null;
         editor.Dispose();
+        if (_prefabEdit is { } activePrefabEdit) {
+            _prefabEdit = null;
+            activePrefabEdit.Dispose();
+        }
         UpdatePointerObserver();
         UpdatePauseEvaluation();
 

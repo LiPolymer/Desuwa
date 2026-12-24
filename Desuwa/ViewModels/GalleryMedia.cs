@@ -256,14 +256,6 @@ public sealed partial class GalleryViewModel {
 
         var manifest = inspection.Manifest;
         var title = new TextBox { Text = manifest.Name, PlaceholderText = "壁纸名称", MaxLength = 128 };
-        var groupCheck = new CheckBox {
-            Content = $"放入新分组「导入/{manifest.Name}」",
-            IsChecked = true
-        };
-        title.TextChanging += (_, _) => {
-            var current = string.IsNullOrWhiteSpace(title.Text) ? manifest.Name : title.Text.Trim();
-            groupCheck.Content = $"放入新分组「导入/{current}」";
-        };
 
         var content = new StackPanel { Spacing = 10, MinWidth = 360, MaxWidth = 460 };
         if (inspection.Cover != null) {
@@ -276,7 +268,9 @@ public sealed partial class GalleryViewModel {
         content.Children.Add(new TextBlock { Text = "壁纸名称" });
         content.Children.Add(title);
 
-        var statsParts = new List<string>(3);
+        var statsParts = new List<string>(4);
+        if (manifest.Prefabs is { Length: > 0 } prefabs)
+            statsParts.Add($"{prefabs.Length} 个预置");
         if (inspection.FileAssetCount > 0)
             statsParts.Add($"{inspection.FileAssetCount} 个素材");
         if (inspection.AlbumAssetCount > 0)
@@ -321,7 +315,15 @@ public sealed partial class GalleryViewModel {
             });
         }
 
-        content.Children.Add(groupCheck);
+        content.Children.Add(new Border {
+            CornerRadius = new Avalonia.CornerRadius(6),
+            Padding = new Avalonia.Thickness(10, 8),
+            Background = new SolidColorBrush(Color.FromArgb(20, 0, 120, 212)),
+            Child = new TextBlock {
+                Text = "包内素材与预置将保存在此壁纸的独立素材集中，不会污染你的全局素材库。",
+                FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = 0.9
+            }
+        });
 
         var choice = await new FAContentDialog {
             Title = "导入壁纸包",
@@ -336,7 +338,7 @@ public sealed partial class GalleryViewModel {
 
         Progress = "正在导入壁纸包…";
         var name = string.IsNullOrWhiteSpace(title.Text) ? manifest.Name : title.Text.Trim();
-        var added = await _packages.ImportAsync(packagePath, new PackageImportOptions(name, groupCheck.IsChecked == true), token);
+        var added = await _packages.ImportAsync(packagePath, new PackageImportOptions(name), token);
         Refresh();
         NotifyLibraryChanged();
         SelectedPreset = _allPresets.FirstOrDefault(p => p.Id == added.Id) ?? SelectedPreset;

@@ -6,6 +6,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
 using Desuwa.Services;
 using Desuwa.ViewModels;
@@ -27,6 +28,7 @@ public partial class App : Application {
     internal static void LoadBuiltIns(PluginLoader loader) {
         loader.Load(new BuiltInPlugin());
         loader.Load(new MissingContentPlugin());
+        loader.Load(new PrefabPlugin());
     }
 
     public override void Initialize() {
@@ -50,7 +52,7 @@ public partial class App : Application {
 
             var main = new MainWindow();
             _mainWindow = main;
-            var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory, Plugins.Registry));
+            var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory, Plugins.Registry), Plugins.Registry);
             var appServices = Plugins.Registry.CreateServiceScope(ServiceScope.Application, assets);
             var displays = new DesktopService(main, library, appServices, settings);
             _displays = displays;

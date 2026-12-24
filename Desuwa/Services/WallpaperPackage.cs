@@ -26,7 +26,16 @@ internal sealed record PackageManifest(
     string? Author = null,
     string? Description = null,
     string[]? MissingAssets = null,
-    bool HasLegacyAssets = false);
+    bool HasLegacyAssets = false,
+    PackagePrefab[]? Prefabs = null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record PackagePrefab(
+    Guid Id,
+    string Name,
+    string Kind,
+    string Sha256,
+    long Size);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record PackageAsset(
@@ -83,7 +92,7 @@ internal sealed class PackageInspection(
 
 internal static class WallpaperPackage {
     internal const string FormatId = "desuwa.package";
-    internal const int CurrentFormatVersion = 1;
+    internal const int CurrentFormatVersion = 2;
     internal const string Extension = ".desu.zip";
     internal const string ManifestEntry = "manifest.json";
     internal const string SceneEntry = "scene.json";
@@ -111,6 +120,9 @@ internal static class WallpaperPackage {
 
     internal static string AlbumEntryPath(string sha256) =>
         $"assets/albums/{sha256}.json";
+
+    internal static string PrefabEntryPath(Guid id) =>
+        $"prefabs/{id:D}.prefab.json";
 
     internal static CompressionLevel CompressionFor(string extension) =>
         StoredExtensions.Contains(extension) ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
