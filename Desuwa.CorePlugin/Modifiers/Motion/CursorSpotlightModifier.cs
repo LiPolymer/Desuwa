@@ -1,12 +1,8 @@
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
@@ -48,7 +44,14 @@ public sealed partial class CursorSpotlightModifier : Modifier {
         builder.Modifier<CursorSpotlightModifier>("spotlight")
             .Catalog("鼠标光晕", "动效", static () => new FluentIcon { Icon = FluentGlyph.CircleHintCursor, FontSize = 16 })
             .Runtime<CursorSpotlightRuntime>()
-            .Inspector<CursorSpotlightInspector>("鼠标光晕")
+            .Inspector("鼠标光晕", static ui => {
+                ui.Field(ColorField);
+                ui.Row(static row => {
+                    row.Field(RadiusField, "光晕半径（DIP）");
+                    row.Field(CornerRadiusField, "裁切圆角（DIP）");
+                });
+                ui.Field(OpacityField, "不透明度（%）");
+            })
             .Field(ColorField, static model => model.Color, static (model, value) => model.Color = value)
             .Field(RadiusField, static model => model.Radius, static (model, value) => model.Radius = value)
             .Field(CornerRadiusField, static model => model.CornerRadius, static (model, value) => model.CornerRadius = value)
@@ -209,43 +212,5 @@ internal sealed class CursorSpotlightRuntime : Decorator, IModifierRuntime<Curso
             using var opacity = context.PushOpacity(_opacity * _fade);
             context.DrawRectangle(_brush, null, bounds);
         }
-    }
-}
-
-internal sealed class CursorSpotlightInspector : AppearanceInspector<CursorSpotlightModifier> {
-    readonly ColorPicker _color = new() {
-        IsAlphaEnabled = true, IsAlphaVisible = true, IsHexInputVisible = true,
-        HorizontalAlignment = HorizontalAlignment.Stretch
-    };
-    readonly ScrubNumber _radius, _cornerRadius, _opacity;
-
-    public CursorSpotlightInspector() {
-        AutomationProperties.SetName(_color, "光晕颜色");
-        _color.ColorChanged += (_, e) => {
-            if (Editing is { } target)
-                target.Color = e.NewColor;
-        };
-        _radius = Number("光晕半径（DIP）", static (m, v) => m.Radius = v, CursorSpotlightModifier.MaxRadius, CursorSpotlightModifier.MinRadius);
-        _cornerRadius = Number("裁切圆角（DIP）", static (m, v) => m.CornerRadius = v);
-        _opacity = ScrubField("不透明度（%）", 0, 100, static (m, v) => m.Opacity = v / 100);
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                InspectorFieldPair.Create(
-                    new DriverField(CursorSpotlightModifier.ColorField.Id, _color),
-                    new DriverField(CursorSpotlightModifier.RadiusField.Id, _radius),
-                    firstLabel: "光晕颜色"),
-                InspectorFieldPair.Create(
-                    new DriverField(CursorSpotlightModifier.CornerRadiusField.Id, _cornerRadius),
-                    new DriverField(CursorSpotlightModifier.OpacityField.Id, _opacity))
-            }
-        };
-    }
-
-    protected override void ShowValues(CursorSpotlightModifier target) {
-        _color.Color = target.Color;
-        _radius.Value = target.Radius;
-        _cornerRadius.Value = target.CornerRadius;
-        _opacity.Value = target.Opacity * 100;
     }
 }

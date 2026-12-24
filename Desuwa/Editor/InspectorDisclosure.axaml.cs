@@ -7,6 +7,7 @@ namespace Desuwa.Editor;
 internal sealed partial class InspectorDisclosure : Button {
     protected override System.Type StyleKeyOverride => typeof(Button);
     public InspectorDisclosure() => InitializeComponent();
+    internal void Expand() => OnClick();
 
     internal InspectorDisclosure(string title, Control body, Control? icon) : this() {
         Caption.Text = title;

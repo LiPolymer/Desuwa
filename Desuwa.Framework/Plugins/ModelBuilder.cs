@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -35,8 +36,8 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
         if (visible != null && field.Visible != null || active != null && field.Active != null)
             throw new ArgumentException($"Duplicate predicate for field '{field.Id}'.");
         var bound = field with {
-            Getter = model => ModelField<TValue>.Pack(get((T)model)),
-            Setter = (model, value) => set((T)model, ModelField<TValue>.Unpack(value)),
+            Getter = model => field.Encode(get((T)model)),
+            Setter = (model, value) => set((T)model, field.Decode(value)),
             Visible = visible == null ? field.Visible : model => visible((T)model),
             Active = active == null ? field.Active : model => active((T)model)
         };
@@ -71,6 +72,17 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
         ArgumentNullException.ThrowIfNull(write);
         ArgumentNullException.ThrowIfNull(read);
         Entry.AddState<T>((model, data, _) => write(model, data), (model, data, _) => read(model, data));
+        return (TBuilder)this;
+    }
+
+    public TBuilder Inspector(string? title, Action<InspectorForm<T>> layout) {
+        var form = new InspectorForm<T>();
+        layout(form);
+        var entry = Entry;
+        entry.AddInspector(new InspectorRegistration(title, (targets, context) => {
+            var model = (T)targets.Single();
+            return form.Create(model, context, model is Driver driver ? driver.GetFields() : entry.GetFields());
+        }), multi: false);
         return (TBuilder)this;
     }
 

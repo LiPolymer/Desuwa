@@ -1,5 +1,4 @@
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -8,7 +7,6 @@ using Avalonia.Media;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -45,7 +43,23 @@ public sealed partial class ColorAdjustModifier : Modifier {
         builder.Modifier<ColorAdjustModifier>("color-adjust")
             .Catalog("色彩调整", "外观", static () => new FluentIcon { Icon = FluentGlyph.Color, FontSize = 16 })
             .Runtime<ColorAdjustRuntime>()
-            .Inspector<ColorAdjustInspector>("色彩调整")
+            .Inspector("色彩调整", static ui => {
+                ui.Field(BrightnessField, "亮度（%）");
+                ui.Field(ContrastField, "对比度（%）");
+                ui.Field(SaturationField, "饱和度（%）");
+                ui.Field(HueField, "色相（°）");
+                ui.Custom(static (model, _) => {
+                    var reset = new Button { Content = "重置", HorizontalAlignment = HorizontalAlignment.Right };
+                    AutomationProperties.SetName(reset, "重置色彩调整");
+                    reset.Click += (_, _) => {
+                        model.Brightness = BrightnessField.DefaultValue;
+                        model.Contrast = ContrastField.DefaultValue;
+                        model.Saturation = SaturationField.DefaultValue;
+                        model.Hue = HueField.DefaultValue;
+                    };
+                    return reset;
+                });
+            })
             .Field(BrightnessField, static model => model.Brightness, static (model, value) => model.Brightness = value)
             .Field(ContrastField, static model => model.Contrast, static (model, value) => model.Contrast = value)
             .Field(SaturationField, static model => model.Saturation, static (model, value) => model.Saturation = value)
@@ -198,52 +212,5 @@ internal sealed class ColorAdjustRuntime : FilterLayer, IModifierRuntime<ColorAd
         }
 
         public void Dispose() { }
-    }
-}
-
-internal sealed class ColorAdjustInspector : AppearanceInspector<ColorAdjustModifier> {
-    readonly ScrubNumber _brightnessNumber, _contrastNumber, _saturationNumber, _hueNumber;
-
-    public ColorAdjustInspector() {
-        _brightnessNumber = ScrubField("亮度（%）", -100, 100,
-            static (m, v) => m.Brightness = v / 100);
-        _contrastNumber = ScrubField("对比度（%）", 0, 200,
-            static (m, v) => m.Contrast = v / 100);
-        _saturationNumber = ScrubField("饱和度（%）", 0, 200,
-            static (m, v) => m.Saturation = v / 100);
-        _hueNumber = ScrubField("色相（°）", -180, 180,
-            static (m, v) => m.Hue = v);
-
-        var reset = new Button {
-            Content = "重置",
-            HorizontalAlignment = HorizontalAlignment.Right
-        };
-        AutomationProperties.SetName(reset, "重置色彩调整");
-        reset.Click += (_, _) => {
-            if (Editing is not { } target)
-                return;
-            target.Brightness = 0;
-            target.Contrast = 1;
-            target.Saturation = 1;
-            target.Hue = 0;
-        };
-
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                new DriverField(ColorAdjustModifier.BrightnessField.Id, _brightnessNumber),
-                new DriverField(ColorAdjustModifier.ContrastField.Id, _contrastNumber),
-                new DriverField(ColorAdjustModifier.SaturationField.Id, _saturationNumber),
-                new DriverField(ColorAdjustModifier.HueField.Id, _hueNumber),
-                reset
-            }
-        };
-    }
-
-    protected override void ShowValues(ColorAdjustModifier target) {
-        _brightnessNumber.Value = Math.Round(target.Brightness * 100, 4);
-        _contrastNumber.Value = Math.Round(target.Contrast * 100, 4);
-        _saturationNumber.Value = Math.Round(target.Saturation * 100, 4);
-        _hueNumber.Value = Math.Round(target.Hue, 4);
     }
 }

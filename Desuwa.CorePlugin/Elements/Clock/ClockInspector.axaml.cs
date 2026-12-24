@@ -23,6 +23,7 @@ public partial class ClockInspector : UserControl, IInspector<ClockElement> {
     }
 
     public void Mount(ClockElement target, InspectorContext context) {
+        FieldHost.Identify(ZoneBox, target, ClockElement.ZoneField.Id);
         _service = context.Services.Require<ClockService>();
         _element = target;
         SelectZone(target.TimeZoneId);

@@ -26,6 +26,9 @@ namespace Desuwa.CorePlugin.Modifiers.Typography;
 public sealed partial class TypographyModifier : Modifier {
     internal const double MinFontSize = 6;
     internal const double MaxFontSize = 512;
+    internal static readonly ModelField<string> FontFamilyField =
+        new ModelField<string>("fontFamily", "字体", "", Transient: true, ShowInInspector: false)
+            .WithEditor(TypographyInspector.EditFont);
 
     [ObservableProperty] public partial string? FontFamily { get; set; }
     [ObservableProperty] public partial double? FontSize { get; set; }
@@ -42,6 +45,8 @@ public sealed partial class TypographyModifier : Modifier {
             .Requires<ITextElement>("仅适用于支持文本样式的组件。")
             .Runtime<TypographyRuntime>()
             .Owned("foreground", static model => model.ForegroundModel)
+            .Field(FontFamilyField,
+                static m => m.FontFamily ?? "", static (m, value) => m.FontFamily = string.IsNullOrWhiteSpace(value) ? null : value)
             .Inspector<TypographyInspector>("字体与排版")
             .State(write: static (model, data) => {
                 if (!string.IsNullOrWhiteSpace(model.FontFamily))
@@ -193,26 +198,38 @@ internal sealed class TypographyInspector : AppearanceInspector<TypographyModifi
     static readonly Lazy<string[]> SystemFontNames = new(static () =>
         ["", .. FontManager.Current.SystemFonts.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)]);
 
-    readonly ComboBox _font = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    internal static (Control, Action<string>) EditFont(string initial, Action<string> commit, IServiceProvider? services) {
+        var names = SystemFontNames.Value;
+        var box = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(box, "字体");
+        void Sync(string name) {
+            var index = Array.FindIndex(names, n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+            if (index < 0) {
+                index = names.Length;
+                names = [.. names, name];
+            }
+            if (box.Items.Count != names.Length)
+                box.ItemsSource = names.Select(n => n.Length == 0 ? "默认" : n).ToArray();
+            box.SelectedIndex = index;
+        }
+        Sync(initial);
+        box.SelectionChanged += (_, _) => {
+            if (box.SelectedIndex >= 0) commit(names[box.SelectedIndex]);
+        };
+        return (box, Sync);
+    }
+
+    readonly Decorator _font = new();
     readonly TextBox _size = new() { PlaceholderText = "默认" };
     readonly ComboBox _weight = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = WeightLabels };
     readonly ComboBox _italic = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = ItalicLabels };
     readonly BrushEditor _foreground = new() { ResolveSlot = static view => (view as TypographyRuntime)?.PaintSlot };
-    string[] _fontValues = [];
 
     public TypographyInspector() {
-        _fontValues = SystemFontNames.Value;
-        _font.ItemsSource = _fontValues.Select(static name => string.IsNullOrEmpty(name) ? "默认" : name).ToArray();
-        AutomationProperties.SetName(_font, "字体");
         AutomationProperties.SetName(_size, "字号（DIP）");
         AutomationProperties.SetName(_weight, "字重");
         AutomationProperties.SetName(_italic, "字形");
         AutomationProperties.SetName(_foreground, "文字画刷");
-
-        _font.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _font.SelectedIndex >= 0 && _font.SelectedIndex < _fontValues.Length)
-                target.FontFamily = string.IsNullOrEmpty(_fontValues[_font.SelectedIndex]) ? null : _fontValues[_font.SelectedIndex];
-        };
 
         void ApplySize() {
             if (Editing is not { } target)
@@ -250,42 +267,29 @@ internal sealed class TypographyInspector : AppearanceInspector<TypographyModifi
         Content = new StackPanel {
             Spacing = 8,
             Children = {
-                Field("字体", _font),
+                _font,
                 InspectorFieldPair.Create(_size, _weight, "字号（DIP）", "字重"),
                 InspectorFieldPair.Create(_italic, _foreground, "字形", "文字颜色")
             }
         };
     }
 
-    static StackPanel Field(string label, Control control) => new() {
-        Spacing = 4, Children = { new TextBlock { Text = label }, control }
-    };
-
     public override void Mount(TypographyModifier target, InspectorContext context) {
         base.Mount(target, context);
+        _font.Child = context.EditFields(target, TypographyModifier.FontFamilyField);
         _foreground.Model = target.ForegroundModel;
         _foreground.Context = context;
         _foreground.ResolveTarget = host => host.GetLayer(target);
     }
 
     protected override void Detach() {
+        _font.Child = null;
         _foreground.Context = null;
         _foreground.Model = null;
         _foreground.ResolveTarget = null;
     }
 
     protected override void ShowValues(TypographyModifier target) {
-        if (string.IsNullOrWhiteSpace(target.FontFamily)) {
-            _font.SelectedIndex = 0;
-        } else {
-            var index = Array.FindIndex(_fontValues, name => string.Equals(name, target.FontFamily, StringComparison.OrdinalIgnoreCase));
-            if (index < 0) {
-                _fontValues = [.. _fontValues, target.FontFamily];
-                _font.ItemsSource = _fontValues.Select(static name => string.IsNullOrEmpty(name) ? "默认" : name).ToArray();
-                index = _fontValues.Length - 1;
-            }
-            _font.SelectedIndex = index;
-        }
         _size.Text = target.FontSize?.ToString(CultureInfo.CurrentCulture) ?? string.Empty;
         _weight.SelectedIndex = Array.IndexOf(Weights, target.FontWeight);
         _italic.SelectedIndex = Array.IndexOf(Italics, target.Italic);

@@ -27,6 +27,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         var context = new DriverStateContext(registry);
         context.BeginOwner(document.Id);
         DriverCodec.WriteVariables(data, document.Variables, registry, context);
+        ParameterCatalog.Write(document, data);
         data["root"] = WriteElement(document, document.Root, 0, context);
         return JsonSerializer.SerializeToUtf8Bytes(data, Options);
     }
@@ -147,6 +148,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
                 throw new JsonException("Scene root must be a container.");
             var document = new SceneDocument(root) { Id = id, Extensions = _extensions, MissingTypes = _missing };
             DriverCodec.ReadVariables(data, document.Variables, _ids, registry);
+            ParameterCatalog.Read(document, data);
             Keep(document, data);
             return document;
         }

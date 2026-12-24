@@ -18,6 +18,30 @@ internal sealed partial class DriverSlotButton {
         menu.Items.Add(item);
     }
 
+    internal bool Locate(Desuwa.Framework.Scene.ParameterSource source) {
+        foreach (var slot in _slots) {
+            if (source.Model == _model && source.Field?.Id == slot.Id) {
+                this.BringIntoView();
+                Focus(NavigationMethod.Tab);
+                return true;
+            }
+            if (source.Model is not Driver driver || !DriverTree.Walk(_model.Drivers.Get(slot.Id)).Contains(driver)) continue;
+            OpenStack(slot, driver.Id);
+            if (_locations.TryGetValue(driver.Id, out var location)) {
+                Reveal(location.Parent);
+                RefreshStack();
+            }
+            return true;
+        }
+        return false;
+    }
+
+    void OnFieldContext(object? sender, ContextRequestedEventArgs e) {
+        if (_slots.Count != 1 || _section?.CanPublish(_model, _slots[0].Id) != true) return;
+        e.Handled = true;
+        PropertyMenu(e.TryGetPosition(this, out _));
+    }
+
     void PropertyMenu(bool pointer, DriverSlot? selected = null) {
         var menu = new FAMenuFlyout();
         if (selected == null && _slots.Count > 1) {
@@ -28,6 +52,8 @@ internal sealed partial class DriverSlotButton {
             var bound = HasLayers(slot);
             AddCommand(menu, "添加驱动器…", () => { ShowPicker(slot); _flyout.ShowAt(this); });
             AddCommand(menu, "打开驱动器堆栈", () => OpenStack(slot));
+            if (_model is SceneVariable || _section?.CanPublish(_model, slot.Id) == true)
+                AddCommand(menu, "公开参数或定位", () => _workspace.ShowParameters(_model, slot.Id));
             menu.Items.Add(new FAMenuFlyoutSeparator());
             AddCommand(menu, "复制堆栈", () => _clipboard = DriverTree.Copy(_model.Drivers.Get(slot.Id), _surface.Registry), bound);
             AddCommand(menu, "粘贴到末尾", () => {
@@ -35,7 +61,7 @@ internal sealed partial class DriverSlotButton {
                 var stack = _model.Drivers.For(slot.Id);
                 stack.Operations = stack.Operations.AddRange(DriverTree.Copy(_clipboard, _surface.Registry));
             }, CanPaste(default, slot));
-            if (_model is not SceneVariable && slot.ReadBase != null)
+            if (_section?.ParameterDocument == null && _model is not SceneVariable && slot.ReadBase != null)
                 AddCommand(menu, bound ? "提取为变量…" : "新建变量并绑定…", () => {
                     OpenStack(slot);
                     if (_stack != null) BeginExtract(_stack.Footer, slot);
@@ -63,6 +89,8 @@ internal sealed partial class DriverSlotButton {
         var single = _selection.Count == 1;
         if (single) {
             AddCommand(menu, "重命名", () => Rename(id));
+            if (_section?.ParameterDocument == null && (d.GetFields().Count > 0 || d.OwnedChildren.Count > 0))
+                AddCommand(menu, "公开驱动器参数…", () => _workspace.ShowParameters(d));
             AddCommand(menu, "更换操作…", () => ShowStackPicker(loc.Parent, loc.Index));
             AddCommand(menu, "在上方插入…", () => ShowStackPicker(loc.Parent, loc.Index, true), Room(loc.Parent, Layers(loc.Parent).Count + 1));
             if (Descriptor(d)?.Stacks is { Length: 1 } stacks) {

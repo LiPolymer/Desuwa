@@ -1,9 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -26,7 +24,7 @@ public sealed partial class BlurModifier : Modifier {
         builder.Modifier<BlurModifier>("blur")
             .Catalog("高斯模糊", "外观", static () => new FluentIcon { Icon = FluentGlyph.Blur, FontSize = 16 })
             .Runtime<BlurRuntime>()
-            .Inspector<BlurInspector>("高斯模糊")
+            .Inspector("高斯模糊", static ui => ui.Field(RadiusField, "模糊半径（px）"))
             .Field(RadiusField, static model => model.Radius, static (model, value) => model.Radius = value);
     }
 }
@@ -66,17 +64,4 @@ internal sealed class BlurRuntime : Decorator, IModifierRuntime<BlurModifier> {
         _model = null;
         Effect = null;
     }
-}
-
-internal sealed class BlurInspector : AppearanceInspector<BlurModifier> {
-    readonly ScrubNumber _radius;
-
-    public BlurInspector() {
-        _radius = ScrubField("模糊半径（px）", 0, BlurModifier.MaxRadius,
-            static (model, value) => model.Radius = value);
-        _radius.SmallChange = 1;
-        _radius.LargeChange = 5;
-        Content = new DriverField(BlurModifier.RadiusField.Id, _radius);
-    }
-    protected override void ShowValues(BlurModifier target) => _radius.Value = target.Radius;
 }

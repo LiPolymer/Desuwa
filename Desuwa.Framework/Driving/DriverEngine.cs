@@ -137,7 +137,7 @@ internal sealed partial class DriverEngine : IDisposable {
 
     internal DriverEngine(SceneSurface surface) {
         _surface = surface;
-        _document = surface.Session.Document;
+        _document = surface.Document;
         _registry = surface.Session.Registry;
         _markDriver = MarkDriver;
 
@@ -283,7 +283,7 @@ internal sealed partial class DriverEngine : IDisposable {
         if (!_bypassedOverrides.Contains(variable.Id) &&
             variable.IsExposed &&
             _surface.Session.VariableOverrides.TryGet(variable.Id, out var overrideValue) &&
-            overrideValue.Kind == variable.Kind)
+            !overrideValue.IsSnapshot && overrideValue.Kind == variable.Kind)
             return overrideValue;
         return variable.Value;
     }

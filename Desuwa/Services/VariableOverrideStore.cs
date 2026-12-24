@@ -13,7 +13,7 @@ namespace Desuwa.Services;
 /// </summary>
 internal sealed class VariableOverrideStore {
     const int CurrentSchemaVersion = 1;
-    static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, MaxDepth = 256 };
 
     readonly string _directory;
 
@@ -40,7 +40,7 @@ internal sealed class VariableOverrideStore {
             return result;
 
         try {
-            if (JsonNode.Parse(bytes) is not JsonObject root)
+            if (JsonNode.Parse(bytes, documentOptions: new() { MaxDepth = 256 }) is not JsonObject root)
                 return result;
             if (root["values"] is not JsonObject values)
                 return result;
@@ -55,8 +55,7 @@ internal sealed class VariableOverrideStore {
                 if (!entry.TryGetPropertyValue("value", out var valueNode))
                     continue;
                 try {
-                    var kind = DriverCodec.ParseValueKind(kindName);
-                    result[id] = DriverCodec.DecodeValue(valueNode, kind);
+                    result[id] = DriverCodec.DecodeOverride(kindName, valueNode);
                 } catch (JsonException) {
                     // Ignore malformed or unknown entries rather than blocking scene load.
                 }
@@ -77,10 +76,7 @@ internal sealed class VariableOverrideStore {
 
         var map = new JsonObject();
         foreach (var (id, value) in values) {
-            map[id.ToString("D")] = new JsonObject {
-                ["kind"] = DriverCodec.GetKindName(value.Kind),
-                ["value"] = DriverCodec.EncodeValue(value, value.Kind)
-            };
+            map[id.ToString("D")] = DriverCodec.EncodeOverride(value);
         }
 
         var root = new JsonObject {

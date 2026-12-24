@@ -31,10 +31,7 @@ public sealed class PrefabPlugin : IPlugin {
         }
         var map = new JsonObject();
         foreach (var (id, value) in element.Overrides) {
-            map[id.ToString("D")] = new JsonObject {
-                ["kind"] = DriverCodec.GetKindName(value.Kind),
-                ["value"] = DriverCodec.EncodeValue(value, value.Kind)
-            };
+            map[id.ToString("D")] = DriverCodec.EncodeOverride(value);
         }
         state["overrides"] = map;
     }
@@ -62,8 +59,7 @@ public sealed class PrefabPlugin : IPlugin {
             if (!entry.TryGetPropertyValue("value", out var valueNode))
                 continue;
             try {
-                var kind = DriverCodec.ParseValueKind(kindName);
-                builder[varId] = DriverCodec.DecodeValue(valueNode, kind);
+                builder[varId] = DriverCodec.DecodeOverride(kindName, valueNode);
             } catch (JsonException) {
                 // Skip invalid override entries gracefully.
             }

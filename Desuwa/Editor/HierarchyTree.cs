@@ -237,8 +237,9 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
                 pf.EditPrefab(pe);
         });
         var unpackPrefab = Add("解包为普通组件", () => {
-            if (_commands.Prefabs is { } pf && _commands.Selection is [Desuwa.Framework.Prefabs.PrefabElement pe])
-                pf.Unpack(pe);
+            if (_commands.Prefabs is { } pf && _commands.Owner is { } owner &&
+                _commands.Selection is [Desuwa.Framework.Prefabs.PrefabElement pe])
+                _ = pf.UnpackAsync(pe, owner);
         });
         var promotePrefab = Add("保存到我的预置库", () => {
             if (_commands.Prefabs is { } pf && _commands.Owner is { } owner &&

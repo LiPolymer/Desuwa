@@ -3,11 +3,8 @@ using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Desuwa.ViewModels;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
@@ -15,7 +12,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 namespace Desuwa.Views;
 
 /// <summary>
-/// Renders editable controls for a wallpaper's exposed scene variables inside the gallery detail pane.
+/// Renders editable controls for a wallpaper's public parameters inside the gallery detail pane.
 /// </summary>
 public sealed class GalleryParameterEditor : StackPanel {
     GalleryViewModel? _gallery;
@@ -187,7 +184,8 @@ public sealed class GalleryParameterEditor : StackPanel {
         headerRow.Children.Add(label);
         headerRow.Children.Add(trailing);
 
-        var (editor, sync) = CreateEditor(gallery, preset, item);
+        var (editor, sync) = item.Parameter.CreateEditor(item.EffectiveValue,
+            value => gallery.SetExposedParameterValue(preset, item, value), gallery.ParameterServices);
 
         void OnItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
             if (e.PropertyName == nameof(ExposedParameterItemViewModel.IsOverridden)) {
@@ -214,140 +212,5 @@ public sealed class GalleryParameterEditor : StackPanel {
         card.Bind(Border.BackgroundProperty, card.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
         card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("CardStrokeColorDefaultBrush"));
         return card;
-    }
-
-    static (Control Editor, Action<DriverValue> Sync) CreateEditor(
-        GalleryViewModel gallery,
-        ScenePresetItemViewModel preset,
-        ExposedParameterItemViewModel item) {
-        bool updating = false;
-        void Commit(DriverValue value) {
-            if (!updating)
-                gallery.SetExposedParameterValue(preset, item, value);
-        }
-
-        switch (item.Kind) {
-            case DriverValueKind.Vector2: {
-                var pair = new VectorField(
-                    item.Clamp ? item.Min : double.NegativeInfinity,
-                    item.Clamp ? item.Max : double.PositiveInfinity,
-                    .1, item.DisplayScale) {
-                    Value = item.EffectiveValue.AsVector()
-                };
-                pair.Edited += v => Commit(DriverValue.FromVector(v));
-                return (pair, value => {
-                    updating = true;
-                    try { pair.Value = value.AsVector(); } finally { updating = false; }
-                });
-            }
-            case DriverValueKind.Bool: {
-                var toggle = new ToggleSwitch {
-                    MinWidth = 0,
-                    OnContent = "开",
-                    OffContent = "关",
-                    IsChecked = item.EffectiveValue.AsBool()
-                };
-                toggle.IsCheckedChanged += (_, _) => Commit(DriverValue.FromBool(toggle.IsChecked == true));
-                return (toggle, value => {
-                    updating = true;
-                    try { toggle.IsChecked = value.AsBool(); } finally { updating = false; }
-                });
-            }
-            case DriverValueKind.Color: {
-                var current = item.EffectiveValue.AsColor();
-                var picker = new ColorPicker {
-                    Color = current,
-                    IsAlphaEnabled = true,
-                    IsAlphaVisible = true,
-                    IsHexInputVisible = true,
-                    HexInputAlphaPosition = AlphaComponentPosition.Leading,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    MinWidth = 0
-                };
-                var hex = new TextBox {
-                    Text = DriverValue.FormatColor(current),
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 12,
-                    VerticalContentAlignment = VerticalAlignment.Center,
-                    Padding = new Thickness(8, 0),
-                    MinWidth = 0,
-                    HorizontalAlignment = HorizontalAlignment.Stretch
-                };
-                ToolTip.SetTip(hex, "#RRGGBB 或 #AARRGGBB（透明度在前）");
-                picker.ColorChanged += (_, e) => {
-                    if (updating) return;
-                    updating = true;
-                    try {
-                        hex.Text = DriverValue.FormatColor(e.NewColor);
-                        gallery.SetExposedParameterValue(preset, item, DriverValue.FromColor(e.NewColor));
-                    } finally {
-                        updating = false;
-                    }
-                };
-                void CommitHex() {
-                    if (updating) return;
-                    if (Color.TryParse(hex.Text, out var parsed)) {
-                        updating = true;
-                        try {
-                            picker.Color = parsed;
-                            gallery.SetExposedParameterValue(preset, item, DriverValue.FromColor(parsed));
-                        } finally {
-                            updating = false;
-                        }
-                    } else {
-                        hex.Text = DriverValue.FormatColor(item.EffectiveValue.AsColor());
-                    }
-                }
-                hex.LostFocus += (_, _) => CommitHex();
-                hex.KeyDown += (_, e) => { if (e.Key == Key.Enter) CommitHex(); };
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*"), ColumnSpacing = 6 };
-                Grid.SetColumn(hex, 1);
-                row.Children.Add(picker);
-                row.Children.Add(hex);
-                return (row, value => {
-                    updating = true;
-                    try {
-                        var c = value.AsColor();
-                        picker.Color = c;
-                        hex.Text = DriverValue.FormatColor(c);
-                    } finally {
-                        updating = false;
-                    }
-                });
-            }
-            case DriverValueKind.String: {
-                var box = new TextBox {
-                    Text = item.EffectiveValue.AsString(),
-                    PlaceholderText = "文本值",
-                    MinWidth = 0
-                };
-                box.TextChanging += (_, _) => Commit(DriverValue.FromString(box.Text));
-                return (box, value => {
-                    if (box.Text == value.AsString()) return;
-                    updating = true;
-                    try { box.Text = value.AsString(); } finally { updating = false; }
-                });
-            }
-            default: {
-                bool clamped = item.Clamp && double.IsFinite(item.Min) && double.IsFinite(item.Max) && item.Max > item.Min;
-                var number = new ScrubNumber {
-                    Minimum = clamped ? item.Min * item.DisplayScale : double.NegativeInfinity,
-                    Maximum = clamped ? item.Max * item.DisplayScale : double.PositiveInfinity,
-                    SmallChange = 0.1,
-                    LargeChange = 1,
-                    DragStep = 0.1,
-                    Format = "0.###",
-                    ShowFill = clamped && (item.Max - item.Min) * item.DisplayScale <= 1000,
-                    MinWidth = 0,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Value = item.EffectiveValue.AsNumber() * item.DisplayScale
-                };
-                number.ValueChanged += (_, e) => Commit(DriverValue.FromNumber(e.NewValue / item.DisplayScale));
-                return (number, value => {
-                    updating = true;
-                    try { number.Value = value.AsNumber() * item.DisplayScale; } finally { updating = false; }
-                });
-            }
-        }
     }
 }

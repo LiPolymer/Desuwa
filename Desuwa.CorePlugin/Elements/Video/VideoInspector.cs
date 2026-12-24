@@ -107,6 +107,12 @@ public sealed partial class VideoInspector : UserControl, IInspector<VideoElemen
     }
 
     public void Mount(VideoElement target, InspectorContext context) {
+        FieldHost.Identify(SourceField, target, "source");
+        FieldHost.Identify(MutedField, target, VideoElement.IsMutedField.Id);
+        FieldHost.Identify(VolumeField, target, VideoElement.VolumeField.Id);
+        FieldHost.Identify(SpeedField, target, VideoElement.PlaybackSpeedField.Id);
+        FieldHost.Identify(LoopField, target, VideoElement.IsLoopingField.Id);
+        FieldHost.Identify(DisableAlphaField, target, VideoElement.DisableAlphaField.Id);
         _target = target;
         _groups = context.Services.Get<VideoSyncGroups>();
         RefreshGroupChoices();

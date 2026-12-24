@@ -37,7 +37,7 @@ public partial class BrushEditorWindow : Window {
         _stops = new BrushEditorStops(editor);
         StopTrack.Child = _stops;
         PreviewFrame.Background = BrushEditor.Checker;
-        Preview.Services = editor.Context?.Services;
+        Preview.Services = editor.Context?.Services ?? editor.ParameterServices;
         Preview.ImageFailedChanged += RefreshPreviewHint;
         Dismiss.Click += (_, _) => Close();
         AddHandler(KeyDownEvent, OnGestureKey, RoutingStrategies.Tunnel);
@@ -153,6 +153,8 @@ public partial class BrushEditorWindow : Window {
     void ConfigureImage() {
         if (_editor.Context is { } context)
             ImagePicker.Bind(context.Services, MediaFiles.ImageSlot, context.Lifetime);
+        else if (_editor.ParameterServices is { } services)
+            ImagePicker.Bind(services, MediaFiles.ImageSlot, CancellationToken.None);
         else
             ImagePicker.IsEnabled = false;
         ImagePicker.ValueChanged += source => {
@@ -341,6 +343,10 @@ public partial class BrushEditorWindow : Window {
                 case Kind.Linear or Kind.Radial:
                     Bind(FirstField);
                     Bind(SecondField);
+                    FieldHost.Identify(FirstX, model, FirstField.Slot);
+                    FieldHost.Identify(FirstY, model, FirstField.Slot);
+                    FieldHost.Identify(SecondX, model, SecondField.Slot);
+                    FieldHost.Identify(SecondY, model, SecondField.Slot);
                     if (_kind == Kind.Radial) {
                         Bind(RadiusXField);
                         Bind(RadiusYField);

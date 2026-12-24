@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using FluentIcons.Avalonia.Fluent;
@@ -48,21 +47,6 @@ public sealed partial class CalendarInspector : UserControl, IInspector<Calendar
             if (Editing is { } target && FirstDay.SelectedIndex >= 0 && FirstDay.SelectedIndex < FirstDayValues.Length)
                 target.FirstDayOfWeek = FirstDayValues[FirstDay.SelectedIndex];
         };
-        ShowHeader.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target) target.ShowHeader = ShowHeader.IsChecked == true;
-        };
-        ShowWeekday.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target) target.ShowWeekdayNames = ShowWeekday.IsChecked == true;
-        };
-        ShowAdjacent.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target) target.ShowAdjacentMonthDays = ShowAdjacent.IsChecked == true;
-        };
-        ShowLunar.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target) target.ShowLunar = ShowLunar.IsChecked == true;
-        };
-        HighlightWeekends.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target) target.HighlightWeekends = HighlightWeekends.IsChecked == true;
-        };
         AccentColor.ColorChanged += (_, e) => {
             if (Editing is { } target) target.AccentColor = e.NewColor;
         };
@@ -74,12 +58,16 @@ public sealed partial class CalendarInspector : UserControl, IInspector<Calendar
     }
 
     public void Mount(CalendarElement target, InspectorContext context) {
+        DisplayFields.Child = context.EditFields(target, CalendarElement.ShowHeaderField, CalendarElement.ShowWeekdayNamesField,
+            CalendarElement.ShowAdjacentMonthDaysField, CalendarElement.ShowLunarField, CalendarElement.HighlightWeekendsField);
+        FieldHost.Identify(AccentColor, target, CalendarElement.AccentColorField.Id);
         _target = target;
         target.PropertyChanged += OnChanged;
         Refresh(target);
     }
 
     public void Unmount() {
+        DisplayFields.Child = null;
         if (_target is not null)
             _target.PropertyChanged -= OnChanged;
         _target = null;
@@ -92,12 +80,6 @@ public sealed partial class CalendarInspector : UserControl, IInspector<Calendar
         try {
             _layout.SelectedIndex = Array.IndexOf(LayoutValues, target.Layout);
             FirstDay.SelectedIndex = Array.IndexOf(FirstDayValues, target.FirstDayOfWeek);
-            ShowHeader.IsChecked = target.ShowHeader;
-            ShowWeekday.IsChecked = target.ShowWeekdayNames;
-            ShowAdjacent.IsChecked = target.ShowAdjacentMonthDays;
-            AdjacentRow.IsVisible = target.Layout == CalendarLayout.MonthGrid;
-            ShowLunar.IsChecked = target.ShowLunar;
-            HighlightWeekends.IsChecked = target.HighlightWeekends;
             AccentColor.Color = target.AccentColor;
             Zone.SelectedIndex = Array.FindIndex(Zones, z => z.Id == target.TimeZoneId);
         } finally {

@@ -41,11 +41,13 @@ internal sealed partial class DriverSlotButton {
         if (_field != null) {
             _field.PointerEntered -= OnFieldHover;
             _field.PointerExited -= OnFieldHover;
+            _field.ContextRequested -= OnFieldContext;
             if (_slots[0].Kind != DriverValueKind.Vector2) StopListening(_field);
         }
         _field = field;
         field.PointerEntered += OnFieldHover;
         field.PointerExited += OnFieldHover;
+        field.ContextRequested += OnFieldContext;
         // A scalar dropped on an axis must not silently replace both components.
         if (_slots[0].Kind != DriverValueKind.Vector2) ListenForDrop(field);
     }

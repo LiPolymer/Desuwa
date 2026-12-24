@@ -51,6 +51,7 @@ public sealed partial class ImageInspector : UserControl, IInspector<ImageElemen
     }
 
     public void Mount(ImageElement target, InspectorContext context) {
+        FieldHost.Identify(SourceField, target, "source");
         _target = target;
         SourceField.Bind(context.Services, MediaFiles.ImageSlot, context.Lifetime);
         PlaybackSlot.Content = context.EditFields(target, ImageElement.IsPlayingField, ImageElement.PlaybackSpeedField);

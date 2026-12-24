@@ -161,6 +161,17 @@ public sealed class BrushModel : OwnedModel {
                 static (s, value) => s.Color = value, active: static s => s.Owner is BrushModel { BaseValue: GradientSpec });
 
         var brush = builder.Model<BrushModel>("brush")
+            .ValueEditor("画刷", static (model, owner, services, context) => {
+                var editor = new BrushEditor {
+                    Model = model, Context = context, ParameterServices = services, Value = model.Value,
+                    AllowAcrylic = owner is Modifiers.Appearance.BackgroundModifier
+                };
+                model.PropertyChanged += (_, e) => {
+                    if (e.PropertyName == nameof(Value))
+                        editor.SetCurrentValue(BrushEditor.ValueProperty, model.Value);
+                };
+                return editor;
+            })
             .OwnedCollection("stops", static m => m.Stops)
             .FileSlot(MediaFiles.ImageSlot, static m => (m.BaseValue as ImageSpec)?.Source, static (m, source) => {
                 if (m.BaseValue is ImageSpec image && image.Source != source)

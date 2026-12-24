@@ -1,14 +1,9 @@
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using System.Text.Json;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -54,7 +49,12 @@ public sealed partial class VignetteModifier : Modifier {
         builder.Modifier<VignetteModifier>("vignette")
             .Catalog("压暗与暗角", "外观", static () => new FluentIcon { Icon = FluentGlyph.BrightnessLow, FontSize = 16 })
             .Runtime<VignetteRuntime>()
-            .Inspector<VignetteInspector>("压暗与暗角")
+            .Inspector("压暗与暗角", static ui => {
+                ui.Field(ModeField);
+                ui.Field(ColorField);
+                ui.Field(IntensityField, "强度（%）");
+                ui.Field(SoftnessField, "柔和度（%）");
+            })
             .Field(ModeField,
                 static model => Enum.GetName(model.Mode) ?? throw new JsonException("Invalid vignette mode."),
                 static (model, value) => model.Mode = Enum.TryParse<VignetteMode>(value, out var mode) && Enum.GetName(mode) == value
@@ -62,7 +62,8 @@ public sealed partial class VignetteModifier : Modifier {
                     : throw new JsonException("Invalid vignette mode."))
             .Field(ColorField, static model => model.Color, static (model, value) => model.Color = value)
             .Field(IntensityField, static model => model.Intensity, static (model, value) => model.Intensity = value)
-            .Field(SoftnessField, static model => model.Softness, static (model, value) => model.Softness = value);
+            .Field(SoftnessField, static model => model.Softness, static (model, value) => model.Softness = value,
+                visible: static model => model.Mode != VignetteMode.Tint);
     }
 }
 
@@ -203,69 +204,5 @@ internal sealed class VignetteRuntime : Decorator, IModifierRuntime<VignetteModi
                 return;
             context.FillRectangle(_activeBrush, new Rect(Bounds.Size));
         }
-    }
-}
-
-internal sealed class VignetteInspector : AppearanceInspector<VignetteModifier> {
-    static readonly (VignetteMode Mode, string Label)[] Modes = [
-        (VignetteMode.Tint, "均匀压暗"),
-        (VignetteMode.Vignette, "四周暗角"),
-        (VignetteMode.Top, "顶部渐暗"),
-        (VignetteMode.Bottom, "底部渐暗"),
-        (VignetteMode.Left, "左侧渐暗"),
-        (VignetteMode.Right, "右侧渐暗"),
-    ];
-
-    readonly ComboBox _mode = new() {
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        ItemsSource = Modes.Select(static m => m.Label).ToArray()
-    };
-    readonly ColorPicker _color = new() {
-        IsAlphaEnabled = true, IsAlphaVisible = true, IsHexInputVisible = true,
-        HorizontalAlignment = HorizontalAlignment.Stretch
-    };
-    readonly ScrubNumber _intensityNumber, _softnessNumber;
-
-    public VignetteInspector() {
-        AutomationProperties.SetName(_mode, "压暗模式");
-        _mode.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _mode.SelectedIndex is >= 0 and < 6)
-                target.Mode = Modes[_mode.SelectedIndex].Mode;
-        };
-
-        AutomationProperties.SetName(_color, "压暗颜色");
-        _color.ColorChanged += (_, e) => {
-            if (Editing is { } target)
-                target.Color = e.NewColor;
-        };
-
-        _intensityNumber = ScrubField("强度（%）", 0, 100,
-            static (model, value) => model.Intensity = value / 100);
-
-        _softnessNumber = ScrubField("柔和度（%）", 5, 100,
-            static (model, value) => model.Softness = value / 100);
-
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10,
-                    Children = {
-                        new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "模式" }, _mode } },
-                        new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "颜色" }, new DriverField(VignetteModifier.ColorField.Id, _color) } }
-                    }
-                },
-                new DriverField(VignetteModifier.IntensityField.Id, _intensityNumber),
-                new DriverField(VignetteModifier.SoftnessField.Id, _softnessNumber)
-            }
-        };
-    }
-
-    protected override void ShowValues(VignetteModifier target) {
-        _mode.SelectedIndex = Array.FindIndex(Modes, m => m.Mode == target.Mode);
-        _color.Color = target.Color;
-        _intensityNumber.Value = target.Intensity * 100;
-        _softnessNumber.Value = target.Softness * 100;
-        _softnessNumber.IsVisible = target.Mode != VignetteMode.Tint;
     }
 }

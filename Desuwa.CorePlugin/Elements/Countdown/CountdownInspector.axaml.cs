@@ -89,15 +89,6 @@ public sealed partial class CountdownInspector : UserControl, IInspector<Countdo
                     CommitTargetDate(target);
             }
         };
-        RepeatSwitch.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target) target.RepeatAnnually = RepeatSwitch.IsChecked == true;
-        };
-        SecondsSwitch.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target) target.ShowSeconds = SecondsSwitch.IsChecked == true;
-        };
-        PercentSwitch.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target) target.ShowPercent = PercentSwitch.IsChecked == true;
-        };
         ThicknessBox.ValueChanged += (_, e) => {
             if (Editing is { } target && !double.IsNaN(e.NewValue))
                 target.StrokeThickness = Math.Clamp(e.NewValue, CountdownElement.MinStrokeThickness, CountdownElement.MaxStrokeThickness);
@@ -113,12 +104,18 @@ public sealed partial class CountdownInspector : UserControl, IInspector<Countdo
     }
 
     public void Mount(CountdownElement target, InspectorContext context) {
+        DisplayFields.Child = context.EditFields(target, CountdownElement.RepeatAnnuallyField,
+            CountdownElement.ShowSecondsField, CountdownElement.ShowPercentField);
+        FieldHost.Identify(TitleBox, target, CountdownElement.TitleField.Id);
+        FieldHost.Identify(ThicknessBox, target, CountdownElement.StrokeThicknessField.Id);
+        FieldHost.Identify(AccentColor, target, CountdownElement.AccentColorField.Id);
         _target = target;
         target.PropertyChanged += OnChanged;
         Refresh(target);
     }
 
     public void Unmount() {
+        DisplayFields.Child = null;
         if (_target is not null)
             _target.PropertyChanged -= OnChanged;
         _target = null;
@@ -150,8 +147,6 @@ public sealed partial class CountdownInspector : UserControl, IInspector<Countdo
             bool isDailyTime = target.Mode == CountdownMode.DailyTime;
             DateSection.IsVisible = isTargetDate;
             TimeSection.IsVisible = isTargetDate || isDailyTime;
-            RepeatRow.IsVisible = isTargetDate;
-            SecondsRow.IsVisible = isTargetDate || isDailyTime || !target.ShowPercent;
             VisualSection.IsVisible = target.DisplayStyle != CountdownDisplayStyle.Digital;
 
             if (isTargetDate) {
@@ -169,9 +164,6 @@ public sealed partial class CountdownInspector : UserControl, IInspector<Countdo
                 TimeBox.Text = target.TargetTimeOfDay;
             }
 
-            RepeatSwitch.IsChecked = target.RepeatAnnually;
-            SecondsSwitch.IsChecked = target.ShowSeconds;
-            PercentSwitch.IsChecked = target.ShowPercent;
             ThicknessBox.Value = target.StrokeThickness;
             AccentColor.Color = target.AccentColor;
             Zone.SelectedIndex = Array.FindIndex(Zones, z => z.Id == target.TimeZoneId);

@@ -43,15 +43,3 @@ internal sealed class OpacityRuntime : Decorator, IModifierRuntime<OpacityModifi
         _model = null;
     }
 }
-
-internal sealed partial class OpacityInspector : AppearanceInspector<OpacityModifier> {
-    public OpacityInspector() {
-        InitializeComponent();
-        _percent.ValueChanged += (_, e) => {
-            if (Editing is { } model)
-                model.Opacity = e.NewValue / 100;
-        };
-    }
-
-    protected override void ShowValues(OpacityModifier target) => _percent.Value = target.Opacity * 100;
-}

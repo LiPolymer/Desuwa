@@ -7,11 +7,17 @@ using Desuwa.Framework.Plugins;
 namespace Desuwa.Framework.Editing;
 
 public static class FieldEditor {
-    public static Control Create(ModelField p, DriverValue value, Action<DriverValue, bool> set, DriverSlot? units = null) =>
-        Create(p, value, set, units, out _);
+    public static Control Create(ModelField p, DriverValue value, Action<DriverValue, bool> set,
+        DriverSlot? units = null, IServiceProvider? services = null) =>
+        Create(p, value, set, units, out _, services);
 
     internal static Control Create(ModelField p, DriverValue value, Action<DriverValue, bool> set, DriverSlot? units,
-        out Action<DriverValue> refresh) {
+        out Action<DriverValue> refresh, IServiceProvider? services = null) {
+        if (p.Editor != null) {
+            var (editor, sync) = p.Editor(value, next => set(next, false), services);
+            refresh = sync;
+            return editor;
+        }
         if (p.Choices.Length > 0) {
             var ids = p.Choices.Select(c => c.Id).ToList();
             var combo = new ComboBox {
@@ -38,7 +44,8 @@ public static class FieldEditor {
                 }
                 double n = value.AsNumber(), low = Math.Min(n, p.Min) * scale, high = Math.Max(n, p.Max) * scale;
                 var box = new ScrubNumber {
-                    Minimum = low, Maximum = high, SmallChange = step, LargeChange = step * 10, DragStep = step,
+                    Minimum = low, Maximum = high, SmallChange = step,
+                    LargeChange = units?.LargeChange ?? step * 10, DragStep = units?.DragStep ?? step,
                     Format = format, ShowFill = high > low && high - low <= 1000, Value = n * scale, MinWidth = 0
                 };
                 box.ValueChanged += (_, e) => set(DriverValue.FromNumber(e.NewValue / scale), false);

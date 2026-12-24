@@ -156,7 +156,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         _desktop.SceneSaved += OnSceneSaved;
         _desktop.ActiveSceneChanged += Refresh;
         _desktop.PropertyChanged += OnDesktopPropertyChanged;
-        InitParameters();
+        InitParameters(assets);
         Refresh();
     }
 

@@ -22,14 +22,14 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public bool IsPresenting => Pacer.IsPresenting;
 
     readonly Dictionary<Guid, ElementContext> _contexts = [];
-    readonly ElementHost _root;
+    ElementHost _root;
     readonly List<IPreviewPointerTarget> _observers = [];
     Action? _pointerChanged;
     bool _disposed;
 
     internal SceneSession Session { get; }
-    internal DriverEngine Drivers { get; }
-    public SceneDocument Document => Session.Document;
+    internal DriverEngine Drivers { get; private set; }
+    public SceneDocument Document => Session.Presentation;
     public VariableOverrides VariableOverrides => Session.VariableOverrides;
     public IServiceProvider Services => Session.Services;
     public PluginRegistry Registry => Session.Registry;
@@ -97,8 +97,18 @@ public sealed class SceneSurface : Decorator, IDisposable {
             IsHitTestVisible = false;
         ClipToBounds = true;
         Drivers = new DriverEngine(this);
-        _root = new ElementHost(this, session.Document.Root, null);
+        _root = new ElementHost(this, Document.Root, null);
         Child = _root;
+    }
+
+    internal void Remount() {
+        Drivers.Dispose();
+        _root.Dispose();
+        Child = null;
+        Drivers = new DriverEngine(this);
+        _root = new ElementHost(this, Document.Root, null);
+        Child = _root;
+        NotifyPointerPreviewRequirementChanged();
     }
 
     public bool TryGetVariableValue(Guid id, out DriverValue value) => Drivers.TryGetVariableValue(id, out value);

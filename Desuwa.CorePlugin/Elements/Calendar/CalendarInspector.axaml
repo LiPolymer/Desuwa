@@ -1,6 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="using:FluentAvalonia.UI.Controls"
              x:Class="Desuwa.CorePlugin.Elements.Calendar.CalendarInspector">
     <StackPanel Spacing="10">
         <StackPanel Spacing="4">
@@ -11,26 +10,7 @@
             <TextBlock Text="每周起始" TextWrapping="Wrap" />
             <ComboBox x:Name="FirstDay" MinWidth="0" HorizontalAlignment="Stretch" />
         </StackPanel>
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBlock Text="显示标题" TextWrapping="Wrap" VerticalAlignment="Center" />
-            <ToggleSwitch x:Name="ShowHeader" AutomationProperties.Name="显示标题" Grid.Column="1" OnContent="开" OffContent="关" />
-        </Grid>
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBlock Text="显示星期" TextWrapping="Wrap" VerticalAlignment="Center" />
-            <ToggleSwitch x:Name="ShowWeekday" AutomationProperties.Name="显示星期" Grid.Column="1" OnContent="开" OffContent="关" />
-        </Grid>
-        <Grid x:Name="AdjacentRow" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBlock Text="显示相邻月份" TextWrapping="Wrap" VerticalAlignment="Center" />
-            <ToggleSwitch x:Name="ShowAdjacent" AutomationProperties.Name="显示相邻月份" Grid.Column="1" OnContent="开" OffContent="关" />
-        </Grid>
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBlock Text="显示农历与节气" TextWrapping="Wrap" VerticalAlignment="Center" />
-            <ToggleSwitch x:Name="ShowLunar" AutomationProperties.Name="显示农历与节气" Grid.Column="1" OnContent="开" OffContent="关" />
-        </Grid>
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBlock Text="高亮周末" TextWrapping="Wrap" VerticalAlignment="Center" />
-            <ToggleSwitch x:Name="HighlightWeekends" AutomationProperties.Name="高亮周末" Grid.Column="1" OnContent="开" OffContent="关" />
-        </Grid>
+        <Decorator x:Name="DisplayFields" />
         <StackPanel Spacing="4">
             <TextBlock Text="强调色" TextWrapping="Wrap" />
             <ColorPicker x:Name="AccentColor" MinWidth="0" HorizontalAlignment="Left" IsAlphaEnabled="False" IsAlphaVisible="False" IsHexInputVisible="True" />

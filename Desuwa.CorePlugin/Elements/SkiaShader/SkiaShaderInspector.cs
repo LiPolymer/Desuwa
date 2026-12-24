@@ -262,6 +262,9 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
     }
 
     public void Mount(SkiaShaderElement target, InspectorContext context) {
+        FieldHost.Identify(_playing, target, SkiaShaderElement.IsPlayingField.Id);
+        FieldHost.Identify(_pointerReactive, target, SkiaShaderElement.PointerReactiveField.Id);
+        FieldHost.Identify(_customCode, target, SkiaShaderElement.CustomSkslField.Id);
         _target = target;
         target.PropertyChanged += OnTargetChanged;
         target.CompileErrorChanged += OnCompileErrorChanged;

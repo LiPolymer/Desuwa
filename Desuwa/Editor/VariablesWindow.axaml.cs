@@ -216,6 +216,15 @@ public partial class VariablesWindow : Window {
         if (!found) EmptyHint.Text = Variables.Count == 0 ? "还没有变量，点右上角新建" : "没有匹配项";
     }
 
+    internal void Locate(SceneVariable variable, ParameterSource source) {
+        Activate();
+        Reveal(variable, false);
+        if (source.Model is Driver)
+            Dispatcher.UIThread.Post(() => {
+                if (_rows.TryGetValue(variable, out var row)) row.Locate(source);
+            }, DispatcherPriority.Loaded);
+    }
+
     void Reveal(SceneVariable variable, bool rename) {
         var row = _rows[variable];
         _collapsed.Remove(row.Group);
@@ -353,6 +362,7 @@ public partial class VariablesWindow : Window {
             _slots = [variable.CreateSlot()];
             _stackedEditor = variable.Kind is DriverValueKind.Vector2 or DriverValueKind.Color;
             Root.Classes.Add("driverCard");
+            FieldHost.Identify(Root, variable, null);
 
             _driver = new DriverSlotButton(variable, _slots, window._surface, window._workspace, allowHostSources: false, showBadgeCount: true);
 
@@ -416,11 +426,9 @@ public partial class VariablesWindow : Window {
             Add("重命名 / 分组", FluentGlyph.Tag, BeginRename);
             if (variable.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                 Add("范围与单位…", FluentGlyph.Options, () => OpenRangeFlyout(more));
-            var exposeItem = Add("暴露此变量", FluentGlyph.Globe, () => {
-                window._workspace.Checkpoint();
-                variable.IsExposed = !variable.IsExposed;
-                window._workspace.Checkpoint();
-            });
+            var exposeItem = Add("公开为参数", FluentGlyph.Globe,
+                () => ParametersWindow.ToggleVariable(window._workspace, variable));
+            Add("参数设置…", FluentGlyph.Options, () => window._workspace.ShowParameters(variable, SceneVariable.ValueTarget));
             Add("复制", FluentGlyph.Copy, () => window.AddVariable(variable.Kind, variable));
             var overrideSep = new FAMenuFlyoutSeparator();
             menu.Items.Add(overrideSep);
@@ -443,7 +451,7 @@ public partial class VariablesWindow : Window {
                 window._workspace.Checkpoint();
             });
             menu.Opening += (_, _) => {
-                exposeItem.Text = variable.IsExposed ? "取消暴露" : "暴露此变量";
+                exposeItem.Text = variable.IsExposed ? "取消公开" : "公开为参数";
                 bool hasOverride = TryGetActiveOverride(out _);
                 overrideSep.IsVisible = adoptOverride.IsVisible = clearOverride.IsVisible = hasOverride;
                 bool used = window.Variables.CountReferences().ContainsKey(variable.Id);
@@ -637,8 +645,8 @@ public partial class VariablesWindow : Window {
             int split = full.LastIndexOf('/');
             Group = split > 0 && split < full.Length - 1 ? full[..split].Trim() : string.Empty;
             _name.Text = Group.Length == 0 ? full : full[(split + 1)..].Trim();
-            ToolTip.SetTip(_nameHost, $"{full} · {DriverMath.KindLabel(_variable.Kind)}{(_variable.IsExposed ? " · 已暴露到壁纸库" : string.Empty)}\n双击或 F2 重命名，可用「分组/名称」");
-            AutomationProperties.SetName(_nameHost, _variable.IsExposed ? $"{full}（已暴露）" : full);
+            ToolTip.SetTip(_nameHost, $"{full} · {DriverMath.KindLabel(_variable.Kind)}{(_variable.IsExposed ? " · 已公开为参数" : string.Empty)}\n双击或 F2 重命名，可用「分组/名称」");
+            AutomationProperties.SetName(_nameHost, _variable.IsExposed ? $"{full}（已公开）" : full);
         }
 
         void UpdateExposeState() {
@@ -649,7 +657,7 @@ public partial class VariablesWindow : Window {
                 DriverValueKind.String => FluentGlyph.TextT,
                 _ => FluentGlyph.NumberSymbol
             };
-            var tip = _variable.IsExposed ? $"已暴露到壁纸库 · {DriverMath.KindLabel(_variable.Kind)}" : DriverMath.KindLabel(_variable.Kind);
+            var tip = _variable.IsExposed ? $"已公开为参数 · {DriverMath.KindLabel(_variable.Kind)}" : DriverMath.KindLabel(_variable.Kind);
             ToolTip.SetTip(_kindIcon, tip);
             AutomationProperties.SetName(_kindIcon, tip);
         }
@@ -690,6 +698,7 @@ public partial class VariablesWindow : Window {
         }
 
         internal void FocusName() => _nameHost.Focus(NavigationMethod.Tab);
+        internal void Locate(ParameterSource source) => _driver.Locate(source);
 
         internal void BeginRename() {
             if (!_name.IsVisible) return;

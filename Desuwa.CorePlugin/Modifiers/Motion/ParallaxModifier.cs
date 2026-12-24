@@ -1,10 +1,7 @@
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Avalonia.Controls;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
-using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -44,7 +41,14 @@ public sealed partial class ParallaxModifier : Modifier {
         builder.Modifier<ParallaxModifier>("parallax")
             .Catalog("鼠标视差", "动效", static () => new FluentIcon { Icon = FluentGlyph.LayerDiagonal, FontSize = 16 })
             .Runtime<ParallaxRuntime>()
-            .Inspector<ParallaxInspector>("鼠标视差")
+            .Inspector("鼠标视差", static ui => {
+                ui.Row(static row => {
+                    row.Field(StrengthXField, "水平幅度（DIP）");
+                    row.Field(StrengthYField, "垂直幅度（DIP）");
+                });
+                ui.Field(SmoothnessField, "跟随响应（%）");
+                ui.Field(InvertField);
+            })
             .Field(StrengthXField, static model => model.StrengthX, static (model, value) => model.StrengthX = value)
             .Field(StrengthYField, static model => model.StrengthY, static (model, value) => model.StrengthY = value)
             .Field(SmoothnessField, static model => model.Smoothness, static (model, value) => model.Smoothness = value)
@@ -144,37 +148,5 @@ internal sealed class ParallaxRuntime : Decorator, IModifierRuntime<ParallaxModi
         _context = null;
         _model = null;
         RenderTransform = null;
-    }
-}
-
-internal sealed class ParallaxInspector : AppearanceInspector<ParallaxModifier> {
-    readonly ScrubNumber _strengthX, _strengthY, _smoothness;
-    readonly CheckBox _invert = new() { Content = "反向跟随" };
-
-    public ParallaxInspector() {
-        _strengthX = Number("水平幅度（DIP）", static (m, v) => m.StrengthX = v, ParallaxModifier.MaxStrength, -ParallaxModifier.MaxStrength);
-        _strengthY = Number("垂直幅度（DIP）", static (m, v) => m.StrengthY = v, ParallaxModifier.MaxStrength, -ParallaxModifier.MaxStrength);
-        _smoothness = ScrubField("跟随响应（%）", ParallaxModifier.MinSmoothness * 100, 100, static (m, v) => m.Smoothness = v / 100);
-        _invert.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.Invert = _invert.IsChecked == true;
-        };
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                InspectorFieldPair.Create(
-                    new DriverField(ParallaxModifier.StrengthXField.Id, _strengthX),
-                    new DriverField(ParallaxModifier.StrengthYField.Id, _strengthY)),
-                new DriverField(ParallaxModifier.SmoothnessField.Id, _smoothness),
-                new DriverField(ParallaxModifier.InvertField.Id, _invert)
-            }
-        };
-    }
-
-    protected override void ShowValues(ParallaxModifier target) {
-        _strengthX.Value = target.StrengthX;
-        _strengthY.Value = target.StrengthY;
-        _smoothness.Value = target.Smoothness * 100;
-        _invert.IsChecked = target.Invert;
     }
 }

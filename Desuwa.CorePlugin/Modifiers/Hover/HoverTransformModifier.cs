@@ -1,13 +1,10 @@
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
-using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -63,7 +60,26 @@ public sealed partial class HoverTransformModifier : Modifier {
             .Catalog("悬浮微动与 3D 倾角", "交互", static () => new FluentIcon { Icon = FluentGlyph.CubeRotate, FontSize = 16 })
             .SingleInstance()
             .Runtime<HoverTransformRuntime>()
-            .Inspector<HoverTransformInspector>("悬浮微动与 3D 倾角")
+            .Inspector("悬浮微动与 3D 倾角", static ui => {
+                ui.Row(static row => {
+                    row.Field(ScaleField, "缩放（%）");
+                    row.Field(LiftYField, "上浮位移 Y（DIP）");
+                });
+                ui.Row(static row => {
+                    row.Field(TiltAngleField, "3D 倾角（°）");
+                    row.Field(SmoothnessField);
+                });
+                ui.Custom(static (model, _) => {
+                    var reset = new Button { Content = "重置", HorizontalAlignment = HorizontalAlignment.Left };
+                    reset.Click += (_, _) => {
+                        model.Scale = DefaultScale;
+                        model.LiftY = DefaultLiftY;
+                        model.TiltAngle = DefaultTiltAngle;
+                        model.Smoothness = DefaultSmoothness;
+                    };
+                    return reset;
+                });
+            })
             .Field(ScaleField, static model => model.Scale, static (model, value) => model.Scale = value)
             .Field(LiftYField, static model => model.LiftY, static (model, value) => model.LiftY = value)
             .Field(TiltAngleField, static model => model.TiltAngle, static (model, value) => model.TiltAngle = value)
@@ -266,53 +282,5 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
         _model = null;
         _directPointer = null;
         RenderTransform = null;
-    }
-}
-
-internal sealed class HoverTransformInspector : AppearanceInspector<HoverTransformModifier> {
-    readonly ScrubNumber _scale, _liftY, _tiltAngle, _smoothness;
-
-    public HoverTransformInspector() {
-        _scale = ScrubField("缩放（%）", HoverTransformModifier.MinScale * 100, HoverTransformModifier.MaxScale * 100,
-            static (m, v) => m.Scale = v / 100);
-        _liftY = Number("上浮位移 Y（DIP）", static (m, v) => m.LiftY = v,
-            HoverTransformModifier.MaxLiftY, HoverTransformModifier.MinLiftY);
-        _tiltAngle = ScrubField("3D 倾角（°）", HoverTransformModifier.MinTiltAngle, HoverTransformModifier.MaxTiltAngle,
-            static (m, v) => m.TiltAngle = v);
-        _smoothness = ScrubField("平滑度", HoverTransformModifier.MinSmoothness, HoverTransformModifier.MaxSmoothness,
-            static (m, v) => m.Smoothness = v);
-
-        var reset = new Button {
-            Content = "重置",
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-        reset.Click += (_, _) => {
-            if (Editing is not { } target)
-                return;
-            target.Scale = HoverTransformModifier.DefaultScale;
-            target.LiftY = HoverTransformModifier.DefaultLiftY;
-            target.TiltAngle = HoverTransformModifier.DefaultTiltAngle;
-            target.Smoothness = HoverTransformModifier.DefaultSmoothness;
-        };
-
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                InspectorFieldPair.Create(
-                    new DriverField(HoverTransformModifier.ScaleField.Id, _scale),
-                    new DriverField(HoverTransformModifier.LiftYField.Id, _liftY)),
-                InspectorFieldPair.Create(
-                    new DriverField(HoverTransformModifier.TiltAngleField.Id, _tiltAngle),
-                    new DriverField(HoverTransformModifier.SmoothnessField.Id, _smoothness)),
-                reset
-            }
-        };
-    }
-
-    protected override void ShowValues(HoverTransformModifier target) {
-        _scale.Value = target.Scale * 100.0;
-        _liftY.Value = target.LiftY;
-        _tiltAngle.Value = target.TiltAngle;
-        _smoothness.Value = target.Smoothness;
     }
 }

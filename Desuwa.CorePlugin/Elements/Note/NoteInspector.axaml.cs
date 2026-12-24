@@ -70,6 +70,9 @@ public sealed partial class NoteInspector : UserControl, IInspector<NoteElement>
     }
 
     public void Mount(NoteElement target, InspectorContext context) {
+        FieldHost.Identify(TitleBox, target, NoteElement.TitleField.Id);
+        FieldHost.Identify(BodyBox, target, NoteElement.TextField.Id);
+        FieldHost.Identify(WrapBody, target, NoteElement.WrapTextField.Id);
         _target = target;
         target.PropertyChanged += OnChanged;
         Refresh(target);

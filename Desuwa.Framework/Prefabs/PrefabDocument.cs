@@ -208,7 +208,12 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             sceneJson["variables"] = varsArray;
         }
 
-        return _sceneSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(sceneJson));
+        var extracted = _sceneSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(sceneJson));
+        if (sourceDocument.Parameters.Count > 0) {
+            var targets = ParameterCatalog.Candidates(extracted, registry).Select(p => p.Target).ToHashSet(StringComparer.Ordinal);
+            extracted.Parameters = sourceDocument.Parameters.FindAll(p => targets.Contains(p.Target));
+        }
+        return extracted;
     }
 
     /// <summary>
@@ -221,13 +226,42 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         IReadOnlyDictionary<Guid, DriverValue> overrides,
         SceneDocument targetDocument,
         DriverStackCollection? instanceDrivers = null) {
+        // Bake into an isolated copy before cloning IDs. External variable references
+        // belong to the parent even when extraction retained the same local GUID.
+        var content = prefab.Content;
+        HashSet<Guid> externalRoots = [];
+        if (instanceDrivers is { Count: > 0 } || overrides.Count > 0) {
+            content = _sceneSerializer.Deserialize(_sceneSerializer.Serialize(content));
+            var targets = ParameterCatalog.Resolve(content, registry).ToDictionary(p => p.Id);
+            const string stale = "实例有失效的覆盖或驱动栈。请先恢复对应的公开参数，或在检查器中清理失效配置。";
+            foreach (var (id, value) in overrides) {
+                if (!targets.TryGetValue(id, out var parameter) || !parameter.Accepts(value))
+                    throw new InvalidOperationException(stale);
+                parameter.Apply(value);
+            }
+            if (instanceDrivers != null) {
+                foreach (var (slot, stack) in instanceDrivers) {
+                    if (!PrefabElement.TryParseVariableId(slot, out var id) ||
+                        !targets.TryGetValue(id, out var parameter) || !parameter.Drivable)
+                        throw new InvalidOperationException(stale);
+                    foreach (var driver in DriverTree.Walk(stack.Operations))
+                        if (registry.FindDriver(driver.SourceId)?.Scope == DriverSourceScope.Host)
+                            throw new InvalidOperationException($"「{parameter.Name}」的驱动器依赖组件宿主，无法迁移。请先移除或替换该驱动器。");
+                    var copied = DriverTree.Copy(stack.Operations, registry);
+                    foreach (var op in copied) externalRoots.Add(op.Id);
+                    var target = parameter.Source.Stack;
+                    target.Operations = copied.AddRange(target.Operations);
+                }
+            }
+        }
+
         var addedVariables = new List<SceneVariable>();
         var varIdRemap = new Dictionary<Guid, Guid>();
         var usedNames = targetDocument.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // Clone prefab variables with fresh IDs and baked overrides.
         var varSources = new List<(SceneVariable Clone, SceneVariable Source)>();
-        foreach (var src in prefab.Content.Variables) {
+        foreach (var src in content.Variables) {
             var newId = Guid.NewGuid();
             varIdRemap[src.Id] = newId;
             var baseName = string.IsNullOrWhiteSpace(src.Name) ? "变量" : src.Name;
@@ -237,13 +271,11 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
                 unique = $"{candidate} {i}";
             usedNames.Add(unique);
 
-            var value = src.IsExposed && overrides.TryGetValue(src.Id, out var ov) && ov.Kind == src.Kind
-                ? ov : src.Value;
             var clone = new SceneVariable {
                 Id = newId,
                 Name = unique,
                 Kind = src.Kind,
-                Value = value,
+                Value = src.Value,
                 Unit = src.Unit,
                 DisplayScale = src.DisplayScale,
                 Min = src.Min,
@@ -256,28 +288,13 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         }
 
         // Remap variable references inside cloned variable driver stacks and the root element.
-        var prefabBytes = _sceneSerializer.Serialize(prefab.Content);
+        var prefabBytes = _sceneSerializer.Serialize(content);
         var prefabJson = JsonNode.Parse(prefabBytes) as JsonObject
             ?? throw new JsonException("Failed to serialize prefab content for unpack.");
-        RemapVariableIds(prefabJson["root"], varIdRemap);
+        RemapVariableIds(prefabJson["root"], varIdRemap, externalRoots);
 
         var driverIds = new HashSet<Guid>();
         foreach (var (clone, src) in varSources) {
-            // Migrate external drivers attached to this exposed variable so they run BEFORE internal drivers.
-            if (src.IsExposed && instanceDrivers != null) {
-                var slotId = PrefabElement.SlotIdFor(src.Id);
-                var externalOps = instanceDrivers.Get(slotId);
-                if (externalOps.Count > 0) {
-                    var eligible = externalOps.RemoveAll(op =>
-                        DriverTree.Walk(new[] { op }).Any(d => registry.FindDriver(d.SourceId)?.Scope == DriverSourceScope.Host));
-                    if (eligible.Count > 0) {
-                        var copied = DriverTree.Copy(eligible, registry);
-                        clone.Drivers.For(SceneVariable.ValueTarget).Operations =
-                            clone.Drivers.Get(SceneVariable.ValueTarget).AddRange(copied);
-                    }
-                }
-            }
-
             if (src.Drivers.Count == 0)
                 continue;
             var tempCtx = new DriverStateContext(registry);
@@ -285,17 +302,8 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             tempCtx.BeginOwner(clone.Id);
             tempCtx.WriteDrivers(tempObj, src);
             if (tempObj.ContainsKey("drivers")) {
-                RemapVariableIds(tempObj["drivers"], varIdRemap);
-                var tempVar = new SceneVariable();
-                DriverCodec.ReadDrivers(tempObj, tempVar.Drivers, registry, driverIds, clone: true);
-                var tempStack = tempVar.Drivers.For(SceneVariable.ValueTarget);
-                var internalOps = tempStack.Operations;
-                if (internalOps.Count > 0) {
-                    // Detach from temp owner before attaching to clone so ownership stays clean.
-                    tempStack.Operations = [];
-                    var targetStack = clone.Drivers.For(SceneVariable.ValueTarget);
-                    targetStack.Operations = targetStack.Operations.AddRange(internalOps);
-                }
+                RemapVariableIds(tempObj["drivers"], varIdRemap, externalRoots);
+                DriverCodec.ReadDrivers(tempObj, clone.Drivers, registry, driverIds, clone: true);
             }
         }
 
@@ -305,15 +313,17 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         return (element, addedVariables);
     }
 
-    static void RemapVariableIds(JsonNode? node, Dictionary<Guid, Guid> remap) {
+    static void RemapVariableIds(JsonNode? node, Dictionary<Guid, Guid> remap, HashSet<Guid> externalRoots) {
         if (remap.Count == 0 || node == null)
             return;
         if (node is JsonArray array) {
             foreach (var item in array)
-                RemapVariableIds(item, remap);
+                RemapVariableIds(item, remap, externalRoots);
             return;
         }
         if (node is not JsonObject obj)
+            return;
+        if (externalRoots.Count != 0 && obj["id"] is JsonValue key && key.TryGetValue<Guid>(out var id) && externalRoots.Contains(id))
             return;
         if (obj["operation"] is JsonValue op && op.TryGetValue<string>(out var opId) &&
             opId == DriverSources.Variable &&
@@ -322,6 +332,6 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             obj["variableId"] = newId.ToString("D");
         }
         foreach (var pair in obj)
-            RemapVariableIds(pair.Value, remap);
+            RemapVariableIds(pair.Value, remap, externalRoots);
     }
 }

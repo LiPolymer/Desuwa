@@ -17,7 +17,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class AlignmentModifier : Modifier {
-    static readonly ModelField<string> HorizontalField = new("horizontal", "水平对齐", "stretch",
+    internal static readonly ModelField<string> HorizontalField = new("horizontal", "水平对齐", "stretch",
         Choices: [
             new("stretch", "拉伸"),
             new("left", "靠左"),
@@ -25,7 +25,7 @@ public sealed partial class AlignmentModifier : Modifier {
             new("right", "靠右")
         ],
         ShowInInspector: false);
-    static readonly ModelField<string> VerticalField = new("vertical", "竖直对齐", "stretch",
+    internal static readonly ModelField<string> VerticalField = new("vertical", "竖直对齐", "stretch",
         Choices: [
             new("stretch", "拉伸"),
             new("top", "靠上"),
@@ -162,6 +162,12 @@ internal sealed class AlignmentInspector : AppearanceInspector<AlignmentModifier
         Avalonia.Controls.Grid.SetColumn(field, 1);
         grid.Children.Add(field);
         return grid;
+    }
+
+    public override void Mount(AlignmentModifier target, InspectorContext context) {
+        FieldHost.Identify(_horizontal, target, AlignmentModifier.HorizontalField.Id);
+        FieldHost.Identify(_vertical, target, AlignmentModifier.VerticalField.Id);
+        base.Mount(target, context);
     }
 
     protected override void ShowValues(AlignmentModifier target) {

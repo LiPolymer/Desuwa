@@ -63,6 +63,8 @@ public sealed partial class SlideshowInspector : UserControl, IInspector<Slidesh
     }
 
     public void Mount(SlideshowElement target, InspectorContext context) {
+        FieldHost.Identify(SourceField, target, "source");
+        FieldHost.Identify(ShuffleField, target, SlideshowElement.ShuffleField.Id);
         _target = target;
         _services = context.Services;
         SourceField.Bind(context.Services, MediaFiles.AlbumSlot, context.Lifetime);

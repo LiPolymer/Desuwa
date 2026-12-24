@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Media;
-using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Runtime;
@@ -180,7 +180,7 @@ internal sealed class PrefabActions {
         }
     }
 
-    internal void Unpack(PrefabElement element) {
+    internal async Task UnpackAsync(PrefabElement element, Window owner) {
         if (_scoped == null || element.Parent is not { } parent)
             return;
         var prefab = _scoped.Resolve(element.PrefabId);
@@ -188,7 +188,18 @@ internal sealed class PrefabActions {
             return;
 
         var serializer = new PrefabSerializer(_session.Registry);
-        var (unpacked, addedVars) = serializer.UnpackInto(prefab, element.Overrides, _session.Document, element.Drivers);
+        Element unpacked;
+        List<SceneVariable> addedVars;
+        try {
+            (unpacked, addedVars) = serializer.UnpackInto(prefab, element.Overrides, _session.Document, element.Drivers);
+        } catch (Exception ex) when (ex is InvalidOperationException or System.Text.Json.JsonException) {
+            await new FAContentDialog {
+                Title = "无法解包预置",
+                Content = ex.Message,
+                CloseButtonText = "确定"
+            }.ShowAsync(owner);
+            return;
+        }
         unpacked.Name = string.IsNullOrWhiteSpace(element.Name) ? prefab.Name : element.Name;
         unpacked.IsEnabled = element.IsEnabled;
         unpacked.IsLocked = element.IsLocked;

@@ -108,6 +108,14 @@ public static class DriverCodec {
         return value;
     }
 
+    public static JsonObject EncodeOverride(DriverValue value) => new() {
+        ["kind"] = value.IsSnapshot ? "property" : KindName(value.Kind),
+        ["value"] = value.IsSnapshot ? value.ReadSnapshot() : WriteValue(value, value.Kind)
+    };
+
+    public static DriverValue DecodeOverride(string name, JsonNode? node) =>
+        name == "property" && node is JsonObject obj ? DriverValue.Snapshot(obj) : ReadValue(node, ParseKind(name));
+
     public static string GetKindName(DriverValueKind kind) => KindName(kind);
     public static DriverValueKind ParseValueKind(string name) => ParseKind(name);
     public static JsonNode EncodeValue(DriverValue value, DriverValueKind kind) => WriteValue(value, kind);

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 using FluentIcons.Avalonia.Fluent;
@@ -14,7 +13,16 @@ internal static class AppearanceModifiers {
             .Catalog("内边距", "外观", static () => Icon(FluentGlyph.ArrowMoveInward))
             .Runtime<PaddingRuntime>()
             .Gizmo<PaddingGizmo>(GizmoActivation.Focused)
-            .Inspector<PaddingInspector>("内边距")
+            .Inspector("内边距", static ui => {
+                ui.Row(static row => {
+                    row.Field(PaddingModifier.LeftField, "左");
+                    row.Field(PaddingModifier.RightField, "右");
+                });
+                ui.Row(static row => {
+                    row.Field(PaddingModifier.TopField, "上");
+                    row.Field(PaddingModifier.BottomField, "下");
+                });
+            })
             .Field(PaddingModifier.LeftField, static model => model.Left, static (model, value) => model.Left = value)
             .Field(PaddingModifier.TopField, static model => model.Top, static (model, value) => model.Top = value)
             .Field(PaddingModifier.RightField, static model => model.Right, static (model, value) => model.Right = value)
@@ -29,15 +37,11 @@ internal static class AppearanceModifiers {
             .Runtime<BackgroundRuntime>()
             .Owned("brush", static model => model.BrushModel)
             .Inspector<BackgroundInspector>("背景")
-            .State(write: static (model, data) => {
-                data["cornerRadius"] = Validate(model.CornerRadius, "cornerRadius");
-            }, read: static (model, data) => {
-                model.CornerRadius = Validate(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius");
-            });
+            .Field(BackgroundModifier.Radius, static m => m.CornerRadius, static (m, v) => m.CornerRadius = v);
         builder.Modifier<OpacityModifier>("opacity")
             .Catalog("不透明度", "外观", static () => Icon(FluentGlyph.TransparencySquare))
             .Runtime<OpacityRuntime>()
-            .Inspector<OpacityInspector>("不透明度")
+            .Inspector("不透明度", static ui => ui.Field(OpacityModifier.OpacityField, "不透明度（%）"))
             .Field(OpacityModifier.OpacityField, static model => model.Opacity, static (model, value) => model.Opacity = value);
         FadeMaskModifier.Register(builder);
         BlurModifier.Register(builder);
@@ -48,6 +52,4 @@ internal static class AppearanceModifiers {
 
     static FluentIcon Icon(FluentGlyph symbol) => new() { Icon = symbol, FontSize = 16 };
 
-    static double Validate(double value, string field) =>
-        value >= 0 && value <= MaxDip ? value : throw new JsonException($"Expected '{field}' between 0 and {MaxDip}.");
 }

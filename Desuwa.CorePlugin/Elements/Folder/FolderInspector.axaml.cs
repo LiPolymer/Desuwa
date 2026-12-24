@@ -57,6 +57,9 @@ public partial class FolderInspector : UserControl, IInspector<FolderViewElement
     }
 
     public void Mount(FolderViewElement target, InspectorContext context) {
+        FieldHost.Identify(Direction, target, FolderViewElement.DescendingField.Id);
+        FieldHost.Identify(AutoArrangeBox, target, FolderViewElement.AutoArrangeField.Id);
+        FieldHost.Identify(SnapToGridBox, target, FolderViewElement.SnapToGridField.Id);
         _target = target;
         _lifetime = context.Lifetime;
         target.PropertyChanged += OnChanged;

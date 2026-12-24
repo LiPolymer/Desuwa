@@ -2,63 +2,36 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 using Desuwa.Framework.Driving;
-using Desuwa.Services;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.ViewModels;
 
 public sealed partial class ExposedParameterItemViewModel : ObservableObject {
-    public Guid Id { get; }
-    public string FullName { get; }
-    public string Group { get; }
-    public string DisplayName { get; }
-    public DriverValueKind Kind { get; }
-    public DriverValue DefaultValue { get; }
-    public string Unit { get; }
-    public double DisplayScale { get; }
-    public double Min { get; }
-    public double Max { get; }
-    public bool Clamp { get; }
-    public bool HasDrivers { get; }
+    internal ExposedParameter Parameter { get; }
+    public Guid Id => Parameter.Id;
+    public string FullName => Parameter.Descriptor.Name;
+    public string Group => Parameter.Group;
+    public string DisplayName => Parameter.Name;
+    public DriverValueKind Kind => Parameter.Descriptor.Kind;
+    public DriverValue DefaultValue => Parameter.DefaultValue;
+    public string Unit => Parameter.Descriptor.Unit;
+    public double DisplayScale => Parameter.Descriptor.DisplayScale;
+    public double Min => Parameter.Descriptor.Min;
+    public double Max => Parameter.Descriptor.Max;
+    public bool Clamp => Parameter.Descriptor.Clamp;
+    public bool HasDrivers => Parameter.HasDrivers;
 
     [ObservableProperty] public partial DriverValue EffectiveValue { get; set; }
     [ObservableProperty] public partial bool IsOverridden { get; set; }
 
-    public ExposedParameterItemViewModel(
-        Guid id,
-        string fullName,
-        string group,
-        string displayName,
-        DriverValueKind kind,
-        DriverValue defaultValue,
-        DriverValue effectiveValue,
-        bool isOverridden,
-        string unit,
-        double displayScale,
-        double min,
-        double max,
-        bool clamp,
-        bool hasDrivers) {
-        Id = id;
-        FullName = fullName;
-        Group = group;
-        DisplayName = displayName;
-        Kind = kind;
-        DefaultValue = defaultValue;
+    internal ExposedParameterItemViewModel(ExposedParameter parameter, DriverValue effectiveValue, bool isOverridden) {
+        Parameter = parameter;
         EffectiveValue = effectiveValue;
         IsOverridden = isOverridden;
-        Unit = unit;
-        DisplayScale = displayScale;
-        Min = min;
-        Max = max;
-        Clamp = clamp;
-        HasDrivers = hasDrivers;
     }
 }
 
@@ -97,7 +70,12 @@ public sealed partial class GalleryViewModel {
     readonly HashSet<string> _pendingCoverInvalidations = new(StringComparer.Ordinal);
     string? _suppressGalleryOverrideSceneId;
 
-    void InitParameters() => _library.Overrides.Changed += OnLibraryOverridesChanged;
+    internal IServiceProvider? ParameterServices { get; private set; }
+
+    void InitParameters(IServiceProvider services) {
+        ParameterServices = services;
+        _library.Overrides.Changed += OnLibraryOverridesChanged;
+    }
 
     void DisposeParameters() {
         _library.Overrides.Changed -= OnLibraryOverridesChanged;
@@ -133,68 +111,23 @@ public sealed partial class GalleryViewModel {
     }
 
     IReadOnlyList<ExposedParameterGroupViewModel> ReadExposedParameterGroups(string sceneId) {
-        byte[] snapshot;
+        var registry = _library.Registry;
+        SceneDocument scene;
         try {
-            snapshot = _library.ReadSnapshot(sceneId);
-        } catch {
-            return [];
+            scene = new SceneSerializer(registry).Deserialize(_library.ReadSnapshot(sceneId));
+        } catch (UnsupportedSceneVersionException e) when (e.Preview != null) {
+            scene = e.Preview;
         }
 
-        if (JsonNode.Parse(snapshot) is not JsonObject root || root["variables"] is not JsonArray variables)
+        var parameters = ParameterCatalog.Resolve(scene, registry);
+        if (parameters.Count == 0)
             return [];
 
         var overrides = _library.Overrides.Load(sceneId);
-        var entries = new List<ExposedParameterItemViewModel>();
-        foreach (var node in variables.OfType<JsonObject>()) {
-            if (node["exposed"] is not JsonValue expVal || !expVal.TryGetValue<bool>(out var exposed) || !exposed)
-                continue;
-            if (node["id"] is not JsonValue idVal || !idVal.TryGetValue<string>(out var idText) ||
-                !Guid.TryParse(idText, out var id) || id == Guid.Empty)
-                continue;
-            if (node["kind"] is not JsonValue kindVal || !kindVal.TryGetValue<string>(out var kindName))
-                continue;
-            if (!node.TryGetPropertyValue("value", out var valueNode))
-                continue;
-
-            DriverValueKind kind;
-            DriverValue defaultValue;
-            try {
-                kind = DriverCodec.ParseValueKind(kindName);
-                defaultValue = DriverCodec.DecodeValue(valueNode, kind);
-            } catch (JsonException) {
-                continue;
-            }
-
-            var fullName = node["name"] is JsonValue nameVal && nameVal.TryGetValue<string>(out var rawName)
-                ? rawName
-                : "变量";
-            int split = fullName.LastIndexOf('/');
-            string group = split > 0 && split < fullName.Length - 1 ? fullName[..split].Trim() : string.Empty;
-            string displayName = group.Length == 0 ? fullName : fullName[(split + 1)..].Trim();
-
-            var unit = node["unit"] is JsonValue unitVal && unitVal.TryGetValue<string>(out var u) ? u : string.Empty;
-            var displayScale = ReadFiniteOrDefault(node, "displayScale", 1);
-            if (!DriverMath.IsFiniteInRange(displayScale, 0.000001, 1_000_000))
-                displayScale = 1;
-            var min = ReadFiniteOrDefault(node, "min", -100);
-            var max = ReadFiniteOrDefault(node, "max", 100);
-            if (min > max)
-                (min, max) = (max, min);
-            var clamp = node["clamp"] is JsonValue clampVal && clampVal.TryGetValue<bool>(out var c) && c;
-            bool hasDrivers = HasEnabledVariableDrivers(node["drivers"]);
-
-            bool isOverridden = overrides.TryGetValue(id, out var ov) && ov.Kind == kind;
-            var effective = isOverridden ? ov : defaultValue;
-
-            entries.Add(new ExposedParameterItemViewModel(
-                id, fullName, group, displayName, kind, defaultValue, effective, isOverridden,
-                unit, displayScale, min, max, clamp, hasDrivers));
-        }
-
-        if (entries.Count == 0)
-            return [];
-
-        var grouped = entries.ToLookup(e => e.Group, StringComparer.Ordinal);
+        var grouped = parameters.ToLookup(parameter => parameter.Group, parameter => {
+            bool overridden = overrides.TryGetValue(parameter.Id, out var value) && parameter.Accepts(value);
+            return new ExposedParameterItemViewModel(parameter, overridden ? value : parameter.DefaultValue, overridden);
+        }, StringComparer.Ordinal);
         bool showUngroupedTitle = grouped.Count > 1;
         var result = new List<ExposedParameterGroupViewModel>(grouped.Count);
         foreach (var g in grouped) {
@@ -204,27 +137,8 @@ public sealed partial class GalleryViewModel {
         return result;
     }
 
-    static double ReadFiniteOrDefault(JsonObject obj, string key, double fallback) {
-        if (obj[key] is JsonValue val && val.TryGetValue<double>(out var number) && double.IsFinite(number))
-            return number;
-        return fallback;
-    }
-
-    static bool HasEnabledVariableDrivers(JsonNode? driversNode) {
-        if (driversNode is not JsonObject driversObj)
-            return false;
-        if (driversObj[SceneVariable.ValueTarget] is not JsonArray list)
-            return false;
-        foreach (var item in list.OfType<JsonObject>()) {
-            if (item["enabled"] is JsonValue en && en.TryGetValue<bool>(out var enabled) && !enabled)
-                continue;
-            return true;
-        }
-        return false;
-    }
-
     internal void SetExposedParameterValue(ScenePresetItemViewModel preset, ExposedParameterItemViewModel item, DriverValue value) {
-        if (value.Kind != item.Kind)
+        if (!item.Parameter.Accepts(value))
             return;
 
         if (item.Clamp && value.Kind is DriverValueKind.Number or DriverValueKind.Vector2)

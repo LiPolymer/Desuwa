@@ -11,7 +11,8 @@ using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Runtime;
-using Desuwa.Services;
+using Desuwa.Framework.Scene;
+using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -20,7 +21,7 @@ namespace Desuwa.Editor;
 /// <summary>
 /// Inspector section shown when a single <see cref="PrefabElement"/> is selected:
 /// displays prefab metadata, quick actions (edit / unpack / promote), and editable
-/// overrides for the prefab's exposed local variables.
+/// overrides for the prefab's public parameters.
 /// </summary>
 internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     readonly PrefabElement _element;
@@ -31,7 +32,9 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     readonly Window _owner;
     readonly List<Action> _cleanup = [];
     readonly Dictionary<Guid, Action> _fieldSyncs = [];
+    InspectorSection? _ownedContext;
     bool _selfEditing;
+    Action? _syncSummary;
 
     internal PrefabInspectorSection(
         PrefabElement element,
@@ -49,6 +52,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         Spacing = 10;
 
         _element.PropertyChanged += OnElementChanged;
+        _element.Drivers.Changed += SyncSummary;
         if (_resolver != null)
             _resolver.PrefabChanged += OnPrefabChanged;
 
@@ -61,6 +65,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         } else if (e.PropertyName == nameof(PrefabElement.Overrides) && !_selfEditing) {
             foreach (var sync in _fieldSyncs.Values)
                 sync();
+            SyncSummary();
         }
     }
 
@@ -70,10 +75,13 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     }
 
     void ClearBody() {
+        _ownedContext?.Dispose();
+        _ownedContext = null;
         foreach (var c in _cleanup)
             c();
         _cleanup.Clear();
         _fieldSyncs.Clear();
+        _syncSummary = null;
         Children.Clear();
     }
 
@@ -121,7 +129,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             actionRow.Children.Add(MakeAction("编辑预置", FluentGlyph.Edit, _actions.CanEditPrefab([_element]),
                 () => _actions.EditPrefab(_element)));
             actionRow.Children.Add(MakeAction("解包", FluentGlyph.BoxArrowUp, _actions.CanUnpack([_element]),
-                () => _actions.Unpack(_element)));
+                () => _ = _actions.UnpackAsync(_element, _owner)));
             if (info?.Source == PrefabSource.SceneBundle) {
                 actionRow.Children.Add(MakeAction("保存到我的预置库", FluentGlyph.Save, true,
                     () => _ = _actions.PromoteToGlobalAsync(_element, _owner)));
@@ -141,10 +149,13 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         if (doc == null)
             return;
 
-        var exposed = doc.Content.Variables.Where(v => v.IsExposed).ToArray();
-        if (exposed.Length == 0) {
+        var exposed = ParameterCatalog.Resolve(doc.Content, _surface.Registry);
+        if (exposed.Any(p => p.Source.IsOwned))
+            _ownedContext = new InspectorSection(_workspace, [_element], null, [], null, this) { ParameterDocument = doc.Content };
+        AddSummary(exposed);
+        if (exposed.Count == 0) {
             var hint = new TextBlock {
-                Text = "此预置未暴露任何参数。点击「编辑预置」并在变量窗口右键暴露变量。",
+                Text = "此预置没有可用的公开参数。点击「编辑预置」可管理公开参数。",
                 FontSize = 12,
                 Opacity = 0.72,
                 TextWrapping = TextWrapping.Wrap
@@ -153,10 +164,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             return;
         }
 
-        var groups = exposed.ToLookup(v => {
-            int split = v.Name.LastIndexOf('/');
-            return split > 0 && split < v.Name.Length - 1 ? v.Name[..split].Trim() : string.Empty;
-        });
+        var groups = exposed.ToLookup(parameter => parameter.Group, StringComparer.Ordinal);
         bool showUngroupedTitle = groups.Count > 1;
 
         foreach (var group in groups) {
@@ -171,17 +179,92 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
                 heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("TextFillColorSecondaryBrush"));
                 Children.Add(heading);
             }
-            foreach (var variable in group)
-                Children.Add(BuildVariableCard(variable));
+            foreach (var parameter in group)
+                Children.Add(BuildParameterCard(parameter));
         }
     }
 
-    Border BuildVariableCard(SceneVariable variable) {
-        int split = variable.Name.LastIndexOf('/');
-        var displayName = split > 0 && split < variable.Name.Length - 1 ? variable.Name[(split + 1)..].Trim() : variable.Name;
-        bool hasDrivers = variable.Drivers.Get(SceneVariable.ValueTarget).Exists(static d => d.IsEnabled);
-        bool isOverridden = _element.Overrides.TryGetValue(variable.Id, out var ov) && ov.Kind == variable.Kind;
-        var current = isOverridden ? ov : variable.Value;
+    void SyncSummary() => _syncSummary?.Invoke();
+
+    void AddSummary(IReadOnlyList<ExposedParameter> exposed) {
+        var summary = new TextBlock {
+            FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
+        };
+        var reset = new Button {
+            Content = "全部重置", FontSize = 12, Padding = new Thickness(8, 3), MinHeight = 26
+        };
+        ToolTip.SetTip(reset, "恢复所有可用参数的默认值，保留驱动器和失效的覆盖");
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
+        Grid.SetColumn(reset, 1);
+        row.Children.Add(summary);
+        row.Children.Add(reset);
+        Children.Add(row);
+        var warning = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        warning.Bind(TextBlock.ForegroundProperty, warning.GetResourceObservable("SystemFillColorCautionBrush"));
+        Children.Add(warning);
+        var clean = new Button { Content = "清理失效配置…", FontSize = 12, Padding = new Thickness(8, 3) };
+        Children.Add(clean);
+
+        var validSlots = exposed.Where(p => p.Drivable)
+            .Select(p => PrefabElement.SlotIdFor(p.Id)).ToHashSet(StringComparer.Ordinal);
+        bool Matches(ExposedParameter parameter) =>
+            _element.Overrides.TryGetValue(parameter.Id, out var value) && parameter.Accepts(value);
+        reset.Click += (_, _) => {
+            var next = _element.Overrides;
+            foreach (var parameter in exposed)
+                if (Matches(parameter))
+                    next = next.Remove(parameter.Id);
+            _workspace.Checkpoint();
+            _element.Overrides = next;
+            _workspace.Checkpoint();
+        };
+        clean.Click += async (_, _) => {
+            var dialog = new FAContentDialog {
+                Title = "清理失效配置？",
+                Content = "将移除此实例中参数已隐藏、已删除或类型不匹配的覆盖，以及参数不存在或不可驱动的驱动栈。不会更改预置本身。",
+                PrimaryButtonText = "清理",
+                CloseButtonText = "取消"
+            };
+            if (await dialog.ShowAsync(_owner) != FAContentDialogResult.Primary ||
+                !Children.Contains(clean))
+                return;
+            var stale = _element.Drivers.Where(pair => !validSlots.Contains(pair.Key)).Select(pair => pair.Value).ToArray();
+            var keep = exposed.Where(Matches).Select(v => v.Id).ToHashSet();
+            _workspace.Checkpoint();
+            using (_element.Drivers.Batch()) {
+                foreach (var stack in stale)
+                    stack.Operations = [];
+                _element.Overrides = _element.Overrides.RemoveRange(_element.Overrides.Keys.Where(id => !keep.Contains(id)));
+            }
+            _workspace.Checkpoint();
+        };
+        (int Values, int Stacks, int StaleValues, int StaleStacks)? last = null;
+        _syncSummary = () => {
+            int overridden = exposed.Count(Matches);
+            int driven = 0;
+            foreach (var slot in validSlots)
+                if (_element.Drivers.Get(slot).Count > 0) driven++;
+            int staleValues = _element.Overrides.Count - overridden;
+            int staleStacks = _element.Drivers.Count - driven;
+            var counts = (overridden, driven, staleValues, staleStacks);
+            if (last == counts) return;
+            last = counts;
+            row.IsVisible = exposed.Count > 0;
+            reset.IsEnabled = overridden > 0;
+            summary.Text = $"{exposed.Count} 个参数 · 已覆盖 {overridden} · 已绑定 {driven}";
+            clean.IsVisible = warning.IsVisible = staleValues + staleStacks > 0;
+            warning.Text = warning.IsVisible
+                ? $"有 {staleValues} 个覆盖、{staleStacks} 个驱动栈未生效。已保留配置，请检查预置的公开参数和类型。"
+                : null;
+        };
+        SyncSummary();
+    }
+
+    Border BuildParameterCard(ExposedParameter parameter) {
+        var variable = parameter.Descriptor;
+        var displayName = parameter.Name;
+        bool isOverridden = _element.Overrides.TryGetValue(parameter.Id, out var ov) && parameter.Accepts(ov);
+        var current = isOverridden ? ov : parameter.DefaultValue;
 
         var label = new TextBlock {
             Text = displayName,
@@ -193,7 +276,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         ToolTip.SetTip(label, string.IsNullOrEmpty(variable.Unit) ? variable.Name : $"{variable.Name}（{variable.Unit}）");
 
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        if (hasDrivers) {
+        if (parameter.HasDrivers) {
             var fx = new Border {
                 CornerRadius = new CornerRadius(3),
                 Padding = new Thickness(4, 1),
@@ -225,25 +308,27 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         AutomationProperties.SetName(resetButton, $"恢复 {displayName} 为预置默认值");
         resetButton.Click += (_, _) => {
             _workspace.Checkpoint();
-            _element.RemoveOverride(variable.Id);
+            _element.RemoveOverride(parameter.Id);
             _workspace.Checkpoint();
         };
         trailing.Children.Add(resetButton);
 
-        var (editor, syncEditor) = CreateEditor(variable, current);
-        _fieldSyncs[variable.Id] = () => {
-            bool overridden = _element.Overrides.TryGetValue(variable.Id, out var latest) && latest.Kind == variable.Kind;
+        var (editor, syncEditor) = CreateEditor(parameter, current);
+        _fieldSyncs[parameter.Id] = () => {
+            bool overridden = _element.Overrides.TryGetValue(parameter.Id, out var latest) && parameter.Accepts(latest);
             resetButton.Opacity = overridden ? 1 : 0;
             resetButton.IsHitTestVisible = overridden;
             resetButton.IsEnabled = overridden;
             resetButton.Focusable = overridden;
-            syncEditor(overridden ? latest : variable.Value);
+            syncEditor(overridden ? latest : parameter.DefaultValue);
         };
-        var slot = PrefabElement.CreateSlotForVariable(_element, variable);
-        var driverButton = new DriverSlotButton(_element, [slot], _surface, _workspace, isInline: true);
-        driverButton.AttachField(editor);
-        _cleanup.Add(driverButton.Dispose);
-        trailing.Children.Add(driverButton);
+        if (parameter.Drivable) {
+            var slot = PrefabElement.CreateSlotForVariable(_element, variable);
+            var driverButton = new DriverSlotButton(_element, [slot], _surface, _workspace, isInline: true);
+            driverButton.AttachField(editor);
+            _cleanup.Add(driverButton.Dispose);
+            trailing.Children.Add(driverButton);
+        }
 
         var headerRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, MinHeight = 22 };
         Grid.SetColumn(trailing, 1);
@@ -261,129 +346,31 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         return card;
     }
 
-    (Control Editor, Action<DriverValue> Sync) CreateEditor(SceneVariable variable, DriverValue current) {
-        bool updating = false;
+    (Control Editor, Action<DriverValue> Sync) CreateEditor(ExposedParameter parameter, DriverValue current) {
+        var variable = parameter.Descriptor;
         void Commit(DriverValue value) {
-            if (updating) return;
             if (variable.Clamp && value.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                 value = value.Clamp(variable.Min, variable.Max);
             _selfEditing = true;
             try {
-                if (value == variable.Value) {
-                    if (_element.Overrides.ContainsKey(variable.Id))
-                        _element.RemoveOverride(variable.Id);
-                } else {
-                    _element.SetOverride(variable.Id, value);
-                }
+                if (value == parameter.DefaultValue)
+                    _element.RemoveOverride(parameter.Id);
+                else
+                    _element.SetOverride(parameter.Id, value);
             } finally {
                 _selfEditing = false;
             }
-            if (_fieldSyncs.TryGetValue(variable.Id, out var sync))
+            if (_fieldSyncs.TryGetValue(parameter.Id, out var sync))
                 sync();
+            SyncSummary();
         }
 
-        switch (variable.Kind) {
-            case DriverValueKind.Vector2: {
-                var pair = new VectorField(
-                    variable.Clamp ? variable.Min : double.NegativeInfinity,
-                    variable.Clamp ? variable.Max : double.PositiveInfinity,
-                    .1, variable.DisplayScale) { Value = current.AsVector() };
-                pair.Edited += v => Commit(DriverValue.FromVector(v));
-                return (pair, value => {
-                    updating = true;
-                    try { pair.Value = value.AsVector(); } finally { updating = false; }
-                });
-            }
-            case DriverValueKind.Bool: {
-                var toggle = new ToggleSwitch { MinWidth = 0, OnContent = "开", OffContent = "关", IsChecked = current.AsBool() };
-                toggle.IsCheckedChanged += (_, _) => Commit(DriverValue.FromBool(toggle.IsChecked == true));
-                return (toggle, value => {
-                    updating = true;
-                    try { toggle.IsChecked = value.AsBool(); } finally { updating = false; }
-                });
-            }
-            case DriverValueKind.Color: {
-                var color = current.AsColor();
-                var picker = new ColorPicker {
-                    Color = color,
-                    IsAlphaEnabled = true,
-                    IsAlphaVisible = true,
-                    IsHexInputVisible = true,
-                    HexInputAlphaPosition = AlphaComponentPosition.Leading,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    MinWidth = 0
-                };
-                var hex = new TextBox {
-                    Text = DriverValue.FormatColor(color),
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 12,
-                    VerticalContentAlignment = VerticalAlignment.Center,
-                    Padding = new Thickness(8, 0),
-                    MinWidth = 0,
-                    HorizontalAlignment = HorizontalAlignment.Stretch
-                };
-                picker.ColorChanged += (_, e) => {
-                    if (updating) return;
-                    updating = true;
-                    try { hex.Text = DriverValue.FormatColor(e.NewColor); } finally { updating = false; }
-                    Commit(DriverValue.FromColor(e.NewColor));
-                };
-                void CommitHex() {
-                    if (updating || !Color.TryParse(hex.Text, out var parsed)) return;
-                    updating = true;
-                    try { picker.Color = parsed; } finally { updating = false; }
-                    Commit(DriverValue.FromColor(parsed));
-                }
-                hex.LostFocus += (_, _) => CommitHex();
-                hex.KeyDown += (_, e) => { if (e.Key == Key.Enter) CommitHex(); };
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*"), ColumnSpacing = 6 };
-                Grid.SetColumn(hex, 1);
-                row.Children.Add(picker);
-                row.Children.Add(hex);
-                return (row, value => {
-                    updating = true;
-                    try {
-                        var c = value.AsColor();
-                        picker.Color = c;
-                        hex.Text = DriverValue.FormatColor(c);
-                    } finally { updating = false; }
-                });
-            }
-            case DriverValueKind.String: {
-                var box = new TextBox { Text = current.AsString(), PlaceholderText = "文本值", MinWidth = 0 };
-                box.TextChanging += (_, _) => Commit(DriverValue.FromString(box.Text));
-                return (box, value => {
-                    var text = value.AsString();
-                    if (box.Text == text) return;
-                    updating = true;
-                    try { box.Text = text; } finally { updating = false; }
-                });
-            }
-            default: {
-                bool clamped = variable.Clamp && double.IsFinite(variable.Min) && double.IsFinite(variable.Max) && variable.Max > variable.Min;
-                var number = new ScrubNumber {
-                    Minimum = clamped ? variable.Min * variable.DisplayScale : double.NegativeInfinity,
-                    Maximum = clamped ? variable.Max * variable.DisplayScale : double.PositiveInfinity,
-                    SmallChange = 0.1,
-                    LargeChange = 1,
-                    DragStep = 0.1,
-                    Format = "0.###",
-                    ShowFill = clamped && (variable.Max - variable.Min) * variable.DisplayScale <= 1000,
-                    MinWidth = 0,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Value = current.AsNumber() * variable.DisplayScale
-                };
-                number.ValueChanged += (_, e) => Commit(DriverValue.FromNumber(e.NewValue / variable.DisplayScale));
-                return (number, value => {
-                    updating = true;
-                    try { number.Value = value.AsNumber() * variable.DisplayScale; } finally { updating = false; }
-                });
-            }
-        }
+        return parameter.CreateEditor(current, Commit, _surface.Services, context: _ownedContext);
     }
 
     public void Dispose() {
         _element.PropertyChanged -= OnElementChanged;
+        _element.Drivers.Changed -= SyncSummary;
         if (_resolver != null)
             _resolver.PrefabChanged -= OnPrefabChanged;
         ClearBody();

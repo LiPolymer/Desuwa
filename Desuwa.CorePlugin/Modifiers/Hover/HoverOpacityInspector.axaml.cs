@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Desuwa.Framework.Editing;
@@ -11,39 +10,15 @@ public partial class HoverOpacityInspector : UserControl, IInspector<HoverOpacit
     HoverOpacityModifier? _model;
     ElementHost? _host;
     HoverOpacityRuntime? _runtime;
-    bool _refreshing;
 
-    public HoverOpacityInspector() {
-        InitializeComponent();
-        RestOpacityNumber.ValueChanged += (_, e) => {
-            if (!_refreshing && _model is { } model)
-                model.RestOpacity = e.NewValue / 100;
-        };
-        HoverOpacityNumber.ValueChanged += (_, e) => {
-            if (!_refreshing && _model is { } model)
-                model.HoverOpacity = e.NewValue / 100;
-        };
-    }
+    public HoverOpacityInspector() => InitializeComponent();
 
     public void Mount(HoverOpacityModifier target, InspectorContext context) {
         _model = target;
-        target.PropertyChanged += OnModelChanged;
-        RefreshValues(target);
+        OpacityFields.Child = context.EditFields(target, HoverOpacityModifier.RestOpacityField, HoverOpacityModifier.HoverOpacityField);
         _context = context;
         context.PreviewChanged += RefreshHost;
         RefreshHost();
-    }
-
-    void OnModelChanged(object? sender, PropertyChangedEventArgs e) => RefreshValues((HoverOpacityModifier)sender!);
-
-    void RefreshValues(HoverOpacityModifier target) {
-        _refreshing = true;
-        try {
-            RestOpacityNumber.Value = target.RestOpacity * 100;
-            HoverOpacityNumber.Value = target.HoverOpacity * 100;
-        } finally {
-            _refreshing = false;
-        }
     }
 
     void RefreshHost() {
@@ -76,8 +51,7 @@ public partial class HoverOpacityInspector : UserControl, IInspector<HoverOpacit
     }
 
     public void Unmount() {
-        if (_model is not null)
-            _model.PropertyChanged -= OnModelChanged;
+        OpacityFields.Child = null;
         if (_context is not null)
             _context.PreviewChanged -= RefreshHost;
         _context = null;

@@ -44,7 +44,7 @@ public abstract class InspectorContext : IPluginContext {
             selected[i] = available.FirstOrDefault(f => f.Id == handle.Id && f.GetType() == handle.GetType() && f.Setter != null)
                 ?? throw new ArgumentException($"Unknown editable field '{handle.Id}'.", nameof(fields));
         }
-        return Embed(target, InspectorMount.CreateFields(target, selected, explicitSelection: true));
+        return Embed(target, InspectorMount.CreateFields(target, selected, Services, explicitSelection: true));
     }
 
     /// <summary>Embed a fixed child's custom or generated inspector for this section's lifetime.</summary>

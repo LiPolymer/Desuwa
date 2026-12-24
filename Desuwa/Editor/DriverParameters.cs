@@ -54,6 +54,8 @@ internal sealed partial class DriverSlotButton {
             if (node is DriverField field) {
                 var index = fields.FindIndex(p => p.Id == field.Slot);
                 if (index < 0) return;
+                if (_section?.ParameterDocument == null && FieldHost.TargetOf(field) == null)
+                    FieldHost.Identify(field, driver, field.Slot);
                 var button = BindingButton(driver, fields[index]);
                 field.AttachButton(button);
                 _inlineButtons.Add((field, button));
@@ -109,18 +111,21 @@ internal sealed partial class DriverSlotButton {
                 if (ParamOf(path) is { } operand && operand.UseSlotUnits?.Invoke(At(path.Owner)) != true)
                     native = false;
             var label = native && slot.Unit != "" ? $"{p.Label} ({slot.Unit})" : p.Label;
-            Control editor = FieldEditor.Create(p, value, Set, native ? slot : p.Slot);
+            Control editor = FieldEditor.Create(p, value, Set, native ? slot : p.Slot, _surface.Services);
             if (p.Drivable && only == null) editor = Row(editor, BindingButton(driver, p));
-            editor.HorizontalAlignment = HorizontalAlignment.Stretch;
-            Grid.SetColumn(editor, 1);
-            panel.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("88,*"), ColumnSpacing = 8,
-                Children = { Label(label, secondary: true), editor } });
+            panel.Children.Add(new FieldHost(driver, p, editor, label));
         }
         return panel;
     }
 
     Control BindingRow(Driver driver, ModelField parameter) =>
-        Row(Label(parameter.Label, secondary: true), BindingButton(driver, parameter));
+        new FieldHost(driver, parameter, BindingButton(driver, parameter));
+
+    MenuFlyout ParameterMenu(Driver driver, ModelField parameter) {
+        var item = new MenuItem { Header = "公开参数或定位" };
+        item.Click += (_, _) => _workspace.ShowParameters(driver, parameter.Id);
+        return new MenuFlyout { Items = { item } };
+    }
 
     Button BindingButton(Driver driver, ModelField parameter) {
         var address = new Branch(driver.Id, parameter.Id);
@@ -132,6 +137,7 @@ internal sealed partial class DriverSlotButton {
             Width = 28, Height = 32, MinWidth = 0, MinHeight = 0
         };
         drive.Classes.Add("driverSlot");
+        if (_section?.ParameterDocument == null) drive.ContextFlyout = ParameterMenu(driver, parameter);
         drive.Classes.Set("active", bound && !missing);
         drive.Classes.Set("missing", missing);
         drive.IsEnabled = bound || Nesting(address) < DriverTree.MaxDepth;

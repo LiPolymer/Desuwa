@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using System.ComponentModel;
-using Avalonia.Layout;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 
@@ -24,51 +23,25 @@ public sealed class InspectorMount : IDisposable {
 
     InspectorMount(Control view) => View = view;
 
-    internal static InspectorMount CreateFields(IDrivable model, IReadOnlyList<ModelField> fields, bool explicitSelection = false) {
+    internal static InspectorMount CreateFields(IDrivable model, IReadOnlyList<ModelField> fields, IServiceProvider services, bool explicitSelection = false) {
         var panel = new StackPanel { Spacing = 6, DataContext = model };
         var updates = new List<Action>();
-        bool refreshing = false;
         foreach (var field in fields) {
             if (!explicitSelection && !field.ShowInInspector) continue;
-            var current = field.Read(model);
-            Action<DriverValue> refresh = null!;
-            var editor = FieldEditor.Create(field, current, Write, field.Slot, out refresh);
-            void Write(DriverValue value, bool _) {
-                if (refreshing || value == current || !field.Accepts(value)) return;
-                // Synchronous notifications must see the value already displayed by the editor.
-                current = value;
-                field.Write(model, value);
-                // A coercing setter can keep the old value without notifying.
-                var actual = field.Read(model);
-                if (actual == current) return;
-                refreshing = true;
-                try { refresh(current = actual); }
-                finally { refreshing = false; }
-            }
-            editor.HorizontalAlignment = HorizontalAlignment.Stretch;
-            if (field.Drivable) editor = new DriverField(field.Id, editor);
-            Grid.SetColumn(editor, 1);
-            var row = new Grid {
-                ColumnDefinitions = new ColumnDefinitions("88,*"), ColumnSpacing = 8,
-                IsVisible = field.Visible?.Invoke(model) != false,
-                Children = { new TextBlock { Text = field.Label, VerticalAlignment = VerticalAlignment.Center }, editor }
-            };
-            panel.Children.Add(row);
-            updates.Add(() => {
-                if (field.Visible != null) row.IsVisible = field.Visible(model);
-                var value = field.Read(model);
-                if (value != current || value.Kind == DriverValueKind.Color)
-                    refresh(current = value);
-            });
+            panel.Children.Add(FieldHost.Bind(model, field, services, null, false, out var update));
+            updates.Add(update);
         }
+        return Observe(model, panel, updates);
+    }
+
+    internal static InspectorMount Observe(IDrivable model, Control view, List<Action> updates) {
+        if (updates.Count == 0) return new InspectorMount(view);
         var observable = (INotifyPropertyChanged)model;
         void Changed(object? sender, PropertyChangedEventArgs e) {
-            refreshing = true;
-            try { foreach (var update in updates) update(); }
-            finally { refreshing = false; }
+            foreach (var update in updates) update();
         }
         observable.PropertyChanged += Changed;
-        return new InspectorMount(panel) { _unmount = () => observable.PropertyChanged -= Changed };
+        return new InspectorMount(view) { _unmount = () => observable.PropertyChanged -= Changed };
     }
 
     internal static InspectorMount Create<T, TControl>(T target, InspectorContext context) where TControl : Control, new() {

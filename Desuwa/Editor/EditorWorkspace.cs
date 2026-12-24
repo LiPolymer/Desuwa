@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
@@ -61,6 +62,8 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
     }
 
     public event Action? SelectionChanged;
+    internal event Action<IDrivable, string?>? ParametersRequested;
+    internal void ShowParameters(IDrivable model, string? field = null) => ParametersRequested?.Invoke(model, field);
     public int SelectionCount => _selection.Count;
     internal IReadOnlyList<Element> Selection => _selection;
     internal InspectorSection? FocusedSection => _focus;

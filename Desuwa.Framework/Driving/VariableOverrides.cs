@@ -34,21 +34,28 @@ public sealed class VariableOverrides {
     }
 
     public void ReplaceAll(IReadOnlyDictionary<Guid, DriverValue> values) {
-        if (_values.Count == values.Count) {
-            bool same = true;
-            foreach (var (id, value) in values) {
-                if (!_values.TryGetValue(id, out var existing) || existing != value) {
-                    same = false;
-                    break;
-                }
-            }
-            if (same)
-                return;
-        }
+        if (_values.Count == values.Count && TryUpdateExisting(values))
+            return;
         _values.Clear();
         foreach (var (id, value) in values)
             _values[id] = value;
         Changed?.Invoke(null);
+    }
+
+    // Animated prefab inputs normally keep the same keys across frames.
+    // Updating existing dictionary values does not invalidate its enumerator.
+    bool TryUpdateExisting(IReadOnlyDictionary<Guid, DriverValue> values) {
+        bool changed = false;
+        foreach (var (id, existing) in _values) {
+            if (!values.TryGetValue(id, out var value))
+                return false;
+            if (existing == value) continue;
+            _values[id] = value;
+            changed = true;
+        }
+        if (changed)
+            Changed?.Invoke(null);
+        return true;
     }
 
     public void Clear() {

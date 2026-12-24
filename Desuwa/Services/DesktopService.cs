@@ -555,7 +555,8 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             _editingMonitors = targets.Select(static t => t.Monitor).ToList();
             var overrides = new EditorOverrideController(
                 id => _pool.RemoveVariableOverride(sceneId, id),
-                () => _pool.PruneVariableOverrides(sceneId, instance.Session.Document.Variables));
+                () => _pool.PruneVariableOverrides(sceneId, ParameterCatalog.Resolve(instance.Session.Document, instance.Session.Registry)
+                    .Select(p => p.Descriptor).ToArray()));
             _editor = new EditorSession(
                 instance.Session,
                 instance.Storage,

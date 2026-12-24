@@ -14,7 +14,7 @@ public sealed partial class CalendarElement : Element, ITextElement {
     internal static readonly ModelField<bool> ShowHeaderField = new("showHeader", "显示标题", true, ShowInInspector: false);
     internal static readonly ModelField<bool> ShowWeekdayNamesField = new("showWeekdayNames", "显示星期", true, ShowInInspector: false);
     internal static readonly ModelField<bool> ShowAdjacentMonthDaysField = new("showAdjacentMonthDays", "显示相邻月份日期", true, ShowInInspector: false);
-    internal static readonly ModelField<bool> ShowLunarField = new("showLunar", "显示农历", true, ShowInInspector: false);
+    internal static readonly ModelField<bool> ShowLunarField = new("showLunar", "显示农历与节气", true, ShowInInspector: false);
     internal static readonly ModelField<bool> HighlightWeekendsField = new("highlightWeekends", "高亮周末", true, ShowInInspector: false);
     internal static readonly ModelField<Color> AccentColorField = new("accentColor", "强调色", Color.Parse("#0078D4"), ShowInInspector: false);
 

@@ -20,6 +20,7 @@ public abstract class ModelRegistration {
     public Type ModelType { get; }
     internal bool Published { get; private set; }
     internal List<ReferenceBinding>? References { get; private set; }
+    internal IReadOnlyList<ChildRegistration> Children => _children is { } children ? children : [];
 
     internal void AddReference(ReferenceBinding slot) {
         if (Published)
@@ -69,7 +70,7 @@ public abstract class ModelRegistration {
 
     internal virtual void Prepare() {
         if (_single == null && _fields is { } fields && fields.Any(f => f.ShowInInspector))
-            _single = new(null, (targets, _) => InspectorMount.CreateFields((IDrivable)targets.Single(), fields));
+            _single = new(null, (targets, context) => InspectorMount.CreateFields((IDrivable)targets.Single(), fields, context.Services));
     }
 
     internal virtual void Publish() => Published = true;
@@ -131,7 +132,7 @@ public abstract class ModelRegistration {
             try {
                 var value = field.Read(model);
                 if (!field.Accepts(value)) throw new JsonException($"Invalid value for '{id}.{field.Id}'.");
-                data.Add(field.Id, DriverCodec.WriteValue(value, field.Default.Kind));
+                data.Add(field.Id, value.IsSnapshot ? value.ReadSnapshot() : DriverCodec.WriteValue(value, field.Default.Kind));
             } catch (Exception e) when (InvalidState(e)) {
                 throw new JsonException($"Invalid value for '{id}.{field.Id}'.", e);
             }
@@ -148,7 +149,9 @@ public abstract class ModelRegistration {
             }
             if (field.Setter == null || !data.Remove(field.Id, out var node)) continue;
             try {
-                field.Write(model, DriverCodec.ReadValue(node, field.Default.Kind));
+                field.Write(model, field.Default.IsSnapshot
+                    ? DriverValue.Snapshot(node as JsonObject ?? throw new JsonException($"Invalid property '{field.Id}'."))
+                    : DriverCodec.ReadValue(node, field.Default.Kind));
             } catch (Exception e) when (InvalidState(e)) {
                 throw new JsonException($"Invalid value for '{id}.{field.Id}'.", e);
             }

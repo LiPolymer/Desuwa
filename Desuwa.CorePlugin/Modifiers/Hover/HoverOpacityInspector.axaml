@@ -5,12 +5,7 @@
              x:Class="Desuwa.CorePlugin.Modifiers.Hover.HoverOpacityInspector"
              x:DataType="hover:HoverOpacityModifier">
     <StackPanel Spacing="8">
-        <editing:DriverField Slot="restOpacity">
-            <editing:ScrubNumber x:Name="RestOpacityNumber" Label="静止不透明度（%）" />
-        </editing:DriverField>
-        <editing:DriverField Slot="hoverOpacity">
-            <editing:ScrubNumber x:Name="HoverOpacityNumber" Label="悬浮不透明度（%）" />
-        </editing:DriverField>
+        <Decorator x:Name="OpacityFields" />
         <editing:ScrubNumber Label="动画时长（毫秒）" Maximum="60000" ShowFill="False"
                               SmallChange="10" LargeChange="100" InputDigits="0" Value="{Binding DurationMs, Mode=TwoWay}" />
         <Grid ColumnDefinitions="*,Auto">

@@ -24,6 +24,14 @@ public readonly record struct DriverValue {
 
     public DriverValueKind Kind { get; }
 
+    // Opaque property snapshots share the override store, never a string driver slot.
+    internal bool IsSnapshot { get; private init; }
+    internal static DriverValue Snapshot(System.Text.Json.Nodes.JsonObject data) =>
+        new(DriverValueKind.String, text: data.ToJsonString(new() { MaxDepth = 256 })) { IsSnapshot = true };
+    internal System.Text.Json.Nodes.JsonObject ReadSnapshot() =>
+        IsSnapshot && System.Text.Json.Nodes.JsonNode.Parse(_string!, documentOptions: new() { MaxDepth = 256 })
+            is System.Text.Json.Nodes.JsonObject obj ? obj : throw new System.Text.Json.JsonException("Expected property snapshot.");
+
     DriverValue(DriverValueKind kind, double number = 0, double y = 0, Color color = default, string? text = null) {
         Kind = kind;
         _number = number;

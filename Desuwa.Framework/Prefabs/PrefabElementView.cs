@@ -21,7 +21,10 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
     SceneSession? _subSession;
     SceneSurface? _subSurface;
     IDisposable? _driverHandle;
-    SceneVariable[] _exposed = [];
+    readonly List<(ExposedParameter Parameter, string Slot)> _exposed = [];
+    readonly List<(ExposedParameter Parameter, string Slot)> _driven = [];
+    readonly Dictionary<Guid, DriverValue> _resolved = [];
+    long _structureVersion;
     bool _pointerSubscribed;
     bool _inPlaceEditing;
     bool _dirtyWhileEditing;
@@ -145,8 +148,15 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
         var subServices = new NestedPrefabServiceProvider(_parentContext.Services, guard.Enter(_element.PrefabId));
         var session = new SceneSession(prefab.Content, _parentContext.Surface.Registry, subPurpose, subServices);
         try {
-            _exposed = prefab.Content.Variables.Where(static v => v.IsExposed).ToArray();
-            ApplyOverrides(session, _exposed, _element.Overrides);
+            var slots = new Dictionary<string, DriverSlot>(StringComparer.Ordinal);
+            foreach (var parameter in ParameterCatalog.Resolve(prefab.Content, session.Registry)) {
+                var key = PrefabElement.SlotIdFor(parameter.Id);
+                if (parameter.Drivable)
+                    slots.Add(key, PrefabElement.CreateSlotForVariable(_element, parameter.Descriptor));
+                _exposed.Add((parameter, key));
+            }
+            RefreshTargets(_element);
+            session.VariableOverrides.ReplaceAll(_resolved);
             var surface = session.CreateSurface(_parentContext.DisplayName);
             // Let nested prefab content follow the parent placement bounds without unexpected clipping.
             surface.ClipToBounds = false;
@@ -156,33 +166,39 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             _subSurface = surface;
             Child = surface;
 
-            if (_exposed.Length > 0) {
-                var slots = new Dictionary<string, DriverSlot>(_exposed.Length, StringComparer.Ordinal);
-                foreach (var variable in _exposed) {
-                    var slot = PrefabElement.CreateSlotForVariable(_element, variable);
-                    slots[slot.Id] = slot;
-                }
+            if (slots.Count > 0)
                 _parentContext.BindDrivers(slots, ApplyDrivenVariables, out _driverHandle);
-            }
 
             OnSubPointerRequirementChanged();
         } catch {
-            _driverHandle?.Dispose();
-            _driverHandle = null;
-            _exposed = [];
-            session.Dispose();
+            if (_subSession == null)
+                session.Dispose();
+            DisposeSurface();
             Child = Placeholder("预置加载失败");
         }
     }
 
+    void RefreshTargets(PrefabElement element) {
+        _structureVersion = element.Drivers.StructureVersion;
+        _driven.Clear();
+        _resolved.Clear();
+        foreach (var (parameter, slot) in _exposed) {
+            if (parameter.Drivable && element.Drivers.Get(slot).Count != 0)
+                _driven.Add((parameter, slot));
+            if (element.Overrides.TryGetValue(parameter.Id, out var value) && parameter.Accepts(value))
+                _resolved.Add(parameter.Id, value);
+        }
+    }
+
     void ApplyDrivenVariables(IDriverValues values) {
-        if (_element == null || _subSession == null || _exposed.Length == 0)
+        if (_element == null || _subSession == null)
             return;
-        var resolved = new Dictionary<Guid, DriverValue>(_exposed.Length);
-        foreach (var variable in _exposed) {
-            var baseValue = _element.Overrides.TryGetValue(variable.Id, out var ov) && ov.Kind == variable.Kind
+        if (_structureVersion != _element.Drivers.StructureVersion)
+            RefreshTargets(_element);
+        foreach (var (parameter, slotId) in _driven) {
+            var variable = parameter.Descriptor;
+            var baseValue = _element.Overrides.TryGetValue(variable.Id, out var ov) && parameter.Accepts(ov)
                 ? ov : variable.Value;
-            var slotId = PrefabElement.SlotIdFor(variable.Id);
             var next = variable.Kind switch {
                 DriverValueKind.Vector2 => DriverValue.FromVector(values.GetVector(slotId, baseValue.AsVector())),
                 DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(slotId, baseValue.AsBool())),
@@ -192,36 +208,33 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             };
             if (variable.Clamp && next.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                 next = next.Clamp(variable.Min, variable.Max);
-            resolved[variable.Id] = next;
+            _resolved[variable.Id] = next;
         }
-        _subSession.VariableOverrides.ReplaceAll(resolved);
+        _subSession.VariableOverrides.ReplaceAll(_resolved);
     }
 
     void SyncOverrides() {
         if (_element == null || _subSession == null)
             return;
-        if (_element.Drivers.Count == 0)
-            ApplyOverrides(_subSession, _exposed, _element.Overrides);
-    }
-
-    static void ApplyOverrides(SceneSession session, SceneVariable[] exposed, IReadOnlyDictionary<Guid, DriverValue> overrides) {
-        if (overrides.Count == 0 || exposed.Length == 0) {
-            session.VariableOverrides.Clear();
-            return;
+        // A static field can change without changing any driven output. Keep the
+        // last sampled values until the parent binding publishes its next result.
+        foreach (var (parameter, slot) in _exposed) {
+            if (parameter.Drivable && _element.Drivers.Get(slot).Count != 0) continue;
+            if (_element.Overrides.TryGetValue(parameter.Id, out var value) && parameter.Accepts(value))
+                _resolved[parameter.Id] = value;
+            else
+                _resolved.Remove(parameter.Id);
         }
-        var filtered = new Dictionary<Guid, DriverValue>();
-        foreach (var variable in exposed) {
-            if (overrides.TryGetValue(variable.Id, out var ov) && ov.Kind == variable.Kind)
-                filtered[variable.Id] = ov;
-        }
-        session.VariableOverrides.ReplaceAll(filtered);
+        _subSession.VariableOverrides.ReplaceAll(_resolved);
     }
 
     void DisposeSurface() {
         SetPointerSubscribed(false);
         _driverHandle?.Dispose();
         _driverHandle = null;
-        _exposed = [];
+        _exposed.Clear();
+        _driven.Clear();
+        _resolved.Clear();
         if (_subSurface != null) {
             _subSurface.PointerPreviewRequirementChanged -= OnSubPointerRequirementChanged;
             Child = null;

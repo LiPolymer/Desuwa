@@ -35,7 +35,7 @@ public sealed partial class TransformModifier : Modifier {
         Slot: DriverSlot.Vector2("origin", "变换中心", 0, 1, "%", displayScale: 100));
     internal static readonly ModelField<bool> FlipXField = new("flipX", "水平翻转", false,
         Drivable: true, ShowInInspector: false, Slot: DriverSlot.Bool("flipX", "水平翻转"));
-    static readonly ModelField<bool> FlipYField = new("flipY", "垂直翻转", false, ShowInInspector: false);
+    internal static readonly ModelField<bool> FlipYField = new("flipY", "垂直翻转", false, ShowInInspector: false);
 
     [ObservableProperty] public partial double Rotation { get; set; }
     [ObservableProperty] public partial Vector Scale { get; set; } = new(1, 1);
@@ -175,6 +175,7 @@ internal sealed partial class TransformInspector : AppearanceInspector<Transform
     }
 
     public override void Mount(TransformModifier target, InspectorContext context) {
+        FieldHost.Identify(_flipY, target, TransformModifier.FlipYField.Id);
         _scale.IsRatioLocked = target.Scale.X == target.Scale.Y;
         base.Mount(target, context);
     }

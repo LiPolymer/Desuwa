@@ -1,0 +1,638 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
+using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
+
+namespace Desuwa.Editor;
+
+internal sealed record ParameterRow(string Group, ParameterDefinition? Definition, ParameterSource? Source,
+    string Summary, bool Expanded = false) {
+    public bool CanMove => Definition != null;
+    public bool IsGroup => Definition == null && Source == null;
+    public bool IsCandidate => Definition == null && Source != null;
+    public FontWeight Weight => IsGroup ? FontWeight.SemiBold : FontWeight.Normal;
+    public string Title => Definition?.Name ?? Source?.Label ?? GroupTitle(Group);
+    public string Path => Source?.Path ?? (IsGroup ? "双击名称重命名，拖动已有参数到此分组" : $"找不到来源 · {Definition!.Target}");
+    public string ValueTip => CanMove ? Source == null ? "双击修复来源" : $"{Summary} · 双击编辑默认值" : Path;
+    public static string GroupTitle(string group) => group.Length == 0 ? "未分组" : group;
+}
+
+public partial class ParametersWindow : Window {
+    enum Page { Manage, Pick, Preview, Edit }
+    Page _page;
+    EditorWorkspace _workspace = null!;
+    SceneSurface Surface => _workspace.ActiveLayer.Surface;
+    SceneDocument Document => Surface.Document;
+    SceneObserver? _observer;
+    ParameterPicker _picker = null!;
+    ParameterPreview? _preview;
+    Action<ParameterSource> _locate = null!;
+    string _title = "";
+    bool _pending, _refreshing;
+    Guid? _selected, _replace;
+    string? _selectedGroup;
+    IDrivable? _context;
+    ExposedParameter? _editing;
+    DriverValue _draft;
+    Action<bool>? _finishRename;
+    readonly HashSet<string> _collapsed = [];
+    // Groups are stored on parameters. Empty drop targets exist only until populated or closed.
+    readonly List<string> _emptyGroups = [];
+    ImmutableList<ParameterDefinition> _definitions = [];
+    Dictionary<Guid, ExposedParameter> _resolved = [];
+    IReadOnlyList<ParameterSource> _candidates = [];
+    ParameterRow? Current => Rows.SelectedItem as ParameterRow;
+
+    public ParametersWindow() => InitializeComponent();
+
+    internal void ShowFor(EditorWorkspace workspace, Window owner, Action<ParameterSource> locate, bool prefab) {
+        _workspace = workspace;
+        _locate = locate;
+        _title = prefab ? "预置参数" : "壁纸参数";
+        Title = $"Desuwa · {_title}";
+        _picker = new ParameterPicker(workspace, this, Publish);
+        _picker.PickingChanged += PickingChanged;
+        PickField.Click += (_, _) => _picker.IsPicking = PickField.IsChecked == true;
+        Dismiss.Click += (_, _) => Close();
+        Back.Click += (_, _) => Manage();
+        Preview.Click += (_, _) => Open(Page.Preview);
+        AddSource.Click += (_, _) => Pick();
+        AddGroup.Click += (_, _) => NewGroup();
+        Apply.Click += (_, _) => Accept();
+        Scope.SelectionChanged += (_, _) => Filter();
+        Search.TextChanging += (_, _) => Filter();
+        Rows.SelectionChanged += (_, _) => { if (!_refreshing) SelectRow(); };
+        Rows.ContextRequested += OnContext;
+        KeyDown += OnPanelKey;
+        _observer = new SceneObserver(Document, ScheduleRefresh);
+        workspace.SelectionChanged += SelectionChanged;
+        Closed += (_, _) => {
+            workspace.SelectionChanged -= SelectionChanged;
+            _picker.PickingChanged -= PickingChanged;
+            _picker.Dispose();
+            _observer.Dispose();
+            _observer = null;
+            ClearEditors();
+        };
+        Manage();
+        this.ShowBeside(owner);
+    }
+
+    void PickingChanged() {
+        PickField.IsChecked = _picker.IsPicking;
+        SelectRow();
+    }
+
+    void OnPanelKey(object? sender, KeyEventArgs e) {
+        if (e.Handled || _finishRename != null) return;
+        if (e.Key == Key.Escape) {
+            if (_pointer != null) _pointer.Capture(null);
+            else if (_picker.IsPicking) _picker.IsPicking = false;
+            else if (_page != Page.Manage) Manage();
+            else if (!string.IsNullOrEmpty(Search.Text)) Search.Clear();
+            else Close();
+        } else if (e.Key == Key.Enter && _page == Page.Pick && (Rows.IsKeyboardFocusWithin || Search.IsFocused)) {
+            Accept();
+        } else if (_page == Page.Manage && Rows.IsKeyboardFocusWithin && Current is { } row) {
+            switch (e.Key) {
+                case Key.Delete: Remove(row); break;
+                case Key.F2: Rename(row); break;
+                case Key.Enter: OpenValue(row); break;
+                case Key.Left when row is { IsGroup: true, Expanded: true }:
+                case Key.Right when row is { IsGroup: true, Expanded: false }: Toggle(row); break;
+                default: return;
+            }
+        } else return;
+        e.Handled = true;
+    }
+
+    void SelectionChanged() {
+        if (_page == Page.Pick && Scope.SelectedIndex == 0) Filter();
+    }
+
+    void ScheduleRefresh() {
+        if (_pending) return;
+        _pending = true;
+        Dispatcher.UIThread.Post(() => {
+            if (_pending && _observer != null) Refresh();
+        }, DispatcherPriority.Background);
+    }
+
+    // Append implicit variables only when an edit needs an explicit order. Keep broken entries in place.
+    static ImmutableList<ParameterDefinition> Ordered(SceneDocument document, IReadOnlyList<ExposedParameter> resolved) {
+        var result = document.Parameters;
+        foreach (var parameter in resolved)
+            if (parameter.Source.Model is SceneVariable && !result.Exists(d => d.Id == parameter.Id))
+                result = result.Add(parameter.Definition);
+        return result;
+    }
+
+    internal static void ToggleVariable(EditorWorkspace workspace, SceneVariable variable) {
+        var surface = workspace.ActiveLayer.Surface;
+        var document = surface.Document;
+        workspace.Checkpoint();
+        variable.IsExposed = !variable.IsExposed;
+        document.Parameters = variable.IsExposed
+            ? Ordered(document, ParameterCatalog.Resolve(document, surface.Registry))
+            : document.Parameters.RemoveAll(p => p.Id == variable.Id);
+        workspace.Checkpoint();
+    }
+
+    internal void ShowSource(IDrivable model, string? field) {
+        Activate();
+        if (field != null && ParameterCatalog.Candidates(Document, Surface.Registry).FirstOrDefault(s =>
+                s.Model == model && (model is SceneVariable || s.Field?.Id == field)) is { } source)
+            Publish(source);
+        else Pick(model: model);
+    }
+
+    internal void Publish(ParameterSource source) => Publish(source, null);
+
+    void Pick(Guid? replace = null, IDrivable? model = null) {
+        _refreshing = true;
+        _replace = replace;
+        _context = model;
+        ContextScope.IsVisible = model != null;
+        Scope.SelectedIndex = model != null ? 3 : _workspace.SelectionCount > 0 ? 0 : 2;
+        Open(Page.Pick);
+        Search.Focus();
+    }
+
+    void Manage(Guid? select = null) {
+        if (select != null) {
+            _selected = select;
+            _selectedGroup = null;
+        }
+        _replace = null;
+        _context = null;
+        _candidates = [];
+        _editing = null;
+        Open(Page.Manage);
+        if (select != null && Rows.SelectedIndex >= 0) Rows.ScrollIntoView(Rows.SelectedIndex);
+    }
+
+    void Open(Page page) {
+        if (page != Page.Manage) _picker.IsPicking = false;
+        _refreshing = true;
+        _page = page;
+        Search.Clear();
+        EditorScroll.Offset = default;
+        Refresh();
+    }
+
+    void ClearEditors() {
+        var preview = _preview;
+        _preview = null;
+        PreviewHost.Child = null;
+        preview?.Dispose();
+        Editors.Children.Clear();
+    }
+
+    void Refresh() {
+        _pending = false;
+        _observer!.Arm();
+        var resolved = ParameterCatalog.Resolve(Document, Surface.Registry);
+        _resolved = resolved.ToDictionary(p => p.Id);
+        _definitions = Ordered(Document, resolved);
+        _emptyGroups.RemoveAll(group => _definitions.Exists(d => d.Group == group));
+        if (_replace != null && !_definitions.Exists(p => p.Id == _replace)) { Manage(); return; }
+        if (_editing is { } old) {
+            if (!_resolved.TryGetValue(old.Id, out var current) || current.Source.Model != old.Source.Model ||
+                current.Definition != old.Definition || current.DefaultValue != old.DefaultValue) { Manage(); return; }
+            if (Editors.Children.Count > 0 && _preview == null) return;
+        }
+        _refreshing = false;
+        Heading.Text = _page switch {
+            Page.Pick => _replace == null ? "公开属性" : "更换来源", Page.Preview => "参数预览",
+            Page.Edit => "编辑默认值", _ => _title
+        };
+        Preview.IsVisible = AddSource.IsVisible = PickField.IsVisible = AddGroup.IsVisible = _page == Page.Manage;
+        Preview.IsEnabled = _resolved.Count != 0;
+        Back.IsVisible = _page != Page.Manage;
+        Scope.IsVisible = _page == Page.Pick;
+        Rows.IsVisible = Filters.IsVisible = _page is Page.Manage or Page.Pick;
+        EditorPane.IsVisible = !Rows.IsVisible;
+        EmptyHint.IsVisible = false;
+        Apply.IsVisible = _page is Page.Pick or Page.Edit;
+        ClearEditors();
+        if (_page == Page.Preview) {
+            Status("在独立场景中试用，不修改来源或覆盖值");
+            RenderPreview();
+        } else if (_editing is { } parameter) {
+            Status("保存将修改来源的默认值，可撤销");
+            Apply.Content = "保存默认值";
+            Apply.IsEnabled = false;
+            _draft = parameter.DefaultValue;
+            var (editor, _) = parameter.CreateEditor(_draft, value => {
+                _draft = value;
+                Apply.IsEnabled = value != parameter.DefaultValue;
+            }, Surface.Root.Services);
+            AutomationProperties.SetName(editor, parameter.Name);
+            Editors.Children.Add(new TextBlock { Text = parameter.Name, FontWeight = FontWeight.SemiBold });
+            Editors.Children.Add(new TextBlock { Text = parameter.Source.Path, TextWrapping = TextWrapping.Wrap });
+            Editors.Children.Add(editor);
+        } else {
+            if (_page == Page.Pick) _candidates = ParameterCatalog.Candidates(Document, Surface.Registry);
+            Filter();
+        }
+    }
+
+    static bool Within(ModelNode model, IDrivable? owner) {
+        while (model != owner) {
+            if (model is not OwnedModel { Owner: { } parent }) return false;
+            model = parent;
+        }
+        return true;
+    }
+
+    static string Summary(ExposedParameter? parameter) {
+        if (parameter == null) return "需要修复";
+        var value = parameter.DefaultValue;
+        var units = parameter.Descriptor;
+        var field = parameter.Source.Field;
+        string text = value.Kind switch {
+            DriverValueKind.Number => $"{value.AsNumber() * units.DisplayScale:0.###}{units.Unit}",
+            DriverValueKind.Vector2 => value.FormatVector(units.DisplayScale) + units.Unit,
+            DriverValueKind.Bool => value.AsBool() ? "开" : "关",
+            DriverValueKind.Color => DriverValue.FormatColor(value.AsColor()),
+            _ when parameter.Source.IsOwned || field is not (null or ModelField<string>) => "复合属性",
+            _ when field is { Choices.Length: > 0 } => field.Choices.FirstOrDefault(c => c.Id == value.AsString())?.Label ?? value.AsString(),
+            _ => value.AsString() is { Length: > 0 } s ? s : "空文本"
+        };
+        return parameter.HasDrivers ? $"fx · {text}" : text;
+    }
+
+    void Filter() {
+        if (_refreshing || _page is not (Page.Manage or Page.Pick)) return;
+        _refreshing = true;
+        _finishRename?.Invoke(false);
+        var query = Search.Text?.Trim() ?? "";
+        bool Matches(string text) => text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+        var rows = new List<ParameterRow>();
+        int index;
+        if (_page == Page.Pick) {
+            foreach (var s in _candidates) {
+                bool included = Scope.SelectedIndex switch {
+                    0 => s.Element != null && _workspace.Selection.Contains(s.Element),
+                    1 => s.Variable != null,
+                    3 => Within(s.Model, _context),
+                    _ => true
+                };
+                if (included && (Matches(s.Path) || Matches(s.Label))) rows.Add(new("", null, s, s switch {
+                    { IsOwned: true } => "整个对象", { Model: SceneVariable } => "变量", { Model: Driver } => "驱动器", _ => "属性"
+                }));
+            }
+            index = rows.FindIndex(r => r.Source!.Target == Current?.Source?.Target);
+        } else {
+            foreach (var group in _definitions.GroupBy(p => p.Group)) {
+                bool all = Matches(ParameterRow.GroupTitle(group.Key));
+                bool expanded = !_collapsed.Contains(group.Key) || query.Length != 0;
+                int start = rows.Count, count = 0;
+                foreach (var d in group) {
+                    var parameter = _resolved.GetValueOrDefault(d.Id);
+                    if (!all && !Matches(d.Name) && !Matches(parameter?.Source.Path ?? d.Target)) continue;
+                    count++;
+                    if (expanded) rows.Add(new(d.Group, d, parameter?.Source, Summary(parameter)));
+                }
+                if (count > 0) rows.Insert(start, new(group.Key, null, null, count.ToString(), expanded));
+            }
+            foreach (var group in _emptyGroups)
+                if (Matches(group)) rows.Add(new(group, null, null, "0", !_collapsed.Contains(group)));
+            index = rows.FindIndex(r => r.IsGroup ? r.Group == _selectedGroup : r.Definition?.Id == _selected);
+        }
+        Rows.ItemsSource = rows;
+        Rows.SelectedIndex = rows.Count == 0 ? -1 : Math.Max(0, index);
+        _refreshing = false;
+        EmptyHint.IsVisible = rows.Count == 0;
+        EmptyHint.Text = _page == Page.Pick ? "没有可用来源，请更改范围或搜索词。" : query.Length > 0
+            ? "没有匹配的参数" : "点击「拾取」选择属性，或从「添加」中选择参数";
+        SelectRow();
+    }
+
+    void Status(string text) {
+        Hint.Text = text;
+        ToolTip.SetTip(Hint, text);
+    }
+
+    void SelectRow() {
+        if (_page == Page.Manage) {
+            _selected = Current?.Definition?.Id;
+            _selectedGroup = Current is { IsGroup: true } row ? row.Group : null;
+            Status(_picker.IsPicking ? "点击属性公开 · Shift 连续拾取 · Esc 退出" :
+                _selectedGroup != null && _emptyGroups.Contains(_selectedGroup) ? "将已有参数移入此分组，空分组不会保存" :
+                "双击名称或 F2 重命名 · 双击值编辑 · 右键更多 · Delete 取消公开");
+        } else if (_page == Page.Pick) {
+            var conflict = Current?.Source is { } source ? Conflict(source, _replace) : null;
+            bool existing = conflict != null && _replace == null && conflict.Target == Current?.Source?.Target;
+            Apply.Content = existing ? "查看参数" : _replace == null ? "公开" : "更换";
+            Apply.IsEnabled = Current != null && (existing || conflict == null);
+            Status(existing ? "该属性已公开" : conflict != null ? $"与「{conflict.Name}」重叠，请先取消公开该参数" :
+                _replace != null ? "更换到其他变量或更改类型可能使原覆盖失效" : "双击或按 Enter 直接公开，默认值沿用来源");
+        }
+    }
+
+    ParameterDefinition? Conflict(ParameterSource source, Guid? except) =>
+        _definitions.Find(p => p.Id != except && p.Target == source.Target) ??
+        _resolved.Values.FirstOrDefault(p => p.Id != except && p.Source.ConflictsWith(source))?.Definition;
+
+    void Accept() {
+        if (!Apply.IsEnabled || _pending) return;
+        if (_page == Page.Pick && Current?.Source is { } source) Publish(source, _replace);
+        else if (_editing is { } parameter) {
+            _workspace.Checkpoint();
+            parameter.SetDefault(_draft);
+            _workspace.Checkpoint();
+            Manage(parameter.Id);
+        }
+    }
+
+    void Publish(ParameterSource source, Guid? replace) {
+        if (_pending) Refresh();
+        if (Conflict(source, replace) is { } conflict) {
+            Reveal(conflict);
+            if (conflict.Target != source.Target) Status($"与「{conflict.Name}」重叠，请先取消公开该参数");
+            return;
+        }
+        var old = _definitions.Find(p => p.Id == replace);
+        var variable = source.Model as SceneVariable;
+        var id = variable?.Id ?? (old != null && old.Target != $"variable:{old.Id:D}" ? old.Id : Guid.NewGuid());
+        string name = old?.Name ?? source.Label, group = old?.Group ?? "";
+        int split = name.LastIndexOf('/');
+        if (old == null && variable != null && split > 0 && split < name.Length - 1 && name[(split + 1)..].Trim().Length > 0) {
+            group = name[..split].Trim();
+            name = name[(split + 1)..].Trim();
+        }
+        var definition = new ParameterDefinition(id, name, group, source.Target);
+        var next = old != null ? _definitions.Replace(old, definition) : _definitions.Add(definition);
+        Commit(next, definition, old, variable);
+    }
+
+    void Reveal(ParameterDefinition definition) {
+        _collapsed.Remove(definition.Group);
+        Manage(definition.Id);
+    }
+
+    void Commit(ImmutableList<ParameterDefinition> next, ParameterDefinition? select, ParameterDefinition? removed = null, SceneVariable? added = null) {
+        if (_pending) return;
+        _workspace.Checkpoint();
+        if (removed != null && Document.Variables.FirstOrDefault(v => v.Id == removed.Id) is { } previous && previous != added)
+            previous.IsExposed = false;
+        if (added != null) added.IsExposed = true;
+        Document.Parameters = next;
+        _workspace.Checkpoint();
+        if (select != null) Reveal(select);
+        else Manage();
+    }
+
+    void Remove(ParameterRow row) {
+        if (row.Definition is not { } old) {
+            if (_emptyGroups.Remove(row.Group)) Filter();
+            return;
+        }
+        int index = _definitions.IndexOf(old);
+        var result = _definitions.RemoveAt(index);
+        Commit(result, result.Count == 0 ? null : result[Math.Min(index, result.Count - 1)], old);
+    }
+
+    void OnToggleGroup(object? sender, RoutedEventArgs e) {
+        if (sender is Control { DataContext: ParameterRow row }) Toggle(row);
+    }
+
+    void Toggle(ParameterRow row) {
+        Rows.SelectedItem = row;
+        if (row.Expanded) _collapsed.Add(row.Group);
+        else _collapsed.Remove(row.Group);
+        if (!string.IsNullOrEmpty(Search.Text)) Search.Clear();
+        else Filter();
+    }
+
+    void OnNameDoubleTapped(object? sender, TappedEventArgs e) {
+        if (sender is not Control { DataContext: ParameterRow row } || _finishRename != null) return;
+        e.Handled = true;
+        Rows.SelectedItem = row;
+        if (row.IsCandidate) Accept();
+        else Rename(row);
+    }
+
+    void OnValueDoubleTapped(object? sender, TappedEventArgs e) {
+        if (sender is not Control { DataContext: ParameterRow row }) return;
+        e.Handled = true;
+        Rows.SelectedItem = row;
+        OpenValue(row);
+    }
+
+    void OpenValue(ParameterRow row) {
+        if (row.IsGroup) Toggle(row);
+        else if (row.Definition is not { } definition) Accept();
+        else if (_resolved.TryGetValue(definition.Id, out _editing)) Open(Page.Edit);
+        else Pick(definition.Id);
+    }
+
+    IEnumerable<string> Groups() => _definitions.Select(p => p.Group).Concat(_emptyGroups).Distinct();
+
+    void NewGroup() {
+        var groups = Groups().ToHashSet();
+        string name = "新分组";
+        for (int n = 2; groups.Contains(name); n++) name = $"新分组 {n}";
+        _emptyGroups.Add(name);
+        _selectedGroup = name;
+        _selected = null;
+        Manage();
+        if (Current is { } row) Rename(row, true);
+    }
+
+    void Rename(ParameterRow row, bool creating = false) {
+        Rows.SelectedItem = row;
+        Rows.ScrollIntoView(Rows.SelectedIndex);
+        Dispatcher.UIThread.Post(() => {
+            if (!ReferenceEquals(Current, row) || _finishRename != null) return;
+            var host = Rows.ContainerFromIndex(Rows.SelectedIndex)?.GetVisualDescendants().OfType<Grid>()
+                .FirstOrDefault(g => g.Classes.Contains("nameHost"));
+            if (host == null) return;
+            var input = new TextBox { Text = row.Title, MinWidth = 0, MinHeight = 26, Padding = new Thickness(4, 2) };
+            AutomationProperties.SetName(input, row.IsGroup ? "分组名称" : "参数名称");
+            void Finish(bool save) {
+                if (_finishRename == null) return;
+                _finishRename = null;
+                host.Children[0].IsVisible = true;
+                host.Children.Remove(input);
+                var text = input.Text?.Trim();
+                if (!save || string.IsNullOrEmpty(text)) {
+                    if (creating && _emptyGroups.Remove(row.Group) && !_refreshing) Filter();
+                    return;
+                }
+                if (text == row.Title || _pending) return;
+                if (row.Definition is { } old) {
+                    var renamed = old with { Name = text };
+                    Commit(_definitions.Replace(old, renamed), renamed);
+                } else {
+                    if (Groups().Contains(text)) { Status("分组名称已存在"); return; }
+                    if (_collapsed.Remove(row.Group)) _collapsed.Add(text);
+                    _selectedGroup = text;
+                    if (_emptyGroups.Remove(row.Group)) {
+                        _emptyGroups.Add(text);
+                        Filter();
+                    } else Commit(_definitions.ConvertAll(d => d.Group == row.Group ? d with { Group = text } : d), null);
+                }
+            }
+            _finishRename = Finish;
+            input.LostFocus += (_, _) => Finish(true);
+            input.AddHandler(KeyDownEvent, (_, e) => {
+                if (e.Key is not (Key.Enter or Key.Escape)) return;
+                e.Handled = true;
+                Finish(e.Key == Key.Enter);
+                Rows.Focus();
+            }, RoutingStrategies.Tunnel);
+            host.Children[0].IsVisible = false;
+            host.Children.Add(input);
+            input.Focus();
+            input.SelectAll();
+        }, DispatcherPriority.Loaded);
+    }
+
+    void OnContext(object? sender, ContextRequestedEventArgs e) {
+        if (_page != Page.Manage || _finishRename != null) return;
+        bool pointer = e.TryGetPosition(Rows, out var point);
+        if (pointer && Hit(point)?.DataContext is ParameterRow hit) Rows.SelectedItem = hit;
+        if (Current is not { } row) return;
+        e.Handled = true;
+        var menu = new MenuFlyout();
+        MenuItem Command(string label, Action action, bool enabled = true) {
+            var item = new MenuItem { Header = label, IsEnabled = enabled };
+            item.Click += (_, _) => { if (ReferenceEquals(Current, row)) action(); };
+            return item;
+        }
+        menu.Items.Add(Command("重命名", () => Rename(row)));
+        if (row.Definition is { } definition) {
+            if (row.Source is { } source) {
+                menu.Items.Add(Command("编辑默认值…", () => OpenValue(row)));
+                menu.Items.Add(Command("定位来源", () => _locate(source)));
+            }
+            menu.Items.Add(Command(row.Source == null ? "修复来源…" : "更换来源…", () => Pick(definition.Id)));
+            var move = new MenuItem { Header = "移至分组" };
+            foreach (var group in Groups().Append("").Distinct())
+                move.Items.Add(Command(ParameterRow.GroupTitle(group), () => Move(definition, new(group)), group != row.Group));
+            menu.Items.Add(move);
+            int index = _definitions.IndexOf(definition);
+            int previous = _definitions.FindLastIndex(index, d => d.Id != definition.Id && d.Group == row.Group);
+            int next = _definitions.FindIndex(index, d => d.Id != definition.Id && d.Group == row.Group);
+            menu.Items.Add(Command("上移", () => Move(definition, new(row.Group, _definitions[previous])), previous >= 0));
+            menu.Items.Add(Command("下移", () => Move(definition, new(row.Group, _definitions[next], true)), next >= 0));
+            menu.Items.Add(Command("取消公开", () => Remove(row)));
+        } else {
+            menu.Items.Add(Command(row.Expanded ? "折叠" : "展开", () => Toggle(row)));
+            if (_emptyGroups.Contains(row.Group)) menu.Items.Add(Command("删除空分组", () => Remove(row)));
+        }
+        menu.ShowAt(Rows, pointer);
+    }
+
+    void RenderPreview() {
+        var preview = _preview = new ParameterPreview(Surface) { Height = 160 };
+        PreviewHost.Child = preview;
+        foreach (var group in _resolved.Values.GroupBy(p => p.Group)) {
+            if (group.Key.Length > 0) Editors.Children.Add(new TextBlock { Text = group.Key, FontWeight = FontWeight.SemiBold });
+            foreach (var parameter in group) {
+                var initial = parameter.DefaultValue;
+                var reset = new Button { Content = "重置", IsEnabled = false };
+                var (editor, sync) = parameter.CreateEditor(initial, value => {
+                    if (_preview != preview) return;
+                    reset.IsEnabled = value != initial;
+                    if (reset.IsEnabled) preview.Set(parameter.Id, value);
+                    else preview.Reset(parameter.Id);
+                }, Surface.Root.Services);
+                AutomationProperties.SetName(editor, parameter.Name);
+                reset.Click += (_, _) => { sync(initial); preview.Reset(parameter.Id); reset.IsEnabled = false; };
+                Grid.SetColumn(reset, 1);
+                Editors.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = {
+                    new TextBlock { Text = parameter.Name, VerticalAlignment = VerticalAlignment.Center }, reset
+                } });
+                Editors.Children.Add(editor);
+            }
+        }
+    }
+
+    readonly record struct Destination(string Group, ParameterDefinition? Anchor = null, bool After = false);
+    IPointer? _pointer;
+    ParameterDefinition? _dragged;
+
+    static ImmutableList<ParameterDefinition> Insert(ImmutableList<ParameterDefinition> list, ParameterDefinition item, Destination destination) {
+        int index = destination.Anchor is { } anchor ? list.IndexOf(anchor) + (destination.After ? 1 : 0) : list.FindLastIndex(d => d.Group == destination.Group) + 1;
+        if (destination.Anchor == null && index == 0) index = list.Count;
+        return list.Insert(index, item);
+    }
+
+    void Move(ParameterDefinition old, Destination destination) {
+        if (old == destination.Anchor || !_definitions.Contains(old)) return;
+        var item = old.Group == destination.Group ? old : old with { Group = destination.Group };
+        // Existing documents may interleave groups. Moving the first row of a group
+        // must not change that group's position relative to the others.
+        var grouped = _definitions.GroupBy(d => d.Group).SelectMany(g => g).ToImmutableList();
+        var next = Insert(grouped.Remove(old), item, destination);
+        if (!grouped.SequenceEqual(next)) Commit(next, item);
+    }
+
+    ListBoxItem? Hit(Point point) => (Rows.InputHitTest(point) as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true);
+
+    Destination? Mark(Point point) {
+        Insertion.IsVisible = false;
+        if (Hit(point) is not { DataContext: ParameterRow row } item || item.TranslatePoint(default, Rows) is not { } origin) return null;
+        bool after = row.IsGroup || point.Y > origin.Y + item.Bounds.Height / 2;
+        double y = origin.Y + (after ? item.Bounds.Height : 0);
+        Insertion.Margin = new Thickness(0, Math.Max(0, y - 1), 0, 0);
+        Insertion.IsVisible = true;
+        return row.IsGroup ? new(row.Group, _definitions.Find(d => d.Group == row.Group)) : new(row.Group, row.Definition, after);
+    }
+
+    void OnGripPressed(object? sender, PointerPressedEventArgs e) {
+        if (sender is not Control { DataContext: ParameterRow { Definition: { } definition } row } || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        Rows.SelectedItem = row;
+        e.Pointer.Capture(this);
+        if (e.Pointer.Captured == this) { _pointer = e.Pointer; _dragged = definition; }
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e) {
+        base.OnPointerMoved(e);
+        if (e.Pointer == _pointer) Mark(e.GetPosition(Rows));
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) {
+        base.OnPointerReleased(e);
+        if (e.Pointer != _pointer || e.InitialPressMouseButton != MouseButton.Left) return;
+        var destination = Mark(e.GetPosition(Rows));
+        var old = _dragged;
+        e.Pointer.Capture(null);
+        if (old != null && destination is { } drop) Move(old, drop);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) {
+        base.OnPointerCaptureLost(e);
+        if (_pointer != e.Pointer) return;
+        Insertion.IsVisible = false;
+        _pointer = null;
+        _dragged = null;
+    }
+
+    void OnDrag(object? sender, PointerPressedEventArgs e) {
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+    }
+
+    void OnResize(object? sender, PointerPressedEventArgs e) {
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginResizeDrag(WindowEdge.SouthEast, e);
+    }
+}

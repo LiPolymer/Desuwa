@@ -1,11 +1,8 @@
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
-using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -37,7 +34,13 @@ public sealed partial class RotateModifier : Modifier {
         builder.Modifier<RotateModifier>("rotate")
             .Catalog("旋转", "动效", static () => new FluentIcon { Icon = FluentGlyph.ArrowRotateClockwise, FontSize = 16 })
             .Runtime<RotateRuntime>()
-            .Inspector<RotateInspector>("旋转")
+            .Inspector("旋转", static ui => {
+                ui.Row(static row => {
+                    row.Field(AngleField, "初始角度（°）");
+                    row.Field(SpeedDegPerSecField, "旋转速度（°/秒）");
+                });
+                ui.Custom(static (_, _) => new TextBlock { Text = "设为 0 表示静态角度。", FontSize = 12, Opacity = 0.75 });
+            })
             .Field(AngleField, static model => model.Angle, static (model, value) => model.Angle = value)
             .Field(SpeedDegPerSecField, static model => model.SpeedDegPerSec, static (model, value) => model.SpeedDegPerSec = value);
     }
@@ -100,28 +103,5 @@ internal sealed class RotateRuntime : Decorator, IModifierRuntime<RotateModifier
         _context = null;
         _model = null;
         RenderTransform = null;
-    }
-}
-
-internal sealed class RotateInspector : AppearanceInspector<RotateModifier> {
-    readonly ScrubNumber _angle, _speed;
-
-    public RotateInspector() {
-        _angle = ScrubField("初始角度（°）", -RotateModifier.MaxAngle, RotateModifier.MaxAngle, static (m, v) => m.Angle = v);
-        _speed = Number("旋转速度（°/秒）", static (m, v) => m.SpeedDegPerSec = v, RotateModifier.MaxSpeed, -RotateModifier.MaxSpeed);
-        Content = new StackPanel {
-            Spacing = 6,
-            Children = {
-                InspectorFieldPair.Create(
-                    new DriverField(RotateModifier.AngleField.Id, _angle),
-                    new DriverField(RotateModifier.SpeedDegPerSecField.Id, _speed)),
-                new TextBlock { Text = "设为 0 表示静态角度。", FontSize = 12, Opacity = 0.75 }
-            }
-        };
-    }
-
-    protected override void ShowValues(RotateModifier target) {
-        _angle.Value = target.Angle;
-        _speed.Value = target.SpeedDegPerSec;
     }
 }

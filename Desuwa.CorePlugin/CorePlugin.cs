@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Desuwa.CorePlugin.Arrangements;
 using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Paint;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Scene;
@@ -100,6 +101,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<ClockView>()
             .Preview()
             .Field(ClockElement.FormatField, static clock => clock.Format, static (clock, value) => clock.Format = value)
+            .Field(ClockElement.ZoneField, static clock => clock.TimeZoneId, static (clock, value) => clock.TimeZoneId = value)
             .State(write: static (clock, data) => {
                 ValidateClock(clock.Format, clock.TimeZoneId);
                 data[ClockElement.FormatField.Id] = clock.Format;
@@ -150,6 +152,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                     return source == null ? null : new ImageElement { Source = source };
                 })
             .FileSlot(MediaFiles.ImageSlot, static m => m.Source, static (m, source) => m.Source = source)
+            .Field(MediaSource(MediaFiles.ImageSlot), static m => m.Source, static (m, v) => m.Source = v)
             .View<ImageView>()
             .Preview(PreviewMedia.Image)
             .Field(ImageElement.IsPlayingField, static image => image.IsPlaying, static (image, value) => image.IsPlaying = value)
@@ -170,6 +173,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                     return source == null ? null : new SlideshowElement { Source = source };
                 })
             .FileSlot(MediaFiles.AlbumSlot, static m => m.Source, static (m, source) => m.Source = source)
+            .Field(MediaSource(MediaFiles.AlbumSlot), static m => m.Source, static (m, v) => m.Source = v)
             .View<SlideshowView>()
             .Preview(PreviewMedia.Slideshow)
             .Field(SlideshowElement.ShuffleField, static m => m.Shuffle, static (m, v) => m.Shuffle = v)
@@ -182,6 +186,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                     return source == null ? null : new VideoElement { Source = source };
                 })
             .FileSlot(MediaFiles.VideoSlot, static m => m.Source, static (m, source) => m.Source = source)
+            .Field(MediaSource(MediaFiles.VideoSlot), static m => m.Source, static (m, v) => m.Source = v)
             .View<VideoView>()
             .Preview(PreviewMedia.Video)
             .Field(VideoElement.IsMutedField, static m => m.IsMuted, static (m, v) => m.IsMuted = v)
@@ -201,7 +206,13 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(SystemStatsElement.ShowBatteryField, static m => m.ShowBattery, static (m, v) => m.ShowBattery = v)
             .Field(SystemStatsElement.ShowBarsField, static m => m.ShowBars, static (m, v) => m.ShowBars = v)
             .Field(SystemStatsElement.HorizontalField, static m => m.Horizontal, static (m, v) => m.Horizontal = v)
-            .Inspector<SystemStatsInspector>("系统状态设置");
+            .Inspector("系统状态设置", static ui => {
+                ui.Field(SystemStatsElement.ShowCpuField, "显示 CPU 占用");
+                ui.Field(SystemStatsElement.ShowMemoryField, "显示内存占用");
+                ui.Field(SystemStatsElement.ShowBatteryField, "显示电池电量（若设备有电池）");
+                ui.Field(SystemStatsElement.ShowBarsField);
+                ui.Field(SystemStatsElement.HorizontalField);
+            });
         builder.Element<ShapeElement>("shape")
             .Catalog("图形", "图形", static () => new FluentIcon { Icon = FluentGlyph.Shapes, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<ShapeElement?>(ShapeElement.CreateDefault()))
@@ -241,7 +252,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Preview()
             .Field(CalendarElement.ShowHeaderField, static m => m.ShowHeader, static (m, v) => m.ShowHeader = v)
             .Field(CalendarElement.ShowWeekdayNamesField, static m => m.ShowWeekdayNames, static (m, v) => m.ShowWeekdayNames = v)
-            .Field(CalendarElement.ShowAdjacentMonthDaysField, static m => m.ShowAdjacentMonthDays, static (m, v) => m.ShowAdjacentMonthDays = v)
+            .Field(CalendarElement.ShowAdjacentMonthDaysField, static m => m.ShowAdjacentMonthDays, static (m, v) => m.ShowAdjacentMonthDays = v,
+                visible: static m => m.Layout == CalendarLayout.MonthGrid)
             .Field(CalendarElement.ShowLunarField, static m => m.ShowLunar, static (m, v) => m.ShowLunar = v)
             .Field(CalendarElement.HighlightWeekendsField, static m => m.HighlightWeekends, static (m, v) => m.HighlightWeekends = v)
             .Field(CalendarElement.AccentColorField, static m => m.AccentColor, static (m, v) => m.AccentColor = v)
@@ -253,8 +265,10 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<CountdownView>()
             .Preview()
             .Field(CountdownElement.TitleField, static m => m.Title, static (m, v) => m.Title = v)
-            .Field(CountdownElement.RepeatAnnuallyField, static m => m.RepeatAnnually, static (m, v) => m.RepeatAnnually = v)
-            .Field(CountdownElement.ShowSecondsField, static m => m.ShowSeconds, static (m, v) => m.ShowSeconds = v)
+            .Field(CountdownElement.RepeatAnnuallyField, static m => m.RepeatAnnually, static (m, v) => m.RepeatAnnually = v,
+                visible: static m => m.Mode == CountdownMode.TargetDate)
+            .Field(CountdownElement.ShowSecondsField, static m => m.ShowSeconds, static (m, v) => m.ShowSeconds = v,
+                visible: static m => m.Mode is CountdownMode.TargetDate or CountdownMode.DailyTime || !m.ShowPercent)
             .Field(CountdownElement.ShowPercentField, static m => m.ShowPercent, static (m, v) => m.ShowPercent = v)
             .Field(CountdownElement.AccentColorField, static m => m.AccentColor, static (m, v) => m.AccentColor = v)
             .Field(CountdownElement.StrokeThicknessField, static m => m.StrokeThickness, static (m, v) => m.StrokeThickness = v)
@@ -298,15 +312,40 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Preview()
             .Field(NowPlayingElement.ShowCoverField, static m => m.ShowCover, static (m, v) => m.ShowCover = v)
             .Field(NowPlayingElement.ShowArtistField, static m => m.ShowArtist, static (m, v) => m.ShowArtist = v)
-            .Field(NowPlayingElement.ShowAlbumField, static m => m.ShowAlbum, static (m, v) => m.ShowAlbum = v)
+            .Field(NowPlayingElement.ShowAlbumField, static m => m.ShowAlbum, static (m, v) => m.ShowAlbum = v,
+                visible: static m => m.Layout != NowPlayingLayout.Compact)
             .Field(NowPlayingElement.ShowProgressField, static m => m.ShowProgress, static (m, v) => m.ShowProgress = v)
             .Field(NowPlayingElement.ShowStatusBadgeField, static m => m.ShowStatusBadge, static (m, v) => m.ShowStatusBadge = v)
             .Field(NowPlayingElement.HideWhenIdleField, static m => m.HideWhenIdle, static (m, v) => m.HideWhenIdle = v)
             .Field(NowPlayingElement.UseCoverAccentField, static m => m.UseCoverAccent, static (m, v) => m.UseCoverAccent = v)
-            .Field(NowPlayingElement.CoverCornerRadiusField, static m => m.CoverCornerRadius, static (m, v) => m.CoverCornerRadius = v)
+            .Field(NowPlayingElement.CoverCornerRadiusField, static m => m.CoverCornerRadius, static (m, v) => m.CoverCornerRadius = v,
+                visible: static m => m.ShowCover && m.Layout != NowPlayingLayout.Vinyl)
             .State(NowPlayingState.Write, NowPlayingState.Read)
-            .Inspector<NowPlayingInspector>("正在播放设置");
+            .Inspector("正在播放设置", static ui => {
+                ui.Custom(NowPlayingInspector.EditLayout);
+                ui.Field(NowPlayingElement.ShowCoverField);
+                ui.Field(NowPlayingElement.CoverCornerRadiusField, "封面圆角（DIP）");
+                ui.Field(NowPlayingElement.ShowArtistField, "显示艺人");
+                ui.Field(NowPlayingElement.ShowAlbumField);
+                ui.Field(NowPlayingElement.ShowProgressField);
+                ui.Field(NowPlayingElement.ShowStatusBadgeField);
+                ui.Field(NowPlayingElement.UseCoverAccentField, "封面主题色");
+                ui.Field(NowPlayingElement.HideWhenIdleField, "空闲时隐藏");
+            });
     }
+
+    static ModelField<FileReference?> MediaSource(FileSlotType slot) => new("source", slot.Name, null,
+        new PropertyCodec<FileReference?>(static source => {
+            var data = new JsonObject();
+            FileReference.Write(data, source);
+            return data;
+        }, static data => FileReference.Read(data), (initial, commit, services) => {
+            var picker = new FilePicker();
+            if (services != null) picker.Bind(services, slot, CancellationToken.None);
+            picker.Value = initial;
+            picker.ValueChanged += commit;
+            return (picker, value => picker.Value = value);
+        }), transient: true, showInInspector: false);
 
     static SceneDocument Wallpaper(Element media, string name) {
         var root = new ContainerElement { Name = "Desktop", Overflow = ContainerOverflow.Clip };

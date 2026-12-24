@@ -162,8 +162,8 @@ public abstract class DriverPart : DriverModel {
         field.Validate();
         if (Group != null || Fields.Any(p => p.Id == field.Id)) throw new InvalidOperationException("Register unique fields before attachment.");
         Fields.Add(field with {
-            Getter = _ => ModelField<T>.Pack(read()),
-            Setter = (_, value) => write(ModelField<T>.Unpack(value)),
+            Getter = _ => field.Encode(read()),
+            Setter = (_, value) => write(field.Decode(value)),
             Visible = field.Visible == null ? null : _ => field.Visible(this),
             Active = field.Active == null ? null : _ => field.Active(this),
             UseSlotUnits = field.UseSlotUnits == null ? null : _ => field.UseSlotUnits(this)

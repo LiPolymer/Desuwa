@@ -53,7 +53,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _model = model;
         _slots = slots;
         _surface = surface;
-        _document = _surface.Document;
+        _document = section?.ParameterDocument ?? _surface.Document;
         _allowHostSources = allowHostSources;
         _showBadgeCount = showBadgeCount;
 
@@ -544,6 +544,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         if (_field != null) {
             _field.PointerEntered -= OnFieldHover;
             _field.PointerExited -= OnFieldHover;
+            _field.ContextRequested -= OnFieldContext;
             if (_slots[0].Kind != DriverValueKind.Vector2) StopListening(_field);
         }
     }

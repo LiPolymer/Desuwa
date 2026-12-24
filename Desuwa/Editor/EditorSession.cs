@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Desuwa.Coup;
 using Desuwa.Coup.Avalonia;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
@@ -44,8 +45,10 @@ internal sealed class EditorSession : IDisposable {
     readonly EditorPrefabContext? _prefabContext;
     EditorAssetsWindow? _assets;
     VariablesWindow? _variables;
+    ParametersWindow? _parameters;
     InspectorSession? _inspector;
     IDisposable? _windowOpened;
+    IDisposable? _fieldActions;
     readonly HierarchyCommands _commands;
     readonly ScenePersistence _storage;
     readonly SceneSession _session;
@@ -69,6 +72,7 @@ internal sealed class EditorSession : IDisposable {
         _tools.AssetsButton.IsVisible = _library != null;
         _tools.AssetsButton.IsCheckedChanged += ToggleAssets;
         _tools.VariablesButton.IsCheckedChanged += ToggleVariables;
+        _tools.ParametersButton.IsCheckedChanged += ToggleParameters;
         _tools.SaveRequested += Save;
         _tools.FinishRequested += RequestFinish;
         _workspace = new EditorWorkspace(session.Registry, session.History);
@@ -76,12 +80,14 @@ internal sealed class EditorSession : IDisposable {
             _prefabs = new PrefabActions(session, _workspace, sceneId, bundles, openPrefabEditor);
         _commands = new HierarchyCommands(session, _workspace, _tools.OpenCatalog, _prefabs, () => _tools);
         _workspace.SelectionChanged += UpdateSelection;
+        _workspace.ParametersRequested += ShowParameters;
     }
 
     internal string? Open(Window main, AvaloniaDesktopHost host, IReadOnlyList<(MonitorInfo Monitor, DesktopWindow Desktop)> targets) {
         if (targets.Count == 0)
             return "没有正在显示此壁纸的显示器。";
 
+        _session.SetEditing(true);
         foreach (var (monitor, desktop) in targets) {
             var surface = _prefabContext?.InPlaceSurface ?? desktop.Content as SceneSurface;
             if (surface == null)
@@ -108,7 +114,6 @@ internal sealed class EditorSession : IDisposable {
             DragDrop.AddDropHandler(window.Canvas, OnAssetDrag);
         }
 
-        _session.SetEditing(true);
         OpenTools(main, targets.Count);
         return null;
     }
@@ -137,6 +142,36 @@ internal sealed class EditorSession : IDisposable {
             _tools.VariablesButton.IsChecked = false;
         };
         _variables.ShowFor(_workspace, _tools, _overrides);
+    }
+
+    void ToggleParameters(object? sender, RoutedEventArgs e) {
+        if (_tools.ParametersButton.IsChecked != true) {
+            _parameters?.Close();
+            return;
+        }
+        _parameters = new ParametersWindow();
+        _parameters.Closed += (_, _) => {
+            _parameters = null;
+            _tools.ParametersButton.IsChecked = false;
+        };
+        _parameters.ShowFor(_workspace, _tools, LocateParameter, _prefabContext != null);
+    }
+
+    void ShowParameters(IDrivable model, string? field) {
+        _tools.ParametersButton.IsChecked = true;
+        _parameters?.ShowSource(model, field);
+    }
+
+    void LocateParameter(ParameterSource source) {
+        if (source.Variable is { } variable) {
+            _tools.VariablesButton.IsChecked = true;
+            _variables?.Locate(variable, source);
+        } else if (source.Element is { } element) {
+            _tools.Search.Clear();
+            _workspace.Select(element, false);
+            _tools.Activate();
+            _inspector?.Locate(source);
+        }
     }
 
     void OnAssetDrag(object? sender, DragEventArgs e) {
@@ -194,6 +229,10 @@ internal sealed class EditorSession : IDisposable {
         _tools.UndoButton.Click += Undo;
         _tools.RedoButton.Click += Redo;
         ObserveInput(_tools);
+        _fieldActions = ParameterPicker.ContextActions(_workspace, _tools, source => {
+            _tools.ParametersButton.IsChecked = true;
+            _parameters?.Publish(source);
+        });
         // Brush pickers are separate top levels. Their edits and gestures must
         // not collapse into a single step when the owner finally regains focus.
         _windowOpened = Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => {
@@ -381,10 +420,14 @@ internal sealed class EditorSession : IDisposable {
             return;
         _disposed = true;
         _workspace.SelectionChanged -= UpdateSelection;
+        _workspace.ParametersRequested -= ShowParameters;
+        _tools.ParametersButton.IsCheckedChanged -= ToggleParameters;
+        _parameters?.Close();
         _session.History.Changed -= UpdateHistory;
         _tools.UndoButton.Click -= Undo;
         _tools.RedoButton.Click -= Redo;
         _windowOpened?.Dispose();
+        _fieldActions?.Dispose();
         _tools.AssetsButton.IsCheckedChanged -= ToggleAssets;
         _assets?.Close();
         _tools.VariablesButton.IsCheckedChanged -= ToggleVariables;

@@ -89,7 +89,9 @@ public sealed class BrushEditor : UserControl {
                 field.Drivers.Changed -= UpdateSummary;
             }
             field = value;
-            if (field != null) {
+            if (field == null) FieldHost.ClearTarget(this);
+            else {
+                FieldHost.Identify(this, field, null);
                 field.Stops.PropertyChanged += OnStopsChanged;
                 field.Drivers.Changed += UpdateSummary;
             }
@@ -125,6 +127,14 @@ public sealed class BrushEditor : UserControl {
         _summary.IsVisible = count > 0;
         _summary.Text = $"fx {count}";
         AutomationProperties.SetName(_summary, $"{count} 个已驱动字段");
+    }
+
+    internal IServiceProvider? ParameterServices {
+        get;
+        init {
+            field = value;
+            if (Context == null) _swatch.Services = value;
+        }
     }
 
     public InspectorContext? Context {

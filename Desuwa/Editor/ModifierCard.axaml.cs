@@ -87,6 +87,12 @@ public partial class ModifierCard : UserControl, IDisposable {
 
     void OnGripPressed(object? sender, PointerPressedEventArgs e) => _stack.BeginDrag(this, e);
 
+    internal void Locate(Desuwa.Framework.Scene.ParameterSource source) {
+        if (!Body.IsVisible && _section.View != null && Heading.Child is InspectorDisclosure heading)
+            heading.Expand();
+        _section.Locate(source);
+    }
+
     internal void Reveal(double viewportHeight) {
         if (_section.Lifetime.IsCancellationRequested)
             return;

@@ -15,6 +15,7 @@ using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Editor;
 
@@ -28,6 +29,9 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
     readonly List<DriverSlotButton> _driverButtons = [];
 
     internal Control Panel { get; }
+    // A detached owned-value editor writes an instance override, but its drivers
+    // execute in the prefab's local scope, not in the parent wallpaper.
+    internal SceneDocument? ParameterDocument { get; init; }
     internal Control? View => _mount?.View;
     Control? HeaderDriverButton { get; }
     public override IReadOnlyList<Element> Selection { get; }
@@ -68,6 +72,8 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         var slot = ResolveRegistration(target).GetDriverSlots().Single(s => s.Id == field.Slot);
         if (field.Children.Count != 1)
             throw new InvalidOperationException("A driver field needs one editor and no existing binding.");
+        if (ParameterDocument == null)
+            FieldHost.Identify(field, target, slot.Id);
         var button = new DriverSlotButton(target, [slot], _workspace.ActiveLayer.Surface, _workspace, this, isInline: true);
         button.AttachField(field.Editor);
         field.AttachButton(button);
@@ -78,6 +84,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         public void Dispose() {
             button.Dispose();
             field.Children.Remove(button);
+            FieldHost.ClearTarget(field);
         }
     }
 
@@ -104,6 +111,8 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
                     var slot = remaining[i];
                     if (slot.Id != field.Slot)
                         continue;
+                    if (FieldHost.TargetOf(field) == null)
+                        FieldHost.Identify(field, target, slot.Id);
                     var button = new DriverSlotButton(target, [slot], surface, _workspace, this, isInline: true);
                     _driverButtons.Add(button);
                     button.AttachField(field.Editor);
@@ -156,9 +165,29 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         workspace.PreviewChanged += OnPreviewChanged;
     }
 
+    internal void Locate(ParameterSource source) {
+        Focus();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => {
+            if (Lifetime.IsCancellationRequested) return;
+            if (View?.GetVisualDescendants().OfType<Control>().FirstOrDefault(c =>
+                    FieldHost.TargetOf(c) is { } target && target.Model == source.Model &&
+                    target.FieldId == source.Field?.Id) is { } control) {
+                control.BringIntoView();
+                control.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Focusable && c.IsEffectivelyEnabled)?.Focus();
+                return;
+            }
+            foreach (var button in _driverButtons)
+                if (button.Locate(source)) return;
+            Panel.BringIntoView();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    internal bool CanPublish(IDrivable target, string field) =>
+        ParameterDocument == null && target is Element or Desuwa.Framework.Modifiers.Modifier or OwnedModel &&
+        ResolveRegistration(target).GetFields().Any(f => f.Id == field);
+
     internal void AttachHeaderButton(Grid row) {
-        if (HeaderDriverButton == null)
-            return;
+        if (HeaderDriverButton == null) return;
         row.ColumnSpacing = 4;
         Grid.SetColumn(HeaderDriverButton, 1);
         row.Children.Add(HeaderDriverButton);

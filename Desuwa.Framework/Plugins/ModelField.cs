@@ -1,4 +1,7 @@
 using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Avalonia.Controls;
 using Avalonia;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
@@ -6,6 +9,11 @@ using Desuwa.Framework.Driving;
 namespace Desuwa.Framework.Plugins;
 
 public sealed record FieldChoice(string Id, string Label);
+
+public delegate (Control Editor, Action<T> Sync) PropertyEditor<T>(T value, Action<T> commit, IServiceProvider? services);
+
+/// <summary>Non-signal properties provide their own structured storage and native editor.</summary>
+public sealed record PropertyCodec<T>(Func<T, JsonObject> Encode, Func<JsonObject, T> Decode, PropertyEditor<T> Editor);
 
 /// <summary>Stable field metadata. The registered copy also carries the model accessors.</summary>
 public record ModelField {
@@ -36,6 +44,8 @@ public record ModelField {
     public Func<IDrivable, bool>? Active { get; internal init; }
     public Func<IDrivable, bool>? UseSlotUnits { get; internal init; }
     public DriverSlot? Slot { get; internal init; }
+    internal PropertyEditor<DriverValue>? Editor { get; init; }
+    internal Func<DriverValue, bool>? ValidateValue { get; init; }
     internal Func<IDrivable, DriverValue>? Getter { get; init; }
     internal Action<IDrivable, DriverValue>? Setter { get; init; }
     public DriverValue Read(IDrivable model) => (Getter ?? throw new InvalidOperationException($"Unbound field '{Id}'."))(model);
@@ -62,7 +72,8 @@ public record ModelField {
     }
 
     public bool Accepts(DriverValue value) {
-        if (value.Kind != Default.Kind) return false;
+        if (value.Kind != Default.Kind || value.IsSnapshot != Default.IsSnapshot) return false;
+        if (ValidateValue != null && !ValidateValue(value)) return false;
         if (value.Kind == DriverValueKind.Vector2) {
             var v = value.AsVector();
             return DriverMath.IsFiniteInRange(v.X, Min, Max) && DriverMath.IsFiniteInRange(v.Y, Min, Max);
@@ -92,7 +103,36 @@ public sealed record ModelField<T> : ModelField {
         this.Slot = Slot;
     }
 
-    public T DefaultValue => Unpack(Default);
+    readonly PropertyCodec<T>? _codec;
+
+    public ModelField(string id, string label, T initial, PropertyCodec<T> codec,
+        bool transient = false, bool showInInspector = true)
+        : base(id, label, DriverValue.Snapshot(codec.Encode(initial))) {
+        _codec = codec;
+        Transient = transient;
+        ShowInInspector = showInInspector;
+        ValidateValue = value => {
+            try { Decode(value); return true; }
+            catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or FormatException) {
+                return false;
+            }
+        };
+        Editor = (value, commit, services) => {
+            var (editor, sync) = codec.Editor(Decode(value), v => commit(Encode(v)), services);
+            return (editor, v => sync(Decode(v)));
+        };
+    }
+
+    public ModelField<T> WithEditor(PropertyEditor<T> editor) => this with {
+        Editor = (value, commit, services) => {
+            var (control, sync) = editor(Decode(value), v => commit(Encode(v)), services);
+            return (control, v => sync(Decode(v)));
+        }
+    };
+
+    public T DefaultValue => Decode(Default);
+    internal DriverValue Encode(T value) => _codec == null ? Pack(value) : DriverValue.Snapshot(_codec.Encode(value));
+    internal T Decode(DriverValue value) => _codec == null ? Unpack(value) : _codec.Decode(value.ReadSnapshot());
 
     public static DriverValue Pack(T value) {
         if (typeof(T) == typeof(double)) {

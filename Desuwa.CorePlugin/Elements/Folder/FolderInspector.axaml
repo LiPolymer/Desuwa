@@ -41,8 +41,8 @@
                                   ShowFill="False" LargeChange="8" InputDigits="0"
                                   Value="{Binding IconSize, Mode=TwoWay}" />
             <StackPanel x:Name="ManualSettings" Spacing="4">
-                <CheckBox Content="自动排列图标" IsChecked="{Binding AutoArrange, Mode=TwoWay}" />
-                <CheckBox Content="将图标与网格对齐" IsChecked="{Binding SnapToGrid, Mode=TwoWay}" IsEnabled="{Binding !AutoArrange}" />
+                <CheckBox x:Name="AutoArrangeBox" Content="自动排列图标" IsChecked="{Binding AutoArrange, Mode=TwoWay}" />
+                <CheckBox x:Name="SnapToGridBox" Content="将图标与网格对齐" IsChecked="{Binding SnapToGrid, Mode=TwoWay}" IsEnabled="{Binding !AutoArrange}" />
                 <Button x:Name="Reset" Content="重置图标位置" ToolTip.Tip="清除手动顺序和图标位置" />
             </StackPanel>
             <TextBlock x:Name="SortHint" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"

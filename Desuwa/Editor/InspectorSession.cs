@@ -4,6 +4,8 @@ using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Desuwa.Framework.Scene;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
@@ -62,6 +64,24 @@ internal sealed class InspectorSession : IDisposable {
         _workspace.SelectionChanged += OnSelectionChanged;
         _workspace.StructureChanged += RefreshSections;
         OnSelectionChanged();
+    }
+
+    internal void Locate(ParameterSource source) {
+        if (_selection.Count != 1) return;
+        static bool Contains(ModelNode model, ModelNode target) =>
+            model == target || model.OwnedChildren.Any(child => Contains(child, target)) ||
+            DriverTree.Walk(model.Drivers).Any(driver => driver == target || driver.OwnedChildren.Any(child => Contains(child, target)));
+
+        var modifier = _selection[0].Modifiers.FirstOrDefault(m => Contains(m, source.Model));
+        var tab = modifier != null ? InspectorTab.Modifiers : InspectorTab.Component;
+        if (!_tabItems[tab].IsVisible) return;
+        _window.InspectorNav.SelectedItem = _tabItems[tab];
+        if (modifier != null) {
+            foreach (ModifierCard card in _modifiers!.Cards.Children)
+                if (card.Model == modifier) card.Locate(source);
+        } else {
+            _sections.FirstOrDefault(s => s.MatchesGizmo(_selection[0]))?.Locate(source);
+        }
     }
 
     void OnSelectionChanged() {

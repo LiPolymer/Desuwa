@@ -51,7 +51,7 @@ public sealed partial class PrefabElement : Element {
         return slot with {
             ReadBase = model => {
                 var target = (PrefabElement)model;
-                return target.Overrides.TryGetValue(variable.Id, out var ov) && ov.Kind == variable.Kind
+                return target.Overrides.TryGetValue(variable.Id, out var ov) && !ov.IsSnapshot && ov.Kind == variable.Kind
                     ? ov : variable.Value;
             }
         };

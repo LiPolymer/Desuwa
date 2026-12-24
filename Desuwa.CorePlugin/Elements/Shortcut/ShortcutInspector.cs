@@ -91,6 +91,8 @@ public sealed class ShortcutInspector : UserControl, IInspector<ShortcutElement>
     };
 
     public void Mount(ShortcutElement target, InspectorContext context) {
+        FieldHost.Identify(_targetBox, target, ShortcutElement.TargetField.Id);
+        FieldHost.Identify(_labelBox, target, ShortcutElement.LabelField.Id);
         _target = target;
         _lifetime = context.Lifetime;
         target.PropertyChanged += OnChanged;
