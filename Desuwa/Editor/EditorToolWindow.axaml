@@ -158,7 +158,8 @@
                             <icons:FluentIcon Icon="Eyedropper" FontSize="14" VerticalAlignment="Center"
                                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                             <TextBlock Grid.Column="1" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                       Text="正在拾取要公开的属性 · 按住 Shift 连续拾取 · Esc 退出" />
+                                       Text="拾取属性公开 · Shift 连续 · Esc 退出"
+                                       ToolTip.Tip="点击属性或变量即可公开为参数；按住 Shift 可连续拾取，按 Esc 退出" />
                             <Button Grid.Column="2" Padding="8,2" MinHeight="24" FontSize="12"
                                     Content="退出" Click="OnExitPickingClick" ToolTip.Tip="退出拾取模式 (Esc)" />
                         </Grid>
