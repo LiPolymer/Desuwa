@@ -10,6 +10,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Coup;
 using Desuwa.Coup.Avalonia;
 using Desuwa.Editor;
+using Desuwa.Framework.Driving;
 using Desuwa.Models;
 using Desuwa.Views;
 using static Desuwa.Services.DisplayAssignmentStore;
@@ -176,6 +177,18 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         RefreshPersistenceState();
         return flushed;
     }
+
+    internal void SetVariableOverride(string sceneId, Guid variableId, DriverValue value) =>
+        _pool.SetVariableOverride(sceneId, variableId, value);
+
+    internal void RemoveVariableOverride(string sceneId, Guid variableId) =>
+        _pool.RemoveVariableOverride(sceneId, variableId);
+
+    internal void ClearVariableOverrides(string sceneId) =>
+        _pool.ClearVariableOverrides(sceneId);
+
+    internal void PruneVariableOverrides(string sceneId, IReadOnlyCollection<SceneVariable> variables) =>
+        _pool.PruneVariableOverrides(sceneId, variables);
 
     public bool RetrySave(string sceneId) {
         bool flushed = FlushScene(sceneId, out _);
@@ -500,7 +513,10 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         try {
             _editingSceneId = sceneId;
             _editingMonitors = targets.Select(static t => t.Monitor).ToList();
-            _editor = new EditorSession(instance.Session, instance.Storage, FinishEditing);
+            var overrides = new EditorOverrideController(
+                id => _pool.RemoveVariableOverride(sceneId, id),
+                () => _pool.PruneVariableOverrides(sceneId, instance.Session.Document.Variables));
+            _editor = new EditorSession(instance.Session, instance.Storage, FinishEditing, overrides);
             UpdatePauseEvaluation();
             UpdatePointerObserver();
             ClearPointerPreview(sceneId);

@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
@@ -69,7 +70,8 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                 issues.Add($"外部文件缺失：{path}");
         }
 
-        return new PackageExportPlan(preset.Name, externalPaths, issues.ToArray(), hasLegacy);
+        var overrideCount = CountApplicableOverrides(rootNode["variables"], scenes.Overrides.Load(presetId));
+        return new PackageExportPlan(preset.Name, externalPaths, issues.ToArray(), hasLegacy, overrideCount);
     }
 
     internal Task ExportAsync(string presetId, string destinationPath, PackageExportOptions options, CancellationToken token) =>
@@ -184,6 +186,9 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             throw new IOException(FormatIssues("无法导出完整壁纸包：", issues));
 
         VerifyNoExternalLeft(rootNode, options.AllowIncomplete ? missingRefs : null);
+
+        if (options.BakeOverrides)
+            BakeOverridesIntoVariables(rootNode["variables"], scenes.Overrides.Load(presetId));
 
         var sceneBytes = JsonSerializer.SerializeToUtf8Bytes(rootNode, JsonOptions);
         var cover = options.CoverPng is { Length: > 0 and <= WallpaperPackage.MaxCoverBytes } ? options.CoverPng : null;
@@ -725,6 +730,46 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         var entry = archive.CreateEntry(name, level);
         await using var stream = entry.Open();
         await stream.WriteAsync(bytes, token).ConfigureAwait(false);
+    }
+
+    static int CountApplicableOverrides(JsonNode? variablesNode, IReadOnlyDictionary<Guid, DriverValue> overrides) {
+        if (overrides.Count == 0 || variablesNode is not JsonArray variables)
+            return 0;
+        int count = 0;
+        foreach (var item in variables.OfType<JsonObject>()) {
+            if (TryMatchOverride(item, overrides, out _, out _))
+                count++;
+        }
+        return count;
+    }
+
+    static void BakeOverridesIntoVariables(JsonNode? variablesNode, IReadOnlyDictionary<Guid, DriverValue> overrides) {
+        if (overrides.Count == 0 || variablesNode is not JsonArray variables)
+            return;
+        foreach (var item in variables.OfType<JsonObject>()) {
+            if (TryMatchOverride(item, overrides, out var kind, out var value))
+                item["value"] = DriverCodec.EncodeValue(value, kind);
+        }
+    }
+
+    static bool TryMatchOverride(JsonObject variableObj, IReadOnlyDictionary<Guid, DriverValue> overrides,
+        out DriverValueKind kind, out DriverValue value) {
+        kind = default;
+        value = default;
+        if (variableObj["exposed"] is not JsonValue exposedVal || !exposedVal.TryGetValue<bool>(out var exposed) || !exposed)
+            return false;
+        if (variableObj["id"] is not JsonValue idVal || !idVal.TryGetValue<string>(out var idText) || !Guid.TryParse(idText, out var id))
+            return false;
+        if (!overrides.TryGetValue(id, out value))
+            return false;
+        if (variableObj["kind"] is not JsonValue kindVal || !kindVal.TryGetValue<string>(out var kindName))
+            return false;
+        try {
+            kind = DriverCodec.ParseValueKind(kindName);
+        } catch (JsonException) {
+            return false;
+        }
+        return value.Kind == kind;
     }
 
     static string FormatIssues(string prefix, List<string> issues) {

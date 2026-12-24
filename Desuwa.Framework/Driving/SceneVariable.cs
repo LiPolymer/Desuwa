@@ -23,6 +23,7 @@ public sealed partial class SceneVariable : ModelNode {
     [ObservableProperty] public partial double Min { get; set; } = -100;
     [ObservableProperty] public partial double Max { get; set; } = 100;
     [ObservableProperty] public partial bool Clamp { get; set; }
+    [ObservableProperty] public partial bool IsExposed { get; set; }
 
     partial void OnKindChanged(DriverValueKind value) {
         if (Value.Kind != value)

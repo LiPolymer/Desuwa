@@ -16,6 +16,11 @@ using Desuwa.Views;
 
 namespace Desuwa.Editor;
 
+internal sealed class EditorOverrideController(Action<Guid> remove, Action commitPruning) {
+    internal void Remove(Guid variableId) => remove(variableId);
+    internal void CommitPruning() => commitPruning();
+}
+
 internal sealed class EditorSession : IDisposable {
     // Attach only input canvases to the icon host, even when the scene is under the icons.
     // The desktop service remains responsible for the panic hotkey and shell recovery.
@@ -25,6 +30,7 @@ internal sealed class EditorSession : IDisposable {
     readonly EditorWorkspace _workspace;
     readonly EditorToolWindow _tools = new();
     readonly AssetLibrary? _library;
+    readonly EditorOverrideController? _overrides;
     EditorAssetsWindow? _assets;
     VariablesWindow? _variables;
     InspectorSession? _inspector;
@@ -35,8 +41,10 @@ internal sealed class EditorSession : IDisposable {
     readonly Action _finish;
     bool _disposed;
 
-    internal EditorSession(SceneSession session, ScenePersistence storage, Action finish) {
+    internal EditorSession(SceneSession session, ScenePersistence storage, Action finish,
+        EditorOverrideController? overrides = null) {
         _finish = finish;
+        _overrides = overrides;
         _session = session;
         _storage = storage;
         _tools.DataContext = storage;
@@ -108,7 +116,7 @@ internal sealed class EditorSession : IDisposable {
             _variables = null;
             _tools.VariablesButton.IsChecked = false;
         };
-        _variables.ShowFor(_workspace, _tools);
+        _variables.ShowFor(_workspace, _tools, _overrides);
     }
 
     void OnAssetDrag(object? sender, DragEventArgs e) {
@@ -241,6 +249,7 @@ internal sealed class EditorSession : IDisposable {
         _tools.EndInput();
         _workspace.Checkpoint();
         _storage.Save();
+        _overrides?.CommitPruning();
     }
 
     void OnCommonKey(KeyEventArgs e) {
@@ -348,6 +357,8 @@ internal sealed class EditorSession : IDisposable {
         _inspector?.Dispose();
         _tools.Shutdown();
         _workspace.Checkpoint();
+        _overrides?.CommitPruning();
+        _workspace.ClearVariableOverrideBypasses(_session.VariableOverrides.Snapshot().Keys);
         _session.SetEditing(false);
         _workspace.Dispose();
         foreach (var window in _windows) {

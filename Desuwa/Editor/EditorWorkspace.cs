@@ -87,6 +87,16 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
             StructureChanged?.Invoke();
     }
 
+    internal void SetVariableOverrideBypass(Guid id, bool bypass) {
+        foreach (var layer in _layers)
+            layer.Surface.SetVariableOverrideBypass(id, bypass);
+    }
+
+    internal void ClearVariableOverrideBypasses(IEnumerable<Guid> ids) {
+        foreach (var id in ids)
+            SetVariableOverrideBypass(id, false);
+    }
+
     public void Add(SceneSurface surface, Canvas overlay) {
         var layer = new EditorLayer(this, registry, surface, overlay);
         _layers.Add(layer);

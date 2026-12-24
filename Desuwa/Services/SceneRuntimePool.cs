@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
@@ -83,6 +84,7 @@ internal sealed class SceneRuntimePool : IDisposable {
     readonly Action _stateChanged;
     readonly Dictionary<string, SceneRuntimeInstance> _active = new(StringComparer.Ordinal);
     readonly Dictionary<string, PendingStorage> _pendingSaveFailures = new(StringComparer.Ordinal);
+    string? _suppressOverrideSceneId;
     bool _disposed;
 
     internal SceneRuntimePool(
@@ -94,6 +96,59 @@ internal sealed class SceneRuntimePool : IDisposable {
         _appServices = appServices;
         _sceneSaved = sceneSaved;
         _stateChanged = stateChanged;
+        _library.Overrides.Changed += OnOverridesChanged;
+    }
+
+    void OnOverridesChanged(string sceneId) {
+        if (string.Equals(_suppressOverrideSceneId, sceneId, StringComparison.Ordinal))
+            return;
+        if (_active.TryGetValue(sceneId, out var instance))
+            instance.Session.VariableOverrides.ReplaceAll(_library.Overrides.Load(sceneId));
+    }
+
+    internal void SetVariableOverride(string sceneId, Guid variableId, DriverValue value) {
+        if (_active.TryGetValue(sceneId, out var instance))
+            instance.Session.VariableOverrides.Set(variableId, value);
+        _suppressOverrideSceneId = sceneId;
+        try {
+            _library.Overrides.SetValue(sceneId, variableId, value);
+        } finally {
+            _suppressOverrideSceneId = null;
+        }
+    }
+
+    internal void RemoveVariableOverride(string sceneId, Guid variableId) {
+        if (_active.TryGetValue(sceneId, out var instance))
+            instance.Session.VariableOverrides.Remove(variableId);
+        _suppressOverrideSceneId = sceneId;
+        try {
+            _library.Overrides.RemoveValue(sceneId, variableId);
+        } finally {
+            _suppressOverrideSceneId = null;
+        }
+    }
+
+    internal void ClearVariableOverrides(string sceneId) {
+        if (_active.TryGetValue(sceneId, out var instance))
+            instance.Session.VariableOverrides.Clear();
+        _suppressOverrideSceneId = sceneId;
+        try {
+            _library.Overrides.Clear(sceneId);
+        } finally {
+            _suppressOverrideSceneId = null;
+        }
+    }
+
+    internal void PruneVariableOverrides(string sceneId, IReadOnlyCollection<SceneVariable> variables) {
+        _suppressOverrideSceneId = sceneId;
+        bool pruned;
+        try {
+            pruned = _library.Overrides.Prune(sceneId, variables);
+        } finally {
+            _suppressOverrideSceneId = null;
+        }
+        if (pruned && _active.TryGetValue(sceneId, out var instance))
+            instance.Session.VariableOverrides.ReplaceAll(_library.Overrides.Load(sceneId));
     }
 
     internal IReadOnlyCollection<SceneRuntimeInstance> ActiveInstances => _active.Values;
@@ -127,6 +182,7 @@ internal sealed class SceneRuntimePool : IDisposable {
         }
 
         var session = new SceneSession(storage.Document, _library.Registry, sharedServices: WorkspaceServices);
+        session.VariableOverrides.ReplaceAll(_library.Overrides.Load(sceneId));
         var instance = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged);
         instance.AttachEvents();
         _active.Add(sceneId, instance);
@@ -140,6 +196,7 @@ internal sealed class SceneRuntimePool : IDisposable {
             return false;
 
         var session = new SceneSession(storage.Document, _library.Registry, sharedServices: WorkspaceServices);
+        session.VariableOverrides.ReplaceAll(_library.Overrides.Load(sceneId));
         replacement = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged);
         return true;
     }
@@ -304,6 +361,7 @@ internal sealed class SceneRuntimePool : IDisposable {
         if (_disposed)
             return;
         _disposed = true;
+        _library.Overrides.Changed -= OnOverridesChanged;
         foreach (var instance in _active.Values.ToArray()) {
             instance.DisposeSessionOnly();
             instance.Storage.Flush();

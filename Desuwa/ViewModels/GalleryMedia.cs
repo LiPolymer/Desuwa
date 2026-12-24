@@ -173,12 +173,20 @@ public sealed partial class GalleryViewModel {
             };
             var snapshotOnly = new RadioButton { Content = "只打快照（不修改原壁纸）", IsChecked = true, GroupName = "ExternalExport" };
             var convertExternal = new RadioButton { Content = "同时将原壁纸的外部引用转为托管素材", GroupName = "ExternalExport" };
+            var bakeOverrides = new CheckBox {
+                Content = $"将当前覆盖值作为默认值导出（{plan.OverrideCount} 项）",
+                IsChecked = false
+            };
+            ToolTip.SetTip(bakeOverrides, "仅影响导出的壁纸包副本，不修改本地场景或覆盖值");
 
             var content = new StackPanel { Spacing = 10, MinWidth = 360, MaxWidth = 460 };
             content.Children.Add(new TextBlock { Text = "作者" });
             content.Children.Add(author);
             content.Children.Add(new TextBlock { Text = "简介" });
             content.Children.Add(description);
+
+            if (plan.OverrideCount > 0)
+                content.Children.Add(bakeOverrides);
 
             if (plan.HasExternal) {
                 var externalList = string.Join("\n", plan.ExternalPaths.Take(5).Select(p => $"• {Path.GetFileName(Path.TrimEndingDirectorySeparator(p))}"));
@@ -229,7 +237,8 @@ public sealed partial class GalleryViewModel {
 
             Progress = "正在打包壁纸…";
             var coverPng = await _previews.ReadCoverPngAsync(item.Id, token);
-            var options = new PackageExportOptions(author.Text, description.Text, coverPng, AllowIncomplete: plan.HasIssues);
+            var options = new PackageExportOptions(author.Text, description.Text, coverPng,
+                AllowIncomplete: plan.HasIssues, BakeOverrides: plan.OverrideCount > 0 && bakeOverrides.IsChecked == true);
             await _packages.ExportAsync(item.Id, destinationPath, options, token);
 
             if (plan.HasExternal && convertExternal.IsChecked == true) {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -6,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
@@ -66,16 +68,18 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
         var file = new SceneFile(library.GetScenePath(id), Serializer);
         await _render.WaitAsync(token);
         try {
-            var (document, key, cached) = await Task.Run(() => {
+            var (document, overrides, key, cached) = await Task.Run(() => {
                 var scene = file.Load(out var bytes) ?? throw new IOException(file.Notice ?? "找不到场景。");
-                var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, assets.Library), token);
-                return (scene, key, _cache.Read(key));
+                var overrideBytes = library.Overrides.ReadRawBytes(id);
+                var overrideMap = library.Overrides.Load(id);
+                var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, assets.Library), token, overrideBytes);
+                return (scene, overrideMap, key, _cache.Read(key));
             }, token);
             var hasMotion = SceneActivity.Get(document, Registry) != PresentationActivity.Static;
             if (cached != null)
                 return (cached, hasMotion);
             token.ThrowIfCancellationRequested();
-            using var preview = await GalleryPreview.CreateAsync(document, Registry, assets, ScenePurpose.Thumbnail, token);
+            using var preview = await GalleryPreview.CreateAsync(document, Registry, assets, ScenePurpose.Thumbnail, token, overrides);
             var bitmap = preview.Capture(mount);
             try {
                 await Task.Run(() => _cache.Write(key, bitmap, token), token);
@@ -91,8 +95,10 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
 
     internal async Task<GalleryPreview> AnimateAsync(string id, CancellationToken token) {
         var file = new SceneFile(library.GetScenePath(id), Serializer);
-        var scene = await Task.Run(() => file.Load(out _) ?? throw new IOException(file.Notice), token);
-        return await GalleryPreview.CreateAsync(scene, Registry, assets, ScenePurpose.Preview, token);
+        var (scene, overrides) = await Task.Run(() => (
+            file.Load(out _) ?? throw new IOException(file.Notice),
+            library.Overrides.Load(id)), token);
+        return await GalleryPreview.CreateAsync(scene, Registry, assets, ScenePurpose.Preview, token, overrides);
     }
 }
 
@@ -112,9 +118,12 @@ internal sealed class GalleryPreview : IDisposable {
     }
 
     internal static async Task<GalleryPreview> CreateAsync(SceneDocument document, PluginRegistry registry,
-        AssetServices assets, ScenePurpose purpose, CancellationToken token) {
+        AssetServices assets, ScenePurpose purpose, CancellationToken token,
+        IReadOnlyDictionary<Guid, DriverValue>? overrides = null) {
         token.ThrowIfCancellationRequested();
         var session = new SceneSession(document, registry, purpose, assets);
+        if (overrides is { Count: > 0 })
+            session.VariableOverrides.ReplaceAll(overrides);
         try {
             var preview = new GalleryPreview(session);
             await registry.PreparePreviewAsync(session, token);

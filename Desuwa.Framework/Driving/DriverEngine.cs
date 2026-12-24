@@ -116,6 +116,7 @@ internal sealed partial class DriverEngine : IDisposable {
     readonly Dictionary<Guid, int> _watchedVariables = [];
 
     readonly Dictionary<IDrivable, HashSet<string>> _bypassed = new(ReferenceEqualityComparer.Instance);
+    readonly HashSet<Guid> _bypassedOverrides = [];
     readonly Dictionary<Guid, SceneVariable> _varById = [];
     readonly Dictionary<Guid, DriverValue> _varValues = [];
     readonly HashSet<Guid> _demandedVars = [];
@@ -141,6 +142,7 @@ internal sealed partial class DriverEngine : IDisposable {
         _markDriver = MarkDriver;
 
         _document.Variables.CollectionChanged += OnVariablesCollectionChanged;
+        _surface.Session.VariableOverrides.Changed += OnVariableOverridesChanged;
         foreach (var variable in _document.Variables)
             Observe(variable);
         surface.PausedChanged += OnPausedChanged;
@@ -193,7 +195,7 @@ internal sealed partial class DriverEngine : IDisposable {
         if (!_surface.IsPaused && _demandedVars.Contains(id) && !_pendingVars.Contains(id) && _varValues.TryGetValue(id, out value))
             return true;
         if (_varById.TryGetValue(id, out var variable)) {
-            value = ClampVariable(variable, variable.Value);
+            value = ClampVariable(variable, ResolveVariableBase(variable));
             return true;
         }
         value = default;
@@ -275,6 +277,34 @@ internal sealed partial class DriverEngine : IDisposable {
             Step(0);
             return;
         }
+    }
+
+    internal DriverValue ResolveVariableBase(SceneVariable variable) {
+        if (!_bypassedOverrides.Contains(variable.Id) &&
+            variable.IsExposed &&
+            _surface.Session.VariableOverrides.TryGet(variable.Id, out var overrideValue) &&
+            overrideValue.Kind == variable.Kind)
+            return overrideValue;
+        return variable.Value;
+    }
+
+    internal bool IsVariableOverrideBypassed(Guid id) => _bypassedOverrides.Contains(id);
+
+    internal void SetVariableOverrideBypass(Guid id, bool bypass) {
+        if (_disposed)
+            return;
+        bool changed = bypass ? _bypassedOverrides.Add(id) : _bypassedOverrides.Remove(id);
+        if (!changed)
+            return;
+        if (_demandedVars.Contains(id))
+            Step(0);
+    }
+
+    void OnVariableOverridesChanged(Guid? id) {
+        if (_disposed || _surface.IsPaused)
+            return;
+        if (id == null || _demandedVars.Contains(id.Value))
+            Step(0);
     }
 
     void OnVariablePropertyChanged(object? sender, PropertyChangedEventArgs e) {
@@ -476,7 +506,7 @@ internal sealed partial class DriverEngine : IDisposable {
             plan.Run(false, dtSeconds);
             needsMore |= plan.NeedsMore;
             if (plan.Pending) _pendingVars.Add(variable.Id);
-            else _varValues[variable.Id] = ClampVariable(variable, plan.Get(SceneVariable.ValueTarget, variable.Value));
+            else _varValues[variable.Id] = ClampVariable(variable, plan.Get(SceneVariable.ValueTarget, ResolveVariableBase(variable)));
         }
         return needsMore;
     }
@@ -528,6 +558,7 @@ internal sealed partial class DriverEngine : IDisposable {
             _surface.PointerChanged -= OnPointerChanged;
         }
         _surface.PausedChanged -= OnPausedChanged;
+        _surface.Session.VariableOverrides.Changed -= OnVariableOverridesChanged;
         _document.Variables.CollectionChanged -= OnVariablesCollectionChanged;
         foreach (var v in _document.Variables)
             Unobserve(v);

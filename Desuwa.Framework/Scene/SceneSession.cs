@@ -1,3 +1,4 @@
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
@@ -12,6 +13,7 @@ public sealed class SceneSession : IDisposable {
     bool _disposed;
 
     public SceneDocument Document { get; }
+    public VariableOverrides VariableOverrides { get; } = new();
     public PluginRegistry Registry { get; }
     public IServiceProvider Services => _services;
     internal SceneScheduler Scheduler { get; }

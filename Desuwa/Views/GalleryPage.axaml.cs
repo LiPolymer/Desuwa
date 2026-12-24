@@ -8,22 +8,44 @@ using Desuwa.ViewModels;
 namespace Desuwa.Views;
 
 public partial class GalleryPage : UserControl {
+    GalleryViewModel? _vm;
+
     public GalleryPage() => InitializeComponent();
 
     protected override void OnLoaded(RoutedEventArgs e) {
         base.OnLoaded(e);
-        if (DataContext is GalleryViewModel vm) {
-            vm.SetGalleryVisible(true);
-            vm.UpdateViewportWidth(Bounds.Width);
+        AttachViewModel(DataContext as GalleryViewModel);
+        if (_vm != null) {
+            _vm.SetGalleryVisible(true);
+            _vm.UpdateViewportWidth(Bounds.Width);
         }
     }
 
     protected override void OnUnloaded(RoutedEventArgs e) {
         base.OnUnloaded(e);
-        if (DataContext is GalleryViewModel vm) {
-            vm.IsDragOver = false;
-            vm.SetGalleryVisible(false);
+        if (_vm != null) {
+            _vm.IsDragOver = false;
+            _vm.SetGalleryVisible(false);
         }
+        AttachViewModel(null);
+    }
+
+    void AttachViewModel(GalleryViewModel? vm) {
+        if (ReferenceEquals(_vm, vm)) {
+            ParameterEditor.Bind(_vm, _vm?.SelectedPreset);
+            return;
+        }
+        if (_vm != null)
+            _vm.PropertyChanged -= OnViewModelPropertyChanged;
+        _vm = vm;
+        if (_vm != null)
+            _vm.PropertyChanged += OnViewModelPropertyChanged;
+        ParameterEditor.Bind(_vm, _vm?.SelectedPreset);
+    }
+
+    void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
+        if (e.PropertyName == nameof(GalleryViewModel.SelectedPreset))
+            ParameterEditor.Bind(_vm, _vm?.SelectedPreset);
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e) {

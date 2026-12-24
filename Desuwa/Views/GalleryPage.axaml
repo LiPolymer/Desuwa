@@ -406,6 +406,15 @@
                             </Button>
                         </UniformGrid>
 
+                        <!-- 参数区（暴露变量覆盖） -->
+                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Padding="0,12,0,0"
+                                IsVisible="{Binding HasExposedParameters}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="参数" FontWeight="SemiBold" />
+                                <views:GalleryParameterEditor x:Name="ParameterEditor" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- 资源状态区 -->
                         <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Padding="0,12,0,0">
                             <StackPanel Spacing="8">

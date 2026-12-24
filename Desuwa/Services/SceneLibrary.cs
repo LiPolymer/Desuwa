@@ -23,6 +23,7 @@ public sealed class SceneLibrary {
 
     internal string BaseDirectory { get; }
     internal PluginRegistry Registry { get; }
+    internal VariableOverrideStore Overrides { get; }
     public IReadOnlyList<ScenePresetInfo> Presets => _presets;
     internal event Action? Changed;
     public string? RecoveryNotice { get; private set; }
@@ -33,6 +34,7 @@ public sealed class SceneLibrary {
         _scenesDir = Path.Combine(BaseDirectory, "scenes");
         _indexPath = Path.Combine(_scenesDir, "library.json");
         _serializer = new SceneSerializer(registry);
+        Overrides = new VariableOverrideStore(_scenesDir);
         Directory.CreateDirectory(_scenesDir);
         LoadIndex();
         if (_presets.Count != 0 || RecoveryNotice != null)
@@ -73,7 +75,9 @@ public sealed class SceneLibrary {
     public ScenePresetInfo Duplicate(string sourceId) {
         var index = Find(sourceId);
         var source = _presets[index];
-        return Insert(NextName($"{source.Name} 副本"), ReadSnapshot(source.Id), index + 1, DateTimeOffset.Now);
+        var copy = Insert(NextName($"{source.Name} 副本"), ReadSnapshot(source.Id), index + 1, DateTimeOffset.Now);
+        Overrides.Duplicate(source.Id, copy.Id);
+        return copy;
     }
 
     public void Export(string id, string destinationPath) {
@@ -131,6 +135,7 @@ public sealed class SceneLibrary {
         SaveIndex(_presets.RemoveAt(index));
         TryDeleteFile(ScenePath(id));
         TryDeleteFile(ScenePath(id) + ".bak");
+        Overrides.Delete(id);
         return true;
     }
 

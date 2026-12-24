@@ -17,12 +17,16 @@ internal sealed class CoverCache(string baseDirectory) {
     const int MaxPngSize = 1024 * 1024;
     readonly string _directory = Path.GetFullPath(Path.Combine(baseDirectory, "cache", "covers"));
 
-    internal static CoverKey Identify(string id, byte[] sceneBytes, IEnumerable<MediaReference> media, CancellationToken token) {
+    internal static CoverKey Identify(string id, byte[] sceneBytes, IEnumerable<MediaReference> media, CancellationToken token,
+        byte[]? overrideBytes = null) {
         token.ThrowIfCancellationRequested();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData("Desuwa.cover.v3"u8);
+        hash.AppendData("Desuwa.cover.v4"u8);
         AppendNumber(sceneBytes.Length);
         hash.AppendData(sceneBytes);
+        AppendNumber(overrideBytes?.Length ?? 0);
+        if (overrideBytes is { Length: > 0 })
+            hash.AppendData(overrideBytes);
         foreach (var reference in media) {
             token.ThrowIfCancellationRequested();
             AppendNumber(reference.Type.IsDirectory ? 1 : 0);

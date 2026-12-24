@@ -28,6 +28,7 @@ public partial class VariablesWindow : Window {
     EditorWorkspace _workspace = null!;
     SceneSurface _surface = null!;
     SceneObserver _observer = null!;
+    EditorOverrideController? _overrides;
     VariableCollection Variables => _surface.Document.Variables;
     readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromMilliseconds(150) };
     readonly Dictionary<SceneVariable, VariableRow> _rows = [];
@@ -40,9 +41,10 @@ public partial class VariablesWindow : Window {
 
     public VariablesWindow() => InitializeComponent();
 
-    internal void ShowFor(EditorWorkspace workspace, Window owner) {
+    internal void ShowFor(EditorWorkspace workspace, Window owner, EditorOverrideController? overrides = null) {
         _workspace = workspace;
         _surface = workspace.ActiveLayer.Surface;
+        _overrides = overrides;
         Dismiss.Click += (_, _) => Close();
         Search.TextChanging += (_, _) => {
             ClearSearch.IsVisible = !string.IsNullOrEmpty(Search.Text);
@@ -65,6 +67,7 @@ public partial class VariablesWindow : Window {
             }
         };
         Variables.CollectionChanged += OnCollectionChanged;
+        _surface.VariableOverrides.Changed += OnVariableOverridesChanged;
         _observer = new SceneObserver(_surface.Document, () => _referencesDirty = true);
         _poll.Tick += OnPollTick;
         Closed += OnClosed;
@@ -80,6 +83,7 @@ public partial class VariablesWindow : Window {
         _observer.Dispose();
         _watch?.Dispose();
         Variables.CollectionChanged -= OnCollectionChanged;
+        _surface.VariableOverrides.Changed -= OnVariableOverridesChanged;
         foreach (var row in _rows.Values)
             row.Dispose();
         _rows.Clear();
@@ -106,6 +110,20 @@ public partial class VariablesWindow : Window {
     }
 
     void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => SyncRows();
+
+    void OnVariableOverridesChanged(Guid? id) {
+        if (id is { } target) {
+            foreach (var (variable, row) in _rows) {
+                if (variable.Id == target) {
+                    row.UpdateOverrideBar();
+                    break;
+                }
+            }
+            return;
+        }
+        foreach (var row in _rows.Values)
+            row.UpdateOverrideBar();
+    }
 
     // Adding a source from an open driver menu must not detach its anchor.
     void SyncRows() {
@@ -227,6 +245,7 @@ public partial class VariablesWindow : Window {
             variable.Min = copy.Min;
             variable.Max = copy.Max;
             variable.Clamp = copy.Clamp;
+            variable.IsExposed = copy.IsExposed;
             DriverTree.Copy(copy.Drivers, variable.Drivers, _surface.Registry);
         }
         _workspace.Checkpoint();
@@ -306,6 +325,12 @@ public partial class VariablesWindow : Window {
         readonly DriverSparkline? _spark;
         readonly Border? _colorLiveSwatch;
         readonly Border _liveCard;
+        readonly FluentIcon _kindIcon;
+        readonly Border _overrideBar;
+        readonly Border? _overrideSwatch;
+        readonly TextBlock _overrideText;
+        readonly Button _overrideEye;
+        readonly FluentIcon _overrideEyeIcon;
         readonly Decorator _editorHost = new();
         readonly bool _stackedEditor;
         Control _editor;
@@ -349,18 +374,12 @@ public partial class VariablesWindow : Window {
                 }
             };
 
-            var kindIcon = new FluentIcon {
-                Icon = variable.Kind switch {
-                    DriverValueKind.Vector2 => FluentGlyph.ArrowMove,
-                    DriverValueKind.Bool => FluentGlyph.ToggleRight,
-                    DriverValueKind.Color => FluentGlyph.Color,
-                    DriverValueKind.String => FluentGlyph.TextT,
-                    _ => FluentGlyph.NumberSymbol
-                },
+            var kindIcon = _kindIcon = new FluentIcon {
                 FontSize = 13,
                 VerticalAlignment = VerticalAlignment.Center
             };
             kindIcon.Bind(ForegroundProperty, kindIcon.GetResourceObservable("TextFillColorSecondaryBrush"));
+            UpdateExposeState();
 
             _nameHost.Children.Add(_name);
             _nameHost.DoubleTapped += (_, e) => { e.Handled = true; BeginRename(); };
@@ -394,7 +413,25 @@ public partial class VariablesWindow : Window {
             Add("重命名 / 分组", FluentGlyph.Tag, BeginRename);
             if (variable.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                 Add("范围与单位…", FluentGlyph.Options, () => OpenRangeFlyout(more));
+            var exposeItem = Add("暴露此变量", FluentGlyph.Globe, () => {
+                window._workspace.Checkpoint();
+                variable.IsExposed = !variable.IsExposed;
+                window._workspace.Checkpoint();
+            });
             Add("复制", FluentGlyph.Copy, () => window.AddVariable(variable.Kind, variable));
+            var overrideSep = new FAMenuFlyoutSeparator();
+            menu.Items.Add(overrideSep);
+            var adoptOverride = Add("采纳覆盖值为默认值", FluentGlyph.Checkmark, () => {
+                if (!TryGetActiveOverride(out var ov)) return;
+                window._workspace.Checkpoint();
+                variable.Value = ov;
+                window._workspace.Checkpoint();
+                window._overrides?.Remove(variable.Id);
+            });
+            var clearOverride = Add("清除覆盖", FluentGlyph.ArrowReset, () => {
+                if (!TryGetActiveOverride(out _)) return;
+                window._overrides?.Remove(variable.Id);
+            });
             menu.Items.Add(new FAMenuFlyoutSeparator());
             var delete = Add("删除", FluentGlyph.Delete, () => {
                 if (window.Variables.CountReferences().ContainsKey(variable.Id)) return;
@@ -403,6 +440,9 @@ public partial class VariablesWindow : Window {
                 window._workspace.Checkpoint();
             });
             menu.Opening += (_, _) => {
+                exposeItem.Text = variable.IsExposed ? "取消暴露" : "暴露此变量";
+                bool hasOverride = TryGetActiveOverride(out _);
+                overrideSep.IsVisible = adoptOverride.IsVisible = clearOverride.IsVisible = hasOverride;
                 bool used = window.Variables.CountReferences().ContainsKey(variable.Id);
                 delete.IsEnabled = !used;
                 delete.Text = used ? "删除（仍有引用）" : window.Variables.HasUnknownReferences() ? "删除（可能有未知引用）" : "删除";
@@ -445,12 +485,66 @@ public partial class VariablesWindow : Window {
             };
             _liveCard.Bind(Border.BackgroundProperty, _liveCard.GetResourceObservable("ControlFillColorDefaultBrush"));
 
+            _overrideText = new TextBlock {
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            _overrideText.Bind(TextBlock.ForegroundProperty, _overrideText.GetResourceObservable("TextFillColorSecondaryBrush"));
+            _overrideEyeIcon = new FluentIcon { Icon = FluentGlyph.Eye, FontSize = 13 };
+            _overrideEye = new Button {
+                Content = _overrideEyeIcon,
+                Width = 24,
+                Height = 22,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _overrideEye.Classes.Add("tool");
+            _overrideEye.Click += (_, _) => {
+                bool nextBypass = !window._surface.IsVariableOverrideBypassed(variable.Id);
+                window._workspace.SetVariableOverrideBypass(variable.Id, nextBypass);
+                UpdateOverrideBar();
+                _previous = null;
+                Sample();
+            };
+            var overrideArrow = new TextBlock {
+                Text = "→ 基础值",
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            overrideArrow.Bind(TextBlock.ForegroundProperty, overrideArrow.GetResourceObservable("TextFillColorTertiaryBrush"));
+            var overrideRow = new StackPanel {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            if (variable.Kind == DriverValueKind.Color) {
+                _overrideSwatch = DriverSlotButton.CreateColorSwatch(14, 14, 3);
+                _overrideSwatch.VerticalAlignment = VerticalAlignment.Center;
+                overrideRow.Children.Add(_overrideSwatch);
+            }
+            overrideRow.Children.Add(_overrideText);
+            overrideRow.Children.Add(_overrideEye);
+            overrideRow.Children.Add(overrideArrow);
+            _overrideBar = new Border {
+                Margin = new Thickness(0, 6, 0, 0),
+                Padding = new Thickness(8, 3),
+                CornerRadius = new CornerRadius(4),
+                IsVisible = false,
+                Child = overrideRow
+            };
+            _overrideBar.Bind(Border.BackgroundProperty, _overrideBar.GetResourceObservable("SubtleFillColorSecondaryBrush"));
+            UpdateOverrideBar();
+
             var cardBody = new StackPanel();
             cardBody.Children.Add(mainRow);
             if (_stackedEditor) {
                 _editorHost.Margin = new Thickness(0, 6, 0, 0);
                 cardBody.Children.Add(_editorHost);
             }
+            cardBody.Children.Add(_overrideBar);
             cardBody.Children.Add(_liveCard);
             Root.Child = cardBody;
             variable.PropertyChanged += OnPropertyChanged;
@@ -540,8 +634,56 @@ public partial class VariablesWindow : Window {
             int split = full.LastIndexOf('/');
             Group = split > 0 && split < full.Length - 1 ? full[..split].Trim() : string.Empty;
             _name.Text = Group.Length == 0 ? full : full[(split + 1)..].Trim();
-            ToolTip.SetTip(_nameHost, $"{full} · {DriverMath.KindLabel(_variable.Kind)}\n双击或 F2 重命名，可用「分组/名称」");
-            AutomationProperties.SetName(_nameHost, full);
+            ToolTip.SetTip(_nameHost, $"{full} · {DriverMath.KindLabel(_variable.Kind)}{(_variable.IsExposed ? " · 已暴露到壁纸库" : string.Empty)}\n双击或 F2 重命名，可用「分组/名称」");
+            AutomationProperties.SetName(_nameHost, _variable.IsExposed ? $"{full}（已暴露）" : full);
+        }
+
+        void UpdateExposeState() {
+            _kindIcon.Icon = _variable.IsExposed ? FluentGlyph.Globe : _variable.Kind switch {
+                DriverValueKind.Vector2 => FluentGlyph.ArrowMove,
+                DriverValueKind.Bool => FluentGlyph.ToggleRight,
+                DriverValueKind.Color => FluentGlyph.Color,
+                DriverValueKind.String => FluentGlyph.TextT,
+                _ => FluentGlyph.NumberSymbol
+            };
+            var tip = _variable.IsExposed ? $"已暴露到壁纸库 · {DriverMath.KindLabel(_variable.Kind)}" : DriverMath.KindLabel(_variable.Kind);
+            ToolTip.SetTip(_kindIcon, tip);
+            AutomationProperties.SetName(_kindIcon, tip);
+        }
+
+        bool TryGetActiveOverride(out DriverValue value) {
+            if (_variable.IsExposed &&
+                _window._surface.VariableOverrides.TryGet(_variable.Id, out value) &&
+                value.Kind == _variable.Kind)
+                return true;
+            value = default;
+            return false;
+        }
+
+        internal void UpdateOverrideBar() {
+            if (!TryGetActiveOverride(out var ov)) {
+                _overrideBar.IsVisible = false;
+                return;
+            }
+            _overrideBar.IsVisible = true;
+            bool bypassed = _window._surface.IsVariableOverrideBypassed(_variable.Id);
+            if (_overrideSwatch != null && ov.Kind == DriverValueKind.Color)
+                DriverSlotButton.SetSwatchColor(_overrideSwatch, ov.AsColor());
+            var formatted = ov.Kind switch {
+                DriverValueKind.Number => $"{(ov.AsNumber() * _variable.DisplayScale):0.##}{_variable.Unit}",
+                DriverValueKind.Vector2 => $"{ov.FormatVector(_variable.DisplayScale)}{_variable.Unit}",
+                DriverValueKind.Bool => ov.AsBool() ? "开" : "关",
+                DriverValueKind.Color => DriverValue.FormatColor(ov.AsColor()),
+                _ => ov.AsString()
+            };
+            _overrideText.Text = bypassed ? $"已忽略覆盖: {formatted}" : $"已覆盖: {formatted}";
+            _overrideText.Opacity = bypassed ? 0.6 : 1.0;
+            _overrideEyeIcon.Icon = bypassed ? FluentGlyph.EyeOff : FluentGlyph.Eye;
+            var iconResource = bypassed ? "TextFillColorSecondaryBrush" : "AccentTextFillColorPrimaryBrush";
+            _overrideEyeIcon.Bind(ForegroundProperty, _overrideEyeIcon.GetResourceObservable(iconResource));
+            var tip = bypassed ? "正在按基础值预览，点击恢复覆盖值" : "正在按壁纸库覆盖值渲染，点击临时按基础值预览";
+            ToolTip.SetTip(_overrideEye, tip);
+            AutomationProperties.SetName(_overrideEye, tip);
         }
 
         internal void FocusName() => _nameHost.Focus(NavigationMethod.Tab);
@@ -680,6 +822,7 @@ public partial class VariablesWindow : Window {
                 case nameof(SceneVariable.Clamp):
                     _slots[0] = _variable.CreateSlot();
                     MountEditor();
+                    UpdateOverrideBar();
                     _previous = null;
                     Sample();
                     break;
@@ -687,6 +830,16 @@ public partial class VariablesWindow : Window {
                     _slots[0] = _variable.CreateSlot();
                     UpdateName();
                     _window.LayoutRows();
+                    break;
+                case nameof(SceneVariable.IsExposed):
+                    UpdateExposeState();
+                    UpdateName();
+                    UpdateOverrideBar();
+                    _previous = null;
+                    Sample();
+                    break;
+                case nameof(SceneVariable.Kind):
+                    UpdateOverrideBar();
                     break;
             }
         }

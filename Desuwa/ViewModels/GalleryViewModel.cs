@@ -156,6 +156,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         _desktop.SceneSaved += OnSceneSaved;
         _desktop.ActiveSceneChanged += Refresh;
         _desktop.PropertyChanged += OnDesktopPropertyChanged;
+        InitParameters();
         Refresh();
     }
 
@@ -177,6 +178,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         if (newValue != null) {
             newValue.IsSelected = true;
             _ = CheckMediaAsync(newValue);
+            _ = LoadExposedParametersAsync(newValue);
         }
         OnPropertyChanged(nameof(ShowDetailPane));
     }
@@ -201,8 +203,11 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     }
 
     void OnSceneSaved(string sceneId) {
-        if (_allPresets.FirstOrDefault(p => p.Id == sceneId) is { } item)
+        if (_allPresets.FirstOrDefault(p => p.Id == sceneId) is { } item) {
             InvalidateMedia(item);
+            if (ReferenceEquals(SelectedPreset, item))
+                _ = LoadExposedParametersAsync(item);
+        }
     }
 
     void OnDesktopPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
@@ -656,6 +661,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     public void Dispose() {
         SetGalleryVisible(false);
         _operation?.Cancel();
+        DisposeParameters();
         _desktop.SceneSaved -= OnSceneSaved;
         _desktop.ActiveSceneChanged -= Refresh;
         _desktop.PropertyChanged -= OnDesktopPropertyChanged;

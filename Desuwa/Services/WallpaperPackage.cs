@@ -49,13 +49,15 @@ internal sealed record PackageExportOptions(
     string? Author = null,
     string? Description = null,
     byte[]? CoverPng = null,
-    bool AllowIncomplete = false);
+    bool AllowIncomplete = false,
+    bool BakeOverrides = false);
 
 internal sealed record PackageExportPlan(
     string PresetName,
     string[] ExternalPaths,
     string[] MissingIssues,
-    bool HasLegacyAssets) {
+    bool HasLegacyAssets,
+    int OverrideCount = 0) {
     internal bool HasExternal => ExternalPaths.Length != 0;
     internal bool HasIssues => MissingIssues.Length != 0 || HasLegacyAssets;
 }

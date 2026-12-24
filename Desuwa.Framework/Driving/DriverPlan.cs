@@ -282,7 +282,7 @@ internal sealed partial class DriverEngine {
             bool changed = false;
             foreach (var (target, stack) in _targets) {
                 if (_engine.IsBypassed(_owner, target)) continue;
-                var basis = _owner is SceneVariable v ? v.Value : stack.Slot?.ReadBase?.Invoke(_owner) ?? stack.Input;
+                var basis = _owner is SceneVariable v ? _engine.ResolveVariableBase(v) : stack.Slot?.ReadBase?.Invoke(_owner) ?? stack.Input;
                 if (basis is not { } input) continue;
                 var result = Execute(stack, input);
                 if (Pending) break;

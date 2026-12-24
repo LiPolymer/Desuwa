@@ -6,7 +6,7 @@ using static Desuwa.Framework.Scene.SceneJson;
 
 namespace Desuwa.Framework.Driving;
 
-internal static class DriverCodec {
+public static class DriverCodec {
     internal static void WriteVariables(JsonObject root, VariableCollection variables, PluginRegistry registry, DriverStateContext context) {
         DriverGraph.ValidateAcyclic(variables);
         if (variables.Count == 0) {
@@ -31,6 +31,8 @@ internal static class DriverCodec {
                 if (variable.Clamp)
                     obj["clamp"] = true;
             }
+            if (variable.IsExposed)
+                obj["exposed"] = true;
             context.BeginOwner(variable.Id);
             context.WriteDrivers(obj, variable);
             ValidateVariable(variable, registry);
@@ -63,7 +65,8 @@ internal static class DriverCodec {
                 DisplayScale = obj.ContainsKey("displayScale") ? FiniteDouble(obj, "displayScale") : 1,
                 Min = obj.ContainsKey("min") ? FiniteDouble(obj, "min") : -100,
                 Max = obj.ContainsKey("max") ? FiniteDouble(obj, "max") : 100,
-                Clamp = obj.ContainsKey("clamp") && Take<bool>(obj, "clamp")
+                Clamp = obj.ContainsKey("clamp") && Take<bool>(obj, "clamp"),
+                IsExposed = obj.ContainsKey("exposed") && Take<bool>(obj, "exposed")
             };
             ReadDrivers(obj, variable.Drivers, registry, ids);
             if (!DriverMath.IsFiniteInRange(variable.DisplayScale, 0.000001, 1_000_000))
@@ -104,6 +107,11 @@ internal static class DriverCodec {
             throw new JsonException($"Expected finite number for '{key}'.");
         return value;
     }
+
+    public static string GetKindName(DriverValueKind kind) => KindName(kind);
+    public static DriverValueKind ParseValueKind(string name) => ParseKind(name);
+    public static JsonNode EncodeValue(DriverValue value, DriverValueKind kind) => WriteValue(value, kind);
+    public static DriverValue DecodeValue(JsonNode? node, DriverValueKind kind) => ReadValue(node, kind);
 
     static string KindName(DriverValueKind kind) => kind switch {
         DriverValueKind.Number => "number",

@@ -30,6 +30,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
     internal SceneSession Session { get; }
     internal DriverEngine Drivers { get; }
     public SceneDocument Document => Session.Document;
+    public VariableOverrides VariableOverrides => Session.VariableOverrides;
     public PluginRegistry Registry => Session.Registry;
     public string? DisplayName { get; }
     public ElementContext Root => _root.Context;
@@ -111,6 +112,12 @@ public sealed class SceneSurface : Decorator, IDisposable {
     /// <summary>Temporarily bypasses a slot on this surface without changing the scene document.</summary>
     public void SetDriverBypass(IDrivable model, string slotId, bool bypass) =>
         Drivers.SetDriverBypass(model, slotId, bypass);
+
+    public bool IsVariableOverrideBypassed(Guid id) => Drivers.IsVariableOverrideBypassed(id);
+
+    /// <summary>Temporarily renders an exposed variable using its base value on this surface.</summary>
+    public void SetVariableOverrideBypass(Guid id, bool bypass) =>
+        Drivers.SetVariableOverrideBypass(id, bypass);
 
     public IDisposable WatchVariables(IEnumerable<Guid> ids) => Drivers.WatchVariables(ids);
     public bool WouldCreateVariableCycle(Guid fromVariableId, Guid candidateTargetId) =>
