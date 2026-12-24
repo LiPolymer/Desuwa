@@ -23,7 +23,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 namespace Desuwa.Editor;
 
 internal sealed record ParameterRow(string Group, ParameterDefinition? Definition, ParameterSource? Source,
-    string Summary, bool Expanded = false) {
+    string Summary, bool Expanded = false, string? StatusBadge = null, bool HasConflict = false, string? StatusTip = null) {
     public bool CanMove => Definition != null;
     public bool IsGroup => Definition == null && Source == null;
     public bool IsCandidate => Definition == null && Source != null;
@@ -31,6 +31,9 @@ internal sealed record ParameterRow(string Group, ParameterDefinition? Definitio
     public bool IsMissing => Definition != null && Source == null;
     public bool ShowSourceIcon => !IsGroup;
     public bool ShowSubtitle => !IsGroup && ShortPath.Length > 0;
+    public bool HasStatusBadge => !string.IsNullOrEmpty(StatusBadge);
+    public bool IsPublished => IsCandidate && HasStatusBadge && !HasConflict;
+    public double TitleOpacity => IsPublished ? 0.62 : 1.0;
     public FontWeight Weight => IsGroup ? FontWeight.SemiBold : FontWeight.Normal;
     public string Title => Definition?.Name ?? Source?.Label ?? GroupTitle(Group);
     public string Path => Source?.Path ?? (IsGroup ? "双击名称重命名，拖动已有参数到此分组" : $"找不到来源 · {Definition!.Target}");
@@ -270,13 +273,76 @@ public partial class ParametersWindow : Window {
                 Apply.IsEnabled = value != parameter.DefaultValue;
             }, Surface.Root.Services);
             AutomationProperties.SetName(editor, parameter.Name);
-            Editors.Children.Add(new TextBlock { Text = parameter.Name, FontWeight = FontWeight.SemiBold });
-            Editors.Children.Add(new TextBlock { Text = parameter.Source.Path, TextWrapping = TextWrapping.Wrap });
+            var divider = new Border { Height = 1, Margin = new Thickness(0, 2, 0, 4) };
+            divider.Bind(Border.BackgroundProperty, divider.GetResourceObservable("DividerStrokeColorDefaultBrush"));
+            Editors.Children.Add(BuildEditHeader(parameter));
+            Editors.Children.Add(divider);
             Editors.Children.Add(editor);
         } else {
             if (_page == Page.Pick) _candidates = ParameterCatalog.Candidates(Document, Surface.Registry);
             Filter();
         }
+    }
+
+    Control BuildEditHeader(ExposedParameter parameter) {
+        var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 6 };
+        var name = new TextBlock {
+            Text = parameter.Name,
+            FontSize = 14,
+            FontWeight = FontWeight.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        titleRow.Children.Add(name);
+        if (parameter.HasDrivers) {
+            var fx = CreateFxBadge("此参数受驱动器控制，修改的是其基础值");
+            Grid.SetColumn(fx, 1);
+            titleRow.Children.Add(fx);
+        }
+        var locate = new Button {
+            Content = new FluentIcon { Icon = FluentGlyph.Location, FontSize = 14 },
+            Width = 28,
+            Height = 28
+        };
+        locate.Classes.Add("tool");
+        ToolTip.SetTip(locate, "定位来源");
+        AutomationProperties.SetName(locate, "定位来源");
+        locate.Click += (_, _) => _locate(parameter.Source);
+        Grid.SetColumn(locate, 2);
+        titleRow.Children.Add(locate);
+
+        var unit = parameter.Descriptor.Unit;
+        var pathText = string.IsNullOrEmpty(unit) ? parameter.Source.Path : $"{parameter.Source.Path} · 单位 {unit}";
+        var path = new TextBlock {
+            Text = pathText,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap
+        };
+        path.Bind(TextBlock.ForegroundProperty, path.GetResourceObservable("TextFillColorSecondaryBrush"));
+
+        var stack = new StackPanel { Spacing = 4, Children = { titleRow, path } };
+        if (parameter.HasDrivers) {
+            var note = new TextBlock {
+                Text = "受驱动器控制，当前修改的是基础值",
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap
+            };
+            note.Bind(TextBlock.ForegroundProperty, note.GetResourceObservable("TextFillColorTertiaryBrush"));
+            stack.Children.Add(note);
+        }
+        return stack;
+    }
+
+    static Border CreateFxBadge(string tip) {
+        var badge = new Border {
+            CornerRadius = new CornerRadius(3),
+            Padding = new Thickness(5, 1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = "fx", FontSize = 10.5, FontWeight = FontWeight.SemiBold, FontStyle = FontStyle.Italic }
+        };
+        badge.Bind(Border.BackgroundProperty, badge.GetResourceObservable("SubtleFillColorSecondaryBrush"));
+        ToolTip.SetTip(badge, tip);
+        return badge;
     }
 
     static bool Within(ModelNode model, IDrivable? owner) {
@@ -320,9 +386,14 @@ public partial class ParametersWindow : Window {
                     3 => Within(s.Model, _context),
                     _ => true
                 };
-                if (included && (Matches(s.Path) || Matches(s.Label))) rows.Add(new("", null, s, s switch {
+                if (!included || (!Matches(s.Path) && !Matches(s.Label))) continue;
+                var conflict = Conflict(s, _replace);
+                bool existing = conflict != null && conflict.Target == s.Target;
+                string? badge = existing ? "已公开" : conflict != null ? "重叠" : null;
+                string? tip = existing ? "该属性已公开，点击后可定位" : conflict != null ? $"与「{conflict.Name}」重叠" : null;
+                rows.Add(new("", null, s, s switch {
                     { IsOwned: true } => "整个对象", { Model: SceneVariable } => "变量", { Model: Driver } => "驱动器", _ => "属性"
-                }));
+                }, StatusBadge: badge, HasConflict: conflict != null && !existing, StatusTip: tip));
             }
             index = rows.FindIndex(r => r.Source!.Target == Current?.Source?.Target);
         } else {
@@ -643,6 +714,15 @@ public partial class ParametersWindow : Window {
     readonly record struct Destination(string Group, ParameterDefinition? Anchor = null, bool After = false);
     IPointer? _pointer;
     ParameterDefinition? _dragged;
+    ListBoxItem? _draggedItem;
+    ListBoxItem? _dropGroupItem;
+
+    void ClearDropHighlight() {
+        if (_dropGroupItem != null) {
+            _dropGroupItem.Classes.Remove("emptyGroupDrop");
+            _dropGroupItem = null;
+        }
+    }
 
     static ImmutableList<ParameterDefinition> Insert(ImmutableList<ParameterDefinition> list, ParameterDefinition item, Destination destination) {
         int index = destination.Anchor is { } anchor ? list.IndexOf(anchor) + (destination.After ? 1 : 0) : list.FindLastIndex(d => d.Group == destination.Group) + 1;
@@ -664,19 +744,38 @@ public partial class ParametersWindow : Window {
 
     Destination? Mark(Point point) {
         Insertion.IsVisible = false;
+        ClearDropHighlight();
         if (Hit(point) is not { DataContext: ParameterRow row } item || item.TranslatePoint(default, Rows) is not { } origin) return null;
-        bool after = row.IsGroup || point.Y > origin.Y + item.Bounds.Height / 2;
+        if (row.IsGroup) {
+            var anchor = _definitions.Find(d => d.Group == row.Group);
+            if (anchor == null) {
+                item.Classes.Add("emptyGroupDrop");
+                _dropGroupItem = item;
+            } else {
+                double groupY = origin.Y + item.Bounds.Height;
+                Insertion.Margin = new Thickness(0, Math.Max(0, groupY - 1), 0, 0);
+                Insertion.IsVisible = true;
+            }
+            return new(row.Group, anchor);
+        }
+        bool after = point.Y > origin.Y + item.Bounds.Height / 2;
         double y = origin.Y + (after ? item.Bounds.Height : 0);
         Insertion.Margin = new Thickness(0, Math.Max(0, y - 1), 0, 0);
         Insertion.IsVisible = true;
-        return row.IsGroup ? new(row.Group, _definitions.Find(d => d.Group == row.Group)) : new(row.Group, row.Definition, after);
+        return new(row.Group, row.Definition, after);
     }
 
     void OnGripPressed(object? sender, PointerPressedEventArgs e) {
-        if (sender is not Control { DataContext: ParameterRow { Definition: { } definition } row } || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (sender is not Control control || control.DataContext is not ParameterRow { Definition: { } definition } row ||
+            !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         Rows.SelectedItem = row;
         e.Pointer.Capture(this);
-        if (e.Pointer.Captured == this) { _pointer = e.Pointer; _dragged = definition; }
+        if (e.Pointer.Captured == this) {
+            _pointer = e.Pointer;
+            _dragged = definition;
+            _draggedItem = control.FindAncestorOfType<ListBoxItem>(includeSelf: true);
+            if (_draggedItem != null) _draggedItem.Opacity = 0.45;
+        }
         e.Handled = true;
     }
 
@@ -699,6 +798,11 @@ public partial class ParametersWindow : Window {
         base.OnPointerCaptureLost(e);
         if (_pointer != e.Pointer) return;
         Insertion.IsVisible = false;
+        ClearDropHighlight();
+        if (_draggedItem != null) {
+            _draggedItem.Opacity = 1;
+            _draggedItem = null;
+        }
         _pointer = null;
         _dragged = null;
     }

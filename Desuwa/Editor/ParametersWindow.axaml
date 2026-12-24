@@ -68,6 +68,32 @@
             <Setter Property="Opacity" Value="0" />
             <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
+        <Style Selector="Border.statusBadge">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.statusBadge TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style Selector="Border.statusBadge.conflict">
+            <Setter Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorCautionBrush}" />
+        </Style>
+        <Style Selector="Border.statusBadge.conflict TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+            <Setter Property="FontWeight" Value="Medium" />
+        </Style>
+        <Style Selector="ListBoxItem.emptyGroupDrop">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="CornerRadius" Value="5" />
+        </Style>
     </Window.Styles>
     <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             CornerRadius="{DynamicResource OverlayCornerRadius}"
@@ -142,7 +168,8 @@
                                 <Border Grid.Column="1" Width="20" Margin="0,0,4,0" IsVisible="{Binding ShowSourceIcon}" VerticalAlignment="Center">
                                     <icons:FluentIcon Classes="sourceIcon" Classes.missing="{Binding IsMissing}" Icon="{Binding SourceIcon}" />
                                 </Border>
-                                <Grid Grid.Column="2" Classes="nameHost" Background="Transparent" VerticalAlignment="Center" DoubleTapped="OnNameDoubleTapped">
+                                <Grid Grid.Column="2" Classes="nameHost" Background="Transparent" VerticalAlignment="Center"
+                                      Opacity="{Binding TitleOpacity}" DoubleTapped="OnNameDoubleTapped">
                                     <StackPanel VerticalAlignment="Center" Spacing="1">
                                         <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="{Binding Weight}" />
                                         <TextBlock Text="{Binding ShortPath}" IsVisible="{Binding ShowSubtitle}" TextTrimming="CharacterEllipsis" FontSize="11.5"
@@ -153,11 +180,17 @@
                                     <TextBlock Text="{Binding Summary}" IsVisible="{Binding IsGroup}" FontSize="11.5" Margin="4,0"
                                                VerticalAlignment="Center" HorizontalAlignment="Right"
                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                                    <Border Classes="valuePill" Classes.missing="{Binding IsMissing}" Classes.replaceable="{Binding CanMove}"
-                                            IsVisible="{Binding !IsGroup}"
-                                            DoubleTapped="OnValueDoubleTapped" ToolTip.Tip="{Binding ValueTip}">
-                                        <TextBlock Classes="valueText" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="1" />
-                                    </Border>
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                IsVisible="{Binding !IsGroup}">
+                                        <Border Classes="statusBadge" Classes.conflict="{Binding HasConflict}"
+                                                IsVisible="{Binding HasStatusBadge}" ToolTip.Tip="{Binding StatusTip}">
+                                            <TextBlock Text="{Binding StatusBadge}" />
+                                        </Border>
+                                        <Border Classes="valuePill" Classes.missing="{Binding IsMissing}" Classes.replaceable="{Binding CanMove}"
+                                                DoubleTapped="OnValueDoubleTapped" ToolTip.Tip="{Binding ValueTip}">
+                                            <TextBlock Classes="valueText" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                        </Border>
+                                    </StackPanel>
                                     <StackPanel Classes="rowActions" Orientation="Horizontal" Spacing="2"
                                                 VerticalAlignment="Center" HorizontalAlignment="Right"
                                                 IsVisible="{Binding CanMove}">
