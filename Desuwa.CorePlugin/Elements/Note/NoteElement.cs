@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
@@ -11,9 +9,20 @@ public sealed partial class NoteElement : Element, ITextElement {
     internal const double MinLineHeight = 8;
     internal const double MaxLineHeight = 256;
 
-    internal static readonly ModelField<string> TitleField = new("title", "标题", string.Empty, ShowInInspector: false);
-    internal static readonly ModelField<string> TextField = new("text", "内容", "在右侧属性面板编辑便签内容…", ShowInInspector: false);
-    internal static readonly ModelField<bool> WrapTextField = new("wrapText", "自动换行", true, ShowInInspector: false);
+    internal static readonly ModelField<string> TitleField = new(
+        "title", "标题", Properties.Text.WithPlaceholder("可选标题"), string.Empty);
+    internal static readonly ModelField<string> TextField = new(
+        "text", "内容", Properties.Text.WithMultiline(), "在右侧属性面板编辑便签内容…");
+    internal static readonly ModelField<TextAlignment> TextAlignmentField = new(
+        "textAlignment", "文本对齐", CoreProperties.TextAlignment, TextAlignment.Left);
+    internal static readonly ModelField<bool> WrapTextField = new(
+        "wrapText", "自动换行", Properties.Boolean, true);
+    internal static readonly ModelField<double> LineHeightField = new(
+        "lineHeight", "行高（DIP）",
+        Properties.Number.WithRange(0, MaxLineHeight)
+            .WithValidator(static v => v == 0 || v is >= MinLineHeight and <= MaxLineHeight)
+            .WithUnit("DIP"),
+        0.0);
 
     [ObservableProperty] public partial string Title { get; set; } = string.Empty;
     [ObservableProperty] public partial string Text { get; set; } = "在右侧属性面板编辑便签内容…";
@@ -22,36 +31,4 @@ public sealed partial class NoteElement : Element, ITextElement {
     [ObservableProperty] public partial double LineHeight { get; set; }
 
     internal static NoteElement CreateDefault() => CardDefaults.Apply(new NoteElement(), 16, 12);
-}
-
-internal static class NoteState {
-    internal static void Write(NoteElement note, JsonObject data) {
-        data["textAlignment"] = note.TextAlignment switch {
-            TextAlignment.Left => "left",
-            TextAlignment.Center => "center",
-            TextAlignment.Right => "right",
-            TextAlignment.Justify => "justify",
-            _ => throw new JsonException("Invalid note text alignment.")
-        };
-        data["lineHeight"] = ValidateLineHeight(note.LineHeight);
-    }
-
-    internal static void Read(NoteElement note, JsonObject data) {
-        var alignment = CorePlugin.Required<string>(data, "textAlignment") switch {
-            "left" => TextAlignment.Left,
-            "center" => TextAlignment.Center,
-            "right" => TextAlignment.Right,
-            "justify" => TextAlignment.Justify,
-            _ => throw new JsonException("Invalid note text alignment.")
-        };
-        var lineHeight = ValidateLineHeight(CorePlugin.Required<double>(data, "lineHeight"));
-
-        note.TextAlignment = alignment;
-        note.LineHeight = lineHeight;
-    }
-
-    static double ValidateLineHeight(double value) =>
-        value == 0 || value is >= NoteElement.MinLineHeight and <= NoteElement.MaxLineHeight
-            ? value
-            : throw new JsonException($"Invalid note lineHeight: {value}.");
 }

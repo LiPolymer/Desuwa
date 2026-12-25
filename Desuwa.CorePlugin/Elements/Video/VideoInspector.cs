@@ -1,188 +1,98 @@
 using System.ComponentModel;
-using Avalonia.Controls;
 using Avalonia.Automation;
-using Avalonia.Layout;
-using Avalonia.Controls.Primitives;
+using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.VisualTree;
+using Avalonia.Layout;
 using Avalonia.Media;
-using Desuwa.CorePlugin.Sources.Media;
+using Avalonia.VisualTree;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Video;
 
-public sealed partial class VideoInspector : UserControl, IInspector<VideoElement> {
-    static readonly Stretch[] Stretches = [Stretch.None, Stretch.Fill, Stretch.Uniform, Stretch.UniformToFill];
-    static readonly string[] StretchLabels = ["原始大小", "拉伸填满", "等比适应", "等比填满"];
-    static readonly AlignmentX[] Horizontal = [AlignmentX.Left, AlignmentX.Center, AlignmentX.Right];
-    static readonly string[] HorizontalLabels = ["左对齐", "居中", "右对齐"];
-    static readonly AlignmentY[] Vertical = [AlignmentY.Top, AlignmentY.Center, AlignmentY.Bottom];
-    static readonly string[] VerticalLabels = ["顶部对齐", "居中", "底部对齐"];
-
-    readonly SyncGroupBox _group = new() {
-        MinimumPrefixLength = 1, IsTextCompletionEnabled = false,
-        FilterMode = AutoCompleteFilterMode.StartsWith,
-        HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 160,
-        PlaceholderText = "留空独立播放"
-    };
-    VideoSyncGroups? _groups;
-
-    readonly ComboBox _interpolation = MediaInterpolation.CreatePicker();
-
-    VideoElement? _target;
-    bool _refreshing;
-
-    VideoElement? Editing => _refreshing ? null : _target;
-
-    public VideoInspector() {
-        InitializeComponent();
-        StretchField.ItemsSource = StretchLabels;
-        AlignXField.ItemsSource = HorizontalLabels;
-        AlignYField.ItemsSource = VerticalLabels;
-        InterpolationSlot.Content = _interpolation;
-        SpeedField.Minimum = VideoElement.MinSpeed;
-        SpeedField.Maximum = VideoElement.MaxSpeed;
-        GroupSlot.Content = _group;
-        AutomationProperties.SetName(_group, "同步组");
-        _group.Populating += (_, _) => RefreshGroupChoices();
-        _group.Accepted += name => {
-            if (Editing is { } target) {
-                target.SyncGroup = name.Trim();
-                _group.Text = target.SyncGroup;
-            }
+internal static class VideoInspector {
+    internal static Control BuildStatus(VideoElement target, CancellationToken lifetime) {
+        var info = new TextBlock { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
+        var notice = new TextBlock {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.IndianRed
         };
-        _group.Canceled += () => _group.Text = _target?.SyncGroup ?? "";
+        var panel = new StackPanel { Spacing = 4, Children = { info, notice } };
 
-        SourceField.ValueChanged += source => {
-            if (Editing is { } target)
-                target.Source = source;
-        };
-        MutedField.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.IsMuted = MutedField.IsChecked == true;
-        };
-        DisableAlphaField.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.DisableAlpha = DisableAlphaField.IsChecked == true;
-        };
-        LoopField.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.IsLooping = LoopField.IsChecked == true;
-        };
-        VolumeField.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
-                return;
-            if (e.NewValue is >= 0 and <= 100)
-                target.Volume = e.NewValue / 100.0;
-            else
-                Refresh(target);
-        };
-        SpeedField.ValueChanged += (_, e) => {
-            if (Editing is not { } target || target.SyncGroup.Length != 0)
-                return;
-            if (e.NewValue is >= VideoElement.MinSpeed and <= VideoElement.MaxSpeed)
-                target.PlaybackSpeed = e.NewValue;
-            else
-                Refresh(target);
-        };
-        StretchField.SelectionChanged += (_, _) => {
-            if (Editing is { } target && StretchField.SelectedIndex >= 0)
-                target.Stretch = Stretches[StretchField.SelectedIndex];
-        };
-        _interpolation.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _interpolation.SelectedIndex >= 0)
-                target.InterpolationMode = MediaInterpolation.Modes[_interpolation.SelectedIndex];
-        };
-        AlignXField.SelectionChanged += (_, _) => {
-            if (Editing is { } target && AlignXField.SelectedIndex >= 0)
-                target.AlignmentX = Horizontal[AlignXField.SelectedIndex];
-        };
-        AlignYField.SelectionChanged += (_, _) => {
-            if (Editing is { } target && AlignYField.SelectedIndex >= 0)
-                target.AlignmentY = Vertical[AlignYField.SelectedIndex];
-        };
-    }
-
-    public void Mount(VideoElement target, InspectorContext context) {
-        FieldHost.Identify(SourceField, target, "source");
-        FieldHost.Identify(MutedField, target, VideoElement.IsMutedField.Id);
-        FieldHost.Identify(VolumeField, target, VideoElement.VolumeField.Id);
-        FieldHost.Identify(SpeedField, target, VideoElement.PlaybackSpeedField.Id);
-        FieldHost.Identify(LoopField, target, VideoElement.IsLoopingField.Id);
-        FieldHost.Identify(DisableAlphaField, target, VideoElement.DisableAlphaField.Id);
-        _target = target;
-        _groups = context.Services.Get<VideoSyncGroups>();
-        RefreshGroupChoices();
-        _group.Text = target.SyncGroup;
-        SourceField.Bind(context.Services, MediaFiles.VideoSlot, context.Lifetime);
-        target.PropertyChanged += OnChanged;
-        target.MetadataChanged += OnMetadataChanged;
-        Refresh(target);
-    }
-
-    public void Unmount() {
-        if (_target is not null) {
-            _target.PropertyChanged -= OnChanged;
-            _target.MetadataChanged -= OnMetadataChanged;
-        }
-        _target = null;
-        _groups = null;
-        _group.IsDropDownOpen = false;
-        _group.Text = "";
-    }
-
-    void RefreshGroupChoices() {
-        var names = _groups?.Names ?? Array.Empty<string>();
-        if (_group.ItemsSource is not string[] current || !current.SequenceEqual(names, StringComparer.Ordinal))
-            _group.ItemsSource = names.ToArray();
-    }
-
-    void OnChanged(object? sender, PropertyChangedEventArgs e) => Refresh((VideoElement)sender!);
-    void OnMetadataChanged() {
-        if (_target is not null)
-            Refresh(_target);
-    }
-
-    void Refresh(VideoElement target) {
-        _refreshing = true;
-        try {
-            SourceField.Value = target.Source;
+        void Sync() {
             if (!string.IsNullOrWhiteSpace(target.StatusError)) {
-                InfoField.IsVisible = false;
-                NoticeField.Text = target.StatusError;
-                NoticeField.IsVisible = true;
+                info.IsVisible = false;
+                notice.Text = target.StatusError;
+                notice.IsVisible = true;
             } else {
-                NoticeField.IsVisible = false;
-                InfoField.IsVisible = target.VideoWidth > 0 && target.VideoHeight > 0;
-                if (InfoField.IsVisible) {
+                notice.IsVisible = false;
+                info.IsVisible = target.VideoWidth > 0 && target.VideoHeight > 0;
+                if (info.IsVisible) {
                     var duration = TimeSpan.FromSeconds(target.DurationSeconds);
                     var durationText = duration.TotalHours >= 1
                         ? duration.ToString(@"hh\:mm\:ss")
                         : duration.ToString(@"mm\:ss");
-                    InfoField.Text = $"分辨率 {target.VideoWidth} × {target.VideoHeight} · 时长 {durationText}";
+                    info.Text = $"分辨率 {target.VideoWidth} × {target.VideoHeight} · 时长 {durationText}";
                 }
             }
-
-            MutedField.IsChecked = target.IsMuted;
-            LoopField.IsChecked = target.IsLooping;
-            DisableAlphaField.IsChecked = target.DisableAlpha;
-            VolumeField.Value = Math.Round(target.Volume * 100);
-            VolumeField.IsEnabled = !target.IsMuted;
-            bool grouped = target.SyncGroup.Length != 0;
-            if (!_group.IsKeyboardFocusWithin && !_group.IsDropDownOpen && _group.Text != target.SyncGroup)
-                _group.Text = target.SyncGroup;
-            SpeedField.Value = grouped ? 1 : target.PlaybackSpeed;
-            SpeedField.IsEnabled = !grouped;
-            StretchField.SelectedIndex = Array.IndexOf(Stretches, target.Stretch);
-            _interpolation.SelectedIndex = Array.IndexOf(MediaInterpolation.Modes, target.InterpolationMode);
-            AlignXField.SelectedIndex = Array.IndexOf(Horizontal, target.AlignmentX);
-            AlignYField.SelectedIndex = Array.IndexOf(Vertical, target.AlignmentY);
-        } finally {
-            _refreshing = false;
+            panel.IsVisible = info.IsVisible || notice.IsVisible;
         }
+
+        target.MetadataChanged += Sync;
+        lifetime.Register(() => target.MetadataChanged -= Sync);
+        Sync();
+        return panel;
+    }
+
+    internal static Control BuildSyncGroupEditor(VideoElement target, InspectorContext context) {
+        var groups = context.Services.Get<VideoSyncGroups>();
+        var box = new SyncGroupBox {
+            MinimumPrefixLength = 1,
+            IsTextCompletionEnabled = false,
+            FilterMode = AutoCompleteFilterMode.StartsWith,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MaxDropDownHeight = 160,
+            PlaceholderText = "留空独立播放",
+            Text = target.SyncGroup
+        };
+        AutomationProperties.SetName(box, "同步组");
+
+        void RefreshChoices() {
+            var names = groups?.Names ?? Array.Empty<string>();
+            if (box.ItemsSource is not string[] current || !current.SequenceEqual(names, StringComparer.Ordinal))
+                box.ItemsSource = names.ToArray();
+        }
+
+        box.Populating += (_, _) => RefreshChoices();
+        box.Accepted += name => {
+            target.SyncGroup = name.Trim();
+            box.Text = target.SyncGroup;
+        };
+        box.Canceled += () => box.Text = target.SyncGroup;
+
+        void OnChanged(object? sender, PropertyChangedEventArgs e) {
+            if (e.PropertyName == nameof(VideoElement.SyncGroup) &&
+                !box.IsKeyboardFocusWithin && !box.IsDropDownOpen && box.Text != target.SyncGroup)
+                box.Text = target.SyncGroup;
+        }
+        target.PropertyChanged += OnChanged;
+        context.Lifetime.Register(() => {
+            target.PropertyChanged -= OnChanged;
+            box.IsDropDownOpen = false;
+        });
+        RefreshChoices();
+
+        return new StackPanel {
+            Spacing = 4,
+            Children = {
+                new TextBlock { Text = "同步组" },
+                box
+            }
+        };
     }
 
     sealed class SyncGroupBox : AutoCompleteBox {
