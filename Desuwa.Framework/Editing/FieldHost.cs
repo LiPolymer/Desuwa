@@ -28,22 +28,36 @@ public sealed class FieldHost : Decorator {
     }
 
     public FieldHost(IDrivable? model, ModelField field, Control editor, string? label = null, bool stacked = false) {
-        editor.HorizontalAlignment = HorizontalAlignment.Stretch;
+        bool isDirectToggle = editor is ToggleSwitch;
+        bool isBool = isDirectToggle || (editor is DriverField df && df.Editor is ToggleSwitch);
+        bool isFilePicker = editor is FilePicker || (editor is DriverField dfFile && dfFile.Editor is FilePicker);
+        editor.HorizontalAlignment = isDirectToggle ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         var title = new TextBlock {
             Text = label ?? field.Label,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = 12
         };
-        if (stacked) {
+        if (stacked && isBool) {
+            Grid.SetColumn(editor, 1);
+            Child = new Grid {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = 6,
+                MinHeight = 30,
+                Children = { title, editor }
+            };
+        } else if (stacked || isFilePicker) {
             Child = new StackPanel { Spacing = 4, Children = { title, editor } };
         } else {
             Grid.SetColumn(editor, 1);
-            Child = new Grid {
+            var grid = new Grid {
                 ColumnDefinitions = new ColumnDefinitions("88,*"),
                 ColumnSpacing = 8,
                 Children = { title, editor }
             };
+            if (isBool)
+                grid.MinHeight = 30;
+            Child = grid;
         }
         if (model != null)
             Identify(this, model, field.Id);

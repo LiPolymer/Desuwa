@@ -433,20 +433,29 @@ public static class EditorRegistry {
     }
 
     static Control CreateBoolEditor(IPropertyBinding<bool> binding) {
-        var toggle = new ToggleSwitch { IsEnabled = !binding.IsReadOnly };
+        var toggle = new ToggleSwitch {
+            IsEnabled = !binding.IsReadOnly,
+            MinWidth = 0,
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        toggle.Classes.Add("compact");
         bool syncing = false;
         void Sync() {
             syncing = true;
             try {
                 if (binding.IsMixed) {
+                    toggle.Classes.Set("mixed", true);
                     toggle.IsThreeState = true;
-                    toggle.OffContent = MixedPlaceholder;
-                    toggle.OnContent = MixedPlaceholder;
+                    toggle.OffContent = "混合";
+                    toggle.OnContent = "混合";
                     toggle.IsChecked = null;
                 } else {
+                    toggle.Classes.Set("mixed", false);
                     toggle.IsThreeState = false;
-                    toggle.OffContent = "关";
-                    toggle.OnContent = "开";
+                    toggle.OffContent = "";
+                    toggle.OnContent = "";
                     toggle.IsChecked = binding.Value;
                 }
             } finally {

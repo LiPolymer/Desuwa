@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
 using Desuwa.Views;
@@ -13,6 +15,22 @@ namespace Desuwa.Services;
 internal sealed class AssetPickerService(AssetLibrary library) : IFilePickerService {
     public Task<FileReference.Managed> ImportAsync(string path, FileSlotType type, CancellationToken token) =>
         AssetImport.ImportAsync(library, path, type, token);
+
+    public async Task<Bitmap?> LoadThumbnailAsync(string path, FileSlotType type, CancellationToken token) {
+        if (library.Kind(type) is not { } kind)
+            return null;
+        try {
+            var bitmap = await Task.Run(() => kind.ThumbnailAsync(path, token), token).ConfigureAwait(false);
+            if (token.IsCancellationRequested) {
+                bitmap.Dispose();
+                token.ThrowIfCancellationRequested();
+            }
+            return bitmap;
+        } catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+                or NotSupportedException or InvalidOperationException or ArgumentException or COMException) {
+            return null;
+        }
+    }
 
     public async Task<FileReference?> PickAsync(TopLevel owner, FileSlotType type, CancellationToken token) {
         token.ThrowIfCancellationRequested();
