@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -20,6 +21,8 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
     EditorLayer? _active;
     IPointer? _pointer;
     IGizmoGesture? _gesture;
+    Point _pressPoint;
+    bool _boundaryShown;
     InspectorSection? _focus;
     internal PropertyGizmo? Property { get; private set; }
 
@@ -161,14 +164,18 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
     internal void EditStructure(Action edit, IReadOnlyList<Element>? selectAfter = null) {
         CancelGesture();
         Checkpoint();
+        bool selectionChanged = false;
         EditingStructure = true;
         try {
             edit();
             if (selectAfter != null) {
-                Property = null;
-                _focus = null;
-                _selection.Clear();
-                _selection.AddRange(selectAfter);
+                selectionChanged = !_selection.SequenceEqual(selectAfter);
+                if (selectionChanged) {
+                    Property = null;
+                    _focus = null;
+                    _selection.Clear();
+                    _selection.AddRange(selectAfter);
+                }
             }
         } finally {
             foreach (var layer in _layers)
@@ -176,7 +183,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
             EditingStructure = false;
         }
         Checkpoint();
-        if (selectAfter != null)
+        if (selectionChanged)
             SelectionChanged?.Invoke();
         else
             StructureChanged?.Invoke();
@@ -229,7 +236,8 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
             return;
         _gesture = gesture;
         _pointer = e.Pointer;
-        layer.ShowBoundary(true);
+        _pressPoint = point;
+        _boundaryShown = false;
         e.Pointer.Capture(layer.Overlay);
         if (e.Pointer.Captured != layer.Overlay)
             CancelGesture();
@@ -240,6 +248,10 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
         if (_gesture == null)
             layer.Hover(Resolve(layer.Hit(point), e.KeyModifiers.HasFlag(KeyModifiers.Control), false));
         else if (_active == layer && e.Pointer == _pointer) {
+            if (!_boundaryShown && Point.Distance(point, _pressPoint) >= 3) {
+                _boundaryShown = true;
+                layer.ShowBoundary(true);
+            }
             _gesture.Update(new GizmoPointer(point, e.KeyModifiers));
             PreviewChanged?.Invoke();
         }
@@ -266,7 +278,10 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
         var pointer = _pointer;
         _gesture = null;
         _pointer = null;
-        _active?.ShowBoundary(false);
+        if (_boundaryShown) {
+            _boundaryShown = false;
+            _active?.ShowBoundary(false);
+        }
         if (pointer?.Captured == _active?.Overlay)
             pointer?.Capture(null);
     }

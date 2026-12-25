@@ -180,6 +180,7 @@ internal sealed class InspectorSession : IDisposable {
         if (!multi && first is PrefabElement prefabElement) {
             _prefabSection ??= new PrefabInspectorSection(prefabElement, _workspace, _workspace.ActiveLayer.Surface, _prefabResolver, _prefabActions, _window);
             Show(InspectorTab.Component, _prefabSection);
+            _componentIconType = typeof(PrefabElement);
             _window.ComponentTab.IconSource = new FluentIconSource { Icon = Icon.Cube };
             specs.Add(new TabSpec(InspectorTab.Component, "预置"));
         } else if (_selection.All(element => element.GetType() == first.GetType())) {
@@ -230,6 +231,11 @@ internal sealed class InspectorSession : IDisposable {
                 } else {
                     partial = true;
                 }
+            }
+            if (!partial) {
+                var firstTypes = first.Modifiers.Select(m => m.GetType()).ToHashSet();
+                if (_selection.Skip(1).Any(e => e.Modifiers.Any(m => !firstTypes.Contains(m.GetType()))))
+                    partial = true;
             }
         }
 
@@ -354,6 +360,7 @@ internal sealed class InspectorSession : IDisposable {
             _sections.Clear();
             _tabPages.Clear();
             _activeTab = null;
+            _componentIconType = null;
             (_multiHint.Parent as Panel)?.Children.Remove(_multiHint);
             _window.InspectorHeaderHost.Child = null;
             _window.Sections.Children.Clear();

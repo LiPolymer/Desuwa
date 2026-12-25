@@ -167,6 +167,9 @@ internal sealed class ParameterPicker : IDisposable {
         if (!IsPicking || !InScope(window) || !e.GetCurrentPoint(window).Properties.IsLeftButtonPressed ||
             Hit(e.Source, out var field) == null || field == null || Resolve(_workspace, field) is not { } source) return;
         e.Handled = true;
+        var (_, conflict) = Describe(_workspace, source);
+        if (conflict)
+            return;
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift)) IsPicking = false;
         _picked(source);
     }

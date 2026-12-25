@@ -49,24 +49,13 @@
             <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
         </Style>
         <Style Selector="StackPanel.rowActions">
-            <Setter Property="Opacity" Value="0" />
-            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="ListBoxItem:pointerover StackPanel.rowActions">
-            <Setter Property="Opacity" Value="1" />
-            <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="IsVisible" Value="True" />
         </Style>
         <Style Selector="ListBoxItem:selected StackPanel.rowActions">
-            <Setter Property="Opacity" Value="1" />
-            <Setter Property="IsHitTestVisible" Value="True" />
-        </Style>
-        <Style Selector="ListBoxItem:pointerover Border.valuePill.replaceable">
-            <Setter Property="Opacity" Value="0" />
-            <Setter Property="IsHitTestVisible" Value="False" />
-        </Style>
-        <Style Selector="ListBoxItem:selected Border.valuePill.replaceable">
-            <Setter Property="Opacity" Value="0" />
-            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsVisible" Value="True" />
         </Style>
         <Style Selector="Border.statusBadge">
             <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
@@ -156,7 +145,7 @@
                 <ListBox x:Name="Rows" Background="Transparent" AutomationProperties.Name="参数列表">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="editor:ParameterRow">
-                            <Grid ColumnDefinitions="24,Auto,*,Auto" Background="Transparent" ToolTip.Tip="{Binding Path}" AutomationProperties.Name="{Binding Title}">
+                            <Grid ColumnDefinitions="24,Auto,*,Auto,Auto" Background="Transparent" ToolTip.Tip="{Binding Path}" AutomationProperties.Name="{Binding Title}">
                                 <Border Background="Transparent" Cursor="SizeAll" IsVisible="{Binding CanMove}"
                                         ToolTip.Tip="拖动排序或移入分组" PointerPressed="OnGripPressed">
                                     <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" VerticalAlignment="Center" />
@@ -189,14 +178,15 @@
                                                 IsVisible="{Binding HasStatusBadge}" ToolTip.Tip="{Binding StatusTip}">
                                             <TextBlock Text="{Binding StatusBadge}" />
                                         </Border>
-                                        <Border Classes="valuePill" Classes.missing="{Binding IsMissing}" Classes.replaceable="{Binding CanMove}"
+                                        <Border Classes="valuePill" Classes.missing="{Binding IsMissing}"
                                                 DoubleTapped="OnValueDoubleTapped" ToolTip.Tip="{Binding ValueTip}">
                                             <TextBlock Classes="valueText" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="1" />
                                         </Border>
                                     </StackPanel>
+                                </Panel>
+                                <Panel Grid.Column="4" Margin="4,0,0,0" VerticalAlignment="Center" IsVisible="{Binding CanMove}">
                                     <StackPanel Classes="rowActions" Orientation="Horizontal" Spacing="2"
-                                                VerticalAlignment="Center" HorizontalAlignment="Right"
-                                                IsVisible="{Binding CanMove}">
+                                                VerticalAlignment="Center" HorizontalAlignment="Right">
                                         <Button Classes="tool" Width="26" Height="26" IsEnabled="{Binding HasSource}"
                                                 Click="OnLocateClick" ToolTip.Tip="定位来源" AutomationProperties.Name="定位来源">
                                             <icons:FluentIcon Icon="Location" FontSize="13.5" />

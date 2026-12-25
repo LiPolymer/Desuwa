@@ -64,6 +64,8 @@ public partial class ParametersWindow : Window {
     SceneObserver? _observer;
     ParameterPicker _picker = null!;
     ParameterPreview? _preview;
+    double _previewHeight = 160;
+    readonly Dictionary<Guid, ParameterValue> _previewValues = [];
     Action<ParameterSource> _locate = null!;
     string _title = "";
     bool _pending, _refreshing;
@@ -222,6 +224,10 @@ public partial class ParametersWindow : Window {
     }
 
     void Open(Page page) {
+        if (_page == Page.Preview && PreviewHost.IsVisible && EditorPane.RowDefinitions[0].Height.IsAbsolute)
+            _previewHeight = Math.Clamp(EditorPane.RowDefinitions[0].Height.Value, 104, 300);
+        if (page != Page.Preview)
+            _previewValues.Clear();
         if (page != Page.Manage) _picker.IsPicking = false;
         _refreshing = true;
         _page = page;
@@ -263,10 +269,12 @@ public partial class ParametersWindow : Window {
         Rows.IsVisible = Filters.IsVisible = _page is Page.Manage or Page.Pick;
         EditorPane.IsVisible = !Rows.IsVisible;
         bool isPreview = _page == Page.Preview;
+        if (isPreview && PreviewHost.IsVisible && EditorPane.RowDefinitions[0].Height.IsAbsolute)
+            _previewHeight = Math.Clamp(EditorPane.RowDefinitions[0].Height.Value, 104, 300);
         PreviewHost.IsVisible = PreviewSplitter.IsVisible = isPreview;
         EditorPane.RowDefinitions[0].MinHeight = isPreview ? 104 : 0;
         EditorPane.RowDefinitions[0].MaxHeight = isPreview ? 300 : 0;
-        EditorPane.RowDefinitions[0].Height = isPreview ? new GridLength(160) : new GridLength(0);
+        EditorPane.RowDefinitions[0].Height = isPreview ? new GridLength(_previewHeight) : new GridLength(0);
         EditorPane.RowDefinitions[1].Height = isPreview ? new GridLength(6) : new GridLength(0);
         EmptyHint.IsVisible = false;
         Apply.IsVisible = _page is Page.Pick or Page.Edit;
@@ -634,7 +642,7 @@ public partial class ParametersWindow : Window {
                 e.Handled = true;
                 Finish(e.Key == Key.Enter);
                 Rows.Focus();
-            }, RoutingStrategies.Tunnel);
+            }, RoutingStrategies.Bubble);
             host.Children[0].IsVisible = false;
             host.Children.Add(input);
             input.Focus();
@@ -745,10 +753,12 @@ public partial class ParametersWindow : Window {
         };
         UpdateSummary();
 
-        foreach (var group in _resolved.Values.GroupBy(p => p.Group)) {
-            if (group.Key.Length > 0) {
+        var groups = _resolved.Values.GroupBy(p => p.Group).ToList();
+        bool showGroupHeadings = groups.Count > 1;
+        foreach (var group in groups) {
+            if (group.Key.Length > 0 || showGroupHeadings) {
                 var heading = new TextBlock {
-                    Text = group.Key,
+                    Text = ParameterRow.GroupTitle(group.Key),
                     FontSize = 12,
                     FontWeight = FontWeight.SemiBold,
                     Margin = new Thickness(0, 4, 0, 0)
@@ -758,12 +768,14 @@ public partial class ParametersWindow : Window {
             }
             foreach (var parameter in group) {
                 var initial = parameter.DefaultValue;
+                var current = _previewValues.TryGetValue(parameter.Id, out var saved) ? saved : initial;
+                bool isModified = current != initial;
                 var dot = new Border {
                     Width = 6,
                     Height = 6,
                     CornerRadius = new CornerRadius(3),
                     VerticalAlignment = VerticalAlignment.Center,
-                    IsVisible = false
+                    IsVisible = isModified
                 };
                 dot.Bind(Border.BackgroundProperty, dot.GetResourceObservable("AccentFillColorDefaultBrush"));
                 ToolTip.SetTip(dot, "已偏离默认值");
@@ -789,18 +801,26 @@ public partial class ParametersWindow : Window {
                 if (parameter.HasDrivers)
                     trailing.Children.Add(CreateFxBadge("此参数受驱动器控制，修改的是其基础值"));
 
-                var reset = new Button { Content = "重置", FontSize = 11.5, Padding = new Thickness(7, 2), MinHeight = 24, IsEnabled = false };
+                var reset = new Button { Content = "重置", FontSize = 11.5, Padding = new Thickness(7, 2), MinHeight = 24, IsEnabled = isModified };
                 trailing.Children.Add(reset);
 
-                var (editor, sync) = parameter.CreateEditor(initial, value => {
+                if (isModified) {
+                    modified.Add(parameter.Id);
+                    preview.Set(parameter.Id, current);
+                    UpdateSummary();
+                }
+
+                var (editor, sync) = parameter.CreateEditor(current, value => {
                     if (_preview != preview) return;
                     bool changed = value != initial;
                     dot.IsVisible = reset.IsEnabled = changed;
                     if (changed) {
                         modified.Add(parameter.Id);
+                        _previewValues[parameter.Id] = value;
                         preview.Set(parameter.Id, value);
                     } else {
                         modified.Remove(parameter.Id);
+                        _previewValues.Remove(parameter.Id);
                         preview.Reset(parameter.Id);
                     }
                     UpdateSummary();
@@ -809,6 +829,7 @@ public partial class ParametersWindow : Window {
 
                 void ResetItem() {
                     if (!modified.Remove(parameter.Id)) return;
+                    _previewValues.Remove(parameter.Id);
                     sync(initial);
                     preview.Reset(parameter.Id);
                     dot.IsVisible = reset.IsEnabled = false;
@@ -833,6 +854,10 @@ public partial class ParametersWindow : Window {
     ParameterDefinition? _dragged;
     ListBoxItem? _draggedItem;
     ListBoxItem? _dropGroupItem;
+    Point _dragOrigin;
+    Point _lastDragPoint;
+    bool _dragStarted;
+    DispatcherTimer? _autoScroll;
 
     void ClearDropHighlight() {
         if (_dropGroupItem != null) {
@@ -890,21 +915,59 @@ public partial class ParametersWindow : Window {
         if (e.Pointer.Captured == this) {
             _pointer = e.Pointer;
             _dragged = definition;
+            _dragOrigin = _lastDragPoint = e.GetPosition(Rows);
+            _dragStarted = false;
             _draggedItem = control.FindAncestorOfType<ListBoxItem>(includeSelf: true);
-            if (_draggedItem != null) _draggedItem.Opacity = 0.45;
         }
         e.Handled = true;
     }
 
+    void StartAutoScroll() {
+        _autoScroll ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(35) };
+        _autoScroll.Tick -= OnAutoScrollTick;
+        _autoScroll.Tick += OnAutoScrollTick;
+        _autoScroll.Start();
+    }
+
+    void StopAutoScroll() {
+        if (_autoScroll == null) return;
+        _autoScroll.Stop();
+        _autoScroll.Tick -= OnAutoScrollTick;
+    }
+
+    void OnAutoScrollTick(object? sender, EventArgs e) {
+        if (!_dragStarted || Rows.FindDescendantOfType<ScrollViewer>() is not { } scroll)
+            return;
+        const double edge = 28;
+        const double step = 14;
+        double delta = _lastDragPoint.Y < edge ? -step
+            : _lastDragPoint.Y > Rows.Bounds.Height - edge ? step : 0;
+        if (delta == 0)
+            return;
+        double max = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
+        double next = Math.Clamp(scroll.Offset.Y + delta, 0, max);
+        if (Math.Abs(next - scroll.Offset.Y) > 0.5)
+            scroll.Offset = new Vector(scroll.Offset.X, next);
+    }
+
     protected override void OnPointerMoved(PointerEventArgs e) {
         base.OnPointerMoved(e);
-        if (e.Pointer == _pointer) Mark(e.GetPosition(Rows));
+        if (e.Pointer != _pointer) return;
+        _lastDragPoint = e.GetPosition(Rows);
+        if (!_dragStarted) {
+            if (Point.Distance(_lastDragPoint, _dragOrigin) < 4)
+                return;
+            _dragStarted = true;
+            if (_draggedItem != null) _draggedItem.Opacity = 0.45;
+            StartAutoScroll();
+        }
+        Mark(_lastDragPoint);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e) {
         base.OnPointerReleased(e);
         if (e.Pointer != _pointer || e.InitialPressMouseButton != MouseButton.Left) return;
-        var destination = Mark(e.GetPosition(Rows));
+        var destination = _dragStarted ? Mark(e.GetPosition(Rows)) : null;
         var old = _dragged;
         e.Pointer.Capture(null);
         if (old != null && destination is { } drop) Move(old, drop);
@@ -914,6 +977,7 @@ public partial class ParametersWindow : Window {
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) {
         base.OnPointerCaptureLost(e);
         if (_pointer != e.Pointer) return;
+        StopAutoScroll();
         Insertion.IsVisible = false;
         ClearDropHighlight();
         if (_draggedItem != null) {
@@ -922,6 +986,7 @@ public partial class ParametersWindow : Window {
         }
         _pointer = null;
         _dragged = null;
+        _dragStarted = false;
     }
 
     void OnDrag(object? sender, PointerPressedEventArgs e) {

@@ -42,8 +42,31 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
             return;
         workspace.EditStructure(() => {
             foreach (var element in Selection)
-                element.IsEnabled = value;
+                if (element.Parent != null)
+                    element.IsEnabled = value;
         });
+    }
+
+    internal void SetLocked(bool value) {
+        if (!CanDelete)
+            return;
+        workspace.EditStructure(() => {
+            foreach (var element in Selection)
+                if (element.Parent != null)
+                    element.IsLocked = value;
+        });
+    }
+
+    internal void SetElementEnabled(Element element, bool value) {
+        if (element.Parent == null || !BelongsToDocument(element))
+            return;
+        workspace.EditStructure(() => element.IsEnabled = value);
+    }
+
+    internal void SetElementLocked(Element element, bool value) {
+        if (element.Parent == null || !BelongsToDocument(element))
+            return;
+        workspace.EditStructure(() => element.IsLocked = value);
     }
 
     internal void Delete() {

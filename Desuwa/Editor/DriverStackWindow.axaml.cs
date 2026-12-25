@@ -257,6 +257,7 @@ internal sealed partial class DriverSlotButton {
             string Format(DriverValue value) => units == null ? Display(slot, value) : value.Kind switch {
                 DriverValueKind.Number => (value.AsNumber() * units.DisplayScale).ToString("0.###"),
                 DriverValueKind.Vector2 => value.FormatVector(units.DisplayScale, "0.###"),
+                DriverValueKind.Bool => value.AsBool() ? "开" : "关",
                 _ => value.AsString()
             };
             var d = At(id);
@@ -329,9 +330,21 @@ internal sealed partial class DriverSlotButton {
         void Confirm() {
             if (!string.IsNullOrWhiteSpace(name.Text)) Extract(slot, name.Text.Trim());
         }
-        name.KeyDown += (_, e) => { if (e.Key == Key.Enter) Confirm(); };
+        void Cancel() {
+            if (_stack != null) RefreshStack();
+            else ShowPicker(slot);
+        }
+        name.KeyDown += (_, e) => {
+            if (e.Key == Key.Enter) {
+                e.Handled = true;
+                Confirm();
+            } else if (e.Key == Key.Escape) {
+                e.Handled = true;
+                Cancel();
+            }
+        };
         panel.Children.Add(Row(name, ToolIcon(FluentGlyph.CheckboxChecked, Confirm, "确定"),
-            ToolIcon(FluentGlyph.Dismiss, Refresh, "取消")));
+            ToolIcon(FluentGlyph.Dismiss, Cancel, "取消")));
         name.Focus();
         name.SelectAll();
     }
@@ -359,9 +372,11 @@ internal sealed partial class DriverSlotButton {
             Min = double.IsFinite(slot.Min) ? slot.Min : Math.Min(-100, slot.Max),
             Max = double.IsFinite(slot.Max) ? slot.Max : Math.Max(100, slot.Min)
         };
+        _workspace.Checkpoint();
         if (HasLayers(slot))
             variable.Drivers.For(SceneVariable.ValueTarget).Operations = DriverTree.Copy(_model.Drivers.Get(slot.Id), _surface.Registry);
         _document.Variables.Add(variable);
         BindVariable(slot, variable, true);
+        _workspace.Checkpoint();
     }
 }

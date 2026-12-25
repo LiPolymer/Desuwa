@@ -8,6 +8,7 @@ using Avalonia.LogicalTree;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
+using FluentAvalonia.UI.Controls;
 using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
@@ -123,10 +124,10 @@ internal sealed partial class DriverSlotButton {
     Control BindingRow(Driver driver, ModelField parameter) =>
         new FieldHost(driver, parameter, BindingButton(driver, parameter));
 
-    MenuFlyout ParameterMenu(Driver driver, ModelField parameter) {
-        var item = new MenuItem { Header = "公开参数或定位" };
+    FAMenuFlyout ParameterMenu(Driver driver, ModelField parameter) {
+        var item = new FAMenuFlyoutItem { Text = "公开参数或定位" };
         item.Click += (_, _) => _workspace.ShowParameters(driver, parameter.Id);
-        return new MenuFlyout { Items = { item } };
+        return new FAMenuFlyout { Items = { item } };
     }
 
     Button BindingButton(Driver driver, ModelField parameter) {

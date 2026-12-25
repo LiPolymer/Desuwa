@@ -3,15 +3,15 @@
               xmlns:icons="using:FluentIcons.Avalonia.Fluent"
               x:Class="Desuwa.Editor.HierarchyTreeItem" IsExpanded="True">
     <TreeViewItem.Styles>
-        <Style Selector="Button#ToggleEnabledButton icons|FluentIcon">
+        <Style Selector="Button#ToggleEnabledButton icons|FluentIcon, Button#ToggleLockButton icons|FluentIcon">
             <Setter Property="Opacity" Value="0.65" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
-        <Style Selector="Button#ToggleEnabledButton.off icons|FluentIcon">
+        <Style Selector="Button#ToggleEnabledButton.off icons|FluentIcon, Button#ToggleLockButton.on icons|FluentIcon">
             <Setter Property="Opacity" Value="1" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
         </Style>
-        <Style Selector="Button#ToggleEnabledButton:pointerover icons|FluentIcon">
+        <Style Selector="Button#ToggleEnabledButton:pointerover icons|FluentIcon, Button#ToggleLockButton:pointerover icons|FluentIcon">
             <Setter Property="Opacity" Value="1" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
         </Style>
@@ -24,8 +24,12 @@
                 </ToolTip.Tip>
                 <Decorator x:Name="Icon" Width="16" Height="16" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1" x:Name="Caption" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                <icons:FluentIcon x:Name="LockIcon" Grid.Column="2" Icon="LockClosed" FontSize="12"
-                               VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Button Grid.Column="2" x:Name="ToggleLockButton" Width="24" Height="24" Padding="0"
+                        Background="Transparent" BorderThickness="0"
+                        VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        Click="OnToggleLockClick">
+                    <icons:FluentIcon x:Name="ToggleLockIcon" Icon="LockClosed" FontSize="12" />
+                </Button>
                 <Button Grid.Column="3" x:Name="ToggleEnabledButton" Width="24" Height="24" Padding="0"
                         Background="Transparent" BorderThickness="0"
                         VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"

@@ -126,13 +126,16 @@ internal sealed class ParameterPreview : Decorator, IDisposable {
     }
 
     internal void Set(Guid id, ParameterValue value) {
-        var parameter = _parameters[id];
+        if (!_parameters.TryGetValue(id, out var parameter)) return;
         parameter.SetDefault(value);
         // Gallery still frames resolve file references at mount, unlike live value bindings.
         if (parameter.Source.Field is ModelField<FileReference?>) _ = LoadAsync();
     }
 
-    internal void Reset(Guid id) => Set(id, _parameters[id].DefaultValue);
+    internal void Reset(Guid id) {
+        if (_parameters.TryGetValue(id, out var parameter))
+            Set(id, parameter.DefaultValue);
+    }
 
     void Unmount() {
         _loading?.Cancel();

@@ -49,6 +49,8 @@ internal sealed class EditorSession : IDisposable {
     InspectorSession? _inspector;
     IDisposable? _windowOpened;
     IDisposable? _fieldActions;
+    SceneObserver? _prefabObserver;
+    bool _prefabObserverPending;
     readonly HierarchyCommands _commands;
     readonly ScenePersistence _storage;
     readonly SceneSession _session;
@@ -235,6 +237,7 @@ internal sealed class EditorSession : IDisposable {
         ObserveInput(_tools);
         _fieldActions = ParameterPicker.ContextActions(_workspace, _tools, source => {
             _tools.ParametersButton.IsChecked = true;
+            _parameters?.Activate();
             _parameters?.Publish(source);
         });
         // Brush pickers are separate top levels. Their edits and gestures must
@@ -242,13 +245,18 @@ internal sealed class EditorSession : IDisposable {
         _windowOpened = Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => {
             // The routed event precedes assignment of Owner in Show(owner).
             Dispatcher.UIThread.Post(() => {
-                if (!_disposed && window.Owner == _tools && window != _assets && _observedWindows.Add(window)) {
+                if (!_disposed && BelongsTo(window, _tools) && window != _assets && _observedWindows.Add(window)) {
                     ObserveInput(window);
                     window.KeyDown += OnPickerKeyDown;
                     window.Closed += (_, _) => _observedWindows.Remove(window);
                 }
             }, DispatcherPriority.Loaded);
         });
+        if (_prefabContext != null) {
+            _tools.SetSaveStatusOverride("已保存");
+            _prefabObserver = new SceneObserver(_session.Document, OnPrefabDocumentChanged);
+            _prefabObserver.Arm();
+        }
         _workspace.Checkpoint();
         UpdateHistory();
         _tools.AddHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown, RoutingStrategies.Tunnel);
@@ -326,13 +334,44 @@ internal sealed class EditorSession : IDisposable {
         _workspace.Replay(redo);
     }
 
+    static bool BelongsTo(Window window, Window owner) {
+        for (var current = window; current != null; current = current.Owner as Window) {
+            if (current == owner)
+                return true;
+        }
+        return false;
+    }
+
+    void OnPrefabDocumentChanged() {
+        if (_disposed || _prefabObserverPending || _prefabObserver == null)
+            return;
+        _prefabObserverPending = true;
+        Dispatcher.UIThread.Post(() => {
+            _prefabObserverPending = false;
+            if (_disposed || _prefabObserver == null)
+                return;
+            _tools.SetSaveStatusOverride("待保存");
+            _prefabObserver.Arm();
+        }, DispatcherPriority.Background);
+    }
+
     void Save() {
         _tools.EndInput();
         _workspace.Checkpoint();
-        if (_prefabContext != null)
-            _prefabContext.SavePrefab();
-        else
+        if (_prefabContext != null) {
+            try {
+                _prefabContext.SavePrefab();
+                _tools.SetSaveStatusOverride("已保存");
+                _tools.Notice.IsVisible = false;
+                _prefabObserver?.Arm();
+            } catch (Exception ex) {
+                _tools.SetSaveStatusOverride("保存失败");
+                _tools.Notice.Text = $"保存预置失败：{ex.Message}";
+                _tools.Notice.IsVisible = true;
+            }
+        } else {
             _storage.Save();
+        }
         _overrides?.CommitPruning();
     }
 
@@ -390,11 +429,13 @@ internal sealed class EditorSession : IDisposable {
             return;
         if (e.Key == Key.Escape) {
             e.Handled = true;
-            if (!_tools.TryCancelCreation() && !_workspace.CancelOrDeselect())
-                _finish();
+            if (!_tools.TryCancelCreation())
+                _workspace.CancelOrDeselect();
         } else if (!_workspace.IsDragging &&
                    (e.KeyModifiers == KeyModifiers.None && e.Key is Key.F2 or Key.Delete or Key.Insert ||
                     e.KeyModifiers == KeyModifiers.Control && e.Key == Key.D)) {
+            if (sender == _tools && _tools.IsInspectorFocused)
+                return;
             _tools.ExecuteShortcut(e.Key);
             e.Handled = true;
         } else if (_workspace.HandleKey(e)) {
@@ -431,6 +472,8 @@ internal sealed class EditorSession : IDisposable {
         _tools.UndoButton.Click -= Undo;
         _tools.RedoButton.Click -= Redo;
         _windowOpened?.Dispose();
+        _prefabObserver?.Dispose();
+        _prefabObserver = null;
         _fieldActions?.Dispose();
         _tools.AssetsButton.IsCheckedChanged -= ToggleAssets;
         _assets?.Close();

@@ -254,7 +254,7 @@ public partial class VariablesWindow : Window {
             variable.Min = copy.Min;
             variable.Max = copy.Max;
             variable.Clamp = copy.Clamp;
-            variable.IsExposed = copy.IsExposed;
+            variable.IsExposed = false;
             DriverTree.Copy(copy.Drivers, variable.Drivers, _surface.Registry);
         }
         _workspace.Checkpoint();
@@ -706,7 +706,7 @@ public partial class VariablesWindow : Window {
 
         internal void BeginRename() {
             if (!_name.IsVisible) return;
-            var input = new TextBox { Text = _variable.Name, Padding = new Thickness(6, 2), MinWidth = 0, FontSize = 13 };
+            var input = new TextBox { Text = _variable.Name, Padding = new Thickness(6, 2), MinWidth = 140, FontSize = 13 };
             void Finish(bool commit) {
                 if (_name.IsVisible) return;
                 _name.IsVisible = true;
@@ -720,7 +720,7 @@ public partial class VariablesWindow : Window {
                 e.Handled = true;
                 Finish(e.Key == Key.Enter);
                 FocusName();
-            }, RoutingStrategies.Tunnel);
+            }, RoutingStrategies.Bubble);
             _name.IsVisible = false;
             _nameHost.Children.Add(input);
             input.Focus();
@@ -888,6 +888,7 @@ public partial class VariablesWindow : Window {
             var display = value.Kind switch {
                 DriverValueKind.Number => (value.AsNumber() * _variable.DisplayScale).ToString("0.##"),
                 DriverValueKind.Vector2 => value.FormatVector(_variable.DisplayScale),
+                DriverValueKind.Bool => value.AsBool() ? "开" : "关",
                 _ => value.AsString()
             };
             _output.Text = $"{display}{_variable.Unit}";

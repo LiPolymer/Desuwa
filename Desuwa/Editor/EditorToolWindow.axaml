@@ -195,13 +195,13 @@
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
                                 HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Click="OnSaveClick" AutomationProperties.Name="保存场景" ToolTip.Tip="保存场景 (Ctrl+S)">
+                        <Button x:Name="SaveButton" Click="OnSaveClick" AutomationProperties.Name="保存场景" ToolTip.Tip="保存场景 (Ctrl+S)">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <icons:FluentIcon Icon="Save" FontSize="16" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding SaveStatus}" />
+                                <TextBlock x:Name="SaveStatusText" Text="{Binding SaveStatus}" />
                             </StackPanel>
                         </Button>
-                        <Button Classes="accent" Content="完成" Click="OnFinishClick" />
+                        <Button x:Name="FinishButton" Classes="accent" Content="完成" Click="OnFinishClick" />
                     </StackPanel>
                 </Grid>
                 <Border Grid.Row="3" Grid.Column="2" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
@@ -218,13 +218,13 @@
                     <TextBlock Text="编辑器" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="0,0,8,0" VerticalAlignment="Center">
-                    <Button Click="OnSaveClick" AutomationProperties.Name="保存场景" ToolTip.Tip="保存场景 (Ctrl+S)">
+                    <Button x:Name="CollapsedSaveButton" Click="OnSaveClick" AutomationProperties.Name="保存场景" ToolTip.Tip="保存场景 (Ctrl+S)">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <icons:FluentIcon Icon="Save" FontSize="16" VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding SaveStatus}" />
+                            <TextBlock x:Name="CollapsedSaveStatusText" Text="{Binding SaveStatus}" />
                         </StackPanel>
                     </Button>
-                    <Button Classes="accent" Content="完成" Click="OnFinishClick" />
+                    <Button x:Name="CollapsedFinishButton" Classes="accent" Content="完成" Click="OnFinishClick" />
                     <Button Classes="tool" Width="32" Height="32"
                             AutomationProperties.Name="展开编辑器" ToolTip.Tip="展开编辑器" Click="OnToggleCollapseClick">
                         <icons:FluentIcon Icon="ChevronDown" FontSize="16" />
