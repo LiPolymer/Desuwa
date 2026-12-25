@@ -1,15 +1,15 @@
 using System.Text.Json;
-using Avalonia.Controls;
+using System.Text.Json.Nodes;
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Scene;
 
-/// <summary>A binding resolved against one document. Never share its accessors between instances.</summary>
+/// <summary>A parameter binding resolved against one document. Pure content model (no UI controls).</summary>
 public sealed class ExposedParameter {
     readonly PluginRegistry _registry;
     readonly ModelField? _editorField;
+
     public ParameterDefinition Definition { get; }
     public ParameterSource Source { get; }
     public Guid Id => Definition.Id;
@@ -17,35 +17,102 @@ public sealed class ExposedParameter {
     public string Group => Definition.Group;
     public bool Drivable => Source.Drivable;
     public bool HasDrivers => Source.IsOwned ? Source.Model.Drivers.Count != 0 : Source.Operations.Exists(d => d.IsEnabled);
-    public DriverValue DefaultValue { get; }
+    public ParameterValue DefaultValue { get; }
     public SceneVariable Descriptor { get; }
+    public PropertyType? PropertyType => _editorField?.Type;
+    internal ModelField? EditorField => _editorField;
+    internal PluginRegistry Registry => _registry;
 
     internal ExposedParameter(ParameterDefinition definition, ParameterSource source, PluginRegistry registry) {
         Definition = definition;
         Source = source;
         _registry = registry;
+
         var variable = source.Model as SceneVariable;
         var field = source.Field;
-        DefaultValue = variable?.Value ?? field?.Read(source.Model) ?? Snapshot((OwnedModel)source.Model);
-        Descriptor = new SceneVariable {
-            Id = Id, Name = Group.Length == 0 ? Name : $"{Group}/{Name}", Kind = DefaultValue.Kind,
-            Value = DefaultValue, IsExposed = true, Unit = variable?.Unit ?? field?.Slot?.Unit ?? "",
-            Min = variable?.Min ?? field?.Min ?? 0, Max = variable?.Max ?? field?.Max ?? 0,
-            Clamp = variable?.Clamp ?? field != null, DisplayScale = variable?.DisplayScale ?? field?.DisplayScale ?? 1
-        };
-        _editorField = field ?? (variable == null ? null : new ModelField("value", Name, DefaultValue,
-            variable.Clamp ? variable.Min : -double.MaxValue, variable.Clamp ? variable.Max : double.MaxValue,
-            step: .1 / variable.DisplayScale, DisplayScale: variable.DisplayScale));
+        if (variable != null) {
+            DefaultValue = ParameterValue.FromSignal(variable.Value);
+            Descriptor = new SceneVariable {
+                Id = Id, Name = Group.Length == 0 ? Name : $"{Group}/{Name}", Kind = variable.Kind,
+                Value = variable.Value, IsExposed = true, Unit = variable.Unit,
+                Min = variable.Min, Max = variable.Max, Clamp = variable.Clamp, DisplayScale = variable.DisplayScale
+            };
+            _editorField = BuildVariableField(variable, Name);
+        } else if (field != null) {
+            DefaultValue = ReadFieldAsParameter(field, source.Model);
+            var signalKind = field.SignalKind ?? DriverValueKind.String;
+            var signalDefault = DefaultValue.TryGetSignal(out var sig) ? sig : DriverValue.DefaultFor(signalKind);
+            var num = field.Hints.Number;
+            Descriptor = new SceneVariable {
+                Id = Id, Name = Group.Length == 0 ? Name : $"{Group}/{Name}", Kind = signalKind,
+                Value = signalDefault, IsExposed = true,
+                Unit = field.Slot?.Unit ?? num?.Unit ?? "",
+                Min = field.Min, Max = field.Max,
+                Clamp = num?.Clamp ?? true,
+                DisplayScale = field.DisplayScale
+            };
+            _editorField = field;
+        } else {
+            var owned = (OwnedModel)source.Model;
+            DefaultValue = SnapshotOwned(owned);
+            Descriptor = new SceneVariable {
+                Id = Id, Name = Group.Length == 0 ? Name : $"{Group}/{Name}",
+                Kind = DriverValueKind.String, Value = DriverValue.Empty, IsExposed = true
+            };
+            _editorField = null;
+        }
     }
 
-    DriverValue Snapshot(OwnedModel model) => DriverValue.Snapshot(new DriverStateContext(_registry).WriteChild(model.Owner!, model));
+    static ParameterValue ReadFieldAsParameter(ModelField field, IDrivable model) =>
+        field.Type.SupportsSignal
+            ? ParameterValue.FromSignal(field.ReadSignal(model))
+            : ParameterValue.FromJson(field.EncodeValue(model));
 
-    public bool Accepts(DriverValue value) {
-        if (value.Kind != DefaultValue.Kind || value.IsSnapshot != DefaultValue.IsSnapshot) return false;
-        if (!Source.IsOwned) return Source.Field?.Accepts(value) ?? true;
+    static ModelField BuildVariableField(SceneVariable variable, string label) {
+        double min = variable.Clamp ? variable.Min : -DriverMath.MaxAmount;
+        double max = variable.Clamp ? variable.Max : DriverMath.MaxAmount;
+        double step = 0.1 / (variable.DisplayScale > 0 ? variable.DisplayScale : 1);
+        return variable.Kind switch {
+            DriverValueKind.Number => new ModelField<double>("value", label,
+                Properties.Number.WithRange(min, max, variable.Clamp).WithStep(step).WithDisplayScale(variable.DisplayScale).WithUnit(variable.Unit),
+                variable.Value.AsNumber()),
+            DriverValueKind.Vector2 => new ModelField<Avalonia.Vector>("value", label,
+                Properties.Vector2.WithRange(min, max, variable.Clamp).WithStep(step).WithDisplayScale(variable.DisplayScale).WithUnit(variable.Unit),
+                variable.Value.AsVector()),
+            DriverValueKind.Bool => new ModelField<bool>("value", label, Properties.Boolean, variable.Value.AsBool()),
+            DriverValueKind.Color => new ModelField<Avalonia.Media.Color>("value", label, Properties.Color, variable.Value.AsColor()),
+            _ => new ModelField<string>("value", label, Properties.Text, variable.Value.AsString())
+        };
+    }
+
+    internal ParameterValue SnapshotOwned(OwnedModel model) =>
+        ParameterValue.FromJson(new DriverStateContext(_registry).WriteChild(model.Owner!, model));
+
+    internal OwnedModel CloneOwnedFrom(ParameterValue value) =>
+        new DriverStateContext(_registry).ReadChild<OwnedModel>(value.ReadJsonObject());
+
+    internal void ApplyOwnedFrom(ParameterValue value, OwnedModel target) =>
+        new DriverStateContext(_registry).ReadChild(value.ReadJsonObject(), target);
+
+    public bool Accepts(ParameterValue value) {
+        if (value.Kind != DefaultValue.Kind) return false;
+        if (Source.Model is SceneVariable variable)
+            return value.TryGetSignal(out var sig) && sig.Kind == variable.Kind;
+        if (Source.Field is { } field) {
+            if (field.Type.SupportsSignal)
+                return value.TryGetSignal(out var sig) && field.AcceptsSignal(sig);
+            if (!value.IsProperty) return false;
+            try {
+                var decoded = field.Type.DecodeBoxed(value.ReadJson());
+                return field.AcceptsObject(decoded);
+            } catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or FormatException) {
+                return false;
+            }
+        }
         if (value == DefaultValue) return true;
+        if (!value.IsProperty) return false;
         try {
-            var data = value.ReadSnapshot();
+            var data = value.ReadJsonObject();
             if (data["type"]?.GetValue<string>() != Source.Owned!.Id) return false;
             new DriverStateContext(_registry).ReadChild<OwnedModel>(data);
             return true;
@@ -54,52 +121,81 @@ public sealed class ExposedParameter {
         }
     }
 
+    /// <summary>Converts a <see cref="ParameterValue"/> into its typed CLR value for field/variable parameters.</summary>
+    public object? DecodeToObject(ParameterValue value) {
+        if (_editorField == null)
+            throw new InvalidOperationException("Owned model parameters do not map to a single field object.");
+        if (_editorField.Type.SupportsSignal && value.TryGetSignal(out var sig))
+            return _editorField.Type.FromSignalBoxed(sig);
+        return _editorField.Type.DecodeBoxed(value.ReadJson());
+    }
+
+    /// <summary>Converts a typed CLR value into a <see cref="ParameterValue"/> for field/variable parameters.</summary>
+    public ParameterValue EncodeFromObject(object? value) {
+        if (_editorField == null)
+            throw new InvalidOperationException("Owned model parameters do not map to a single field object.");
+        if (_editorField.Type.SupportsSignal)
+            return ParameterValue.FromSignal(_editorField.Type.ToSignalBoxed(value));
+        return ParameterValue.FromJson(_editorField.Type.EncodeBoxed(value));
+    }
+
+    /// <summary>Creates a UI-independent <see cref="IPropertyBinding"/> over an override store for field/variable parameters.</summary>
+    public IPropertyBinding CreateOverrideBinding(
+        Func<(bool HasOverride, ParameterValue Value)> read,
+        Action<ParameterValue> write,
+        Action clear,
+        Action<Action>? subscribe = null,
+        Action<Action>? unsubscribe = null,
+        IPropertyEditSession? editSession = null,
+        bool isReadOnly = false) {
+        if (_editorField == null)
+            throw new InvalidOperationException("Use OwnedModel editor for composite owned parameters.");
+        var defaultObj = DecodeToObject(DefaultValue);
+        return _editorField.CreateOverrideBinding(
+            defaultObj,
+            () => {
+                var (has, val) = read();
+                if (!has || !Accepts(val)) return (false, defaultObj);
+                return (true, DecodeToObject(val));
+            },
+            obj => write(EncodeFromObject(obj)),
+            clear,
+            subscribe,
+            unsubscribe,
+            editSession,
+            isReadOnly);
+    }
+
+    /// <summary>Creates a UI-independent <see cref="IPropertyBinding"/> for ephemeral preview editing.</summary>
+    public IPropertyBinding CreatePreviewBinding(ParameterValue initial, Action<ParameterValue>? onChanged = null, bool isReadOnly = false) {
+        if (_editorField == null)
+            throw new InvalidOperationException("Use OwnedModel editor for composite owned parameters.");
+        var initObj = Accepts(initial) ? DecodeToObject(initial) : DecodeToObject(DefaultValue);
+        return _editorField.CreatePreviewBinding(
+            initObj,
+            onChanged == null ? null : obj => onChanged(EncodeFromObject(obj)),
+            isReadOnly);
+    }
+
     /// <summary>Write the author source, not an instance override. Resolve again to read a new defaults snapshot.</summary>
-    public void SetDefault(DriverValue value) {
+    public void SetDefault(ParameterValue value) {
         if (!Accepts(value)) throw new ArgumentOutOfRangeException(nameof(value));
-        if (Source.Model is SceneVariable { Clamp: true } variable && value.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
-            value = value.Clamp(variable.Min, variable.Max);
+        if (Source.Model is SceneVariable { Clamp: true } variable && value.TryGetSignal(out var sig) &&
+            sig.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
+            value = ParameterValue.FromSignal(sig.Clamp(variable.Min, variable.Max));
         Apply(value);
     }
 
-    internal void Apply(DriverValue value) {
-        if (Source.Field is { } field) field.Write(Source.Model, value);
-        else if (Source.Model is OwnedModel owned)
-            new DriverStateContext(_registry).ReadChild(value.ReadSnapshot(), owned);
-        else ((SceneVariable)Source.Model).Value = value;
-    }
-
-    public (Control Editor, Action<DriverValue> Sync) CreateEditor(DriverValue initial, Action<DriverValue> commit,
-        IServiceProvider? services, InspectorContext? context = null) {
-        var current = initial;
-        bool syncing = false;
-        void Changed(DriverValue next) {
-            if (syncing || next == current || !Accepts(next)) return;
-            current = next;
-            commit(next);
-        }
-        Control control;
-        Action<DriverValue> refresh;
-        if (_editorField is { } field) {
-            control = FieldEditor.Create(field, initial, (value, _) => Changed(value), field.Slot, out refresh, services);
+    internal void Apply(ParameterValue value) {
+        if (Source.Field is { } field) {
+            if (field.Type.SupportsSignal && value.TryGetSignal(out var sig))
+                field.WriteSignal(Source.Model, sig);
+            else
+                field.DecodeValue(Source.Model, value.ReadJson());
+        } else if (Source.Model is OwnedModel owned) {
+            ApplyOwnedFrom(value, owned);
         } else {
-            // Edit a detached copy, including stops and nested drivers. Only a committed change
-            // creates an instance override; opening the editor never mutates the template.
-            var model = new DriverStateContext(_registry).ReadChild<OwnedModel>(initial.ReadSnapshot());
-            control = Source.Owned!.Editor!(model, ((OwnedModel)Source.Model).Owner!, services, context);
-            void Publish() {
-                if (!syncing) Changed(Snapshot(model));
-            }
-            model.PropertyChanged += (_, _) => Publish();
-            model.ChildChanged += Publish;
-            model.Drivers.Changed += Publish;
-            refresh = value => new DriverStateContext(_registry).ReadChild(value.ReadSnapshot(), model);
+            ((SceneVariable)Source.Model).Value = value.Signal;
         }
-        return (new FieldHost(control), value => {
-            if (value == current) return;
-            syncing = true;
-            try { refresh(current = value); }
-            finally { syncing = false; }
-        });
     }
 }

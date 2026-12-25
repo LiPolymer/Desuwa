@@ -16,6 +16,9 @@ public abstract class InspectorContext : IPluginContext {
     public abstract void Focus();
     public abstract bool CancelGesture();
 
+    /// <summary>Optional transaction session so scrubbing and multi-select edits merge into a single history checkpoint.</summary>
+    public virtual IPropertyEditSession? EditSession => null;
+
     protected abstract ModelRegistration ResolveRegistration(IDrivable target);
 
     /// <summary>Count configured fields applicable to the current model, not individual operations.</summary>
@@ -41,18 +44,36 @@ public abstract class InspectorContext : IPluginContext {
         var selected = new ModelField[fields.Length];
         for (int i = 0; i < fields.Length; i++) {
             var handle = fields[i];
-            selected[i] = available.FirstOrDefault(f => f.Id == handle.Id && f.GetType() == handle.GetType() && f.Setter != null)
+            selected[i] = available.FirstOrDefault(f => f.Id == handle.Id && f.GetType() == handle.GetType() && f.IsWritable)
                 ?? throw new ArgumentException($"Unknown editable field '{handle.Id}'.", nameof(fields));
         }
-        return Embed(target, InspectorMount.CreateFields(target, selected, Services, explicitSelection: true));
+        return Embed(target, InspectorMount.CreateFields(target, selected, this, explicitSelection: true));
     }
 
-    /// <summary>Embed a fixed child's custom or generated inspector for this section's lifetime.</summary>
+    /// <summary>Embed a fixed child's custom, value-editor, or generated inspector for this section's lifetime.</summary>
     public Control EditOwned(OwnedModel target) {
         Lifetime.ThrowIfCancellationRequested();
-        var inspector = ResolveRegistration(target).GetInspector(false)
-            ?? throw new InvalidOperationException("The child has no inspector.");
-        return Embed(target, inspector.Mount([target], this));
+        var registration = ResolveRegistration(target);
+        if (registration.GetInspector(false) is { } inspector)
+            return Embed(target, inspector.Mount([target], this));
+        if (registration is OwnedRegistration ownedReg && target.Owner != null &&
+            EditorRegistry.CreateOwnedEditor(ownedReg, target, target.Owner, Services, this) is { } editor) {
+            return Embed(target, new InspectorMount(editor));
+        }
+        throw new InvalidOperationException($"The owned model '{registration.Id}' has no inspector or value editor.");
+    }
+
+    /// <summary>Attempts to embed a multi-target inspector for homogeneous owned children; returns null if unsupported.</summary>
+    public Control? TryEditOwnedMulti<TChild>(IReadOnlyList<TChild> targets) where TChild : OwnedModel {
+        Lifetime.ThrowIfCancellationRequested();
+        if (targets.Count == 0) return null;
+        var registration = ResolveRegistration(targets[0]);
+        if (registration.GetInspector(true) is not { } inspector) return null;
+        var boxed = new object[targets.Count];
+        for (int i = 0; i < targets.Count; i++) boxed[i] = targets[i];
+        var mount = inspector.Mount(boxed, this);
+        Lifetime.Register(static state => ((InspectorMount)state!).Dispose(), mount);
+        return mount.View;
     }
 
     Control Embed(IDrivable target, InspectorMount mount) {

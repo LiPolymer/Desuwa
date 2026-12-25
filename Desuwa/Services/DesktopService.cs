@@ -218,7 +218,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         return flushed;
     }
 
-    internal void SetVariableOverride(string sceneId, Guid variableId, DriverValue value) =>
+    internal void SetVariableOverride(string sceneId, Guid variableId, ParameterValue value) =>
         _pool.SetVariableOverride(sceneId, variableId, value);
 
     internal void RemoveVariableOverride(string sceneId, Guid variableId) =>

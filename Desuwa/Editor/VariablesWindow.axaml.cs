@@ -668,7 +668,7 @@ public partial class VariablesWindow : Window {
 
         bool TryGetActiveOverride(out DriverValue value) {
             if (_variable.IsExposed &&
-                _window._surface.VariableOverrides.TryGet(_variable.Id, out value) &&
+                _window._surface.VariableOverrides.TryGetSignal(_variable.Id, out value) &&
                 value.Kind == _variable.Kind)
                 return true;
             value = default;

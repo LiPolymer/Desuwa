@@ -223,7 +223,7 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
     /// </summary>
     public (Element Element, List<SceneVariable> AddedVariables) UnpackInto(
         PrefabDocument prefab,
-        IReadOnlyDictionary<Guid, DriverValue> overrides,
+        IReadOnlyDictionary<Guid, ParameterValue> overrides,
         SceneDocument targetDocument,
         DriverStackCollection? instanceDrivers = null) {
         // Bake into an isolated copy before cloning IDs. External variable references

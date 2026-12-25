@@ -125,7 +125,7 @@ internal sealed class ParameterPreview : Decorator, IDisposable {
         }
     }
 
-    internal void Set(Guid id, DriverValue value) {
+    internal void Set(Guid id, ParameterValue value) {
         var parameter = _parameters[id];
         parameter.SetDefault(value);
         // Gallery still frames resolve file references at mount, unlike live value bindings.

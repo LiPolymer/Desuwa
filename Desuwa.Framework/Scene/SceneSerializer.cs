@@ -56,10 +56,10 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
     }
 
     // Extension properties live with their model instance, never with a view or a tree index.
-    static JsonObject Extra(SceneDocument document, object model) =>
-        document.Extensions.TryGetValue(model, out var data) ? (JsonObject)data.DeepClone() : [];
+    static JsonObject Extra(SceneDocument? document, object model) =>
+        document != null && document.Extensions.TryGetValue(model, out var data) ? (JsonObject)data.DeepClone() : [];
 
-    JsonObject WriteRecord(SceneDocument document, IDrivable model, Guid id, DriverStateContext context) {
+    JsonObject WriteRecord(SceneDocument? document, IDrivable model, Guid id, DriverStateContext context) {
         context.BeginOwner(id);
         var data = Extra(document, model);
         data["id"] = id;
@@ -74,7 +74,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return data;
     }
 
-    JsonObject WriteElement(SceneDocument document, Element element, int depth, DriverStateContext context) {
+    JsonObject WriteElement(SceneDocument? document, Element element, int depth, DriverStateContext context) {
         if (depth * 2 + 5 > MaxDepth)
             throw new JsonException("Scene nesting exceeds the document limit.");
         var data = WriteRecord(document, element, element.Id, context);
@@ -108,7 +108,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return data;
     }
 
-    JsonObject WriteLayout(SceneDocument document, IContainer parent, Arrangement layout, DriverStateContext context) {
+    JsonObject WriteLayout(SceneDocument? document, IContainer parent, Arrangement layout, DriverStateContext context) {
         var data = WriteRecord(document, layout, layout.Id, context);
         var placements = new JsonArray();
         var entry = layout is MissingArrangement ? null : registry[layout].Placement;
@@ -123,7 +123,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return data;
     }
 
-    static JsonObject WritePlacement(SceneDocument document, Placement placement, PlacementRegistration? entry,
+    static JsonObject WritePlacement(SceneDocument? document, Placement placement, PlacementRegistration? entry,
         DriverStateContext context, Guid? childId = null) {
         var record = Extra(document, placement);
         if (childId is { } id)
@@ -134,9 +134,10 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return record;
     }
 
-    sealed class Reader(PluginRegistry registry, SceneDocument? cloneInto = null, bool legacyAssets = false) {
+    sealed class Reader(PluginRegistry registry, SceneDocument? cloneInto = null, bool legacyAssets = false,
+        Dictionary<Guid, Guid>? idMap = null, bool clone = false) {
         readonly ConditionalWeakTable<object, JsonObject> _extensions = cloneInto?.Extensions ?? new();
-        readonly Dictionary<Guid, Guid>? _clonedElementIds = cloneInto == null ? null : [];
+        readonly Dictionary<Guid, Guid>? _clonedElementIds = clone || cloneInto != null || idMap != null ? (idMap ?? []) : null;
         readonly HashSet<Guid> _ids = [];
         readonly HashSet<string> _missing = new(StringComparer.Ordinal);
 
@@ -168,7 +169,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         T Model<T>(JsonObject data, Func<IMissingModel> unavailable) where T : class, IDrivable {
             var type = Take<string>(data, "type");
             var entry = registry.Find(type);
-            var context = new DriverStateContext(registry, _ids, cloneInto != null);
+            var context = new DriverStateContext(registry, _ids, _clonedElementIds != null);
             T model;
             if (entry == null) {
                 if (string.IsNullOrWhiteSpace(type))
@@ -208,6 +209,8 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
                 var modifierId = Identity(record);
                 if (_clonedElementIds == null)
                     modifier.Id = modifierId;
+                else
+                    _clonedElementIds[modifierId] = modifier.Id;
                 bool enabled = Take<bool>(record, "isEnabled");
                 if (modifier is MissingModifier missing)
                     missing.OriginalEnabled = enabled;
@@ -245,6 +248,8 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             var layoutId = Identity(data);
             if (_clonedElementIds == null)
                 layout.Id = layoutId;
+            else
+                _clonedElementIds[layoutId] = layout.Id;
             var placements = parent.Children.Remember(layout);
             var entry = layout is MissingArrangement ? null : registry[layout].Placement;
             foreach (var node in ArrayField(data, "placements")) {
@@ -262,7 +267,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         }
 
         internal void ReadPlacement(JsonObject record, Placement placement, PlacementRegistration? entry) {
-            var context = new DriverStateContext(registry, _ids, cloneInto != null);
+            var context = new DriverStateContext(registry, _ids, _clonedElementIds != null);
             entry?.ReadState(placement, State(record), context);
             context.ReadDrivers(record, placement);
             Keep(placement, record);

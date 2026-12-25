@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 
 namespace Desuwa.CorePlugin.Paint;

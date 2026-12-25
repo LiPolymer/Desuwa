@@ -23,7 +23,7 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
     IDisposable? _driverHandle;
     readonly List<(ExposedParameter Parameter, string Slot)> _exposed = [];
     readonly List<(ExposedParameter Parameter, string Slot)> _driven = [];
-    readonly Dictionary<Guid, DriverValue> _resolved = [];
+    readonly Dictionary<Guid, ParameterValue> _resolved = [];
     long _structureVersion;
     bool _pointerSubscribed;
     bool _inPlaceEditing;
@@ -197,8 +197,8 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             RefreshTargets(_element);
         foreach (var (parameter, slotId) in _driven) {
             var variable = parameter.Descriptor;
-            var baseValue = _element.Overrides.TryGetValue(variable.Id, out var ov) && parameter.Accepts(ov)
-                ? ov : variable.Value;
+            var baseValue = _element.Overrides.TryGetValue(variable.Id, out var ov) && parameter.Accepts(ov) && ov.TryGetSignal(out var sig)
+                ? sig : variable.Value;
             var next = variable.Kind switch {
                 DriverValueKind.Vector2 => DriverValue.FromVector(values.GetVector(slotId, baseValue.AsVector())),
                 DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(slotId, baseValue.AsBool())),
@@ -208,7 +208,7 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             };
             if (variable.Clamp && next.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                 next = next.Clamp(variable.Min, variable.Max);
-            _resolved[variable.Id] = next;
+            _resolved[variable.Id] = ParameterValue.FromSignal(next);
         }
         _subSession.VariableOverrides.ReplaceAll(_resolved);
     }

@@ -37,6 +37,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
     public override IReadOnlyList<Element> Selection { get; }
     public override IServiceProvider Services { get; }
     public override CancellationToken Lifetime { get; }
+    public override IPropertyEditSession? EditSession => _workspace;
     public override bool IsFocused => _workspace.FocusedSection == this;
     public override void Focus() {
         if (!Lifetime.IsCancellationRequested)

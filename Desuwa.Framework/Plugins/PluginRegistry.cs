@@ -85,7 +85,7 @@ public sealed class PluginRegistry {
         if (model is MissingModifier missing)
             return missing.OriginalType;
         var entry = this[model];
-        return entry.Catalog?.Name ?? entry.GetInspector(false)?.Title ?? entry.Id;
+        return entry.Catalog?.Name ?? entry.InspectorTitle ?? entry.Id;
     }
 
     // Add/duplicate must respect the instance limit even when the first copy is off.

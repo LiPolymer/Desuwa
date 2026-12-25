@@ -62,10 +62,7 @@ public sealed class DriverRegistration : ModelRegistration<Driver> {
             if (slot.ReadBase == null)
                 throw new InvalidOperationException($"Driver slot '{Id}.{slot.Id}' needs a base getter.");
             keys.Add(slot.Id);
-            Parameters = Parameters.Add(new(slot.Id, slot.Label, DriverValue.DefaultFor(slot.Kind),
-                slot.Min, slot.Max, slot.SmallChange, DisplayScale: slot.DisplayScale, Drivable: true) {
-                ShowInInspector = false, Getter = slot.ReadBase, Active = slot.Active, Transient = true
-            });
+            Parameters = Parameters.Add(ModelField.FromDriverSlot(slot));
         }
         foreach (var stack in Stacks)
             if (!keys.Add(stack.Id)) throw new InvalidOperationException($"Duplicate stack '{stack.Id}' on '{Id}'.");

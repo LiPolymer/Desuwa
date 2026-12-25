@@ -71,7 +71,7 @@ public partial class ParametersWindow : Window {
     string? _selectedGroup;
     IDrivable? _context;
     ExposedParameter? _editing;
-    DriverValue _draft;
+    ParameterValue _draft;
     Action<bool>? _finishRename;
     readonly HashSet<string> _collapsed = [];
     // Groups are stored on parameters. Empty drop targets exist only until populated or closed.
@@ -369,15 +369,22 @@ public partial class ParametersWindow : Window {
         var value = parameter.DefaultValue;
         var units = parameter.Descriptor;
         var field = parameter.Source.Field;
-        string text = value.Kind switch {
-            DriverValueKind.Number => $"{value.AsNumber() * units.DisplayScale:0.###}{units.Unit}",
-            DriverValueKind.Vector2 => value.FormatVector(units.DisplayScale) + units.Unit,
-            DriverValueKind.Bool => value.AsBool() ? "开" : "关",
-            DriverValueKind.Color => DriverValue.FormatColor(value.AsColor()),
-            _ when parameter.Source.IsOwned || field is not (null or ModelField<string>) => "复合属性",
-            _ when field is { Choices.Length: > 0 } => field.Choices.FirstOrDefault(c => c.Id == value.AsString())?.Label ?? value.AsString(),
-            _ => value.AsString() is { Length: > 0 } s ? s : "空文本"
-        };
+        string text;
+        if (value.TryGetSignal(out var sig)) {
+            text = sig.Kind switch {
+                DriverValueKind.Number => $"{sig.AsNumber() * units.DisplayScale:0.###}{units.Unit}",
+                DriverValueKind.Vector2 => sig.FormatVector(units.DisplayScale) + units.Unit,
+                DriverValueKind.Bool => sig.AsBool() ? "开" : "关",
+                DriverValueKind.Color => DriverValue.FormatColor(sig.AsColor()),
+                _ when field is { Choices.Length: > 0 } => field.Choices.FirstOrDefault(c => c.Id == sig.AsString())?.Label ?? sig.AsString(),
+                _ => sig.AsString() is { Length: > 0 } s ? s : "空文本"
+            };
+        } else if (field is { Choices.Length: > 0 }) {
+            var encoded = value.ReadJson()?.GetValue<string>();
+            text = field.Choices.FirstOrDefault(c => c.Id == encoded)?.Label ?? encoded ?? "复合属性";
+        } else {
+            text = "复合属性";
+        }
         return parameter.HasDrivers ? $"fx · {text}" : text;
     }
 

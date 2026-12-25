@@ -44,11 +44,11 @@ public sealed class PrefabPlugin : IPlugin {
             : Guid.Empty;
 
         if (state["overrides"] is not JsonObject map || map.Count == 0) {
-            element.Overrides = ImmutableDictionary<Guid, DriverValue>.Empty;
+            element.Overrides = ImmutableDictionary<Guid, ParameterValue>.Empty;
             return;
         }
 
-        var builder = ImmutableDictionary.CreateBuilder<Guid, DriverValue>();
+        var builder = ImmutableDictionary.CreateBuilder<Guid, ParameterValue>();
         foreach (var (key, node) in map) {
             if (!Guid.TryParse(key, out var varId) || varId == Guid.Empty)
                 continue;

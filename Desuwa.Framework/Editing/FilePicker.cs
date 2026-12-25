@@ -14,6 +14,8 @@ namespace Desuwa.Framework.Editing;
 public sealed class FilePicker : UserControl {
     public static readonly StyledProperty<FileReference?> ValueProperty = AvaloniaProperty.Register<FilePicker, FileReference?>(
         nameof(Value), defaultBindingMode: BindingMode.TwoWay);
+    public static readonly StyledProperty<bool> IsMixedProperty = AvaloniaProperty.Register<FilePicker, bool>(
+        nameof(IsMixed), false);
 
     readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeight.SemiBold };
     readonly TextBlock _status = new() { FontSize = 12, Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -65,6 +67,11 @@ public sealed class FilePicker : UserControl {
         set => SetCurrentValue(ValueProperty, value);
     }
 
+    public bool IsMixed {
+        get => GetValue(IsMixedProperty);
+        set => SetCurrentValue(IsMixedProperty, value);
+    }
+
     public event Action<FileReference?>? ValueChanged;
 
     public void Bind(IServiceProvider services, FileSlotType type, CancellationToken lifetime) {
@@ -78,14 +85,16 @@ public sealed class FilePicker : UserControl {
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
         base.OnPropertyChanged(change);
-        if (change.Property == ValueProperty)
+        if (change.Property == ValueProperty || change.Property == IsMixedProperty)
             Refresh();
     }
 
     void Commit(FileReference? source) {
         if (_lifetime.IsCancellationRequested || !IsEffectivelyVisible)
             return;
-        if (Value == source) {
+        bool wasMixed = IsMixed;
+        if (wasMixed) IsMixed = false;
+        if (!wasMixed && Value == source) {
             Refresh();
             return;
         }
@@ -98,6 +107,15 @@ public sealed class FilePicker : UserControl {
         var revision = ++_revision;
         if (!IsLoaded || _type == null || _lifetime.IsCancellationRequested)
             return;
+        if (IsMixed) {
+            _button.IsEnabled = true;
+            _clear.IsEnabled = true;
+            _copy.IsVisible = false;
+            _name.Text = "— 混合值 —";
+            _status.Text = _type.IsDirectory ? "选择文件夹以统一覆盖" : "选择文件以统一覆盖";
+            ToolTip.SetTip(_button, "多个选中项引用了不同素材");
+            return;
+        }
         var source = Value;
         var path = source.Resolve(_services);
         _button.IsEnabled = true;

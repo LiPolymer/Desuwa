@@ -61,8 +61,22 @@ public readonly ref struct DriverSampleContext {
     }
 
     public DriverValue Parameter(string id) => _invocation.Parameter(id);
-    public T Parameter<T>(ModelField<T> field) => ModelField<T>.Unpack(Parameter(field.Id));
-    public T Parameter<T>(DriverPart part, ModelField<T> field) => ModelField<T>.Unpack(Parameter(part.Path(field.Id)));
+    public T Parameter<T>(ModelField<T> field) {
+        var value = Parameter(field.Id);
+        return typeof(T) == typeof(double) || typeof(T) == typeof(Vector) || typeof(T) == typeof(bool) ||
+               typeof(T) == typeof(Color) || typeof(T) == typeof(string) || typeof(T) == typeof(int) ||
+               typeof(T) == typeof(Point)
+            ? ModelField<T>.Unpack(value)
+            : field.FromSignal(value);
+    }
+    public T Parameter<T>(DriverPart part, ModelField<T> field) {
+        var value = Parameter(part.Path(field.Id));
+        return typeof(T) == typeof(double) || typeof(T) == typeof(Vector) || typeof(T) == typeof(bool) ||
+               typeof(T) == typeof(Color) || typeof(T) == typeof(string) || typeof(T) == typeof(int) ||
+               typeof(T) == typeof(Point)
+            ? ModelField<T>.Unpack(value)
+            : field.FromSignal(value);
+    }
     public DriverValue EvaluateStack(string id, DriverValue input) => _invocation.EvaluateStack(id, input);
     public void Warn(string issue) => _invocation.Issue = issue;
 }

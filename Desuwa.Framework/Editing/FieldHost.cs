@@ -10,7 +10,7 @@ namespace Desuwa.Framework.Editing;
 /// <summary>Identity of the editable source, independent of the UI used to edit it.</summary>
 public sealed record FieldTarget(IDrivable Model, string? FieldId);
 
-/// <summary>Hosts one editor. Detached values intentionally have no source in the author document.</summary>
+/// <summary>Hosts one editor. Binds against <see cref="IPropertyBinding"/> for single, multi, override, and preview contexts.</summary>
 public sealed class FieldHost : Decorator {
     static readonly AttachedProperty<FieldTarget?> TargetProperty =
         AvaloniaProperty.RegisterAttached<FieldHost, Control, FieldTarget?>("Target");
@@ -27,48 +27,51 @@ public sealed class FieldHost : Decorator {
         Child = editor;
     }
 
-    public FieldHost(IDrivable model, ModelField field, Control editor, string? label = null, bool stacked = false) {
+    public FieldHost(IDrivable? model, ModelField field, Control editor, string? label = null, bool stacked = false) {
         editor.HorizontalAlignment = HorizontalAlignment.Stretch;
         var title = new TextBlock {
-            Text = label ?? field.Label, VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12
+            Text = label ?? field.Label,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            FontSize = 12
         };
-        if (stacked) Child = new StackPanel { Spacing = 4, Children = { title, editor } };
-        else {
+        if (stacked) {
+            Child = new StackPanel { Spacing = 4, Children = { title, editor } };
+        } else {
             Grid.SetColumn(editor, 1);
-            Child = new Grid { ColumnDefinitions = new ColumnDefinitions("88,*"), ColumnSpacing = 8, Children = { title, editor } };
+            Child = new Grid {
+                ColumnDefinitions = new ColumnDefinitions("88,*"),
+                ColumnSpacing = 8,
+                Children = { title, editor }
+            };
         }
-        Identify(this, model, field.Id);
+        if (model != null)
+            Identify(this, model, field.Id);
     }
 
-    internal static FieldHost Bind(IDrivable model, ModelField field, IServiceProvider services,
-        string? label, bool stacked, out Action update) {
-        var current = field.Read(model);
-        bool refreshing = false;
-        Action<DriverValue> refresh = null!;
-        Control editor = FieldEditor.Create(field, current, Write, field.Slot, out refresh, services);
-        if (field.Drivable) editor = new DriverField(field.Id, editor);
-        var host = new FieldHost(model, field, editor, label, stacked) { IsVisible = field.Visible?.Invoke(model) != false };
-        update = () => {
-            if (field.Visible != null) host.IsVisible = field.Visible(model);
-            Sync(field.Read(model));
-        };
-        return host;
+    public static FieldHost Bind<T>(
+        IPropertyBinding<T> binding,
+        EditorBuildContext context,
+        string? label = null,
+        bool stacked = false,
+        IDrivable? driverTarget = null) =>
+        Bind((IPropertyBinding)binding, context, label, stacked, driverTarget);
 
-        void Sync(DriverValue value) {
-            if (current == value && value.Kind != DriverValueKind.Color) return;
-            refreshing = true;
-            try { refresh(current = value); }
-            finally { refreshing = false; }
-        }
-        void Write(DriverValue value, bool structural) {
-            if (refreshing || value == current) return;
-            if (!field.Accepts(value)) return;
-            // Synchronous notifications see the value already displayed. Also handle silent setter coercion.
-            current = value;
-            field.Write(model, value);
-            var actual = field.Read(model);
-            if (actual != current) Sync(actual);
-        }
+    public static FieldHost Bind(
+        IPropertyBinding binding,
+        EditorBuildContext context,
+        string? label = null,
+        bool stacked = false,
+        IDrivable? driverTarget = null) {
+        ArgumentNullException.ThrowIfNull(binding);
+        var field = binding.Field;
+        Control editor = EditorRegistry.Create(binding, context);
+        if (driverTarget != null && field.Drivable)
+            editor = new DriverField(field.Id, editor);
+        var host = new FieldHost(driverTarget, field, editor, label, stacked) {
+            IsVisible = binding.IsVisible
+        };
+        binding.Changed += () => host.IsVisible = binding.IsVisible;
+        return host;
     }
 }

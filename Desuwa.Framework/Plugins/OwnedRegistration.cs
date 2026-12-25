@@ -7,21 +7,17 @@ namespace Desuwa.Framework.Plugins;
 
 public sealed class OwnedRegistration : ModelRegistration<OwnedModel> {
     internal OwnedRegistration(string id, Type type, Func<OwnedModel> factory) : base(id, type, factory) { }
-    internal Func<OwnedModel, ModelNode, IServiceProvider?, Editing.InspectorContext?, Avalonia.Controls.Control>? Editor;
-    internal string? Label;
+
+    /// <summary>Display label for exposing this owned model as a single composite value.</summary>
+    public string? Label { get; internal set; }
+
+    /// <summary>True when a composite value editor has been registered for this owned model in <c>Desuwa.Framework.Editing</c>.</summary>
+    public bool IsEditable { get; internal set; }
 }
 
 public sealed class OwnedBuilder<T> : ModelBuilder<T, OwnedBuilder<T>> where T : OwnedModel {
     internal OwnedBuilder(OwnedRegistration entry) : base(entry) { }
-
-    public OwnedBuilder<T> ValueEditor(string label,
-        Func<T, ModelNode, IServiceProvider?, Editing.InspectorContext?, Avalonia.Controls.Control> create) {
-        var entry = (OwnedRegistration)Entry;
-        if (entry.Published || entry.Editor != null) throw new InvalidOperationException("Cannot redefine owned editor.");
-        entry.Label = label;
-        entry.Editor = (model, owner, services, context) => create((T)model, owner, services, context);
-        return this;
-    }
+    internal OwnedRegistration Registration => (OwnedRegistration)Entry;
 }
 
 internal sealed record ChildRegistration(string Key, Func<IDrivable, DriverStateContext, JsonNode?> Write,

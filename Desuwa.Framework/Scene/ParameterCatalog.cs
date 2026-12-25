@@ -78,12 +78,12 @@ public static class ParameterCatalog {
 
         void Visit(ModelNode model, Element? element, SceneVariable? variable, string key, string path) {
             var registration = registry[model.GetType()];
-            if (registration is OwnedRegistration { Editor: not null } owned)
+            if (registration is OwnedRegistration { IsEditable: true } owned)
                 result.Add(new(key, owned.Label!, path, model, element, variable, null, owned));
             var fields = model is Driver driver ? driver.GetFields() : registration.GetFields();
             foreach (var field in fields) {
                 var target = $"{key}/field:{field.Id}";
-                if (field.Setter == null || (!declared.Contains(target) &&
+                if (!field.IsWritable || (!declared.Contains(target) &&
                     (field.Active?.Invoke(model) == false || field.Visible?.Invoke(model) == false))) continue;
                 result.Add(new(target, field.Label, $"{path} › {field.Label}", model, element, variable, field));
             }
@@ -124,7 +124,7 @@ public static class ParameterCatalog {
     }
 
     public static int ApplyDefaults(SceneDocument document, PluginRegistry registry,
-        IReadOnlyDictionary<Guid, DriverValue> values, bool bake) {
+        IReadOnlyDictionary<Guid, ParameterValue> values, bool bake) {
         int count = 0;
         foreach (var parameter in Resolve(document, registry)) {
             if (!values.TryGetValue(parameter.Id, out var value) || !parameter.Accepts(value)) continue;

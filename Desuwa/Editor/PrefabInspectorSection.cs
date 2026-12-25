@@ -346,11 +346,11 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         return card;
     }
 
-    (Control Editor, Action<DriverValue> Sync) CreateEditor(ExposedParameter parameter, DriverValue current) {
+    (Control Editor, Action<ParameterValue> Sync) CreateEditor(ExposedParameter parameter, ParameterValue current) {
         var variable = parameter.Descriptor;
-        void Commit(DriverValue value) {
-            if (variable.Clamp && value.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
-                value = value.Clamp(variable.Min, variable.Max);
+        void Commit(ParameterValue value) {
+            if (variable.Clamp && value.TryGetSignal(out var sig) && sig.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
+                value = ParameterValue.FromSignal(sig.Clamp(variable.Min, variable.Max));
             _selfEditing = true;
             try {
                 if (value == parameter.DefaultValue)

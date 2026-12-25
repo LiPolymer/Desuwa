@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.Framework.Scene;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;

@@ -17,7 +17,7 @@ public sealed partial class ExposedParameterItemViewModel : ObservableObject {
     public string Group => Parameter.Group;
     public string DisplayName => Parameter.Name;
     public DriverValueKind Kind => Parameter.Descriptor.Kind;
-    public DriverValue DefaultValue => Parameter.DefaultValue;
+    public ParameterValue DefaultValue => Parameter.DefaultValue;
     public string Unit => Parameter.Descriptor.Unit;
     public double DisplayScale => Parameter.Descriptor.DisplayScale;
     public double Min => Parameter.Descriptor.Min;
@@ -25,10 +25,10 @@ public sealed partial class ExposedParameterItemViewModel : ObservableObject {
     public bool Clamp => Parameter.Descriptor.Clamp;
     public bool HasDrivers => Parameter.HasDrivers;
 
-    [ObservableProperty] public partial DriverValue EffectiveValue { get; set; }
+    [ObservableProperty] public partial ParameterValue EffectiveValue { get; set; }
     [ObservableProperty] public partial bool IsOverridden { get; set; }
 
-    internal ExposedParameterItemViewModel(ExposedParameter parameter, DriverValue effectiveValue, bool isOverridden) {
+    internal ExposedParameterItemViewModel(ExposedParameter parameter, ParameterValue effectiveValue, bool isOverridden) {
         Parameter = parameter;
         EffectiveValue = effectiveValue;
         IsOverridden = isOverridden;
@@ -137,12 +137,12 @@ public sealed partial class GalleryViewModel {
         return result;
     }
 
-    internal void SetExposedParameterValue(ScenePresetItemViewModel preset, ExposedParameterItemViewModel item, DriverValue value) {
+    internal void SetExposedParameterValue(ScenePresetItemViewModel preset, ExposedParameterItemViewModel item, ParameterValue value) {
         if (!item.Parameter.Accepts(value))
             return;
 
-        if (item.Clamp && value.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
-            value = value.Clamp(item.Min, item.Max);
+        if (item.Clamp && value.TryGetSignal(out var sig) && sig.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
+            value = ParameterValue.FromSignal(sig.Clamp(item.Min, item.Max));
 
         if (value == item.DefaultValue) {
             ResetExposedParameter(preset, item);

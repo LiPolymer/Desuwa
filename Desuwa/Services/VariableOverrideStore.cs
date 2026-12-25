@@ -33,8 +33,8 @@ internal sealed class VariableOverrideStore {
         }
     }
 
-    internal Dictionary<Guid, DriverValue> Load(string sceneId) {
-        var result = new Dictionary<Guid, DriverValue>();
+    internal Dictionary<Guid, ParameterValue> Load(string sceneId) {
+        var result = new Dictionary<Guid, ParameterValue>();
         var bytes = ReadRawBytes(sceneId);
         if (bytes == null || bytes.Length == 0)
             return result;
@@ -66,7 +66,7 @@ internal sealed class VariableOverrideStore {
         return result;
     }
 
-    internal void Save(string sceneId, IReadOnlyDictionary<Guid, DriverValue> values) {
+    internal void Save(string sceneId, IReadOnlyDictionary<Guid, ParameterValue> values) {
         var path = GetPath(sceneId);
         if (values.Count == 0) {
             if (TryDeleteFile(path))
@@ -90,7 +90,7 @@ internal sealed class VariableOverrideStore {
         Changed?.Invoke(sceneId);
     }
 
-    internal bool SetValue(string sceneId, Guid variableId, DriverValue value) {
+    internal bool SetValue(string sceneId, Guid variableId, ParameterValue value) {
         var values = Load(sceneId);
         if (values.TryGetValue(variableId, out var existing) && existing == value)
             return false;
@@ -125,7 +125,7 @@ internal sealed class VariableOverrideStore {
 
         var stale = new List<Guid>();
         foreach (var (id, value) in values) {
-            if (!valid.TryGetValue(id, out var kind) || kind != value.Kind)
+            if (!valid.TryGetValue(id, out var kind) || (value.TryGetSignal(out var sig) && kind != sig.Kind))
                 stale.Add(id);
         }
         if (stale.Count == 0)

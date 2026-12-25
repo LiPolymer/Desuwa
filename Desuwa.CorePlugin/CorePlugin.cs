@@ -334,18 +334,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             });
     }
 
-    static ModelField<FileReference?> MediaSource(FileSlotType slot) => new("source", slot.Name, null,
-        new PropertyCodec<FileReference?>(static source => {
-            var data = new JsonObject();
-            FileReference.Write(data, source);
-            return data;
-        }, static data => FileReference.Read(data), (initial, commit, services) => {
-            var picker = new FilePicker();
-            if (services != null) picker.Bind(services, slot, CancellationToken.None);
-            picker.Value = initial;
-            picker.ValueChanged += commit;
-            return (picker, value => picker.Value = value);
-        }), transient: true, showInInspector: false);
+    static ModelField<FileReference?> MediaSource(FileSlotType slot) =>
+        new("source", slot.Name, Properties.File(slot), null, transient: true, showInInspector: false);
 
     static SceneDocument Wallpaper(Element media, string name) {
         var root = new ContainerElement { Name = "Desktop", Overflow = ContainerOverflow.Clip };

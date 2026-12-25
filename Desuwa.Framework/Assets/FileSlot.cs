@@ -21,67 +21,92 @@ public readonly record struct AssetDependency(AssetId Id, Guid ElementId, string
 // A live slot is only for the duration of a visit. Cache its immutable value, not the model.
 public readonly struct FileSlot {
     readonly object _model;
-    readonly FileSlotBinding _binding;
+    readonly FileSlotBinding? _binding;
+    readonly ModelField? _field;
+    readonly FileSlotType _type;
 
-    internal FileSlot(Element owner, object model, FileSlotBinding binding, ModelRegistration entry) =>
-        (ElementId, ElementName, _model, _binding, Registration) = (owner.Id, owner.Name, model, binding, entry);
+    internal FileSlot(Element owner, object model, FileSlotBinding binding, ModelRegistration entry) {
+        ElementId = owner.Id;
+        ElementName = owner.Name;
+        _model = model;
+        _binding = binding;
+        _field = null;
+        _type = binding.Type;
+        Registration = entry;
+    }
+
+    internal FileSlot(Element owner, IDrivable model, ModelField field, FileSlotType type, ModelRegistration entry) {
+        ElementId = owner.Id;
+        ElementName = owner.Name;
+        _model = model;
+        _binding = null;
+        _field = field;
+        _type = type;
+        Registration = entry;
+    }
+
     public ModelRegistration Registration { get; }
     public Guid ElementId { get; }
     public string ElementName { get; }
-    public FileSlotType Type => _binding.Type;
-    public FileReference? Value => _binding.Get(_model);
-    public void Set(FileReference? value) => _binding.Set(_model, value);
+    public FileSlotType Type => _type;
+    public FileReference? Value => _binding != null
+        ? _binding.Get(_model)
+        : _field!.ReadObject((IDrivable)_model) as FileReference;
+
+    public void Set(FileReference? value) {
+        if (_binding != null)
+            _binding.Set(_model, value);
+        else
+            _field!.WriteObject((IDrivable)_model, value);
+    }
 }
 
 public static class SceneFiles {
-    // Follow the same ownership tree as the serializer, without creating default placements.
+    // Follow the same unified ownership tree as ContentGraph, supporting both Properties.File/Asset fields
+    // and legacy FileSlot/AssetSlot bindings without double-counting.
     public static void VisitFiles(this PluginRegistry registry, SceneDocument document, Action<FileSlot> visit) =>
         VisitReferences(registry, document, visit, null);
 
-    // File slots include both external and managed files; the second visitor receives
-    // non-file dependencies. No service, path lookup or model lifetime is involved.
     public static void VisitReferences(this PluginRegistry registry, SceneDocument document, Action<FileSlot> file,
         Action<AssetDependency>? asset) {
-        VisitElement(document.Root);
-        foreach (var variable in document.Variables) VisitDrivers(document.Root, variable);
+        ContentGraph.Walk(document, registry, node => {
+            var model = node.Model;
+            var entry = node.Registration;
+            if (entry == null) return;
+            var owner = node.OwningElement ?? document.Root;
 
-        void VisitDrivers(Element owner, IDrivable model) {
-            foreach (var driver in DriverTree.Walk(model.Drivers))
-                if (registry.Find(driver.SourceId) is DriverRegistration registration)
-                    Visit(owner, driver, registration);
-        }
+            HashSet<FileSlotType>? coveredFileSlots = null;
 
-        void Visit(Element owner, ModelNode model, ModelRegistration? entry) {
-            if (model is not Driver) VisitDrivers(owner, model);
-            foreach (var child in model.OwnedChildren)
-                Visit(owner, child, registry[child.GetType()]);
-            if (entry?.References is not { } slots)
+            // 1. PropertyType<T> fields carrying FileHints / Asset ReferenceAdapter
+            IReadOnlyList<ModelField> fields = model is Driver driver
+                ? driver.GetFields()
+                : entry.GetFields();
+            for (int i = 0; i < fields.Count; i++) {
+                var field = fields[i];
+                if (!field.IsBound) continue;
+                if (field.Hints.File is { SlotType: var slotType } && field.IsWritable) {
+                    (coveredFileSlots ??= []).Add(slotType);
+                    file(new FileSlot(owner, model, field, slotType, entry));
+                } else if (asset != null && field.Type.HasReferences) {
+                    field.CollectReferences(model, reference => {
+                        if (reference.Kind == ReferenceKind.Asset && reference.AssetId is { } id)
+                            asset(new AssetDependency(id, owner.Id, owner.Name, reference.SlotName ?? field.Label));
+                    });
+                }
+            }
+
+            // 2. Legacy FileSlot / AssetSlot bindings (skip file slots already represented by a Properties.File field)
+            if (entry.References is not { } slots)
                 return;
             foreach (var slot in slots) {
-                if (slot is FileSlotBinding binding)
+                if (slot is FileSlotBinding binding) {
+                    if (coveredFileSlots?.Contains(binding.Type) == true)
+                        continue;
                     file(new FileSlot(owner, model, binding, entry));
-                else if (asset != null && slot is AssetSlotBinding reference && reference.Get(model) is { } id)
+                } else if (asset != null && slot is AssetSlotBinding reference && reference.Get(model) is { } id) {
                     asset(new AssetDependency(id, owner.Id, owner.Name, reference.Name));
+                }
             }
-        }
-
-        void VisitElement(Element element) {
-            Visit(element, element, registry[element]);
-            foreach (var modifier in element.Modifiers)
-                Visit(element, modifier, registry[modifier]);
-            if (element is not IContainer container)
-                return;
-            Visit(element, container.Arrangement, registry[container.Arrangement]);
-            foreach (var (layout, placements) in container.Children.Placements) {
-                var entry = registry[layout];
-                if (layout != container.Arrangement)
-                    Visit(element, layout, entry);
-                foreach (var child in container.Children)
-                    if (placements.TryGetValue(child.Id, out var placement))
-                        Visit(child, placement, entry.Placement);
-            }
-            foreach (var child in container.Children)
-                VisitElement(child);
-        }
+        });
     }
 }

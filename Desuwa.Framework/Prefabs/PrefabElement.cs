@@ -8,7 +8,7 @@ namespace Desuwa.Framework.Prefabs;
 
 /// <summary>
 /// Reference instance pointing to an Element Prefab by ID, with per-instance overrides
-/// for the prefab's exposed variables.
+/// for the prefab's exposed parameters (signals, non-signal properties, and owned models).
 /// </summary>
 public sealed partial class PrefabElement : Element {
     public const string VariableSlotPrefix = "var:";
@@ -16,8 +16,8 @@ public sealed partial class PrefabElement : Element {
     [ObservableProperty] public partial Guid PrefabId { get; set; }
 
     [ObservableProperty]
-    public partial ImmutableDictionary<Guid, DriverValue> Overrides { get; set; }
-        = ImmutableDictionary<Guid, DriverValue>.Empty;
+    public partial ImmutableDictionary<Guid, ParameterValue> Overrides { get; set; }
+        = ImmutableDictionary<Guid, ParameterValue>.Empty;
 
     public override PresentationActivity Activity => PresentationActivity.Animated | PresentationActivity.Pointer;
 
@@ -51,13 +51,13 @@ public sealed partial class PrefabElement : Element {
         return slot with {
             ReadBase = model => {
                 var target = (PrefabElement)model;
-                return target.Overrides.TryGetValue(variable.Id, out var ov) && !ov.IsSnapshot && ov.Kind == variable.Kind
-                    ? ov : variable.Value;
+                return target.Overrides.TryGetValue(variable.Id, out var ov) && ov.TryGetSignal(out var sig) && sig.Kind == variable.Kind
+                    ? sig : variable.Value;
             }
         };
     }
 
-    public void SetOverride(Guid variableId, DriverValue value) =>
+    public void SetOverride(Guid variableId, ParameterValue value) =>
         Overrides = Overrides.SetItem(variableId, value);
 
     public void RemoveOverride(Guid variableId) {
@@ -67,6 +67,6 @@ public sealed partial class PrefabElement : Element {
 
     public void ClearOverrides() {
         if (!Overrides.IsEmpty)
-            Overrides = ImmutableDictionary<Guid, DriverValue>.Empty;
+            Overrides = ImmutableDictionary<Guid, ParameterValue>.Empty;
     }
 }

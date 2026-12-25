@@ -110,8 +110,8 @@ internal sealed partial class DriverSlotButton {
                     continue;
                 }
                 foreach (var p in d.GetFields()) {
-                    if (p.Drivable && d.Stack(p.Id) is { Count: > 0 } values && p.Active?.Invoke(d) != false) {
-                        var (_, childIssue) = Visit(values, p.Default.Kind, p.Default.Kind);
+                    if (p.Drivable && p.SignalKind is { } pk && d.Stack(p.Id) is { Count: > 0 } values && p.Active?.Invoke(d) != false) {
+                        var (_, childIssue) = Visit(values, pk, pk);
                         if (childIssue) {
                             _issueBranches.Add(new(d.Id, p.Id));
                             nodeIssue = true;

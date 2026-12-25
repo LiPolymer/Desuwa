@@ -282,8 +282,8 @@ internal sealed partial class DriverEngine : IDisposable {
     internal DriverValue ResolveVariableBase(SceneVariable variable) {
         if (!_bypassedOverrides.Contains(variable.Id) &&
             variable.IsExposed &&
-            _surface.Session.VariableOverrides.TryGet(variable.Id, out var overrideValue) &&
-            !overrideValue.IsSnapshot && overrideValue.Kind == variable.Kind)
+            _surface.Session.VariableOverrides.TryGetSignal(variable.Id, out var overrideValue) &&
+            overrideValue.Kind == variable.Kind)
             return overrideValue;
         return variable.Value;
     }

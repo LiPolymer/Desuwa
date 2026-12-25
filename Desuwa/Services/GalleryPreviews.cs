@@ -151,7 +151,7 @@ internal sealed class GalleryPreview : IDisposable {
 
     internal static async Task<GalleryPreview> CreateAsync(SceneDocument document, PluginRegistry registry,
         IServiceProvider services, ScenePurpose purpose, CancellationToken token,
-        IReadOnlyDictionary<Guid, DriverValue>? overrides = null, IDisposable? ownedServices = null) {
+        IReadOnlyDictionary<Guid, ParameterValue>? overrides = null, IDisposable? ownedServices = null) {
         token.ThrowIfCancellationRequested();
         var session = new SceneSession(document, registry, purpose, services);
         if (overrides is { Count: > 0 })

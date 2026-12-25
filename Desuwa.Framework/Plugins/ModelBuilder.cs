@@ -27,30 +27,73 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
         return (TBuilder)this;
     }
 
-    /// <summary>Fields persist by default. Visibility affects only editing; activation affects only evaluation.</summary>
-    public TBuilder Field<TValue>(ModelField<TValue> field, Func<T, TValue> get, Action<T, TValue> set,
-        Func<T, bool>? visible = null, Func<T, bool>? active = null) {
+    /// <summary>
+    /// Registers a declared <see cref="ModelField{TValue}"/> on this model.
+    /// <paramref name="when"/> is a shorthand that sets <paramref name="visible"/>, <paramref name="active"/>,
+    /// and <paramref name="persist"/> together for discriminated models.
+    /// </summary>
+    public TBuilder Field<TValue>(
+        ModelField<TValue> field,
+        Func<T, TValue> get,
+        Action<T, TValue> set,
+        Func<T, bool>? visible = null,
+        Func<T, bool>? active = null,
+        Func<T, bool>? persist = null,
+        Func<T, bool>? when = null) {
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(get);
         ArgumentNullException.ThrowIfNull(set);
-        if (visible != null && field.Visible != null || active != null && field.Active != null)
+        if (when != null) {
+            if (visible != null || active != null || persist != null)
+                throw new ArgumentException($"Cannot combine 'when' with explicit predicates on field '{field.Id}'.");
+            visible = active = persist = when;
+        }
+        if (visible != null && field.Visible != null ||
+            active != null && field.Active != null ||
+            persist != null && field.Persist != null)
             throw new ArgumentException($"Duplicate predicate for field '{field.Id}'.");
+
         var bound = field with {
-            Getter = model => field.Encode(get((T)model)),
-            Setter = (model, value) => set((T)model, field.Decode(value)),
+            TypedGetter = model => get((T)model),
+            TypedSetter = (model, value) => set((T)model, value),
             Visible = visible == null ? field.Visible : model => visible((T)model),
-            Active = active == null ? field.Active : model => active((T)model)
+            Active = active == null ? field.Active : model => active((T)model),
+            Persist = persist == null ? field.Persist : model => persist((T)model)
         };
         bound.Validate();
         Entry.AddField(bound);
         if (bound.Drivable) {
-            var slot = bound.Slot ?? new DriverSlot(bound.Id, bound.Label, bound.Default.Kind,
-                Min: bound.Min, Max: bound.Max, DisplayScale: bound.DisplayScale,
-                SmallChange: bound.Step * bound.DisplayScale, DragStep: bound.Step * bound.DisplayScale);
-            Entry.AddDriverSlot(slot with { ReadBase = bound.Getter, Active = bound.Active });
+            var signal = bound.TypedType.Signal!;
+            var slot = bound.Slot ?? bound.TypedType.CreateDriverSlot(bound.Id, bound.Label)!;
+            Entry.AddDriverSlot(slot with {
+                ReadBase = model => signal.ToSignal(get((T)model)),
+                Active = bound.Active
+            });
         }
         return (TBuilder)this;
     }
+
+    /// <summary>Inline field declaration built directly on a <see cref="PropertyType{TValue}"/>.</summary>
+    public TBuilder Field<TValue>(
+        string id,
+        string label,
+        PropertyType<TValue> type,
+        TValue defaultValue,
+        Func<T, TValue> get,
+        Action<T, TValue> set,
+        bool drivable = false,
+        bool transient = false,
+        bool showInInspector = true,
+        Func<T, bool>? visible = null,
+        Func<T, bool>? active = null,
+        Func<T, bool>? persist = null,
+        Func<T, bool>? when = null,
+        Func<T, bool>? useSlotUnits = null,
+        DriverSlot? slot = null) =>
+        Field(new ModelField<TValue>(id, label, type, defaultValue,
+            drivable: drivable, transient: transient, showInInspector: showInInspector,
+            useSlotUnits: useSlotUnits == null ? null : model => useSlotUnits((T)model), slot: slot),
+            get, set, visible: visible, active: active, persist: persist, when: when);
 
     /// <summary>Declare a derived binding without introducing a second editable or persisted property.</summary>
     public TBuilder Drive(DriverSlot slot) {
@@ -75,19 +118,34 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
         return (TBuilder)this;
     }
 
+    /// <summary>
+    /// Registers a declarative <see cref="InspectorForm{T}"/> for this model.
+    /// Automatically registers BOTH single-target AND multi-target inspectors when multi-capable items are present.
+    /// </summary>
     public TBuilder Inspector(string? title, Action<InspectorForm<T>> layout) {
+        ArgumentNullException.ThrowIfNull(layout);
         var form = new InspectorForm<T>();
         layout(form);
         var entry = Entry;
-        entry.AddInspector(new InspectorRegistration(title, (targets, context) => {
+        entry.InspectorTitle ??= title;
+        InspectorRegistry.Register(entry, new InspectorRegistration(title, (targets, context) => {
             var model = (T)targets.Single();
-            return form.Create(model, context, model is Driver driver ? driver.GetFields() : entry.GetFields());
+            return form.CreateSingle(model, context, model is Driver driver ? driver.GetFields() : entry.GetFields());
         }), multi: false);
+
+        if (entry is not DriverRegistration && form.CanRenderMulti) {
+            InspectorRegistry.Register(entry, new InspectorRegistration(title, (targets, context) => {
+                var typed = new T[targets.Count];
+                for (int i = 0; i < targets.Count; i++) typed[i] = (T)targets[i];
+                return form.CreateMulti(Array.AsReadOnly(typed), context, entry.GetFields());
+            }), multi: true, isAutoMulti: true);
+        }
         return (TBuilder)this;
     }
 
     public TBuilder Inspector<TControl>(string? title = null) where TControl : Control, new() {
-        Entry.AddInspector(new InspectorRegistration(title, static (targets, context) => {
+        Entry.InspectorTitle ??= title;
+        InspectorRegistry.Register(Entry, new InspectorRegistration(title, static (targets, context) => {
             if (targets.Count != 1)
                 throw new InvalidOperationException("A single inspector requires one target.");
             return InspectorMount.Create<T, TControl>((T)targets[0], context);
@@ -101,7 +159,7 @@ public abstract class InspectableModelBuilder<T, TBuilder> : ModelBuilder<T, TBu
     private protected InspectableModelBuilder(ModelRegistration entry) : base(entry) { }
 
     public TBuilder MultiInspector<TControl>(string? title = null) where TControl : Control, new() {
-        Entry.AddInspector(new InspectorRegistration(title, static (targets, context) => {
+        InspectorRegistry.Register(Entry, new InspectorRegistration(title, static (targets, context) => {
             var typed = new T[targets.Count];
             for (int i = 0; i < targets.Count; i++) typed[i] = (T)targets[i];
             return InspectorMount.Create<IReadOnlyList<T>, TControl>(Array.AsReadOnly(typed), context);

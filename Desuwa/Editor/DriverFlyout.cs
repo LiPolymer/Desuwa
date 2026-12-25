@@ -10,6 +10,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
@@ -475,7 +476,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         if (variable is { } id && (!_document.Variables.Any(v => v.Id == id) ||
             _model is SceneVariable self && _surface.WouldCreateVariableCycle(self.Id, id))) return false;
         var context = ParamOf(branch) is { } p
-            ? new DriverSlot(slot.Id, p.Label, p.Default.Kind, Min: p.Min, Max: p.Max, DefaultAmount: 1)
+            ? new DriverSlot(slot.Id, p.Label, p.SignalKind!.Value, Min: p.Min, Max: p.Max, DefaultAmount: 1)
             : SlotOf(branch) is { } s && s.OutputKind != slot.Kind && Descriptor(At(branch.Owner))?.TransparentStack != s.Id
                 ? new DriverSlot(slot.Id, s.Label, s.OutputKind) : slot;
         var operation = variable is { } reference ? new VariableDriver(reference) : _surface.Registry.FindDriver(source)!.Create(context);

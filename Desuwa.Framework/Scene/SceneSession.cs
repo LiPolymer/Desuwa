@@ -12,7 +12,7 @@ public sealed class SceneSession : IDisposable {
     SceneHistory? _history;
     bool _disposed;
     SceneDocument? _presentation;
-    (ExposedParameter Parameter, DriverValue Current)[] _fields = [];
+    (ExposedParameter Parameter, ParameterValue Current)[] _fields = [];
     internal SceneDocument Presentation => _presentation ?? Document;
 
     public SceneDocument Document { get; }

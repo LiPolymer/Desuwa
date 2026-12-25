@@ -14,7 +14,7 @@ using Desuwa.Framework.Scene;
 namespace Desuwa.Editor;
 
 // All displays share document selection, but only one overlay can own a gesture.
-internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? history = null) : IDisposable {
+internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? history = null) : IPropertyEditSession, IDisposable {
     readonly List<EditorLayer> _layers = [];
     readonly List<Element> _selection = [];
     EditorLayer? _active;
@@ -76,6 +76,16 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
     internal void Checkpoint() {
         if (!EditingStructure && !IsDragging)
             history?.Checkpoint(_selection);
+    }
+
+    public IDisposable BeginEdit(string? description = null) =>
+        history != null && !EditingStructure && !IsDragging
+            ? history.BeginTransaction(() => _selection)
+            : EmptyEdit.Instance;
+
+    sealed class EmptyEdit : IDisposable {
+        internal static readonly EmptyEdit Instance = new();
+        public void Dispose() { }
     }
 
     internal void Replay(bool redo) {

@@ -13,11 +13,24 @@ public sealed class VectorField : Grid {
     readonly Control _x, _y;
     Vector _value;
     bool _updating;
+    bool _isMixed;
 
     public event Action<Vector>? Edited;
+    public event Action? DragStarted;
+    public event Action? DragEnded;
+
     public bool IsRatioLocked {
         get => _ratio?.IsChecked == true;
         set { if (_ratio != null) _ratio.IsChecked = value; }
+    }
+
+    public bool IsMixed {
+        get => _isMixed;
+        set {
+            _isMixed = value;
+            if (_x is ScrubNumber sx) sx.IsMixed = value;
+            if (_y is ScrubNumber sy) sy.IsMixed = value;
+        }
     }
 
     public Vector Value {
@@ -77,7 +90,13 @@ public sealed class VectorField : Grid {
             axis.Minimum = scaledMin;
             axis.Maximum = scaledMax;
             axis.SmallChange = safeStep;
-            axis.ValueChanged += (_, e) => Change(x, e.NewValue);
+            if (axis is ScrubNumber scrub) {
+                scrub.DragStarted += () => DragStarted?.Invoke();
+                scrub.DragEnded += () => DragEnded?.Invoke();
+                scrub.ValueCommitted += v => Change(x, v);
+            } else {
+                axis.ValueChanged += (_, e) => Change(x, e.NewValue);
+            }
             return axis;
         }
     }
@@ -86,13 +105,15 @@ public sealed class VectorField : Grid {
 
     void Change(bool x, double displayValue) {
         if (_updating) return;
+        bool wasMixed = _isMixed;
         var previous = _value;
         var n = Math.Clamp(displayValue / _scale, _min, _max);
+        if (wasMixed) IsMixed = false;
         if (IsRatioLocked) {
             var factor = Math.Clamp(n / (x ? previous.X : previous.Y),
                 _min / Math.Min(previous.X, previous.Y), _max / Math.Max(previous.X, previous.Y));
             Value = new(Math.Clamp(previous.X * factor, _min, _max), Math.Clamp(previous.Y * factor, _min, _max));
         } else Value = x ? new(n, previous.Y) : new(previous.X, n);
-        if (previous != Value) Edited?.Invoke(Value);
+        if (wasMixed || previous != Value) Edited?.Invoke(Value);
     }
 }
