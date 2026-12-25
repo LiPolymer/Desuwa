@@ -59,27 +59,25 @@
                                   ToolTip.Tip="素材库">
                         <icons:FluentIcon Icon="ImageMultiple" FontSize="16" />
                     </ToggleButton>
+                    <ToggleButton x:Name="ParametersButton" Classes="tool"
+                                  AutomationProperties.Name="公开参数"
+                                  ToolTip.Tip="公开参数 · 管理、排序与预览">
+                        <icons:FluentIcon Icon="Globe" FontSize="16" />
+                    </ToggleButton>
                 </StackPanel>
-                <Grid Grid.Row="1" Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                <Grid Grid.Row="1" Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto">
                     <Border Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
                         <TextBlock Margin="12,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                     </Border>
-                    <ToggleButton x:Name="ParametersButton" Grid.Column="1" Classes="tool" Width="66"
-                                  ToolTip.Tip="公开参数 · 管理、排序与预览" AutomationProperties.Name="公开参数">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <icons:FluentIcon Icon="Globe" FontSize="15" VerticalAlignment="Center" />
-                            <TextBlock Text="参数" />
-                        </StackPanel>
-                    </ToggleButton>
-                    <Button x:Name="UndoButton" Grid.Column="2" Classes="tool" Width="32" Height="32"
+                    <Button x:Name="UndoButton" Grid.Column="1" Classes="tool" Width="32" Height="32"
                             AutomationProperties.Name="撤销" ToolTip.Tip="撤销 (Ctrl+Z)">
                         <icons:FluentIcon Icon="ArrowUndo" FontSize="16" />
                     </Button>
-                    <Button x:Name="RedoButton" Grid.Column="3" Classes="tool" Width="32" Height="32"
+                    <Button x:Name="RedoButton" Grid.Column="2" Classes="tool" Width="32" Height="32"
                             AutomationProperties.Name="重做" ToolTip.Tip="重做 (Ctrl+Y / Ctrl+Shift+Z)">
                         <icons:FluentIcon Icon="ArrowRedo" FontSize="16" />
                     </Button>
-                    <Button Grid.Column="4" Margin="0,8,8,8" Classes="tool" Width="32" Height="32"
+                    <Button Grid.Column="3" Margin="0,8,8,8" Classes="tool" Width="32" Height="32"
                             AutomationProperties.Name="收折编辑器" ToolTip.Tip="收折编辑器" Click="OnToggleCollapseClick">
                         <icons:FluentIcon Icon="ChevronUp" FontSize="16" />
                     </Button>
