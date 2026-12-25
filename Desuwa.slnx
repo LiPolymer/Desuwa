@@ -5,5 +5,6 @@
   <Project Path="Desuwa.Framework/Desuwa.Framework.csproj" />
   <Project Path="Desuwa.Graphics.Avalonia/Desuwa.Graphics.Avalonia.csproj" />
   <Project Path="Desuwa.Media/Desuwa.Media.csproj" />
+  <Project Path="Desuwa.Tests/Desuwa.Tests.csproj" />
   <Project Path="Desuwa/Desuwa.csproj" />
 </Solution>

@@ -31,9 +31,8 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     readonly PrefabActions? _actions;
     readonly Window _owner;
     readonly List<Action> _cleanup = [];
-    readonly Dictionary<Guid, Action> _fieldSyncs = [];
+    event Action? _overridesChanged;
     InspectorSection? _ownedContext;
-    bool _selfEditing;
     Action? _syncSummary;
 
     internal PrefabInspectorSection(
@@ -62,9 +61,8 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     void OnElementChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
         if (e.PropertyName == nameof(PrefabElement.PrefabId)) {
             Rebuild();
-        } else if (e.PropertyName == nameof(PrefabElement.Overrides) && !_selfEditing) {
-            foreach (var sync in _fieldSyncs.Values)
-                sync();
+        } else if (e.PropertyName == nameof(PrefabElement.Overrides)) {
+            _overridesChanged?.Invoke();
             SyncSummary();
         }
     }
@@ -80,7 +78,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         foreach (var c in _cleanup)
             c();
         _cleanup.Clear();
-        _fieldSyncs.Clear();
+        _overridesChanged = null;
         _syncSummary = null;
         Children.Clear();
     }
@@ -298,30 +296,54 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Opacity = isOverridden ? 1 : 0,
-            IsHitTestVisible = isOverridden,
-            IsEnabled = isOverridden,
-            Focusable = isOverridden,
             VerticalAlignment = VerticalAlignment.Center
         };
+        SyncResetButton(resetButton, isOverridden);
         ToolTip.SetTip(resetButton, "恢复预置默认值");
         AutomationProperties.SetName(resetButton, $"恢复 {displayName} 为预置默认值");
-        resetButton.Click += (_, _) => {
-            _workspace.Checkpoint();
-            _element.RemoveOverride(parameter.Id);
-            _workspace.Checkpoint();
-        };
         trailing.Children.Add(resetButton);
 
-        var (editor, syncEditor) = CreateEditor(parameter, current);
-        _fieldSyncs[parameter.Id] = () => {
-            bool overridden = _element.Overrides.TryGetValue(parameter.Id, out var latest) && parameter.Accepts(latest);
-            resetButton.Opacity = overridden ? 1 : 0;
-            resetButton.IsHitTestVisible = overridden;
-            resetButton.IsEnabled = overridden;
-            resetButton.Focusable = overridden;
-            syncEditor(overridden ? latest : parameter.DefaultValue);
-        };
+        Control editor;
+        if (!parameter.Source.IsOwned) {
+            var binding = parameter.CreateOverrideBinding(
+                read: () => (_element.Overrides.TryGetValue(parameter.Id, out var latest), latest),
+                write: value => _element.SetOverride(parameter.Id, value),
+                clear: () => _element.RemoveOverride(parameter.Id),
+                subscribe: handler => _overridesChanged += handler,
+                unsubscribe: handler => _overridesChanged -= handler,
+                editSession: _workspace);
+            _cleanup.Add(binding.Dispose);
+            binding.Changed += () => SyncResetButton(resetButton, binding.IsOverridden);
+            resetButton.Click += (_, _) => {
+                _workspace.Checkpoint();
+                binding.Reset();
+                _workspace.Checkpoint();
+            };
+            var buildCtx = new EditorBuildContext(_surface.Services, parameter.Source.Field?.Slot, _ownedContext, _ownedContext?.Lifetime ?? default);
+            editor = new FieldHost(EditorRegistry.Create(binding, buildCtx));
+        } else {
+            void CommitOwned(ParameterValue value) {
+                if (value == parameter.DefaultValue)
+                    _element.RemoveOverride(parameter.Id);
+                else
+                    _element.SetOverride(parameter.Id, value);
+            }
+            var (ownedEditor, syncOwned) = parameter.CreateEditor(current, CommitOwned, _surface.Services, context: _ownedContext);
+            editor = ownedEditor;
+            void SyncOwned() {
+                bool overridden = _element.Overrides.TryGetValue(parameter.Id, out var latest) && parameter.Accepts(latest);
+                SyncResetButton(resetButton, overridden);
+                syncOwned(overridden ? latest : parameter.DefaultValue);
+            }
+            _overridesChanged += SyncOwned;
+            _cleanup.Add(() => _overridesChanged -= SyncOwned);
+            resetButton.Click += (_, _) => {
+                _workspace.Checkpoint();
+                _element.RemoveOverride(parameter.Id);
+                _workspace.Checkpoint();
+            };
+        }
+
         if (parameter.Drivable) {
             var slot = PrefabElement.CreateSlotForVariable(_element, variable);
             var driverButton = new DriverSlotButton(_element, [slot], _surface, _workspace, isInline: true);
@@ -346,26 +368,11 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         return card;
     }
 
-    (Control Editor, Action<ParameterValue> Sync) CreateEditor(ExposedParameter parameter, ParameterValue current) {
-        var variable = parameter.Descriptor;
-        void Commit(ParameterValue value) {
-            if (variable.Clamp && value.TryGetSignal(out var sig) && sig.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
-                value = ParameterValue.FromSignal(sig.Clamp(variable.Min, variable.Max));
-            _selfEditing = true;
-            try {
-                if (value == parameter.DefaultValue)
-                    _element.RemoveOverride(parameter.Id);
-                else
-                    _element.SetOverride(parameter.Id, value);
-            } finally {
-                _selfEditing = false;
-            }
-            if (_fieldSyncs.TryGetValue(parameter.Id, out var sync))
-                sync();
-            SyncSummary();
-        }
-
-        return parameter.CreateEditor(current, Commit, _surface.Services, context: _ownedContext);
+    static void SyncResetButton(Button button, bool isOverridden) {
+        button.Opacity = isOverridden ? 1 : 0;
+        button.IsHitTestVisible = isOverridden;
+        button.IsEnabled = isOverridden;
+        button.Focusable = isOverridden;
     }
 
     public void Dispose() {

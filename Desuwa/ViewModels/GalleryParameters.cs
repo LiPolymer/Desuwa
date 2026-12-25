@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.ViewModels;
@@ -27,6 +28,10 @@ public sealed partial class ExposedParameterItemViewModel : ObservableObject {
 
     [ObservableProperty] public partial ParameterValue EffectiveValue { get; set; }
     [ObservableProperty] public partial bool IsOverridden { get; set; }
+    internal event Action? OverrideStateChanged;
+
+    partial void OnEffectiveValueChanged(ParameterValue value) => OverrideStateChanged?.Invoke();
+    partial void OnIsOverriddenChanged(bool value) => OverrideStateChanged?.Invoke();
 
     internal ExposedParameterItemViewModel(ExposedParameter parameter, ParameterValue effectiveValue, bool isOverridden) {
         Parameter = parameter;
@@ -136,6 +141,16 @@ public sealed partial class GalleryViewModel {
         }
         return result;
     }
+
+    internal IPropertyBinding CreateExposedParameterOverrideBinding(
+        ScenePresetItemViewModel preset,
+        ExposedParameterItemViewModel item) =>
+        item.Parameter.CreateOverrideBinding(
+            read: () => (item.IsOverridden, item.EffectiveValue),
+            write: value => SetExposedParameterValue(preset, item, value),
+            clear: () => ResetExposedParameter(preset, item),
+            subscribe: handler => item.OverrideStateChanged += handler,
+            unsubscribe: handler => item.OverrideStateChanged -= handler);
 
     internal void SetExposedParameterValue(ScenePresetItemViewModel preset, ExposedParameterItemViewModel item, ParameterValue value) {
         if (!item.Parameter.Accepts(value))
