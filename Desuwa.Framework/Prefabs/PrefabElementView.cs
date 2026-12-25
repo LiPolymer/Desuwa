@@ -152,7 +152,7 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             foreach (var parameter in ParameterCatalog.Resolve(prefab.Content, session.Registry)) {
                 var key = PrefabElement.SlotIdFor(parameter.Id);
                 if (parameter.Drivable)
-                    slots.Add(key, PrefabElement.CreateSlotForVariable(_element, parameter.Descriptor));
+                    slots.Add(key, PrefabElement.CreateParameterSlot(parameter.Descriptor));
                 _exposed.Add((parameter, key));
             }
             RefreshTargets(_element);
@@ -198,8 +198,8 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
         foreach (var (parameter, slotId) in _driven) {
             var variable = parameter.Descriptor;
             var baseValue = _element.Overrides.TryGetValue(variable.Id, out var ov) && parameter.Accepts(ov) && ov.TryGetSignal(out var sig)
-                ? sig : variable.Value;
-            var next = variable.Kind switch {
+                ? sig : variable.DefaultValue.Signal;
+            var next = baseValue.Kind switch {
                 DriverValueKind.Vector2 => DriverValue.FromVector(values.GetVector(slotId, baseValue.AsVector())),
                 DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(slotId, baseValue.AsBool())),
                 DriverValueKind.Color => DriverValue.FromColor(values.GetColor(slotId, baseValue.AsColor())),

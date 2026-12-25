@@ -35,22 +35,6 @@ public abstract record FileReference {
         throw new JsonException("Invalid file reference.");
     }
 
-    public static FileReference? Read(JsonObject data, string? legacyKey = null, string key = "source") {
-        if (!data.TryGetPropertyValue(key, out var node)) {
-            if (legacyKey == null || !data.ContainsKey(legacyKey))
-                return null;
-            var path = RequiredString(data, legacyKey);
-            return string.IsNullOrWhiteSpace(path) ? null : new External(path);
-        }
-        return Decode(node);
-    }
-
-    public static void Write(JsonObject data, FileReference? source, string? legacyKey = null, string key = "source") {
-        if (legacyKey != null)
-            data.Remove(legacyKey);
-        data[key] = Encode(source);
-    }
-
     static External ReadExternal(JsonObject source, string key) {
         var path = RequiredString(source, key);
         return !string.IsNullOrWhiteSpace(path) ? new External(path) : throw new JsonException("Empty file path.");

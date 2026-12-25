@@ -36,9 +36,16 @@ public sealed record TextHints(
 
 public sealed record FileHints(FileSlotType SlotType);
 
+// Identity, not a global name. Derived property types share the key through record copies.
+public abstract class PropertyEditorKey {
+    private protected PropertyEditorKey() { }
+}
+
+public sealed class PropertyEditorKey<T> : PropertyEditorKey;
+
 /// <summary>Pure-data UI descriptor consumed by <c>Desuwa.Framework.Editing.EditorRegistry</c>.</summary>
 public sealed record PropertyHints(
-    string? EditorKey = null,
+    PropertyEditorKey? EditorKey = null,
     NumberHints? Number = null,
     ChoiceHints? Choice = null,
     TextHints? Text = null,
@@ -281,7 +288,7 @@ public sealed record PropertyType<T> : PropertyType {
         return this with { Hints = update(Hints) };
     }
 
-    public PropertyType<T> WithEditorKey(string? editorKey) =>
+    public PropertyType<T> WithEditorKey(PropertyEditorKey<T>? editorKey) =>
         this with { Hints = Hints with { EditorKey = editorKey } };
 
     public PropertyType<T> WithSignal(SignalAdapter<T>? signal) =>

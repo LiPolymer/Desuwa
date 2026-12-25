@@ -42,7 +42,7 @@ public sealed class CloneContext(PluginRegistry registry) {
             Element element => CloneElement(element, sourceDocument),
             Modifier modifier => CloneModifier(modifier),
             OwnedModel owned => CloneOwned(owned),
-            Driver driver => DriverCodec.Clone(driver, registry),
+            Driver driver => DriverCodec.Clone(driver, registry, _idMap),
             SceneVariable variable => CloneVariable(variable),
             Arrangement layout => CloneStandalone(layout),
             Placement placement => CloneStandalone(placement),
@@ -54,31 +54,16 @@ public sealed class CloneContext(PluginRegistry registry) {
 
     public SceneDocument CloneDocument(SceneDocument source) {
         ArgumentNullException.ThrowIfNull(source);
-        var copy = _serializer.Deserialize(_serializer.Serialize(source));
-        // Regenerate all identities while keeping internal references coherent.
-        var fresh = new SceneDocument(CloneElement(copy.Root, copy));
-        var varCopies = new List<SceneVariable>(copy.Variables.Count);
-        foreach (var v in copy.Variables) {
-            var clonedVar = CloneVariable(v);
-            varCopies.Add(clonedVar);
-            fresh.Variables.Add(clonedVar);
-        }
-        foreach (var v in varCopies)
-            RemapReferences(v);
-        RemapReferences(fresh.Root);
-        if (copy.Parameters.Count > 0) {
-            var validTargets = ParameterCatalog.Candidates(fresh, registry).Select(c => c.Target).ToHashSet(StringComparer.Ordinal);
-            var builder = ImmutableList.CreateBuilder<ParameterDefinition>();
-            foreach (var p in copy.Parameters) {
-                var remappedTarget = RemapParameterTarget(p.Target);
-                if (validTargets.Contains(remappedTarget)) {
-                    var nextId = ResolveId(p.Id) ?? p.Id;
-                    builder.Add(p with { Id = nextId, Target = remappedTarget });
-                }
-            }
-            fresh.Parameters = builder.ToImmutable();
-        }
-        return fresh;
+        var copy = _serializer.CloneDocument(source, _idMap);
+        foreach (var variable in copy.Variables)
+            RemapReferences(variable);
+        RemapReferences(copy.Root);
+        // Preserve dormant and unresolved declarations: they remain repairable in the editor.
+        copy.Parameters = copy.Parameters.ConvertAll(p => p with {
+            Id = ResolveId(p.Id) ?? p.Id,
+            Target = RemapParameterTarget(p.Target)
+        });
+        return copy;
     }
 
     /// <summary>
@@ -164,19 +149,14 @@ public sealed class CloneContext(PluginRegistry registry) {
                 if (!prefab.Overrides.IsEmpty) {
                     ImmutableDictionary<Guid, ParameterValue>.Builder? updated = null;
                     foreach (var (key, value) in prefab.Overrides) {
-                        if (ResolveId(key) is { } nextKey && nextKey != key) {
-                            updated ??= ImmutableDictionary.CreateBuilder<Guid, ParameterValue>();
-                            updated[nextKey] = value;
-                        } else if (updated != null) {
-                            updated[key] = value;
-                        }
+                        var nextKey = ResolveId(key) ?? key;
+                        var next = SnapshotReferences.Remap(value, ResolveId, FileRemap);
+                        if (nextKey == key && next == value) continue;
+                        updated ??= prefab.Overrides.ToBuilder();
+                        updated.Remove(key);
+                        updated.Add(nextKey, next);
                     }
-                    if (updated != null) {
-                        foreach (var (key, value) in prefab.Overrides)
-                            if (ResolveId(key) == null && !updated.ContainsKey(key))
-                                updated[key] = value;
-                        prefab.Overrides = updated.ToImmutable();
-                    }
+                    if (updated != null) prefab.Overrides = updated.ToImmutable();
                 }
             }
         });
@@ -196,7 +176,8 @@ public sealed class CloneContext(PluginRegistry registry) {
     }
 
     Modifier CloneModifier(Modifier source) {
-        var copy = registry.Duplicate(source);
+        var copy = (Modifier)CloneStandalone(source);
+        copy.IsEnabled = source.IsEnabled;
         _idMap[source.Id] = copy.Id;
         return copy;
     }
@@ -204,10 +185,8 @@ public sealed class CloneContext(PluginRegistry registry) {
     OwnedModel CloneOwned(OwnedModel source) {
         var writer = new DriverStateContext(registry);
         var record = writer.WriteChild(source.Owner!, source);
-        var reader = new DriverStateContext(registry, [], clone: true);
+        var reader = new DriverStateContext(registry, idMap: _idMap);
         var copy = reader.ReadChild<OwnedModel>(record);
-        if (source.Id is { } oldId && copy.Id is { } newId)
-            _idMap[oldId] = newId;
         return copy;
     }
 
@@ -225,22 +204,30 @@ public sealed class CloneContext(PluginRegistry registry) {
             IsExposed = source.IsExposed
         };
         _idMap[source.Id] = copy.Id;
-        if (source.Drivers.Count > 0)
-            DriverTree.Copy(source.Drivers, copy.Drivers, registry);
+        if (source.Drivers.Count > 0) {
+            var data = new JsonObject();
+            DriverCodec.WriteDrivers(data, source.Drivers, registry);
+            new DriverStateContext(registry, idMap: _idMap).ReadDrivers(data, copy);
+        }
         return copy;
     }
 
     ModelNode CloneStandalone(ModelNode source) {
-        var entry = (IModelFactory)registry[source.GetType()];
-        var copy = (ModelNode)entry.Create();
+        var entry = ContentGraph.ResolveRegistration(source, registry)
+            ?? throw new NotSupportedException($"Unregistered model '{source.GetType().Name}'.");
+        var copy = entry is PlacementRegistration placement
+            ? placement.Owner.Create().CreatePlacement()!
+            : (ModelNode)((IModelFactory)entry).Create();
         var data = new JsonObject();
         var writer = new DriverStateContext(registry);
-        var reader = new DriverStateContext(registry, [], clone: true);
+        var reader = new DriverStateContext(registry, idMap: _idMap);
         var bindings = new JsonObject();
-        registry[source.GetType()].WriteState(source, data, writer);
+        entry.WriteState(source, data, writer);
         writer.WriteDrivers(bindings, source);
-        registry[source.GetType()].ReadState(copy, data, reader);
+        entry.ReadState(copy, data, reader);
         reader.ReadDrivers(bindings, copy);
+        if (source is Arrangement layout)
+            _idMap[layout.Id] = ((Arrangement)copy).Id;
         return copy;
     }
 

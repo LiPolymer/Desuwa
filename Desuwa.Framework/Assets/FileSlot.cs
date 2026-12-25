@@ -3,6 +3,7 @@ using Desuwa.Framework.Elements;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
+using Desuwa.Framework.Prefabs;
 
 namespace Desuwa.Framework.Assets;
 
@@ -74,6 +75,11 @@ public static class SceneFiles {
             var entry = node.Registration;
             if (entry == null) return;
             var owner = node.OwningElement ?? document.Root;
+            if (model is PrefabElement prefab)
+                SnapshotReferences.Visit(prefab, registry, reference => {
+                    if (reference.AssetId is { } id && reference.FileSlotType == null)
+                        asset?.Invoke(new(id, owner.Id, owner.Name, "overrides"));
+                }, binding => file(new FileSlot(owner, model, binding, entry)));
 
             HashSet<FileSlotType>? coveredFileSlots = null;
 

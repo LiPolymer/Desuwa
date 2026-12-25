@@ -232,6 +232,14 @@ public sealed class MultiBinding<T> : IPropertyBinding<T> {
                 if (!Field.TypedType.ValuesEqual(Field.Read(target), next))
                     Field.Write(target, next);
             }
+        } catch (Exception writeError) {
+            // A setter may mutate before throwing. Roll back the entire gesture, including that target.
+            try {
+                CancelEdit();
+            } catch (Exception rollbackError) {
+                throw new AggregateException(writeError, rollbackError);
+            }
+            throw;
         } finally {
             _writing = false;
             if (startedBatch) EndEdit();
@@ -271,27 +279,29 @@ public sealed class MultiBinding<T> : IPropertyBinding<T> {
         var snapshot = _editSnapshot;
         _editSnapshot = null;
         _editDepth = 0;
-        bool restored = false;
-        if (!_disposed && !IsReadOnly && snapshot != null) {
-            _writing = true;
-            try {
-                for (int i = 0; i < snapshot.Length && i < Targets.Count; i++) {
-                    var target = Targets[i];
-                    var prev = snapshot[i];
-                    if (!Field.TypedType.ValuesEqual(Field.Read(target), prev)) {
-                        Field.Write(target, prev);
-                        restored = true;
-                    }
-                }
-            } finally {
-                _writing = false;
-            }
-        }
         var edit = _activeEdit;
         _activeEdit = null;
-        edit?.Dispose();
-        if (restored && !_disposed)
-            Changed?.Invoke();
+        List<Exception>? failures = null;
+        bool restored = false;
+        _writing = true;
+        try {
+            if (_disposed || IsReadOnly || snapshot == null) return;
+            for (int i = snapshot.Length - 1; i >= 0; i--) {
+                try {
+                    var target = Targets[i];
+                    if (Field.TypedType.ValuesEqual(Field.Read(target), snapshot[i])) continue;
+                    Field.Write(target, snapshot[i]);
+                    restored = true;
+                } catch (Exception error) {
+                    (failures ??= []).Add(error);
+                }
+            }
+        } finally {
+            _writing = false;
+            edit?.Dispose();
+        }
+        if (restored || failures != null) Changed?.Invoke();
+        if (failures != null) throw new AggregateException(failures);
     }
 
     void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) {

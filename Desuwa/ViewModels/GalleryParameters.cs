@@ -17,7 +17,7 @@ public sealed partial class ExposedParameterItemViewModel : ObservableObject {
     public string FullName => Parameter.Descriptor.Name;
     public string Group => Parameter.Group;
     public string DisplayName => Parameter.Name;
-    public DriverValueKind Kind => Parameter.Descriptor.Kind;
+    public DriverValueKind? Kind => Parameter.Descriptor.SignalKind;
     public ParameterValue DefaultValue => Parameter.DefaultValue;
     public string Unit => Parameter.Descriptor.Unit;
     public double DisplayScale => Parameter.Descriptor.DisplayScale;

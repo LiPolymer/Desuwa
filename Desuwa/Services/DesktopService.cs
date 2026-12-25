@@ -227,9 +227,6 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     internal void ClearVariableOverrides(string sceneId) =>
         _pool.ClearVariableOverrides(sceneId);
 
-    internal void PruneVariableOverrides(string sceneId, IReadOnlyCollection<SceneVariable> variables) =>
-        _pool.PruneVariableOverrides(sceneId, variables);
-
     public bool RetrySave(string sceneId) {
         bool flushed = FlushScene(sceneId, out _);
         RefreshDisplays();
@@ -555,8 +552,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             _editingMonitors = targets.Select(static t => t.Monitor).ToList();
             var overrides = new EditorOverrideController(
                 id => _pool.RemoveVariableOverride(sceneId, id),
-                () => _pool.PruneVariableOverrides(sceneId, ParameterCatalog.Resolve(instance.Session.Document, instance.Session.Registry)
-                    .Select(p => p.Descriptor).ToArray()));
+                () => _pool.PruneVariableOverrides(sceneId, ParameterCatalog.Resolve(instance.Session.Document, instance.Session.Registry)));
             _editor = new EditorSession(
                 instance.Session,
                 instance.Storage,

@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Assets;
@@ -26,7 +25,6 @@ public sealed class PluginBuilder {
 
     internal IReadOnlyDictionary<Type, ServiceRegistration> Services => _services;
 
-    internal Action<int, JsonObject>? SceneMigration { get; private set; }
     internal List<FileAssetKind> FileAssets { get; } = [];
     internal List<FileSceneFactory> FileScenes { get; } = [];
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
@@ -59,16 +57,6 @@ public sealed class PluginBuilder {
         EnsureMutable();
         ArgumentNullException.ThrowIfNull(factory);
         DiagnosticsProbes.Add(factory);
-    }
-
-    /// <summary>Upgrade this plugin's records in a legacy scene root before model construction.
-    /// Receives the original schema version. Leave unrelated records and extension fields intact.</summary>
-    public void MigrateScene(Action<int, JsonObject> upgrade) {
-        EnsureMutable();
-        ArgumentNullException.ThrowIfNull(upgrade);
-        if (SceneMigration != null)
-            throw new InvalidOperationException($"Plugin '{_pluginId}' already registered a scene migration.");
-        SceneMigration = upgrade;
     }
 
     public OwnedBuilder<T> Model<T>(string id) where T : OwnedModel, new() =>

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Avalonia;
@@ -29,15 +28,13 @@ public delegate Control OwnedEditorFactory(OwnedModel model, ModelNode owner, IS
 public static class EditorRegistry {
     const string MixedPlaceholder = "— 混合值 —";
 
-    static readonly ConcurrentDictionary<string, Func<IPropertyBinding, EditorBuildContext, Control>> KeyedFactories =
-        new(StringComparer.Ordinal);
+    static readonly ConditionalWeakTable<PropertyEditorKey, Func<IPropertyBinding, EditorBuildContext, Control>> KeyedFactories = new();
     static readonly ConditionalWeakTable<OwnedRegistration, OwnedEditorFactory> OwnedFactories = new();
-    static long _anonKeyId;
 
-    public static void Register<T>(string editorKey, PropertyEditorFactory<T> factory) {
-        ArgumentException.ThrowIfNullOrWhiteSpace(editorKey);
+    public static void Register<T>(PropertyEditorKey<T> editorKey, PropertyEditorFactory<T> factory) {
+        ArgumentNullException.ThrowIfNull(editorKey);
         ArgumentNullException.ThrowIfNull(factory);
-        KeyedFactories[editorKey] = (binding, ctx) => factory((IPropertyBinding<T>)binding, ctx);
+        KeyedFactories.Add(editorKey, (binding, ctx) => factory((IPropertyBinding<T>)binding, ctx));
     }
 
     public static bool TryCreate(IPropertyBinding binding, EditorBuildContext context, out Control? control) {
@@ -45,7 +42,7 @@ public static class EditorRegistry {
         var type = binding.PropertyType;
         var hints = type.Hints;
 
-        if (hints.EditorKey is { Length: > 0 } key && KeyedFactories.TryGetValue(key, out var keyed)) {
+        if (hints.EditorKey is { } key && KeyedFactories.TryGetValue(key, out var keyed)) {
             control = keyed(binding, context);
             return true;
         }
@@ -108,11 +105,6 @@ public static class EditorRegistry {
         };
     }
 
-    internal static string RegisterAnonymous<T>(PropertyEditorFactory<T> factory) {
-        var key = $"$editor:{Interlocked.Increment(ref _anonKeyId)}";
-        Register(key, factory);
-        return key;
-    }
 
     internal static void RegisterOwned(OwnedRegistration entry, OwnedEditorFactory factory) {
         if (entry.Published || OwnedFactories.TryGetValue(entry, out _))
@@ -556,7 +548,9 @@ public static class PropertyEditorExtensions {
     public static PropertyType<T> WithEditor<T>(this PropertyType<T> type, PropertyEditorFactory<T> factory) {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(factory);
-        return type.WithEditorKey(EditorRegistry.RegisterAnonymous(factory));
+        var key = new PropertyEditorKey<T>();
+        EditorRegistry.Register(key, factory);
+        return type.WithEditorKey(key);
     }
 
     public static PropertyType<T> WithEditor<T>(this PropertyType<T> type,

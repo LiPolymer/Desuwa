@@ -207,10 +207,7 @@ public sealed partial class GalleryViewModel {
             }
 
             if (plan.HasIssues) {
-                var warnings = new List<string>(plan.MissingIssues.Length + 1);
-                if (plan.HasLegacyAssets)
-                    warnings.Add("包含旧版未标记的插件状态，可能遗漏部分素材引用");
-                warnings.AddRange(plan.MissingIssues);
+                IReadOnlyList<string> warnings = plan.MissingIssues;
                 var shown = string.Join("\n", warnings.Take(6).Select(w => $"• {w}"));
                 if (warnings.Count > 6)
                     shown += $"\n……以及其他 {warnings.Count - 6} 项";
@@ -302,11 +299,8 @@ public sealed partial class GalleryViewModel {
             });
         }
 
-        if (manifest.HasLegacyAssets || manifest.MissingAssets is { Length: > 0 }) {
-            var missingCount = manifest.MissingAssets?.Length ?? 0;
-            var msg = missingCount > 0
-                ? $"此壁纸包导出时有 {missingCount} 项素材缺失，导入后可能需要重新定位。"
-                : "此壁纸包包含旧版未标记的插件状态，导入后可能缺少部分素材。";
+        if (manifest.MissingAssets is { Length: > 0 } missing) {
+            var msg = $"此壁纸包导出时有 {missing.Length} 项素材缺失，导入后可能需要重新定位。";
             content.Children.Add(new Border {
                 CornerRadius = new Avalonia.CornerRadius(6),
                 Padding = new Avalonia.Thickness(10, 8),

@@ -1,3 +1,4 @@
+using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
@@ -78,20 +79,19 @@ public static class ContentGraph {
         foreach (var child in model.OwnedChildren)
             WalkNode(child, registry[child.GetType()], owningElement, model, registry, visit);
 
-        if (model is not Driver) {
-            foreach (var driver in DriverTree.Walk(model.Drivers)) {
-                var driverReg = registry.Find(driver.SourceId) as DriverRegistration;
-                visit(new ContentNodeVisit(driver, driverReg, owningElement, driver.Parent?.Owner?.Model ?? model));
-                foreach (var child in driver.OwnedChildren)
-                    WalkNode(child, registry[child.GetType()], owningElement, driver, registry, visit);
-            }
-        }
+        var stacks = model is Driver operation ? operation.Stacks : model.Drivers;
+        foreach (var (_, stack) in stacks)
+            foreach (var driver in stack.Operations)
+                WalkNode(driver, registry.FindDriver(driver.SourceId), owningElement,
+                    stack.Owner?.Model ?? model, registry, visit);
     }
 
-    static ModelRegistration? ResolveRegistration(ModelNode model, PluginRegistry registry) => model switch {
+    internal static ModelRegistration? ResolveRegistration(ModelNode model, PluginRegistry registry) => model switch {
         SceneVariable => null,
         Driver driver => registry.Find(driver.SourceId),
-        _ => registry.Registrations.FirstOrDefault(r => r.ModelType == model.GetType())
+        Placement => registry.Registrations.OfType<ArrangementRegistration>()
+            .Select(r => r.Placement).FirstOrDefault(p => p?.ModelType == model.GetType()),
+        _ => registry[model.GetType()]
     };
 
     public static void VisitReferences(SceneDocument document, PluginRegistry registry, Action<ContentReferenceHit> visit) {
@@ -99,7 +99,7 @@ public static class ContentGraph {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(visit);
 
-        Walk(document, registry, node => VisitNodeReferences(node, visit));
+        Walk(document, registry, node => VisitNodeReferences(node, registry, visit));
     }
 
     public static void VisitReferences(ModelNode root, PluginRegistry registry, Action<ContentReferenceHit> visit,
@@ -108,10 +108,10 @@ public static class ContentGraph {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(visit);
 
-        WalkSubtree(root, registry, node => VisitNodeReferences(node, visit), owningElement);
+        WalkSubtree(root, registry, node => VisitNodeReferences(node, registry, visit), owningElement);
     }
 
-    static void VisitNodeReferences(ContentNodeVisit node, Action<ContentReferenceHit> visit) {
+    static void VisitNodeReferences(ContentNodeVisit node, PluginRegistry registry, Action<ContentReferenceHit> visit) {
         var model = node.Model;
         var entry = node.Registration;
         HashSet<(FileSlotType Type, FileReference? File)>? seenFileRefs = null;
@@ -156,9 +156,12 @@ public static class ContentGraph {
         if (model is VariableDriver { VariableId: { } varId } && varId != Guid.Empty) {
             visit(new ContentReferenceHit(model, entry, node.OwningElement, "variable",
                 new ContentReference(ReferenceKind.Variable, TargetId: varId)));
-        } else if (model is PrefabElement { PrefabId: var prefabId } && prefabId != Guid.Empty) {
-            visit(new ContentReferenceHit(model, entry, node.OwningElement, "prefab",
-                new ContentReference(ReferenceKind.Prefab, TargetId: prefabId)));
+        } else if (model is PrefabElement prefab) {
+            if (prefab.PrefabId != Guid.Empty)
+                visit(new ContentReferenceHit(model, entry, node.OwningElement, "prefab",
+                    new ContentReference(ReferenceKind.Prefab, TargetId: prefab.PrefabId)));
+            SnapshotReferences.Visit(prefab, registry, reference =>
+                visit(new(model, entry, node.OwningElement, reference.SlotName ?? "overrides", reference)));
         }
     }
 

@@ -13,7 +13,6 @@ public sealed class PluginRegistry {
     readonly Dictionary<string, ModelRegistration> _byId = new(StringComparer.Ordinal);
     readonly Dictionary<Type, ModelRegistration> _byType = [];
     readonly Dictionary<Type, ServiceRegistration> _services = [];
-    Action<int, JsonObject>? _sceneMigrations;
     readonly List<FileAssetKind> _fileAssets = [];
     readonly List<FileSceneFactory> _fileScenes = [];
     readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
@@ -132,9 +131,6 @@ public sealed class PluginRegistry {
     internal bool TryGetService(Type type, out ServiceRegistration registration) =>
         _services.TryGetValue(type, out registration);
 
-    internal void MigrateScene(int version, JsonObject root) =>
-        _sceneMigrations?.Invoke(version, root);
-
     internal void Register(PluginBuilder builder) {
         // Validate the entire plugin before publishing any factories.
         foreach (var type in builder.Services.Keys) {
@@ -167,7 +163,6 @@ public sealed class PluginRegistry {
         }
         foreach (var (type, registration) in builder.Services)
             _services.Add(type, registration);
-        _sceneMigrations += builder.SceneMigration;
         _fileAssets.AddRange(builder.FileAssets);
         _fileScenes.AddRange(builder.FileScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);

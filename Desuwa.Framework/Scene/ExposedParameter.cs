@@ -5,6 +5,11 @@ using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Scene;
 
+public sealed record ParameterDescriptor(Guid Id, string Name, ParameterValue DefaultValue,
+    string Unit = "", double DisplayScale = 1, double Min = 0, double Max = 0, bool Clamp = false) {
+    public DriverValueKind? SignalKind => DefaultValue.TryGetSignal(out var signal) ? signal.Kind : null;
+}
+
 /// <summary>A parameter binding resolved against one document. Pure content model (no UI controls).</summary>
 public sealed class ExposedParameter {
     readonly PluginRegistry _registry;
@@ -18,7 +23,7 @@ public sealed class ExposedParameter {
     public bool Drivable => Source.Drivable;
     public bool HasDrivers => Source.IsOwned ? Source.Model.Drivers.Count != 0 : Source.Operations.Exists(d => d.IsEnabled);
     public ParameterValue DefaultValue { get; }
-    public SceneVariable Descriptor { get; }
+    public ParameterDescriptor Descriptor { get; }
     public PropertyType? PropertyType => _editorField?.Type;
     internal ModelField? EditorField => _editorField;
     internal PluginRegistry Registry => _registry;
@@ -28,45 +33,35 @@ public sealed class ExposedParameter {
         Source = source;
         _registry = registry;
 
-        var variable = source.Model as SceneVariable;
-        var field = source.Field;
-        if (variable != null) {
+        var name = Group.Length == 0 ? Name : $"{Group}/{Name}";
+        if (source.Model is SceneVariable variable) {
             DefaultValue = ParameterValue.FromSignal(variable.Value);
-            Descriptor = new SceneVariable {
-                Id = Id, Name = Group.Length == 0 ? Name : $"{Group}/{Name}", Kind = variable.Kind,
-                Value = variable.Value, IsExposed = true, Unit = variable.Unit,
-                Min = variable.Min, Max = variable.Max, Clamp = variable.Clamp, DisplayScale = variable.DisplayScale
-            };
+            Descriptor = new(Id, name, DefaultValue, variable.Unit, variable.DisplayScale,
+                variable.Min, variable.Max, variable.Clamp);
             _editorField = BuildVariableField(variable, Name);
-        } else if (field != null) {
+        } else if (source.Field is { } field) {
             DefaultValue = ReadFieldAsParameter(field, source.Model);
-            var signalKind = field.SignalKind ?? DriverValueKind.String;
-            var signalDefault = DefaultValue.TryGetSignal(out var sig) ? sig : DriverValue.DefaultFor(signalKind);
             var num = field.Hints.Number;
-            Descriptor = new SceneVariable {
-                Id = Id, Name = Group.Length == 0 ? Name : $"{Group}/{Name}", Kind = signalKind,
-                Value = signalDefault, IsExposed = true,
-                Unit = field.Slot?.Unit ?? num?.Unit ?? "",
-                Min = field.Min, Max = field.Max,
-                Clamp = num?.Clamp ?? true,
-                DisplayScale = field.DisplayScale
-            };
+            Descriptor = new(Id, name, DefaultValue, field.Slot?.Unit ?? num?.Unit ?? "",
+                field.DisplayScale, field.Min, field.Max, num?.Clamp ?? true);
             _editorField = field;
         } else {
-            var owned = (OwnedModel)source.Model;
-            DefaultValue = SnapshotOwned(owned);
-            Descriptor = new SceneVariable {
-                Id = Id, Name = Group.Length == 0 ? Name : $"{Group}/{Name}",
-                Kind = DriverValueKind.String, Value = DriverValue.Empty, IsExposed = true
-            };
-            _editorField = null;
+            DefaultValue = SnapshotOwned((OwnedModel)source.Model);
+            Descriptor = new(Id, name, DefaultValue);
         }
     }
 
-    static ParameterValue ReadFieldAsParameter(ModelField field, IDrivable model) =>
+    ParameterValue ReadFieldAsParameter(ModelField field, IDrivable model) =>
         field.Type.SupportsSignal
             ? ParameterValue.FromSignal(field.ReadSignal(model))
-            : ParameterValue.FromJson(field.EncodeValue(model));
+            : SnapshotField(field, field.EncodeValue(model));
+
+    ParameterValue SnapshotField(ModelField field, JsonNode? value) {
+        if (value is JsonObject data && field.Hints.File is { } file &&
+            _registry.FileAssets.FirstOrDefault(kind => kind.Type == file.SlotType) is { } kind)
+            data["$slot"] = kind.Id;
+        return ParameterValue.FromJson(value);
+    }
 
     static ModelField BuildVariableField(SceneVariable variable, string label) {
         double min = variable.Clamp ? variable.Min : -DriverMath.MaxAmount;
@@ -136,7 +131,7 @@ public sealed class ExposedParameter {
             throw new InvalidOperationException("Owned model parameters do not map to a single field object.");
         if (_editorField.Type.SupportsSignal)
             return ParameterValue.FromSignal(_editorField.Type.ToSignalBoxed(value));
-        return ParameterValue.FromJson(_editorField.Type.EncodeBoxed(value));
+        return SnapshotField(_editorField, _editorField.Type.EncodeBoxed(value));
     }
 
     /// <summary>Creates a UI-independent <see cref="IPropertyBinding"/> over an override store for field/variable parameters.</summary>

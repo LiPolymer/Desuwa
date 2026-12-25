@@ -26,7 +26,6 @@ internal sealed record PackageManifest(
     string? Author = null,
     string? Description = null,
     string[]? MissingAssets = null,
-    bool HasLegacyAssets = false,
     PackagePrefab[]? Prefabs = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -65,10 +64,9 @@ internal sealed record PackageExportPlan(
     string PresetName,
     string[] ExternalPaths,
     string[] MissingIssues,
-    bool HasLegacyAssets,
     int OverrideCount = 0) {
     internal bool HasExternal => ExternalPaths.Length != 0;
-    internal bool HasIssues => MissingIssues.Length != 0 || HasLegacyAssets;
+    internal bool HasIssues => MissingIssues.Length != 0;
 }
 
 internal sealed record PackageImportOptions(string? Name = null, bool CreateGroup = false);

@@ -32,30 +32,17 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             ?? throw new IOException("找不到要导出的壁纸。");
         var snapshot = scenes.ReadSnapshot(presetId);
         var rootNode = ParseObject(snapshot, "场景文件无效。");
-        int schemaVersion = rootNode["schemaVersion"]?.GetValue<int>()
-            ?? throw new InvalidDataException("场景文件缺少版本号。");
-        if (schemaVersion < 1)
-            throw new InvalidDataException("场景版本号无效。");
-        if (schemaVersion > SceneSerializer.CurrentVersion)
-            throw new IOException($"暂不支持导出更高版本的壁纸场景（v{schemaVersion}）。");
-
-        if (schemaVersion < SceneSerializer.CurrentVersion) {
-            var serializer = new SceneSerializer(scenes.Registry);
-            var upgraded = serializer.Deserialize(snapshot);
-            snapshot = serializer.Serialize(upgraded);
-            rootNode = ParseObject(snapshot, "升级场景格式失败。");
-        }
+        ValidateSceneVersion(rootNode);
 
         var sceneRoot = rootNode["root"] as JsonObject ?? throw new InvalidDataException("场景缺少根节点。");
         var plugins = new HashSet<string>(StringComparer.Ordinal);
         var managedIds = new HashSet<AssetId>();
         var externalNodes = new List<(JsonObject Node, string Path)>();
         var issues = new List<string>();
-        bool hasLegacy = false;
-        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues, ref hasLegacy);
+        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues);
 
         var bundle = scenes.Bundles.GetBundle(presetId);
-        var collectedPrefabs = CollectPrefabs(sceneRoot, bundle, prefabs, plugins, managedIds, externalNodes, issues, ref hasLegacy);
+        var collectedPrefabs = CollectPrefabs(sceneRoot, bundle, prefabs, plugins, managedIds, externalNodes, issues);
         AssetEntry? ResolveAsset(AssetId id) =>
             bundle?.Assets.FindIncludingRemoved(id)?.Entry ?? assets.FindIncludingRemoved(id)?.Entry;
         string? ResolveAssetPath(AssetId id) =>
@@ -79,7 +66,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         }
 
         var overrideCount = ApplyOverrides(snapshot, presetId, bake: false, out _);
-        return new PackageExportPlan(preset.Name, externalPaths, issues.ToArray(), hasLegacy, overrideCount);
+        return new PackageExportPlan(preset.Name, externalPaths, issues.ToArray(), overrideCount);
     }
 
     internal Task ExportAsync(string presetId, string destinationPath, PackageExportOptions options, CancellationToken token) =>
@@ -91,19 +78,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             ?? throw new IOException("找不到要导出的壁纸。");
         var snapshot = scenes.ReadSnapshot(presetId);
         var rootNode = ParseObject(snapshot, "场景文件无效。");
-        int schemaVersion = rootNode["schemaVersion"]?.GetValue<int>()
-            ?? throw new InvalidDataException("场景文件缺少版本号。");
-        if (schemaVersion < 1)
-            throw new InvalidDataException("场景版本号无效。");
-        if (schemaVersion > SceneSerializer.CurrentVersion)
-            throw new IOException($"暂不支持导出更高版本的壁纸场景（v{schemaVersion}）。");
-
-        if (schemaVersion < SceneSerializer.CurrentVersion) {
-            var serializer = new SceneSerializer(scenes.Registry);
-            var upgraded = serializer.Deserialize(snapshot);
-            snapshot = serializer.Serialize(upgraded);
-            rootNode = ParseObject(snapshot, "升级场景格式失败。");
-        }
+        ValidateSceneVersion(rootNode);
 
         // Bake before collecting dependencies: a replaced brush or file may introduce assets.
         if (options.BakeOverrides && ApplyOverrides(snapshot, presetId, bake: true, out var baked) > 0)
@@ -113,11 +88,10 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         var managedIds = new HashSet<AssetId>();
         var externalNodes = new List<(JsonObject Node, string Path)>();
         var issues = new List<string>();
-        bool hasLegacy = false;
-        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues, ref hasLegacy);
+        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues);
 
         var bundle = scenes.Bundles.GetBundle(presetId);
-        var collectedPrefabs = CollectPrefabs(sceneRoot, bundle, prefabs, plugins, managedIds, externalNodes, issues, ref hasLegacy);
+        var collectedPrefabs = CollectPrefabs(sceneRoot, bundle, prefabs, plugins, managedIds, externalNodes, issues);
 
         if (issues.Count != 0 && !options.AllowIncomplete)
             throw new IOException(FormatIssues("无法导出完整壁纸包：", issues));
@@ -227,7 +201,6 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             string.IsNullOrWhiteSpace(options.Author) ? null : options.Author.Trim(),
             string.IsNullOrWhiteSpace(options.Description) ? null : options.Description.Trim(),
             missingRefs.Count == 0 ? null : missingRefs.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
-            hasLegacy,
             packagePrefabs.Count == 0 ? null : packagePrefabs.ToArray());
 
         var destination = Path.GetFullPath(destinationPath);
@@ -494,8 +467,10 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                     if (!actualDigest.Equals(p.Sha256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException($"壁纸包中的预置校验失败：{p.Name}");
                     var pRoot = ParseObject(pBytes, $"预置文件无效：{p.Name}");
-                    if (pRoot["content"] != null)
-                        RewriteAssetIds(pRoot["content"]!, remap);
+                    if (pRoot["content"] is not JsonObject content)
+                        throw new InvalidDataException($"预置缺少场景：{p.Name}");
+                    ValidateSceneVersion(content);
+                    RewriteAssetIds(content, remap);
                     targetPrefabs.SaveRaw(p.Id, p.Name, PrefabSerializer.ParseKind(p.Kind),
                         JsonSerializer.SerializeToUtf8Bytes(pRoot, JsonOptions));
                 }
@@ -554,8 +529,8 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             throw new InvalidDataException("不是有效的 Desuwa 壁纸包。");
         if (manifest.FormatVersion != WallpaperPackage.CurrentFormatVersion)
             throw new InvalidDataException($"不支持的壁纸包格式版本：v{manifest.FormatVersion}。");
-        if (manifest.SceneSchemaVersion < 1 || manifest.SceneSchemaVersion > SceneSerializer.CurrentVersion)
-            throw new InvalidDataException($"不支持的场景格式版本：v{manifest.SceneSchemaVersion}，请先更新 Desuwa。");
+        if (manifest.SceneSchemaVersion != SceneSerializer.CurrentVersion)
+            throw new InvalidDataException($"不支持的场景格式版本：v{manifest.SceneSchemaVersion}。");
         if (string.IsNullOrWhiteSpace(manifest.Name) || manifest.Plugins == null || manifest.Assets == null || manifest.Albums == null)
             throw new InvalidDataException("壁纸包清单缺少必要字段。");
         var seenIds = new HashSet<Guid>();
@@ -581,11 +556,15 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         return node ?? throw new InvalidDataException(error);
     }
 
-    static void ValidatePackageScene(JsonObject sceneNode, PackageManifest manifest) {
+    static void ValidateSceneVersion(JsonObject sceneNode) {
         int version = sceneNode["schemaVersion"]?.GetValue<int>()
-            ?? throw new InvalidDataException("壁纸包场景缺少版本号。");
-        if (version < 1 || version > SceneSerializer.CurrentVersion)
+            ?? throw new InvalidDataException("场景缺少版本号。");
+        if (version != SceneSerializer.CurrentVersion)
             throw new InvalidDataException($"不支持的场景格式版本：v{version}。");
+    }
+
+    static void ValidatePackageScene(JsonObject sceneNode, PackageManifest manifest) {
+        ValidateSceneVersion(sceneNode);
         if (sceneNode["root"] is not JsonObject root)
             throw new InvalidDataException("壁纸包场景缺少根节点。");
 
@@ -634,7 +613,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                 return;
             if (obj.TryGetPropertyValue("$file", out var fileNode)) {
                 var filePath = fileNode is JsonValue fv && fv.TryGetValue<string>(out var rawPath) ? rawPath : null;
-                if (filePath != null && (missingAllowed.Contains(filePath) || manifest.HasLegacyAssets))
+                if (filePath != null && missingAllowed.Contains(filePath))
                     return;
                 missing.Add("包含未打包的外部文件引用（$file）");
                 return;
@@ -655,11 +634,9 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
     }
 
     static void CollectExportReferences(JsonObject root, JsonNode? variables, HashSet<string> plugins, HashSet<AssetId> managed,
-        List<(JsonObject Node, string Path)> external, List<string> issues, ref bool hasLegacy) {
-        bool legacyFound = false;
+        List<(JsonObject Node, string Path)> external, List<string> issues) {
         VisitElement(root);
         Scan(variables);
-        hasLegacy = legacyFound;
 
         void VisitElement(JsonObject element) {
             VisitRecord(element);
@@ -692,11 +669,6 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             var type = record["type"]?.GetValue<string>();
             if (!string.IsNullOrWhiteSpace(type))
                 plugins.Add(type);
-            if (record["$legacyAssets"]?.GetValue<bool>() == true) {
-                legacyFound = true;
-                issues.Add($"组件「{type ?? "未知"}」包含旧版未标记状态（需先安装对应插件升级后导出）");
-                return;
-            }
             ScanRecord(record);
         }
 
@@ -760,8 +732,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         HashSet<string> plugins,
         HashSet<AssetId> managedIds,
         List<(JsonObject Node, string Path)> externalNodes,
-        List<string> issues,
-        ref bool hasLegacy) {
+        List<string> issues) {
         var result = new List<(Guid, PrefabIndexRow, JsonObject)>();
         var seen = new HashSet<Guid>();
         var queue = new Queue<Guid>();
@@ -783,7 +754,8 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                 continue;
             }
             if (pRoot["content"] is JsonObject content && content["root"] is JsonObject contentRoot) {
-                CollectExportReferences(contentRoot, content["variables"], plugins, managedIds, externalNodes, issues, ref hasLegacy);
+                ValidateSceneVersion(content);
+                CollectExportReferences(contentRoot, content["variables"], plugins, managedIds, externalNodes, issues);
                 EnqueuePrefabIds(contentRoot, seen, queue);
             }
             result.Add((id, meta, pRoot));

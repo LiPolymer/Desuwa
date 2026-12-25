@@ -143,11 +143,11 @@ internal sealed class SceneRuntimePool : IDisposable {
         }
     }
 
-    internal void PruneVariableOverrides(string sceneId, IReadOnlyCollection<SceneVariable> variables) {
+    internal void PruneVariableOverrides(string sceneId, IReadOnlyCollection<ExposedParameter> parameters) {
         _suppressOverrideSceneId = sceneId;
         bool pruned;
         try {
-            pruned = _library.Overrides.Prune(sceneId, variables);
+            pruned = _library.Overrides.Prune(sceneId, parameters);
         } finally {
             _suppressOverrideSceneId = null;
         }

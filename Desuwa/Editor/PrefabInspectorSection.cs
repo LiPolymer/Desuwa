@@ -345,7 +345,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         }
 
         if (parameter.Drivable) {
-            var slot = PrefabElement.CreateSlotForVariable(_element, variable);
+            var slot = PrefabElement.CreateParameterSlot(variable);
             var driverButton = new DriverSlotButton(_element, [slot], _surface, _workspace, isInline: true);
             driverButton.AttachField(editor);
             _cleanup.Add(driverButton.Dispose);

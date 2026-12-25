@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Prefabs;
 
@@ -29,10 +30,11 @@ public sealed partial class PrefabElement : Element {
                Guid.TryParse(slotId.AsSpan(VariableSlotPrefix.Length), out variableId);
     }
 
-    public static DriverSlot CreateSlotForVariable(PrefabElement element, SceneVariable variable) {
+    public static DriverSlot CreateParameterSlot(ParameterDescriptor variable) {
+        var defaultSignal = variable.DefaultValue.Signal;
         var slotId = SlotIdFor(variable.Id);
         var label = string.IsNullOrWhiteSpace(variable.Name) ? "变量" : variable.Name;
-        var slot = variable.Kind switch {
+        var slot = defaultSignal.Kind switch {
             DriverValueKind.Vector2 => DriverSlot.Vector2(slotId, label, variable.Min, variable.Max, variable.Unit, variable.DisplayScale, .1)
                 with { Clamp = variable.Clamp },
             DriverValueKind.Bool => DriverSlot.Bool(slotId, label),
@@ -51,8 +53,8 @@ public sealed partial class PrefabElement : Element {
         return slot with {
             ReadBase = model => {
                 var target = (PrefabElement)model;
-                return target.Overrides.TryGetValue(variable.Id, out var ov) && ov.TryGetSignal(out var sig) && sig.Kind == variable.Kind
-                    ? sig : variable.Value;
+                return target.Overrides.TryGetValue(variable.Id, out var ov) && ov.TryGetSignal(out var sig) && sig.Kind == defaultSignal.Kind
+                    ? sig : defaultSignal;
             }
         };
     }
