@@ -1,12 +1,11 @@
 using System.Globalization;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Modifiers.Typography;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Typography;
@@ -20,6 +19,31 @@ public sealed partial class TypographyElement : Element, ITextElement {
     internal const double MaxStrokeThickness = 32;
 
     static readonly string[] WeekdayNames = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+
+    internal static readonly ModelField<string> TextField = new("text", "文本内容",
+        Properties.Text.WithMultiline().WithPlaceholder("输入艺术字内容，支持 {time:HH:mm} 等占位符…"),
+        "DESUWA", showInInspector: false);
+    internal static readonly ModelField<TextAlignment> TextAlignmentField = new("textAlignment", "对齐方式",
+        Properties.Enum(
+            (TextAlignment.Left, "左对齐"),
+            (TextAlignment.Center, "居中"),
+            (TextAlignment.Right, "右对齐"),
+            (TextAlignment.Justify, "两端对齐")),
+        TextAlignment.Center, showInInspector: false);
+    internal static readonly ModelField<double> LetterSpacingField = new("letterSpacing", "字距",
+        Properties.Number.WithRange(MinLetterSpacing, MaxLetterSpacing).WithStep(0.5, largeStep: 2, dragStep: 0.5).WithUnit("DIP").WithFormat("0.##"),
+        2.0, showInInspector: false);
+    internal static readonly ModelField<double> LineHeightField = new("lineHeight", "行距（0=自动）",
+        Properties.Number.WithRange(0, MaxLineHeight).WithStep(1, largeStep: 8, dragStep: 1).WithUnit("DIP").WithFormat("0.##")
+            .WithValidator(static v => double.IsFinite(v) && (v == 0 || v is >= MinLineHeight and <= MaxLineHeight))
+            .WithCoerce(static v => !double.IsFinite(v) || v < MinLineHeight ? 0 : Math.Clamp(v, MinLineHeight, MaxLineHeight)),
+        0, showInInspector: false);
+    internal static readonly ModelField<bool> VerticalField = new("vertical", "竖排", Properties.Boolean, false, showInInspector: false);
+    internal static readonly ModelField<bool> UppercaseField = new("uppercase", "全大写", Properties.Boolean, false, showInInspector: false);
+    internal static readonly ModelField<bool> WrapTextField = new("wrapText", "自动换行", Properties.Boolean, true, showInInspector: false);
+    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "描边宽度",
+        Properties.Number.WithRange(MinStrokeThickness, MaxStrokeThickness).WithStep(0.1, largeStep: 1, dragStep: 0.2).WithUnit("DIP").WithFormat("0.##"),
+        0, showInInspector: false);
 
     [ObservableProperty] public partial string Text { get; set; } = "DESUWA";
     [ObservableProperty] public partial bool Vertical { get; set; } = false;
@@ -97,60 +121,4 @@ public sealed partial class TypographyElement : Element, ITextElement {
 
     [GeneratedRegex(@"\{(time|date|weekday|greeting|year|month|day)(?::([^}]+))?\}", RegexOptions.IgnoreCase)]
     private static partial Regex TokenRegex();
-}
-
-internal static class TypographyState {
-    internal static void Write(TypographyElement model, JsonObject data) {
-        data["text"] = model.Text ?? string.Empty;
-        data["vertical"] = model.Vertical;
-        data["letterSpacing"] = ValidateRange(model.LetterSpacing, "letterSpacing", TypographyElement.MinLetterSpacing, TypographyElement.MaxLetterSpacing);
-        data["lineHeight"] = ValidateLineHeight(model.LineHeight);
-        data["textAlignment"] = model.TextAlignment switch {
-            TextAlignment.Left => "left",
-            TextAlignment.Center => "center",
-            TextAlignment.Right => "right",
-            TextAlignment.Justify => "justify",
-            _ => throw new JsonException("Invalid typography textAlignment.")
-        };
-        data["wrapText"] = model.WrapText;
-
-        data["strokeThickness"] = ValidateRange(model.StrokeThickness, "strokeThickness", TypographyElement.MinStrokeThickness, TypographyElement.MaxStrokeThickness);
-        data["uppercase"] = model.Uppercase;
-    }
-
-    internal static void Read(TypographyElement model, JsonObject data) {
-        var text = CorePlugin.Required<string>(data, "text");
-        var vertical = CorePlugin.Required<bool>(data, "vertical");
-        var letterSpacing = ValidateRange(CorePlugin.Required<double>(data, "letterSpacing"), "letterSpacing", TypographyElement.MinLetterSpacing, TypographyElement.MaxLetterSpacing);
-        var lineHeight = ValidateLineHeight(CorePlugin.Required<double>(data, "lineHeight"));
-        var alignment = CorePlugin.Required<string>(data, "textAlignment") switch {
-            "left" => TextAlignment.Left,
-            "center" => TextAlignment.Center,
-            "right" => TextAlignment.Right,
-            "justify" => TextAlignment.Justify,
-            _ => throw new JsonException("Invalid typography textAlignment.")
-        };
-        var wrap = CorePlugin.Required<bool>(data, "wrapText");
-        var strokeThickness = ValidateRange(CorePlugin.Required<double>(data, "strokeThickness"), "strokeThickness", TypographyElement.MinStrokeThickness, TypographyElement.MaxStrokeThickness);
-        var uppercase = CorePlugin.Required<bool>(data, "uppercase");
-
-        model.Text = text;
-        model.Vertical = vertical;
-        model.LetterSpacing = letterSpacing;
-        model.LineHeight = lineHeight;
-        model.TextAlignment = alignment;
-        model.WrapText = wrap;
-        model.StrokeThickness = strokeThickness;
-        model.Uppercase = uppercase;
-    }
-
-    static double ValidateRange(double value, string field, double min, double max) =>
-        double.IsFinite(value) && value >= min && value <= max
-            ? value
-            : throw new JsonException($"Expected '{field}' between {min} and {max}.");
-
-    static double ValidateLineHeight(double value) =>
-        double.IsFinite(value) && (value == 0 || value is >= TypographyElement.MinLineHeight and <= TypographyElement.MaxLineHeight)
-            ? value
-            : throw new JsonException($"Invalid typography lineHeight: {value}.");
 }

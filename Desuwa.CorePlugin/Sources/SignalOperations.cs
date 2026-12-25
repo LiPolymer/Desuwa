@@ -27,9 +27,12 @@ public sealed partial class SmoothDriver<T> : Driver {
 }
 
 internal static class SignalOperations {
-    static readonly ModelField<double> Period = new("period", "周期 (秒)", 4, .1, 600, .5, Drivable: true);
-    static readonly ModelField<double> Phase = new("phase", "相位 (°)", 0, 0, 360, 15, Drivable: true);
-    static readonly ModelField<double> Time = new("time", "平滑 (秒)", .15, 0, 5, .05, Drivable: true);
+    static readonly ModelField<double> Period = new("period", "周期 (秒)",
+        Properties.Number.WithRange(.1, 600).WithStep(.5), 4, drivable: true);
+    static readonly ModelField<double> Phase = new("phase", "相位 (°)",
+        Properties.Number.WithRange(0, 360).WithStep(15), 0, drivable: true);
+    static readonly ModelField<double> Time = new("time", "平滑 (秒)",
+        Properties.Number.WithRange(0, 5).WithStep(.05), .15, drivable: true);
 
     internal static void Register(PluginBuilder builder) {
         builder.Driver<WaveDriver>("wave")

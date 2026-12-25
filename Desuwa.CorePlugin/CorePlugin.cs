@@ -221,21 +221,79 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<ShapeView>()
             .Preview()
             .Gizmo<ShapeGizmo>()
-            .Field(ShapeElement.CornerRadiusField, static shape => shape.CornerRadius, static (shape, value) => shape.CornerRadius = value)
-            .Field(ShapeElement.StrokeThicknessField, static shape => shape.StrokeThickness, static (shape, value) => shape.StrokeThickness = value)
-            .State(ShapeState.Write, ShapeState.Read)
-            .Inspector<ShapeInspector>("图形设置");
+            .Field(ShapeElement.KindField, static m => m.Kind, static (m, v) => m.Kind = v)
+            .Field(ShapeElement.CornerRadiusField, static m => m.CornerRadius, static (m, v) => m.CornerRadius = v,
+                visible: static m => m.Kind == ShapeKind.Rectangle)
+            .Field(ShapeElement.StrokeThicknessField, static m => m.StrokeThickness, static (m, v) => m.StrokeThickness = v)
+            .Field(ShapeElement.SidesField, static m => m.Sides, static (m, v) => m.Sides = v,
+                visible: static m => m.Kind is ShapeKind.Polygon or ShapeKind.Star)
+            .Field(ShapeElement.InnerRadiusRatioField, static m => m.InnerRadiusRatio, static (m, v) => m.InnerRadiusRatio = v,
+                visible: static m => m.Kind == ShapeKind.Star)
+            .Field(ShapeElement.StartAngleField, static m => m.StartAngle, static (m, v) => m.StartAngle = v,
+                visible: static m => m.Kind == ShapeKind.Arc)
+            .Field(ShapeElement.SweepAngleField, static m => m.SweepAngle, static (m, v) => m.SweepAngle = v,
+                visible: static m => m.Kind == ShapeKind.Arc)
+            .Field(ShapeElement.LineAngleField, static m => m.LineAngle, static (m, v) => m.LineAngle = v,
+                visible: static m => m.Kind == ShapeKind.Line)
+            .Field(ShapeElement.DashedField, static m => m.Dashed, static (m, v) => m.Dashed = v)
+            .Field(ShapeElement.DashLengthField, static m => m.DashLength, static (m, v) => m.DashLength = v,
+                visible: static m => m.Dashed)
+            .Field(ShapeElement.DashGapField, static m => m.DashGap, static (m, v) => m.DashGap = v,
+                visible: static m => m.Dashed)
+            .Field(ShapeElement.PathDataField, static m => m.PathData, static (m, v) => m.PathData = v,
+                visible: static m => m.Kind == ShapeKind.CustomPath)
+            .Field(ShapeElement.PathStretchField, static m => m.PathStretch, static (m, v) => m.PathStretch = v,
+                visible: static m => m.Kind == ShapeKind.CustomPath)
+            .Inspector("图形设置", static ui => {
+                ui.Field(ShapeElement.KindField);
+                ui.Custom(ShapeInspectorHelpers.CreateGizmoHint);
+                ui.Row(static r => {
+                    r.Owned(static m => m.FillModel, "填充");
+                    r.Owned(static m => m.StrokeModel, "描边");
+                });
+                ui.Field(ShapeElement.StrokeThicknessField, "描边宽度（DIP）");
+                ui.Field(ShapeElement.DashedField);
+                ui.Row(static r => {
+                    r.Field(ShapeElement.DashLengthField, "长度");
+                    r.Field(ShapeElement.DashGapField, "间隔");
+                });
+                ui.Field(ShapeElement.CornerRadiusField, "圆角（DIP）");
+                ui.Field(ShapeElement.SidesField);
+                ui.Field(ShapeElement.InnerRadiusRatioField);
+                ui.Row(static r => {
+                    r.Field(ShapeElement.StartAngleField, "起始角°");
+                    r.Field(ShapeElement.SweepAngleField, "扫掠角°");
+                });
+                ui.Field(ShapeElement.LineAngleField, "角度（°）");
+                ui.Custom(ShapeInspectorHelpers.CreatePathDataEditor);
+                ui.Field(ShapeElement.PathStretchField);
+            });
         builder.Element<PatternElement>("pattern")
             .Catalog("平铺图案", "图形", static () => new FluentIcon { Icon = FluentGlyph.GridDots, FontSize = 16 })
             .View<PatternView>()
             .Preview()
             .Gizmo<PatternGizmo>()
+            .Field(PatternElement.KindField, static m => m.Kind, static (m, v) => m.Kind = v)
             .Field(PatternElement.PitchField, static m => m.Pitch, static (m, v) => m.Pitch = v)
             .Field(PatternElement.WeightPercentField, static m => m.WeightPercent, static (m, v) => m.WeightPercent = v)
-            .Field(PatternElement.MotifAngleField, static m => m.MotifAngle, static (m, v) => m.MotifAngle = v)
+            .Field(PatternElement.MotifAngleField, static m => m.MotifAngle, static (m, v) => m.MotifAngle = v,
+                visible: static m => m.Kind != PatternKind.Dots)
             .Field(PatternElement.ColorField, static m => m.Color, static (m, v) => m.Color = v)
-            .State(PatternState.Write, PatternState.Read)
-            .Inspector<PatternInspector>("平铺图案设置");
+            .Inspector("平铺图案设置", static ui => {
+                ui.Row(static r => {
+                    r.Field(PatternElement.KindField);
+                    r.Field(PatternElement.ColorField);
+                });
+                ui.Field(PatternElement.PitchField, "间距（DIP）");
+                ui.Field(PatternElement.WeightPercentField, "粗细（间距的 %）");
+                ui.Field(PatternElement.MotifAngleField, "单元角度（°）");
+                ui.Custom(static (_, _) => new Avalonia.Controls.TextBlock {
+                    FontSize = 12,
+                    Opacity = 0.75,
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = "水平拖动画布内的圆点调间距，按 Shift 每 4 DIP 吸附。搭配「渐隐蒙版」可让纹理在边缘消失。"
+                });
+            });
         builder.Element<TypographyElement>("art-text")
             .Catalog("艺术字", "文本", static () => new FluentIcon { Icon = FluentGlyph.DrawText, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<TypographyElement?>(TypographyElement.CreateDefault()))
@@ -243,13 +301,40 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Owned("stroke", static m => m.StrokeModel)
             .View<TypographyView>()
             .Preview()
-            .State(TypographyState.Write, TypographyState.Read)
-            .Inspector<Elements.Typography.TypographyInspector>("艺术字设置");
+            .Field(TypographyElement.TextField, static m => m.Text, static (m, v) => m.Text = v)
+            .Field(TypographyElement.TextAlignmentField, static m => m.TextAlignment, static (m, v) => m.TextAlignment = v)
+            .Field(TypographyElement.LetterSpacingField, static m => m.LetterSpacing, static (m, v) => m.LetterSpacing = v)
+            .Field(TypographyElement.LineHeightField, static m => m.LineHeight, static (m, v) => m.LineHeight = v)
+            .Field(TypographyElement.VerticalField, static m => m.Vertical, static (m, v) => m.Vertical = v)
+            .Field(TypographyElement.UppercaseField, static m => m.Uppercase, static (m, v) => m.Uppercase = v)
+            .Field(TypographyElement.WrapTextField, static m => m.WrapText, static (m, v) => m.WrapText = v)
+            .Field(TypographyElement.StrokeThicknessField, static m => m.StrokeThickness, static (m, v) => m.StrokeThickness = v)
+            .Inspector("艺术字设置", static ui => {
+                ui.Field(TypographyElement.TextField);
+                ui.Custom(TypographyInspectorHelpers.CreateTokenChips);
+                ui.Field(TypographyElement.TextAlignmentField);
+                ui.Row(static r => {
+                    r.Field(TypographyElement.LetterSpacingField, "字距（DIP）");
+                    r.Field(TypographyElement.LineHeightField, "行距（0=自动）");
+                });
+                ui.Row(static r => {
+                    r.Field(TypographyElement.VerticalField);
+                    r.Field(TypographyElement.UppercaseField);
+                });
+                ui.Field(TypographyElement.WrapTextField);
+                ui.Row(static r => {
+                    r.Owned(static m => m.FillModel, "填充覆盖");
+                    r.Owned(static m => m.StrokeModel, "描边");
+                });
+                ui.Field(TypographyElement.StrokeThicknessField, "描边宽度（DIP）");
+            });
         builder.Element<CalendarElement>("calendar")
             .Catalog("日历", "时间", static () => new FluentIcon { Icon = FluentGlyph.CalendarMonth, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<CalendarElement?>(CalendarElement.CreateDefault()))
             .View<CalendarView>()
             .Preview()
+            .Field(CalendarElement.LayoutField, static m => m.Layout, static (m, v) => m.Layout = v)
+            .Field(CalendarElement.FirstDayOfWeekField, static m => m.FirstDayOfWeek, static (m, v) => m.FirstDayOfWeek = v)
             .Field(CalendarElement.ShowHeaderField, static m => m.ShowHeader, static (m, v) => m.ShowHeader = v)
             .Field(CalendarElement.ShowWeekdayNamesField, static m => m.ShowWeekdayNames, static (m, v) => m.ShowWeekdayNames = v)
             .Field(CalendarElement.ShowAdjacentMonthDaysField, static m => m.ShowAdjacentMonthDays, static (m, v) => m.ShowAdjacentMonthDays = v,
@@ -257,23 +342,52 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(CalendarElement.ShowLunarField, static m => m.ShowLunar, static (m, v) => m.ShowLunar = v)
             .Field(CalendarElement.HighlightWeekendsField, static m => m.HighlightWeekends, static (m, v) => m.HighlightWeekends = v)
             .Field(CalendarElement.AccentColorField, static m => m.AccentColor, static (m, v) => m.AccentColor = v)
-            .State(CalendarState.Write, CalendarState.Read)
-            .Inspector<CalendarInspector>("日历设置");
+            .Field(CalendarElement.TimeZoneIdField, static m => m.TimeZoneId, static (m, v) => m.TimeZoneId = v)
+            .Inspector("日历设置", static ui => {
+                ui.Field(CalendarElement.LayoutField);
+                ui.Field(CalendarElement.FirstDayOfWeekField);
+                ui.Field(CalendarElement.ShowHeaderField);
+                ui.Field(CalendarElement.ShowWeekdayNamesField);
+                ui.Field(CalendarElement.ShowAdjacentMonthDaysField);
+                ui.Field(CalendarElement.ShowLunarField);
+                ui.Field(CalendarElement.HighlightWeekendsField);
+                ui.Field(CalendarElement.AccentColorField);
+                ui.Field(CalendarElement.TimeZoneIdField);
+            });
         builder.Element<CountdownElement>("countdown")
             .Catalog("倒计时", "时间", static () => new FluentIcon { Icon = FluentGlyph.Timer, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<CountdownElement?>(CountdownElement.CreateDefault()))
             .View<CountdownView>()
             .Preview()
             .Field(CountdownElement.TitleField, static m => m.Title, static (m, v) => m.Title = v)
+            .Field(CountdownElement.ModeField, static m => m.Mode, static (m, v) => m.Mode = v)
+            .Field(CountdownElement.DisplayStyleField, static m => m.DisplayStyle, static (m, v) => m.DisplayStyle = v)
+            .Field(CountdownElement.TargetDateIsoField, static m => m.TargetDateIso, static (m, v) => m.TargetDateIso = v)
+            .Field(CountdownElement.TargetTimeOfDayField, static m => m.TargetTimeOfDay, static (m, v) => m.TargetTimeOfDay = v)
             .Field(CountdownElement.RepeatAnnuallyField, static m => m.RepeatAnnually, static (m, v) => m.RepeatAnnually = v,
                 visible: static m => m.Mode == CountdownMode.TargetDate)
             .Field(CountdownElement.ShowSecondsField, static m => m.ShowSeconds, static (m, v) => m.ShowSeconds = v,
                 visible: static m => m.Mode is CountdownMode.TargetDate or CountdownMode.DailyTime || !m.ShowPercent)
             .Field(CountdownElement.ShowPercentField, static m => m.ShowPercent, static (m, v) => m.ShowPercent = v)
-            .Field(CountdownElement.AccentColorField, static m => m.AccentColor, static (m, v) => m.AccentColor = v)
-            .Field(CountdownElement.StrokeThicknessField, static m => m.StrokeThickness, static (m, v) => m.StrokeThickness = v)
-            .State(CountdownState.Write, CountdownState.Read)
-            .Inspector<CountdownInspector>("倒计时设置");
+            .Field(CountdownElement.StrokeThicknessField, static m => m.StrokeThickness, static (m, v) => m.StrokeThickness = v,
+                visible: static m => m.DisplayStyle != CountdownDisplayStyle.Digital)
+            .Field(CountdownElement.AccentColorField, static m => m.AccentColor, static (m, v) => m.AccentColor = v,
+                visible: static m => m.DisplayStyle != CountdownDisplayStyle.Digital)
+            .Field(CountdownElement.TimeZoneIdField, static m => m.TimeZoneId, static (m, v) => m.TimeZoneId = v)
+            .Inspector("倒计时设置", static ui => {
+                ui.Field(CountdownElement.TitleField);
+                ui.Field(CountdownElement.ModeField);
+                ui.Field(CountdownElement.DisplayStyleField);
+                ui.Custom(CountdownInspectorHelpers.CreateDateTimePickers);
+                ui.Field(CountdownElement.RepeatAnnuallyField);
+                ui.Field(CountdownElement.ShowSecondsField);
+                ui.Field(CountdownElement.ShowPercentField);
+                ui.Row(static r => {
+                    r.Field(CountdownElement.StrokeThicknessField, "线条粗细（DIP）");
+                    r.Field(CountdownElement.AccentColorField);
+                });
+                ui.Field(CountdownElement.TimeZoneIdField);
+            });
         builder.Service(ServiceScope.Application, static () => new AudioCaptureService());
         Sources.ValueOperations.Register(builder);
         Sources.ConversionOperations.Register(builder);
@@ -285,12 +399,42 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Owned("peakFill", static m => m.PeakFillModel)
             .View<AudioVisualizerView>()
             .Preview()
-            .State(AudioVisualizerState.Write, AudioVisualizerState.Read)
-            .Inspector<AudioVisualizerInspector>("音频频谱设置");
+            .Field(AudioVisualizerElement.StyleField, static m => m.Style, static (m, v) => m.Style = v)
+            .Field(AudioVisualizerElement.BarCountField, static m => m.BarCount, static (m, v) => m.BarCount = v)
+            .Field(AudioVisualizerElement.SensitivityField, static m => m.Sensitivity, static (m, v) => m.Sensitivity = v)
+            .Field(AudioVisualizerElement.SmoothingField, static m => m.Smoothing, static (m, v) => m.Smoothing = v)
+            .Field(AudioVisualizerElement.BarSpacingField, static m => m.BarSpacing, static (m, v) => m.BarSpacing = v,
+                visible: static m => m.Style != VisualizerStyle.MirrorWave)
+            .Field(AudioVisualizerElement.CornerRadiusField, static m => m.CornerRadius, static (m, v) => m.CornerRadius = v,
+                visible: static m => m.Style != VisualizerStyle.MirrorWave)
+            .Field(AudioVisualizerElement.RingInnerRadiusField, static m => m.RingInnerRadius, static (m, v) => m.RingInnerRadius = v,
+                visible: static m => m.Style == VisualizerStyle.Ring)
+            .Field(AudioVisualizerElement.ShowPeaksField, static m => m.ShowPeaks, static (m, v) => m.ShowPeaks = v,
+                visible: static m => m.Style is VisualizerStyle.Bars or VisualizerStyle.Dots)
+            .Field(AudioVisualizerElement.MirrorField, static m => m.Mirror, static (m, v) => m.Mirror = v,
+                visible: static m => m.Style != VisualizerStyle.Ring)
+            .Field(AudioVisualizerElement.HideWhenSilentField, static m => m.HideWhenSilent, static (m, v) => m.HideWhenSilent = v)
+            .Inspector("音频频谱设置", static ui => {
+                ui.Custom(AudioVisualizerInspectorHelpers.EditStyle);
+                ui.Row(static r => {
+                    r.Owned(static m => m.FillModel, "主色画刷");
+                    r.Owned(static m => m.PeakFillModel, "峰值 / 描边画刷");
+                });
+                ui.Field(AudioVisualizerElement.BarCountField);
+                ui.Field(AudioVisualizerElement.SensitivityField);
+                ui.Field(AudioVisualizerElement.SmoothingField);
+                ui.Field(AudioVisualizerElement.BarSpacingField, "条柱间距（DIP）");
+                ui.Field(AudioVisualizerElement.CornerRadiusField, "圆角半径（DIP）");
+                ui.Field(AudioVisualizerElement.RingInnerRadiusField);
+                ui.Field(AudioVisualizerElement.ShowPeaksField);
+                ui.Field(AudioVisualizerElement.MirrorField);
+                ui.Field(AudioVisualizerElement.HideWhenSilentField);
+            });
         builder.Element<SkiaShaderElement>("skia-shader")
             .Catalog("着色器底纹", "视觉", static () => new FluentIcon { Icon = FluentGlyph.ImageSparkle, FontSize = 16 })
             .View<SkiaShaderView>()
             .Preview()
+            .Field(SkiaShaderElement.PresetField, static m => m.Preset, static (m, v) => m.Preset = v)
             .Field(SkiaShaderElement.Color1Field, static m => m.Color1, static (m, v) => m.Color1 = v)
             .Field(SkiaShaderElement.Color2Field, static m => m.Color2, static (m, v) => m.Color2 = v)
             .Field(SkiaShaderElement.Color3Field, static m => m.Color3, static (m, v) => m.Color3 = v)
@@ -302,14 +446,33 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(SkiaShaderElement.IsPlayingField, static m => m.IsPlaying, static (m, v) => m.IsPlaying = v)
             .Field(SkiaShaderElement.PointerReactiveField, static m => m.PointerReactive, static (m, v) => m.PointerReactive = v)
             .Field(SkiaShaderElement.CustomSkslField, static m => m.CustomSksl, static (m, v) => m.CustomSksl = v)
-            .State(SkiaShaderState.Write, SkiaShaderState.Read)
-            .Inspector<SkiaShaderInspector>("着色器底纹设置");
+            .Inspector("着色器底纹设置", static ui => {
+                ui.Custom(SkiaShaderInspectorHelpers.CreatePresetSelector);
+                ui.Row(static r => {
+                    r.Field(SkiaShaderElement.Color1Field);
+                    r.Field(SkiaShaderElement.Color2Field);
+                });
+                ui.Row(static r => {
+                    r.Field(SkiaShaderElement.Color3Field);
+                    r.Field(SkiaShaderElement.Color4Field);
+                });
+                ui.Field(SkiaShaderElement.SpeedField);
+                ui.Field(SkiaShaderElement.ScaleField);
+                ui.Field(SkiaShaderElement.IntensityField, "强度（%）");
+                ui.Field(SkiaShaderElement.ComplexityField, "复杂度（%）");
+                ui.Row(static r => {
+                    r.Field(SkiaShaderElement.IsPlayingField);
+                    r.Field(SkiaShaderElement.PointerReactiveField);
+                });
+                ui.Custom(SkiaShaderInspectorHelpers.CreateCustomSkslEditor);
+            });
         builder.Service(ServiceScope.Application, static () => new MediaSessionService());
         builder.Element<NowPlayingElement>("now-playing")
             .Catalog("正在播放", "信息", static () => new FluentIcon { Icon = FluentGlyph.MusicNote2Play, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<NowPlayingElement?>(NowPlayingElement.CreateDefault()))
             .View<NowPlayingView>()
             .Preview()
+            .Field(NowPlayingElement.LayoutField, static m => m.Layout, static (m, v) => m.Layout = v)
             .Field(NowPlayingElement.ShowCoverField, static m => m.ShowCover, static (m, v) => m.ShowCover = v)
             .Field(NowPlayingElement.ShowArtistField, static m => m.ShowArtist, static (m, v) => m.ShowArtist = v)
             .Field(NowPlayingElement.ShowAlbumField, static m => m.ShowAlbum, static (m, v) => m.ShowAlbum = v,
@@ -320,7 +483,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(NowPlayingElement.UseCoverAccentField, static m => m.UseCoverAccent, static (m, v) => m.UseCoverAccent = v)
             .Field(NowPlayingElement.CoverCornerRadiusField, static m => m.CoverCornerRadius, static (m, v) => m.CoverCornerRadius = v,
                 visible: static m => m.ShowCover && m.Layout != NowPlayingLayout.Vinyl)
-            .State(NowPlayingState.Write, NowPlayingState.Read)
             .Inspector("正在播放设置", static ui => {
                 ui.Custom(NowPlayingInspector.EditLayout);
                 ui.Field(NowPlayingElement.ShowCoverField);

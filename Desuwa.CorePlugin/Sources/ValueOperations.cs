@@ -41,7 +41,7 @@ public sealed class ConditionalDriver<T> : Driver {
 }
 
 internal static class ValueOperations {
-    static readonly ModelField<double> Factor = new("factor", "因子", 1, Drivable: true);
+    static readonly ModelField<double> Factor = new("factor", "因子", Properties.Number, 1, drivable: true);
 
     internal static void Register(PluginBuilder builder) {
         builder.Driver<GroupDriver>("group")

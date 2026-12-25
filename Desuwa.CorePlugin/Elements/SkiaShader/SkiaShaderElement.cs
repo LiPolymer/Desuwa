@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
@@ -30,29 +28,43 @@ public sealed partial class SkiaShaderElement : Element {
     internal const double MaxComplexity = 1.0;
     internal const double StaticSpeedThreshold = 0.0001;
 
-    internal static readonly ModelField<Color> Color1Field = new("color1", "颜色 1", ShaderPresets.DefaultColor1,
-        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Color("color1", "颜色 1"));
-    internal static readonly ModelField<Color> Color2Field = new("color2", "颜色 2", ShaderPresets.DefaultColor2,
-        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Color("color2", "颜色 2"));
-    internal static readonly ModelField<Color> Color3Field = new("color3", "颜色 3", ShaderPresets.DefaultColor3,
-        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Color("color3", "颜色 3"));
-    internal static readonly ModelField<Color> Color4Field = new("color4", "颜色 4", ShaderPresets.DefaultColor4,
-        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Color("color4", "颜色 4"));
-    internal static readonly ModelField<double> SpeedField = new("speed", "速度", 1.0,
-        MinSpeed, MaxSpeed, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("speed", "速度", MinSpeed, MaxSpeed, defaultAmount: 0.5, smallChange: 0.1, dragStep: 0.05));
-    internal static readonly ModelField<double> ScaleField = new("scale", "缩放", 1.0,
-        MinScale, MaxScale, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("scale", "缩放", MinScale, MaxScale, defaultAmount: 0.5, smallChange: 0.1, dragStep: 0.05));
-    internal static readonly ModelField<double> IntensityField = new("intensity", "强度", 0.7,
-        MinIntensity, MaxIntensity, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("intensity", "强度", MinIntensity, MaxIntensity, "%", displayScale: 100, defaultAmount: 0.2, smallChange: 5, dragStep: 1, format: "0"));
-    internal static readonly ModelField<double> ComplexityField = new("complexity", "复杂度", 0.5,
-        MinComplexity, MaxComplexity, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("complexity", "复杂度", MinComplexity, MaxComplexity, "%", displayScale: 100, defaultAmount: 0.2, smallChange: 5, dragStep: 1, format: "0"));
-    internal static readonly ModelField<bool> IsPlayingField = new("isPlaying", "播放动画", true, ShowInInspector: false);
-    internal static readonly ModelField<bool> PointerReactiveField = new("pointerReactive", "鼠标交互", false, ShowInInspector: false);
-    internal static readonly ModelField<string> CustomSkslField = new("customSksl", "SkSL 代码", string.Empty, ShowInInspector: false);
+    internal static readonly ModelField<ShaderPreset> PresetField = new("preset", "预设效果",
+        Properties.Enum(
+            (ShaderPreset.MeshGradient, "流体网格渐变"),
+            (ShaderPreset.Aurora, "极光夜幕"),
+            (ShaderPreset.Nebula, "星云迷雾"),
+            (ShaderPreset.Ripples, "水波涟漪"),
+            (ShaderPreset.CyberGrid, "赛博网格"),
+            (ShaderPreset.Halftone, "半调点阵"),
+            (ShaderPreset.Custom, "自定义 SkSL")),
+        ShaderPreset.MeshGradient, showInInspector: false);
+    internal static readonly ModelField<Color> Color1Field = new("color1", "颜色 1", Properties.Color, ShaderPresets.DefaultColor1,
+        drivable: true, showInInspector: false, slot: DriverSlot.Color("color1", "颜色 1"));
+    internal static readonly ModelField<Color> Color2Field = new("color2", "颜色 2", Properties.Color, ShaderPresets.DefaultColor2,
+        drivable: true, showInInspector: false, slot: DriverSlot.Color("color2", "颜色 2"));
+    internal static readonly ModelField<Color> Color3Field = new("color3", "颜色 3", Properties.Color, ShaderPresets.DefaultColor3,
+        drivable: true, showInInspector: false, slot: DriverSlot.Color("color3", "颜色 3"));
+    internal static readonly ModelField<Color> Color4Field = new("color4", "颜色 4", Properties.Color, ShaderPresets.DefaultColor4,
+        drivable: true, showInInspector: false, slot: DriverSlot.Color("color4", "颜色 4"));
+    internal static readonly ModelField<double> SpeedField = new("speed", "速度",
+        Properties.Number.WithRange(MinSpeed, MaxSpeed).WithStep(0.1, largeStep: 1, dragStep: 0.05).WithFormat("0.##"),
+        1.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("speed", "速度", MinSpeed, MaxSpeed, defaultAmount: 0.5, smallChange: 0.1, dragStep: 0.05));
+    internal static readonly ModelField<double> ScaleField = new("scale", "缩放",
+        Properties.Number.WithRange(MinScale, MaxScale).WithStep(0.1, largeStep: 1, dragStep: 0.05).WithFormat("0.##"),
+        1.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("scale", "缩放", MinScale, MaxScale, defaultAmount: 0.5, smallChange: 0.1, dragStep: 0.05));
+    internal static readonly ModelField<double> IntensityField = new("intensity", "强度",
+        Properties.Ratio, 0.7, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("intensity", "强度", MinIntensity, MaxIntensity, "%", displayScale: 100, defaultAmount: 0.2, smallChange: 5, dragStep: 1, format: "0"));
+    internal static readonly ModelField<double> ComplexityField = new("complexity", "复杂度",
+        Properties.Ratio, 0.5, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("complexity", "复杂度", MinComplexity, MaxComplexity, "%", displayScale: 100, defaultAmount: 0.2, smallChange: 5, dragStep: 1, format: "0"));
+    internal static readonly ModelField<bool> IsPlayingField = new("isPlaying", "播放动画", Properties.Boolean, true, showInInspector: false);
+    internal static readonly ModelField<bool> PointerReactiveField = new("pointerReactive", "鼠标交互", Properties.Boolean, false, showInInspector: false);
+    internal static readonly ModelField<string> CustomSkslField = new("customSksl", "SkSL 代码",
+        Properties.Text.WithMultiline().WithMonospace().WithPlaceholder("输入 SkSL 代码…"),
+        string.Empty, showInInspector: false);
 
     [ObservableProperty] public partial ShaderPreset Preset { get; set; } = ShaderPreset.MeshGradient;
     [ObservableProperty] public partial Color Color1 { get; set; } = ShaderPresets.DefaultColor1;
@@ -104,19 +116,5 @@ public sealed partial class SkiaShaderElement : Element {
             return;
         CompileError = normalized;
         CompileErrorChanged?.Invoke();
-    }
-}
-
-internal static class SkiaShaderState {
-    internal static void Write(SkiaShaderElement shader, JsonObject data) {
-        data["preset"] = Enum.GetName(shader.Preset)
-            ?? throw new JsonException("Invalid shader preset.");
-    }
-
-    internal static void Read(SkiaShaderElement shader, JsonObject data) {
-        var presetName = CorePlugin.Required<string>(data, "preset");
-        if (!Enum.TryParse<ShaderPreset>(presetName, out var preset) || Enum.GetName(preset) != presetName)
-            throw new JsonException("Invalid shader preset.");
-        shader.Preset = preset;
     }
 }
