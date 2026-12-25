@@ -1,7 +1,6 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
@@ -14,7 +13,22 @@ public sealed partial class SlideshowElement : Element {
     internal const int MaxIntervalSeconds = 86_400;
     internal const int MaxTransitionMs = 5_000;
 
-    internal static readonly ModelField<bool> ShuffleField = new("shuffle", "随机播放", false, ShowInInspector: false);
+    internal static readonly ModelField<FileReference?> SourceField = new(
+        "source", "图片文件夹", Properties.File(MediaFiles.AlbumSlot), null);
+    internal static readonly ModelField<int> IntervalSecondsField = new(
+        "intervalSeconds", "切换间隔（秒）",
+        Properties.Integer.WithRange(MinIntervalSeconds, MaxIntervalSeconds).WithUnit("s"), 30);
+    internal static readonly ModelField<int> TransitionMsField = new(
+        "transitionMs", "过渡时长（毫秒）",
+        Properties.Integer.WithRange(0, MaxTransitionMs).WithUnit("ms"), 1200);
+    internal static readonly ModelField<bool> ShuffleField = new(
+        "shuffle", "随机播放", Properties.Boolean, false);
+    internal static readonly ModelField<Stretch> StretchField = new(
+        "stretch", "缩放模式", CoreProperties.Stretch, Stretch.UniformToFill);
+    internal static readonly ModelField<AlignmentX> AlignmentXField = new(
+        "alignmentX", "水平对齐", CoreProperties.AlignmentX, AlignmentX.Center);
+    internal static readonly ModelField<AlignmentY> AlignmentYField = new(
+        "alignmentY", "垂直对齐", CoreProperties.AlignmentY, AlignmentY.Center);
 
     public override PresentationActivity Activity => PresentationActivity.Animated;
 
@@ -28,47 +42,4 @@ public sealed partial class SlideshowElement : Element {
 
     internal event Action? SkipRequested;
     internal void RequestNext() => SkipRequested?.Invoke();
-}
-
-internal static class SlideshowState {
-    internal static void Write(SlideshowElement slideshow, JsonObject data) {
-        FileReference.Write(data, slideshow.Source, "folderPath");
-        data["intervalSeconds"] = ValidateInterval(slideshow.IntervalSeconds);
-        data["transitionMs"] = ValidateTransition(slideshow.TransitionMs);
-        data["stretch"] = slideshow.Stretch.ToString();
-        data["alignmentX"] = slideshow.AlignmentX.ToString();
-        data["alignmentY"] = slideshow.AlignmentY.ToString();
-    }
-
-    internal static void Read(SlideshowElement slideshow, JsonObject data) {
-        var source = FileReference.Read(data, "folderPath");
-        var interval = ValidateInterval(CorePlugin.Required<int>(data, "intervalSeconds"));
-        var transition = ValidateTransition(CorePlugin.Required<int>(data, "transitionMs"));
-        var stretch = Choice<Stretch>(data, "stretch");
-        var alignX = Choice<AlignmentX>(data, "alignmentX");
-        var alignY = Choice<AlignmentY>(data, "alignmentY");
-
-        slideshow.Source = source;
-        slideshow.IntervalSeconds = interval;
-        slideshow.TransitionMs = transition;
-        slideshow.Stretch = stretch;
-        slideshow.AlignmentX = alignX;
-        slideshow.AlignmentY = alignY;
-    }
-
-    static int ValidateInterval(int value) =>
-        value is >= SlideshowElement.MinIntervalSeconds and <= SlideshowElement.MaxIntervalSeconds
-            ? value
-            : throw new JsonException($"Expected 'intervalSeconds' between {SlideshowElement.MinIntervalSeconds} and {SlideshowElement.MaxIntervalSeconds}.");
-
-    static int ValidateTransition(int value) =>
-        value is >= 0 and <= SlideshowElement.MaxTransitionMs
-            ? value
-            : throw new JsonException($"Expected 'transitionMs' between 0 and {SlideshowElement.MaxTransitionMs}.");
-
-    static T Choice<T>(JsonObject data, string key) where T : struct, Enum {
-        var name = CorePlugin.Required<string>(data, key);
-        return Enum.TryParse<T>(name, out var value) && Enum.GetName(value) == name
-            ? value : throw new JsonException($"Invalid slideshow {key}.");
-    }
 }

@@ -7,7 +7,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
@@ -21,9 +20,24 @@ public enum StackCrossAlignment {
 }
 
 public sealed partial class StackArrangement : Arrangement {
-    internal static readonly ModelField<double> SpacingField = new("spacing", "间距", 8, 0, Layouts.MaxSpacing,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("spacing", "间距", 0, Layouts.MaxSpacing, "DIP", defaultAmount: 8));
+    internal static readonly ModelField<Orientation> OrientationField = new(
+        "orientation", "排列方向",
+        Properties.Enum(
+            (Orientation.Vertical, "垂直"),
+            (Orientation.Horizontal, "水平")),
+        Orientation.Vertical);
+    internal static readonly ModelField<double> SpacingField = new(
+        "spacing", "间距",
+        Properties.Length.WithRange(0, Layouts.MaxSpacing).WithUnit("DIP"), 8.0,
+        drivable: true);
+    internal static readonly ModelField<StackCrossAlignment> CrossAlignmentField = new(
+        "crossAlignment", "交叉轴对齐",
+        Properties.Enum(
+            (StackCrossAlignment.Stretch, "拉伸"),
+            (StackCrossAlignment.Start, "起点"),
+            (StackCrossAlignment.Center, "居中"),
+            (StackCrossAlignment.End, "终点")),
+        StackCrossAlignment.Stretch);
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ScrollAxes))]
     public partial Orientation Orientation { get; set; } = Orientation.Vertical;
@@ -98,7 +112,7 @@ internal sealed class StackArrangementPresenter : StackPanel, IArrangementPresen
     }
 }
 
-internal sealed class StackInspector : LayoutInspector<StackArrangement> {
+internal static class StackCrossEditor {
     static readonly StackCrossAlignment[] CrossAlignments = [
         StackCrossAlignment.Start, StackCrossAlignment.Center, StackCrossAlignment.End, StackCrossAlignment.Stretch
     ];
@@ -115,50 +129,36 @@ internal sealed class StackInspector : LayoutInspector<StackArrangement> {
         new("竖直拉伸", AlignmentIcons.VerticalStretch)
     ];
 
-    readonly ComboBox _direction = new() {
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        ItemsSource = new[] { "垂直", "水平" }
-    };
-    readonly SegmentedChoice _cross = new(HorizontalCrossOptions);
-    readonly ScrubNumber _spacing;
-    Orientation _lastOrientation = Orientation.Vertical;
-
-    public StackInspector() {
-        AutomationProperties.SetName(_direction, "排列方向");
-        _direction.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _direction.SelectedIndex >= 0)
-                target.Orientation = _direction.SelectedIndex == 0 ? Orientation.Vertical : Orientation.Horizontal;
+    internal static Control Create(StackArrangement target, CancellationToken lifetime) {
+        var lastOrientation = target.Orientation;
+        var cross = new SegmentedChoice(lastOrientation == Orientation.Vertical ? HorizontalCrossOptions : VerticalCrossOptions) {
+            SelectedIndex = Array.IndexOf(CrossAlignments, target.CrossAlignment)
         };
-        _cross.SelectionChanged += index => {
-            if (Editing is { } target && index >= 0 && index < CrossAlignments.Length)
+        cross.SelectionChanged += index => {
+            if (index >= 0 && index < CrossAlignments.Length)
                 target.CrossAlignment = CrossAlignments[index];
         };
-        _spacing = SpacingField("间距（DIP）", static (layout, value) => layout.Spacing = value);
 
-        var crossRow = new Avalonia.Controls.Grid {
+        void OnChanged(object? sender, PropertyChangedEventArgs e) {
+            if (e.PropertyName is nameof(StackArrangement.Orientation) && lastOrientation != target.Orientation) {
+                lastOrientation = target.Orientation;
+                cross.SetOptions(lastOrientation == Orientation.Vertical ? HorizontalCrossOptions : VerticalCrossOptions);
+                cross.SelectedIndex = Array.IndexOf(CrossAlignments, target.CrossAlignment);
+            } else if (e.PropertyName is nameof(StackArrangement.CrossAlignment)) {
+                cross.SelectedIndex = Array.IndexOf(CrossAlignments, target.CrossAlignment);
+            }
+        }
+
+        target.PropertyChanged += OnChanged;
+        lifetime.Register(() => target.PropertyChanged -= OnChanged);
+
+        var row = new Avalonia.Controls.Grid {
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),
             ColumnSpacing = 10
         };
-        crossRow.Children.Add(new TextBlock { Text = "交叉轴对齐", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
-        Avalonia.Controls.Grid.SetColumn(_cross, 1);
-        crossRow.Children.Add(_cross);
-
-        Content = new StackPanel {
-            Spacing = 10,
-            Children = {
-                InspectorFieldPair.Create(_direction, new DriverField(StackArrangement.SpacingField.Id, _spacing), firstLabel: "排列方向"),
-                crossRow
-            }
-        };
-    }
-
-    protected override void ShowValues(StackArrangement target) {
-        _direction.SelectedIndex = target.Orientation == Orientation.Vertical ? 0 : 1;
-        if (_lastOrientation != target.Orientation) {
-            _lastOrientation = target.Orientation;
-            _cross.SetOptions(target.Orientation == Orientation.Vertical ? HorizontalCrossOptions : VerticalCrossOptions);
-        }
-        _cross.SelectedIndex = Array.IndexOf(CrossAlignments, target.CrossAlignment);
-        _spacing.Value = target.Spacing;
+        row.Children.Add(new TextBlock { Text = "交叉轴对齐", VerticalAlignment = VerticalAlignment.Center });
+        Avalonia.Controls.Grid.SetColumn(cross, 1);
+        row.Children.Add(cross);
+        return row;
     }
 }

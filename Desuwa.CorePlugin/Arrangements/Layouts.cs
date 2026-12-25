@@ -1,11 +1,9 @@
-using System.Text.Json;
 using Avalonia;
-using Avalonia.Layout;
 using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Arrangements.Grid;
 using Desuwa.CorePlugin.Arrangements.Stack;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
-using static Desuwa.CorePlugin.CorePlugin;
 
 namespace Desuwa.CorePlugin.Arrangements;
 
@@ -23,102 +21,37 @@ internal static class Layouts {
         builder.Arrangement<GridArrangement>("grid")
             .Catalog("网格布局")
             .Presenter(static (layout, context) => new GridPanel(layout, context))
+            .Field(GridArrangement.ColumnsField, static layout => layout.Columns, static (layout, value) => layout.Columns = value)
+            .Field(GridArrangement.ColumnSizingField, static layout => layout.ColumnSizing, static (layout, value) => layout.ColumnSizing = value)
             .Field(GridArrangement.ColumnSpacingField, static layout => layout.ColumnSpacing, static (layout, value) => layout.ColumnSpacing = value)
             .Field(GridArrangement.RowSpacingField, static layout => layout.RowSpacing, static (layout, value) => layout.RowSpacing = value)
-            .State(write: static (layout, data) => {
-                data.Remove("spacing");
-                data["columns"] = Columns(layout.Columns);
-                data["columnSizing"] = layout.ColumnSizing switch {
-                    GridColumnSizing.UniformAuto => "auto",
-                    GridColumnSizing.EqualStretch => "stretch",
-                    _ => throw new JsonException("Invalid grid column sizing.")
-                };
-            }, read: static (layout, data) => {
-                layout.Columns = Columns(Required<int>(data, "columns"));
-                layout.ColumnSizing = data["columnSizing"] == null
-                    ? GridColumnSizing.UniformAuto
-                    : Required<string>(data, "columnSizing") switch {
-                        "auto" => GridColumnSizing.UniformAuto,
-                        "stretch" => GridColumnSizing.EqualStretch,
-                        _ => throw new JsonException("Invalid grid column sizing.")
-                    };
-                if (data.ContainsKey("spacing")) {
-                    var spacing = Spacing(Required<double>(data, "spacing"));
-                    layout.ColumnSpacing = spacing;
-                    layout.RowSpacing = spacing;
-                }
+            .Inspector("网格设置", static ui => {
+                ui.Row(static r => {
+                    r.Field(GridArrangement.ColumnsField);
+                    r.Field(GridArrangement.ColumnSizingField);
+                });
+                ui.Row(static r => {
+                    r.Field(GridArrangement.ColumnSpacingField, "列距（DIP）");
+                    r.Field(GridArrangement.RowSpacingField, "行距（DIP）");
+                });
             })
-            .Inspector<GridInspector>("网格设置")
             .PlacementGizmo<GridPlacementGizmo>()
             .Placement(static (layout, child) => layout.GetPlacement(child))
-            .State(write: static (placement, data) => {
-                if (placement.Cell is { } cell) {
-                    Validate(cell);
-                    data.Remove("automatic");
-                    data["row"] = cell.Row;
-                    data["column"] = cell.Column;
-                } else {
-                    data.Remove("row");
-                    data.Remove("column");
-                    data["automatic"] = true;
-                }
-            }, read: static (placement, data) => {
-                if (data.ContainsKey("automatic") && Required<bool>(data, "automatic")) {
-                    if (data.ContainsKey("row") || data.ContainsKey("column"))
-                        throw new JsonException("An automatic grid placement cannot specify a cell.");
-                    placement.Cell = null;
-                } else {
-                    var cell = new GridCell(Required<int>(data, "row"), Required<int>(data, "column"));
-                    Validate(cell);
-                    placement.Cell = cell;
-                }
-            })
+            .Field(GridPlacement.CellField, static placement => placement.Cell, static (placement, value) => placement.Cell = value)
             .Inspector<GridPlacementInspector>("位置 · 网格布局");
 
         builder.Arrangement<StackArrangement>("stack")
             .Catalog("堆叠布局")
             .Presenter(static (layout, context) => new StackArrangementPresenter(layout, context))
+            .Field(StackArrangement.OrientationField, static layout => layout.Orientation, static (layout, value) => layout.Orientation = value)
             .Field(StackArrangement.SpacingField, static layout => layout.Spacing, static (layout, value) => layout.Spacing = value)
-            .State(write: static (layout, data) => {
-                data["orientation"] = layout.Orientation switch {
-                    Orientation.Horizontal => "horizontal",
-                    Orientation.Vertical => "vertical",
-                    _ => throw new JsonException("Invalid stack orientation.")
-                };
-                data["crossAlignment"] = layout.CrossAlignment switch {
-                    StackCrossAlignment.Stretch => "stretch",
-                    StackCrossAlignment.Start => "start",
-                    StackCrossAlignment.Center => "center",
-                    StackCrossAlignment.End => "end",
-                    _ => throw new JsonException("Invalid stack cross alignment.")
-                };
-            }, read: static (layout, data) => {
-                layout.Orientation = Required<string>(data, "orientation") switch {
-                    "horizontal" => Orientation.Horizontal,
-                    "vertical" => Orientation.Vertical,
-                    _ => throw new JsonException("Invalid stack orientation.")
-                };
-                layout.CrossAlignment = data["crossAlignment"] == null
-                    ? StackCrossAlignment.Stretch
-                    : Required<string>(data, "crossAlignment") switch {
-                        "stretch" => StackCrossAlignment.Stretch,
-                        "start" => StackCrossAlignment.Start,
-                        "center" => StackCrossAlignment.Center,
-                        "end" => StackCrossAlignment.End,
-                        _ => throw new JsonException("Invalid stack cross alignment.")
-                    };
-            })
-            .Inspector<StackInspector>("堆叠设置");
-    }
-
-    static int Columns(int value) => value is >= 1 and <= GridArrangement.MaxColumns
-        ? value : throw new JsonException("Invalid grid column count.");
-
-    static double Spacing(double value) => value is >= 0 and <= MaxSpacing
-        ? value : throw new JsonException("Invalid layout spacing.");
-
-    static void Validate(GridCell cell) {
-        if (!cell.IsValid)
-            throw new JsonException("Invalid grid cell.");
+            .Field(StackArrangement.CrossAlignmentField, static layout => layout.CrossAlignment, static (layout, value) => layout.CrossAlignment = value)
+            .Inspector("堆叠设置", static ui => {
+                ui.Row(static r => {
+                    r.Field(StackArrangement.OrientationField);
+                    r.Field(StackArrangement.SpacingField, "间距（DIP）");
+                });
+                ui.Custom(static (target, context) => StackCrossEditor.Create(target, context.Lifetime));
+            });
     }
 }
