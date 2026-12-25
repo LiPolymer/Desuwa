@@ -122,7 +122,7 @@ public static class ContentGraph {
             : entry?.GetFields() ?? [];
         for (int i = 0; i < fields.Count; i++) {
             var field = fields[i];
-            if (!field.Type.HasReferences || !field.IsBound) continue;
+            if (!field.Type.HasReferences || !field.IsBound || field.Persist?.Invoke(model) == false) continue;
             field.CollectReferences(model, reference => {
                 if (reference.Kind == ReferenceKind.File && reference.FileSlotType != null)
                     (seenFileRefs ??= []).Add((reference.FileSlotType, reference.File));

@@ -83,7 +83,7 @@ public static class SceneFiles {
                 : entry.GetFields();
             for (int i = 0; i < fields.Count; i++) {
                 var field = fields[i];
-                if (!field.IsBound) continue;
+                if (!field.IsBound || field.Persist?.Invoke(model) == false) continue;
                 if (field.Hints.File is { SlotType: var slotType } && field.IsWritable) {
                     (coveredFileSlots ??= []).Add(slotType);
                     file(new FileSlot(owner, model, field, slotType, entry));

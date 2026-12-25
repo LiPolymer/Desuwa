@@ -160,16 +160,6 @@ public sealed record ModelField<T> : ModelField {
         Slot = slot;
     }
 
-    // Compatibility constructor for unmigrated Wave 2 callers; delegates cleanly to Properties.InferScalar<T>.
-    public ModelField(string Id, string Label, T Default,
-        double Min = -DriverMath.MaxAmount, double Max = DriverMath.MaxAmount, double Step = .1,
-        ImmutableArray<FieldChoice> Choices = default, Func<IDrivable, bool>? Visible = null,
-        Func<IDrivable, bool>? UseSlotUnits = null, double DisplayScale = 1, bool Drivable = false,
-        bool Transient = false, bool ShowInInspector = true, Func<IDrivable, bool>? Active = null, DriverSlot? Slot = null)
-        : this(Id, Label, Properties.InferScalar<T>(Min, Max, Step, DisplayScale, Choices), Default,
-            drivable: Drivable, transient: Transient, showInInspector: ShowInInspector,
-            visible: Visible, active: Active, useSlotUnits: UseSlotUnits, slot: Slot) { }
-
     internal override bool HasGetter => TypedGetter != null;
     internal override bool HasSetter => TypedSetter != null;
 

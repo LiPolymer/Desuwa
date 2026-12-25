@@ -79,9 +79,6 @@ public sealed class RegistrySchemaSmokeTests {
             // 2. Full SceneSerializer roundtrip for Elements, Modifiers, and Arrangements.
             if (instance is Element element) {
                 try {
-                    // FolderViewElement requires an absolute folder path when serialized (assigned by its creator picker).
-                    if (element is Desuwa.CorePlugin.Elements.Folder.FolderViewElement folder && string.IsNullOrEmpty(folder.Path))
-                        folder.Path = Path.GetTempPath();
                     var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(element));
                     var bytes = serializer.Serialize(doc);
                     var restored = serializer.Deserialize(bytes);

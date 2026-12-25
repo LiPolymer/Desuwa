@@ -27,8 +27,11 @@ public sealed partial class ScrubNumber : RangeBase {
     /// <summary>Raised when a continuous pointer drag begins.</summary>
     public event Action? DragStarted;
 
-    /// <summary>Raised when a continuous pointer drag finishes or is cancelled.</summary>
+    /// <summary>Raised when a continuous pointer drag finishes.</summary>
     public event Action? DragEnded;
+
+    /// <summary>Raised when a continuous pointer drag is cancelled (e.g., Escape or lost capture).</summary>
+    public event Action? DragCancelled;
 
     /// <summary>Raised on every user-initiated value change (including confirming a value while <see cref="IsMixed"/> was true).</summary>
     public event Action<double>? ValueCommitted;
@@ -175,9 +178,15 @@ public sealed partial class ScrubNumber : RangeBase {
         _dragging = false;
         if (pointer.Captured == this) pointer.Capture(null);
         if (wasDragging) {
-            if (_startMixed) IsMixed = true;
-            else SetNumber(_startValue);
-            DragEnded?.Invoke();
+            if (DragCancelled != null) {
+                if (_startMixed) IsMixed = true;
+                else SetCurrentValue(ValueProperty, _startValue);
+                DragCancelled.Invoke();
+            } else {
+                if (_startMixed) IsMixed = true;
+                else SetNumber(_startValue);
+                DragEnded?.Invoke();
+            }
         }
     }
 

@@ -28,10 +28,35 @@ public sealed partial class ExposedParameterItemViewModel : ObservableObject {
 
     [ObservableProperty] public partial ParameterValue EffectiveValue { get; set; }
     [ObservableProperty] public partial bool IsOverridden { get; set; }
+    bool _suppressOverrideChanged;
     internal event Action? OverrideStateChanged;
 
-    partial void OnEffectiveValueChanged(ParameterValue value) => OverrideStateChanged?.Invoke();
-    partial void OnIsOverriddenChanged(bool value) => OverrideStateChanged?.Invoke();
+    partial void OnEffectiveValueChanged(ParameterValue value) {
+        if (!_suppressOverrideChanged) OverrideStateChanged?.Invoke();
+    }
+
+    partial void OnIsOverriddenChanged(bool value) {
+        if (!_suppressOverrideChanged) OverrideStateChanged?.Invoke();
+    }
+
+    internal void ApplyOverrideState(ParameterValue effectiveValue, bool isOverridden) {
+        _suppressOverrideChanged = true;
+        bool changed = false;
+        try {
+            if (EffectiveValue != effectiveValue) {
+                EffectiveValue = effectiveValue;
+                changed = true;
+            }
+            if (IsOverridden != isOverridden) {
+                IsOverridden = isOverridden;
+                changed = true;
+            }
+        } finally {
+            _suppressOverrideChanged = false;
+        }
+        if (changed)
+            OverrideStateChanged?.Invoke();
+    }
 
     internal ExposedParameterItemViewModel(ExposedParameter parameter, ParameterValue effectiveValue, bool isOverridden) {
         Parameter = parameter;
@@ -164,8 +189,7 @@ public sealed partial class GalleryViewModel {
             return;
         }
 
-        item.EffectiveValue = value;
-        item.IsOverridden = true;
+        item.ApplyOverrideState(value, true);
 
         _suppressGalleryOverrideSceneId = preset.Id;
         try {
@@ -180,8 +204,7 @@ public sealed partial class GalleryViewModel {
         if (!item.IsOverridden && item.EffectiveValue == item.DefaultValue)
             return;
 
-        item.EffectiveValue = item.DefaultValue;
-        item.IsOverridden = false;
+        item.ApplyOverrideState(item.DefaultValue, false);
 
         _suppressGalleryOverrideSceneId = preset.Id;
         try {

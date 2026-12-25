@@ -79,11 +79,7 @@ public sealed partial class ShapeElement : Element {
         Properties.Text.WithMultiline().WithPlaceholder("例如 M 0,0 L 100,100"),
         string.Empty, showInInspector: false);
     internal static readonly ModelField<Stretch> PathStretchField = new("pathStretch", "路径缩放方式",
-        Properties.Enum(
-            (Stretch.None, "原始大小"),
-            (Stretch.Fill, "拉伸填满"),
-            (Stretch.Uniform, "等比适应"),
-            (Stretch.UniformToFill, "等比填满")),
+        CoreProperties.Stretch,
         Stretch.Uniform, showInInspector: false);
 
     [ObservableProperty] public partial ShapeKind Kind { get; set; } = ShapeKind.Rectangle;

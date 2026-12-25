@@ -24,11 +24,7 @@ public sealed partial class TypographyElement : Element, ITextElement {
         Properties.Text.WithMultiline().WithPlaceholder("输入艺术字内容，支持 {time:HH:mm} 等占位符…"),
         "DESUWA", showInInspector: false);
     internal static readonly ModelField<TextAlignment> TextAlignmentField = new("textAlignment", "对齐方式",
-        Properties.Enum(
-            (TextAlignment.Left, "左对齐"),
-            (TextAlignment.Center, "居中"),
-            (TextAlignment.Right, "右对齐"),
-            (TextAlignment.Justify, "两端对齐")),
+        CoreProperties.TextAlignment,
         TextAlignment.Center, showInInspector: false);
     internal static readonly ModelField<double> LetterSpacingField = new("letterSpacing", "字距",
         Properties.Number.WithRange(MinLetterSpacing, MaxLetterSpacing).WithStep(0.5, largeStep: 2, dragStep: 0.5).WithUnit("DIP").WithFormat("0.##"),

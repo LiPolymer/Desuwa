@@ -285,6 +285,7 @@ public static class EditorRegistry {
 
         box.DragStarted += binding.BeginEdit;
         box.DragEnded += binding.EndEdit;
+        box.DragCancelled += binding.CancelEdit;
         box.ValueCommitted += v => {
             if (!syncing)
                 binding.Set(v / scale);
@@ -332,6 +333,7 @@ public static class EditorRegistry {
 
         box.DragStarted += binding.BeginEdit;
         box.DragEnded += binding.EndEdit;
+        box.DragCancelled += binding.CancelEdit;
         box.ValueCommitted += v => {
             if (!syncing)
                 binding.Set((int)Math.Round(v));

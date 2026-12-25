@@ -60,22 +60,6 @@ public sealed class BrushModel : OwnedModel {
         (BrushKind.Image, "图片"),
         (BrushKind.Acrylic, "亚克力"));
 
-    static readonly PropertyType<Stretch> StretchType = Properties.Enum<Stretch>(
-        (Stretch.None, "原始大小"),
-        (Stretch.Fill, "拉伸填满"),
-        (Stretch.Uniform, "等比适应"),
-        (Stretch.UniformToFill, "等比填满"));
-
-    static readonly PropertyType<AlignmentX> AlignmentXType = Properties.Enum<AlignmentX>(
-        (AlignmentX.Left, "左对齐"),
-        (AlignmentX.Center, "居中"),
-        (AlignmentX.Right, "右对齐"));
-
-    static readonly PropertyType<AlignmentY> AlignmentYType = Properties.Enum<AlignmentY>(
-        (AlignmentY.Top, "顶部对齐"),
-        (AlignmentY.Center, "居中"),
-        (AlignmentY.Bottom, "底部对齐"));
-
     static readonly PropertyType<double> RadiusType = Percent(.001, 10);
     static readonly PropertyType<double> ZoomType = Percent(.05, 20);
     static readonly PropertyType<double> OffsetType = Percent(-10, 10);
@@ -107,7 +91,11 @@ public sealed class BrushModel : OwnedModel {
 
     public BrushKind Kind {
         get;
-        set => SetBrushProperty(ref field, value);
+        set {
+            bool wasGradient = IsGradient;
+            if (SetBrushProperty(ref field, value) && wasGradient != IsGradient)
+                OnPropertyChanged(nameof(IsGradient));
+        }
     }
 
     public bool IsGradient => Kind is BrushKind.Linear or BrushKind.Radial;
@@ -437,13 +425,13 @@ public sealed class BrushModel : OwnedModel {
             .Field("source", "图片", SourceType, null,
                 static m => m.Kind == BrushKind.Image ? m.Source : null, static (m, v) => m.Source = v,
                 showInInspector: false, when: static m => m.Kind == BrushKind.Image)
-            .Field("stretch", "拉伸方式", StretchType, Stretch.UniformToFill,
+            .Field("stretch", "拉伸方式", CoreProperties.Stretch, Stretch.UniformToFill,
                 static m => m.Stretch, static (m, v) => m.Stretch = v,
                 showInInspector: false, when: static m => m.Kind == BrushKind.Image)
-            .Field("alignmentX", "水平对齐", AlignmentXType, AlignmentX.Center,
+            .Field("alignmentX", "水平对齐", CoreProperties.AlignmentX, AlignmentX.Center,
                 static m => m.AlignmentX, static (m, v) => m.AlignmentX = v,
                 showInInspector: false, when: static m => m.Kind == BrushKind.Image)
-            .Field("alignmentY", "垂直对齐", AlignmentYType, AlignmentY.Center,
+            .Field("alignmentY", "垂直对齐", CoreProperties.AlignmentY, AlignmentY.Center,
                 static m => m.AlignmentY, static (m, v) => m.AlignmentY = v,
                 showInInspector: false, when: static m => m.Kind == BrushKind.Image)
             .Field("zoom", "缩放", ZoomType, 1.0,

@@ -15,7 +15,7 @@ public enum FolderSort { Manual, Name, Modified, Type, Size }
 public sealed partial class FolderViewElement : Element {
     internal static readonly ModelField<string> PathField = new(
         "path", "文件夹路径",
-        Properties.Text.WithValidator(static p => DirectoryWatcher.Normalize(p) is not null),
+        Properties.Text.WithValidator(static p => string.IsNullOrEmpty(p) || DirectoryWatcher.Normalize(p) is not null),
         string.Empty,
         showInInspector: false);
 

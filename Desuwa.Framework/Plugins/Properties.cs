@@ -250,6 +250,9 @@ public static class Properties {
                         FileSlotType: slotType,
                         SlotName: slotType.Name));
                 },
+                RemapIds: static (file, remap) => file is FileReference.Managed managed && remap(managed.AssetId.Value) is { } next
+                    ? new FileReference.Managed(new AssetId(next), managed.Extension)
+                    : file,
                 RemapFiles: static (file, remap) => file == null ? null : remap(file)));
     }
 
@@ -263,7 +266,10 @@ public static class Properties {
                 Collect: (id, visit) => {
                     if (id is { } assetId)
                         visit(new ContentReference(ReferenceKind.Asset, TargetId: assetId.Value, AssetId: assetId, SlotName: slotName));
-                }));
+                },
+                RemapIds: static (id, remap) => id is { } assetId && remap(assetId.Value) is { } next
+                    ? new AssetId(next)
+                    : id));
     }
 
     public static PropertyType<Guid> PrefabRef { get; } = new(
@@ -301,23 +307,6 @@ public static class Properties {
         SignalAdapter<T>? signal = null,
         ReferenceAdapter<T>? references = null) =>
         new(codec, hints, validator, coerce, comparer, signal, references);
-
-    internal static PropertyType<T> InferScalar<T>(
-        double min, double max, double step, double displayScale, ImmutableArray<FieldChoice> choices) {
-        if (typeof(T) == typeof(double))
-            return (PropertyType<T>)(object)Number.WithRange(min, max).WithStep(step).WithDisplayScale(displayScale);
-        if (typeof(T) == typeof(Vector))
-            return (PropertyType<T>)(object)Vector2.WithRange(min, max).WithStep(step).WithDisplayScale(displayScale);
-        if (typeof(T) == typeof(bool))
-            return (PropertyType<T>)(object)Boolean;
-        if (typeof(T) == typeof(Color))
-            return (PropertyType<T>)(object)Color;
-        if (typeof(T) == typeof(string)) {
-            var text = choices.IsDefaultOrEmpty ? Text : Text.WithChoices(choices);
-            return (PropertyType<T>)(object)text;
-        }
-        throw new NotSupportedException($"No built-in scalar PropertyType for '{typeof(T)}'. Pass a PropertyType<{typeof(T).Name}> explicitly.");
-    }
 
     static string ToCamelCase(string name) {
         if (string.IsNullOrEmpty(name) || !char.IsUpper(name[0]))

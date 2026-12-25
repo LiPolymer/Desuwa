@@ -560,26 +560,11 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             });
     }
 
-    static ModelField<FileReference?> MediaSource(FileSlotType slot) =>
-        new("source", slot.Name, Properties.File(slot), null, transient: true, showInInspector: false);
-
     static SceneDocument Wallpaper(Element media, string name) {
         var root = new ContainerElement { Name = "Desktop", Overflow = ContainerOverflow.Clip };
         media.Name = name;
         root.Children.Add(media);
         ((FreeArrangement)root.Arrangement).GetPlacement(media).SetFill();
         return new SceneDocument(root);
-    }
-
-    internal static T Required<T>(JsonObject data, string key) =>
-        data[key] is JsonValue value && value.TryGetValue<T>(out var result)
-            ? result
-            : throw new JsonException($"Missing or invalid '{key}'.");
-
-    static void ValidateClock(string format, string timeZoneId) {
-        if (ClockElement.FormatTime(DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc, format) is null)
-            throw new JsonException("Invalid clock format.");
-        if (string.IsNullOrWhiteSpace(timeZoneId))
-            throw new JsonException("A clock requires a time zone ID.");
     }
 }

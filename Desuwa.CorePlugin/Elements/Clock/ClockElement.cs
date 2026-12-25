@@ -6,9 +6,6 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Elements.Clock;
 
 public sealed partial class ClockElement : Element, ITextElement {
-    static readonly PropertyType<string> ZoneType = Properties.Text
-        .WithValidator(static id => !string.IsNullOrEmpty(id) && TimeZoneInfo.TryFindSystemTimeZoneById(id, out _));
-
     internal static readonly ModelField<string> FormatField = new(
         "format", "时间格式",
         Properties.Text.WithPlaceholder("HH:mm:ss").WithValidator(IsValidFormat),
@@ -18,7 +15,7 @@ public sealed partial class ClockElement : Element, ITextElement {
 
     internal static readonly ModelField<string> ZoneField = new(
         "timeZoneId", "时区",
-        ZoneType,
+        CoreProperties.TimeZone,
         TimeZoneInfo.Local.Id,
         showInInspector: false);
 

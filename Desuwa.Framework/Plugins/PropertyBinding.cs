@@ -22,6 +22,7 @@ public interface IPropertyBinding : IDisposable {
     void Reset();
     void BeginEdit();
     void EndEdit();
+    void CancelEdit() => EndEdit();
     event Action? Changed;
 }
 
@@ -37,6 +38,8 @@ public sealed class ModelBinding<T> : IPropertyBinding<T> {
     readonly IPropertyEditSession? _editSession;
     IDisposable? _activeEdit;
     int _editDepth;
+    T _editSnapshot = default!;
+    bool _hasEditSnapshot;
     bool _disposed;
 
     public IDrivable Model { get; }
@@ -85,17 +88,36 @@ public sealed class ModelBinding<T> : IPropertyBinding<T> {
 
     public void BeginEdit() {
         if (_disposed) return;
-        if (_editDepth++ == 0)
+        if (_editDepth++ == 0) {
+            _editSnapshot = Value;
+            _hasEditSnapshot = true;
             _activeEdit = _editSession?.BeginEdit(Field.Label);
+        }
     }
 
     public void EndEdit() {
         if (_editDepth == 0) return;
         if (--_editDepth == 0) {
+            _hasEditSnapshot = false;
+            _editSnapshot = default!;
             var edit = _activeEdit;
             _activeEdit = null;
             edit?.Dispose();
         }
+    }
+
+    public void CancelEdit() {
+        if (_editDepth == 0) return;
+        var hasSnapshot = _hasEditSnapshot;
+        var snapshot = _editSnapshot;
+        _hasEditSnapshot = false;
+        _editSnapshot = default!;
+        _editDepth = 0;
+        if (!_disposed && !IsReadOnly && hasSnapshot)
+            Set(snapshot);
+        var edit = _activeEdit;
+        _activeEdit = null;
+        edit?.Dispose();
     }
 
     void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) {
@@ -109,6 +131,8 @@ public sealed class ModelBinding<T> : IPropertyBinding<T> {
         if (Model is INotifyPropertyChanged notify)
             notify.PropertyChanged -= OnPropertyChanged;
         _editDepth = 0;
+        _hasEditSnapshot = false;
+        _editSnapshot = default!;
         var edit = _activeEdit;
         _activeEdit = null;
         edit?.Dispose();
@@ -121,6 +145,7 @@ public sealed class MultiBinding<T> : IPropertyBinding<T> {
     readonly IPropertyEditSession? _editSession;
     IDisposable? _activeEdit;
     int _editDepth;
+    T[]? _editSnapshot;
     bool _writing;
     bool _disposed;
 
@@ -223,17 +248,50 @@ public sealed class MultiBinding<T> : IPropertyBinding<T> {
 
     public void BeginEdit() {
         if (_disposed) return;
-        if (_editDepth++ == 0)
+        if (_editDepth++ == 0) {
+            _editSnapshot = new T[Targets.Count];
+            for (int i = 0; i < Targets.Count; i++)
+                _editSnapshot[i] = Field.Read(Targets[i]);
             _activeEdit = _editSession?.BeginEdit(Field.Label);
+        }
     }
 
     public void EndEdit() {
         if (_editDepth == 0) return;
         if (--_editDepth == 0) {
+            _editSnapshot = null;
             var edit = _activeEdit;
             _activeEdit = null;
             edit?.Dispose();
         }
+    }
+
+    public void CancelEdit() {
+        if (_editDepth == 0) return;
+        var snapshot = _editSnapshot;
+        _editSnapshot = null;
+        _editDepth = 0;
+        bool restored = false;
+        if (!_disposed && !IsReadOnly && snapshot != null) {
+            _writing = true;
+            try {
+                for (int i = 0; i < snapshot.Length && i < Targets.Count; i++) {
+                    var target = Targets[i];
+                    var prev = snapshot[i];
+                    if (!Field.TypedType.ValuesEqual(Field.Read(target), prev)) {
+                        Field.Write(target, prev);
+                        restored = true;
+                    }
+                }
+            } finally {
+                _writing = false;
+            }
+        }
+        var edit = _activeEdit;
+        _activeEdit = null;
+        edit?.Dispose();
+        if (restored && !_disposed)
+            Changed?.Invoke();
     }
 
     void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) {
@@ -249,6 +307,7 @@ public sealed class MultiBinding<T> : IPropertyBinding<T> {
                 notify.PropertyChanged -= OnPropertyChanged;
         }
         _editDepth = 0;
+        _editSnapshot = null;
         var edit = _activeEdit;
         _activeEdit = null;
         edit?.Dispose();
@@ -265,6 +324,7 @@ public sealed class OverrideBinding<T> : IPropertyBinding<T> {
     readonly IPropertyEditSession? _editSession;
     IDisposable? _activeEdit;
     int _editDepth;
+    bool _writing;
     bool _disposed;
 
     public ModelField<T> Field { get; }
@@ -321,14 +381,14 @@ public sealed class OverrideBinding<T> : IPropertyBinding<T> {
         if (!Field.Accepts(next)) return;
         if (Field.TypedType.ValuesEqual(next, DefaultValue)) {
             if (IsOverridden) {
-                _clear();
+                RunWrite(_clear);
                 Changed?.Invoke();
             }
             return;
         }
         if (IsOverridden && Field.TypedType.ValuesEqual(Value, next))
             return;
-        _write(next);
+        RunWrite(() => _write(next));
         Changed?.Invoke();
     }
 
@@ -339,8 +399,17 @@ public sealed class OverrideBinding<T> : IPropertyBinding<T> {
 
     public void Reset() {
         if (_disposed || IsReadOnly || !IsOverridden) return;
-        _clear();
+        RunWrite(_clear);
         Changed?.Invoke();
+    }
+
+    void RunWrite(Action action) {
+        _writing = true;
+        try {
+            action();
+        } finally {
+            _writing = false;
+        }
     }
 
     public void BeginEdit() {
@@ -359,7 +428,7 @@ public sealed class OverrideBinding<T> : IPropertyBinding<T> {
     }
 
     public void NotifyChanged() {
-        if (!_disposed)
+        if (!_disposed && !_writing)
             Changed?.Invoke();
     }
 

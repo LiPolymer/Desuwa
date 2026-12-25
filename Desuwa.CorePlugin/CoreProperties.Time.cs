@@ -19,6 +19,7 @@ public static partial class CoreProperties {
     /// <summary>System time zone ID property with a localized <see cref="ComboBox"/> editor.</summary>
     public static PropertyType<string> TimeZone { get; } = Properties.Text
         .NonEmpty()
+        .WithValidator(static id => TimeZoneInfo.TryFindSystemTimeZoneById(id, out _))
         .WithEditor(CreateTimeZoneEditor);
 
     static Control CreateTimeZoneEditor(IPropertyBinding<string> binding, EditorBuildContext context) {
