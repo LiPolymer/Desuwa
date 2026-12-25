@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -13,6 +14,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Desuwa.Framework.Assets;
 using Desuwa.Services;
+using Desuwa.Views;
 using FluentAvalonia.UI.Controls;
 using Icon = FluentIcons.Common.Icon;
 
@@ -152,14 +154,14 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     public string EmptyStateText => HasActiveFilters ? "没有符合当前搜索或筛选条件的壁纸。" : "壁纸库中还没有壁纸，拖入图片或视频即可添加。";
     public string DetailToggleTooltip => IsDetailOpen ? "收起详情面板" : "展开详情面板";
 
-    internal GalleryViewModel(DesktopService desktop, SceneLibrary library, Window owner, AssetServices assets) {
+    internal GalleryViewModel(DesktopService desktop, SceneLibrary library, Window owner, AssetServices assets, SceneCoverService covers) {
         _assets = assets.Library;
         _prefabs = assets.Prefabs;
         _media = new WallpaperMedia(library.Registry, _assets);
         _desktop = desktop;
         _library = library;
         _owner = owner;
-        _previews = new GalleryPreviews(library, assets);
+        _previews = new GalleryPreviews(covers);
         _packages = new WallpaperPackageService(library, _assets, assets.Prefabs);
         Notice = library.RecoveryNotice;
         IsNoticeError = library.RecoveryNotice != null;
@@ -455,125 +457,131 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             DefaultButton = FAContentDialogButton.Primary
         };
 
-        var items = new List<(string PersistentId, CheckBox Box)>(displays.Count);
-        bool syncing = false;
-        var selectAll = new CheckBox {
-            Content = "全选",
-            FontWeight = FontWeight.SemiBold,
-            IsThreeState = false
-        };
-
-        void UpdateSelectAllAndButton() {
-            int checkedCount = items.Count(static x => x.Box.IsChecked == true);
-            dialog.IsPrimaryButtonEnabled = checkedCount > 0;
-            syncing = true;
-            try {
-                selectAll.IsChecked = checkedCount == items.Count ? true
-                    : checkedCount == 0 ? false
-                    : null;
-            } finally {
-                syncing = false;
-            }
-        }
-
-        selectAll.IsCheckedChanged += (_, _) => {
-            if (syncing)
-                return;
-            bool target = selectAll.IsChecked == true;
-            syncing = true;
-            try {
-                foreach (var (_, box) in items)
-                    box.IsChecked = target;
-            } finally {
-                syncing = false;
-            }
-            dialog.IsPrimaryButtonEnabled = target && items.Count > 0;
-        };
-
-        var list = new StackPanel { Spacing = 8 };
+        var topologyItems = new List<DisplayTopologyItem>(displays.Count);
+        var initialSelected = new List<string>(displays.Count);
         foreach (var display in displays) {
             bool assignedHere = string.Equals(display.AssignedSceneId, sceneId, StringComparison.Ordinal);
             bool defaultChecked = isRunning && anyAssigned && !allAssigned ? !assignedHere
                 : anyAssigned && !allAssigned ? assignedHere
                 : true;
+            if (defaultChecked)
+                initialSelected.Add(display.PersistentId);
 
-            var title = $"显示器 {display.Number}";
-            var headerRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            headerRow.Children.Add(new TextBlock {
-                Text = title,
-                FontWeight = FontWeight.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            if (!string.IsNullOrWhiteSpace(display.Name) && !string.Equals(display.Name, title, StringComparison.Ordinal)) {
-                headerRow.Children.Add(new TextBlock {
-                    Text = display.Name,
-                    Opacity = 0.72,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-            }
-            if (display.IsPrimary) {
-                headerRow.Children.Add(new TextBlock {
-                    Text = "主显示器",
-                    FontSize = 11,
-                    FontWeight = FontWeight.SemiBold,
-                    Opacity = 0.85,
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-            }
-
-            var currentName = display.AssignedSceneId is { } curId
-                ? $"当前：{GetPresetName(curId)}"
-                : "当前：原生桌面";
-            var content = new StackPanel {
-                Spacing = 2,
-                Children = {
-                    headerRow,
-                    new TextBlock {
-                        Text = currentName,
-                        FontSize = 12,
-                        Opacity = 0.72,
-                        TextTrimming = TextTrimming.CharacterEllipsis
-                    }
-                }
-            };
-
-            var check = new CheckBox {
-                IsChecked = defaultChecked,
-                Content = content
-            };
-            check.IsCheckedChanged += (_, _) => {
-                if (!syncing)
-                    UpdateSelectAllAndButton();
-            };
-            items.Add((display.PersistentId, check));
-            list.Children.Add(check);
+            topologyItems.Add(new DisplayTopologyItem(
+                PersistentId: display.PersistentId,
+                Number: display.Number,
+                Name: display.Name,
+                X: display.X,
+                Y: display.Y,
+                Width: display.Width,
+                Height: display.Height,
+                Scale: display.Scale,
+                RefreshRateHz: display.RefreshRateHz,
+                IsPrimary: display.IsPrimary,
+                AssignedSceneId: display.AssignedSceneId,
+                AssignedSceneName: display.AssignedSceneId is { } curId ? GetPresetName(curId) : null,
+                IsSelectable: true));
         }
 
-        UpdateSelectAllAndButton();
+        double topologyHeight = ComputeTopologyHeight(topologyItems);
+        var topology = new DisplayTopologyView {
+            SelectionMode = DisplayTopologySelectionMode.Multiple,
+            Covers = _previews.Covers,
+            Height = topologyHeight
+        };
+        topology.SetItems(topologyItems, initialSelected);
 
-        dialog.Content = new StackPanel {
+        bool syncing = false;
+        var selectAll = new CheckBox {
+            Content = "全选",
+            IsThreeState = false,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+        var identify = new Button {
+            Content = "识别显示器",
+            Padding = new Thickness(10, 4),
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+        identify.Click += (_, _) => _desktop.IdentifyDisplays();
+
+        var summary = new TextBlock {
+            FontSize = 12,
+            Opacity = 0.78,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        void SyncSelectionState() {
+            int count = topology.SelectedIds.Count;
+            dialog.IsPrimaryButtonEnabled = count > 0;
+            syncing = true;
+            try {
+                selectAll.IsChecked = count == displays.Count ? true
+                    : count == 0 ? false
+                    : null;
+            } finally {
+                syncing = false;
+            }
+            summary.Text = count == 0
+                ? "请至少选择一台显示器"
+                : count == displays.Count
+                    ? $"已选择全部 {count} 台显示器"
+                    : $"已选择 {count} / {displays.Count} 台显示器（{string.Join("、", displays.Where(d => topology.SelectedIds.Contains(d.PersistentId)).Select(static d => $"显示器 {d.Number}"))}）";
+        }
+
+        topology.SelectionChanged += SyncSelectionState;
+        selectAll.IsCheckedChanged += (_, _) => {
+            if (syncing)
+                return;
+            topology.SelectAll(selectAll.IsChecked == true);
+        };
+        SyncSelectionState();
+
+        var actions = new StackPanel {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
             Spacing = 10,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Children = { selectAll, identify }
+        };
+        Grid.SetColumn(actions, 1);
+
+        var header = new Grid {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 12,
             Children = {
                 new TextBlock {
                     Text = $"选择要应用「{sceneName}」的显示器：",
-                    TextWrapping = TextWrapping.Wrap
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
                 },
-                selectAll,
-                new ScrollViewer {
-                    MaxHeight = 320,
-                    Content = list
-                }
+                actions
             }
+        };
+
+        dialog.Content = new StackPanel {
+            MinWidth = Math.Min(460, Math.Max(300, _owner.Bounds.Width - 112)),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Spacing = 10,
+            Children = { header, topology, summary }
         };
 
         var result = await dialog.ShowAsync(_owner);
         if (result != FAContentDialogResult.Primary)
             return null;
 
-        return items.Where(static x => x.Box.IsChecked == true)
-            .Select(static x => x.PersistentId)
+        return displays.Where(d => topology.SelectedIds.Contains(d.PersistentId))
+            .Select(static d => d.PersistentId)
             .ToArray();
+    }
+
+    static double ComputeTopologyHeight(IReadOnlyList<DisplayTopologyItem> items) {
+        if (items.Count <= 1)
+            return 216;
+        double minX = items.Min(static d => (double)d.X);
+        double minY = items.Min(static d => (double)d.Y);
+        double maxX = items.Max(static d => (double)d.X + Math.Max(1, d.Width));
+        double maxY = items.Max(static d => (double)d.Y + Math.Max(1, d.Height));
+        double aspect = (maxY - minY) / Math.Max(1, maxX - minX);
+        return aspect > 0.75 ? 272 : 224;
     }
 
     bool EnsureSaved(string id) {

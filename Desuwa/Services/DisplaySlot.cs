@@ -27,6 +27,8 @@ public sealed record DisplayInfo(
     bool CanEdit,
     double RefreshRateHz = 60,
     int? TargetFpsOverride = null,
-    int EffectiveTargetFps = FrameRateLimits.Default);
+    int EffectiveTargetFps = FrameRateLimits.Default,
+    int X = 0,
+    int Y = 0);
 
 public sealed record SceneSaveIssue(string SceneId, string Message);

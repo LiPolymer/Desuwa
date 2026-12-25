@@ -1268,7 +1268,9 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 CanEdit: canEdit,
                 RefreshRateHz: refreshRateHz,
                 TargetFpsOverride: targetFpsOverride,
-                EffectiveTargetFps: effectiveTargetFps);
+                EffectiveTargetFps: effectiveTargetFps,
+                X: monitor.MonitorBounds.Left,
+                Y: monitor.MonitorBounds.Top);
         }
 
         Displays = displays;

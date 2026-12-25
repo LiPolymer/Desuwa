@@ -50,12 +50,16 @@
             <TextBlock Text="显示器" FontWeight="SemiBold" VerticalAlignment="Center" />
             <Button Grid.Column="1" Content="识别显示器" Command="{Binding IdentifyDisplaysCommand}" />
         </Grid>
-        <ItemsControl ItemsSource="{Binding DisplayItems}">
-            <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:DisplayItemViewModel">
-                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                            CornerRadius="6" Padding="18,14" Margin="0,0,0,6">
+
+        <Decorator x:Name="TopologyHost" Height="216" Margin="0,2,0,4" />
+
+        <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                CornerRadius="6" Padding="18,14"
+                IsVisible="{Binding SelectedDisplay, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <ContentControl Content="{Binding SelectedDisplay}">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:DisplayItemViewModel">
                         <StackPanel Spacing="10">
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                                 <fluenticons:FluentIcon Icon="Desktop" FontSize="22" VerticalAlignment="Center" />
@@ -119,9 +123,9 @@
                                        IsVisible="{Binding HasError}"
                                        Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
                         </StackPanel>
-                    </Border>
-                </DataTemplate>
-            </ItemsControl.ItemTemplate>
-        </ItemsControl>
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+        </Border>
     </StackPanel>
 </UserControl>
