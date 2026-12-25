@@ -105,7 +105,9 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(ClockElement.FormatField, static clock => clock.Format, static (clock, value) => clock.Format = value)
             .Field(ClockElement.ZoneField, static clock => clock.TimeZoneId, static (clock, value) => clock.TimeZoneId = value)
             .Inspector("时钟设置", static ui => {
-                ui.Custom(static (target, context) => ClockInspector.BuildFormatEditor(target, context));
+                ui.Field(ClockElement.FormatField);
+                ui.Custom(static (target, context) => ClockInspector.BuildFormatPreview(target, context));
+                ui.Field(ClockElement.ZoneField);
             });
         builder.Element<NoteElement>("note")
             .Catalog("便签", "文本", static () => new FluentIcon { Icon = FluentGlyph.Note, FontSize = 16 },

@@ -55,14 +55,17 @@ public sealed partial class ColorAdjustModifier : Modifier {
                 ui.Field(ContrastField, "对比度（%）");
                 ui.Field(SaturationField, "饱和度（%）");
                 ui.Field(HueField, "色相（°）");
-                ui.Custom(static (model, _) => {
+                ui.CustomMulti(static (targets, context) => {
                     var reset = new Button { Content = "重置", HorizontalAlignment = HorizontalAlignment.Right };
                     AutomationProperties.SetName(reset, "重置色彩调整");
                     reset.Click += (_, _) => {
-                        model.Brightness = BrightnessField.DefaultValue;
-                        model.Contrast = ContrastField.DefaultValue;
-                        model.Saturation = SaturationField.DefaultValue;
-                        model.Hue = HueField.DefaultValue;
+                        using var _ = context.EditSession?.BeginEdit("重置色彩调整");
+                        foreach (var model in targets) {
+                            model.Brightness = BrightnessField.DefaultValue;
+                            model.Contrast = ContrastField.DefaultValue;
+                            model.Saturation = SaturationField.DefaultValue;
+                            model.Hue = HueField.DefaultValue;
+                        }
                     };
                     return reset;
                 });

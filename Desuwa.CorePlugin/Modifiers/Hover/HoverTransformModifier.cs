@@ -74,13 +74,16 @@ public sealed partial class HoverTransformModifier : Modifier {
                     row.Field(TiltAngleField, "3D 倾角（°）");
                     row.Field(SmoothnessField);
                 });
-                ui.Custom(static (model, _) => {
+                ui.CustomMulti(static (targets, context) => {
                     var reset = new Button { Content = "重置", HorizontalAlignment = HorizontalAlignment.Left };
                     reset.Click += (_, _) => {
-                        model.Scale = DefaultScale;
-                        model.LiftY = DefaultLiftY;
-                        model.TiltAngle = DefaultTiltAngle;
-                        model.Smoothness = DefaultSmoothness;
+                        using var _ = context.EditSession?.BeginEdit("重置悬浮微动与 3D 倾角");
+                        foreach (var model in targets) {
+                            model.Scale = DefaultScale;
+                            model.LiftY = DefaultLiftY;
+                            model.TiltAngle = DefaultTiltAngle;
+                            model.Smoothness = DefaultSmoothness;
+                        }
                     };
                     return reset;
                 });

@@ -301,4 +301,119 @@ public sealed partial class Wave3RegressionTests {
         Assert.False(CoreProperties.TimeZone.IsValid("   "));
         Assert.False(CoreProperties.TimeZone.IsValid("Not/A_Real_Zone_12345"));
     }
+
+    [Fact]
+    public void Optional_EnabledDefault_IsSetAppropriatelyForSizeAndTypography() {
+        var registry = TestRegistry.CreateCore();
+
+        var sizeType = typeof(Desuwa.CorePlugin.Modifiers.Appearance.SizeModifier);
+        Assert.Equal(240.0, TestRegistry.FindField<double?>(registry, sizeType, "width").Type.Hints.EnabledDefault);
+        Assert.Equal(240.0, TestRegistry.FindField<double?>(registry, sizeType, "height").Type.Hints.EnabledDefault);
+        Assert.Equal(0.0, TestRegistry.FindField<double?>(registry, sizeType, "minWidth").Type.Hints.EnabledDefault);
+        Assert.Equal(0.0, TestRegistry.FindField<double?>(registry, sizeType, "minHeight").Type.Hints.EnabledDefault);
+        Assert.Equal(480.0, TestRegistry.FindField<double?>(registry, sizeType, "maxWidth").Type.Hints.EnabledDefault);
+        Assert.Equal(480.0, TestRegistry.FindField<double?>(registry, sizeType, "maxHeight").Type.Hints.EnabledDefault);
+
+        var typoType = typeof(Desuwa.CorePlugin.Modifiers.Typography.TypographyModifier);
+        Assert.Equal(16.0, TestRegistry.FindField<double?>(registry, typoType, "fontSize").Type.Hints.EnabledDefault);
+        Assert.Equal(FontWeight.Normal, TestRegistry.FindField<FontWeight?>(registry, typoType, "fontWeight").Type.Hints.EnabledDefault);
+        Assert.Equal(true, TestRegistry.FindField<bool?>(registry, typoType, "italic").Type.Hints.EnabledDefault);
+
+        // OptionalStruct<bool> defaults EnabledDefault to true even when omitted.
+        Assert.Equal(true, Properties.OptionalStruct(Properties.Boolean).Hints.EnabledDefault);
+    }
+
+    [Fact]
+    public void OptionalInnerBinding_CancelEdit_ForwardsToOuterBindingAndRestoresMixedTargets() {
+        var registry = TestRegistry.CreateCore();
+        var widthField = TestRegistry.FindField<double?>(registry, typeof(Desuwa.CorePlugin.Modifiers.Appearance.SizeModifier), "width");
+
+        var m1 = new Desuwa.CorePlugin.Modifiers.Appearance.SizeModifier { Width = 120 };
+        var m2 = new Desuwa.CorePlugin.Modifiers.Appearance.SizeModifier { Width = null };
+
+        var e1 = registry.Create<Desuwa.CorePlugin.Elements.Container.ContainerElement>();
+        var e2 = registry.Create<Desuwa.CorePlugin.Elements.Container.ContainerElement>();
+        e1.Modifiers.Add(m1);
+        e2.Modifiers.Add(m2);
+        var doc = TestRegistry.CreateDocument(registry, root => {
+            root.Children.Add(e1);
+            root.Children.Add(e2);
+        });
+
+        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        var editSession = new TestRegistry.TestEditSession(session.History, () => [e1, e2]);
+        using var outer = new MultiBinding<double?>([m1, m2], widthField, editSession);
+        var innerType = widthField.Type.Hints.InnerType!;
+        var createInner = typeof(PropertyType).GetMethod(
+            "CreateOptionalInnerBinding",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        using var inner = (IPropertyBinding)createInner.Invoke(innerType, [outer, widthField.Type.Hints.EnabledDefault])!;
+
+        Assert.True(outer.IsMixed);
+        inner.BeginEdit();
+        inner.SetObject(300.0);
+        Assert.Equal(300.0, m1.Width);
+        Assert.Equal(300.0, m2.Width);
+
+        inner.CancelEdit();
+        Assert.True(outer.IsMixed);
+        Assert.Equal(120.0, m1.Width);
+        Assert.Null(m2.Width);
+        Assert.False(session.History.CanUndo);
+    }
+
+    [Fact]
+    public void OverrideBinding_CancelEdit_RestoresOriginalOverrideState() {
+        var field = new ModelField<double>("gain", "Gain", Properties.Number.WithRange(0, 10), 1.0);
+        bool hasOverride = false;
+        double current = 1.0;
+
+        using var binding = new OverrideBinding<double>(
+            field,
+            defaultValue: 1.0,
+            read: () => (hasOverride, current),
+            write: v => { current = v; hasOverride = true; },
+            clear: () => { current = 1.0; hasOverride = false; });
+
+        // 1. Cancel when initially un-overridden clears the override.
+        binding.BeginEdit();
+        binding.Set(4.0);
+        Assert.True(binding.IsOverridden);
+        Assert.Equal(4.0, binding.Value);
+
+        binding.CancelEdit();
+        Assert.False(binding.IsOverridden);
+        Assert.Equal(1.0, binding.Value);
+
+        // 2. Cancel when initially overridden restores previous override value.
+        binding.Set(2.5);
+        Assert.True(binding.IsOverridden);
+        Assert.Equal(2.5, binding.Value);
+
+        binding.BeginEdit();
+        binding.Set(7.0);
+        Assert.Equal(7.0, binding.Value);
+
+        binding.CancelEdit();
+        Assert.True(binding.IsOverridden);
+        Assert.Equal(2.5, binding.Value);
+    }
+
+    [Fact]
+    public void ClockElement_AndModifiers_SupportMultiSelectInspectors() {
+        var registry = TestRegistry.CreateCore();
+        var clockReg = registry[typeof(Desuwa.CorePlugin.Elements.Clock.ClockElement)];
+        Assert.NotNull(Desuwa.Framework.Editing.InspectorRegistry.GetInspector(clockReg, multi: true));
+
+        var colorAdjustReg = registry[typeof(Desuwa.CorePlugin.Modifiers.Appearance.ColorAdjustModifier)];
+        Assert.NotNull(Desuwa.Framework.Editing.InspectorRegistry.GetInspector(colorAdjustReg, multi: true));
+
+        var hoverReg = registry[typeof(Desuwa.CorePlugin.Modifiers.Hover.HoverTransformModifier)];
+        Assert.NotNull(Desuwa.Framework.Editing.InspectorRegistry.GetInspector(hoverReg, multi: true));
+
+        var transformReg = registry[typeof(Desuwa.CorePlugin.Modifiers.Appearance.TransformModifier)];
+        Assert.NotNull(Desuwa.Framework.Editing.InspectorRegistry.GetInspector(transformReg, multi: true));
+
+        Assert.NotNull(typeof(Desuwa.Framework.Editing.VectorField).GetEvent("DragCancelled"));
+    }
 }

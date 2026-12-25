@@ -71,9 +71,10 @@ public sealed partial class TransformModifier : Modifier {
                     row.Field(FlipXField, "水平翻转");
                     row.Field(FlipYField, "垂直翻转");
                 });
-                ui.CustomMulti(static (targets, _) => {
+                ui.CustomMulti(static (targets, context) => {
                     var reset = new Button { Content = "重置", HorizontalAlignment = HorizontalAlignment.Right };
                     reset.Click += (_, _) => {
+                        using var _ = context.EditSession?.BeginEdit("重置变换");
                         foreach (var target in targets) {
                             target.Rotation = 0;
                             target.Scale = new Vector(1, 1);

@@ -15,16 +15,18 @@ public sealed partial class SizeModifier : Modifier {
     internal const double MaxDimension = 16_384;
 
     static readonly PropertyType<double?> OptionalSizeType =
-        Properties.OptionalStruct(CoreProperties.Dip.WithRange(MinDimension, MaxDimension));
+        Properties.OptionalStruct(CoreProperties.Dip.WithRange(MinDimension, MaxDimension), enabledDefault: 240.0);
     static readonly PropertyType<double?> OptionalMinSizeType =
-        Properties.OptionalStruct(CoreProperties.Dip.WithRange(0, MaxDimension));
+        Properties.OptionalStruct(CoreProperties.Dip.WithRange(0, MaxDimension), enabledDefault: 0.0);
+    static readonly PropertyType<double?> OptionalMaxSizeType =
+        Properties.OptionalStruct(CoreProperties.Dip.WithRange(MinDimension, MaxDimension), enabledDefault: 480.0);
 
     internal static readonly ModelField<double?> WidthField = new("width", "宽（DIP）", OptionalSizeType, null, showInInspector: false);
     internal static readonly ModelField<double?> HeightField = new("height", "高（DIP）", OptionalSizeType, null, showInInspector: false);
     internal static readonly ModelField<double?> MinWidthField = new("minWidth", "最小宽", OptionalMinSizeType, null, showInInspector: false);
     internal static readonly ModelField<double?> MinHeightField = new("minHeight", "最小高", OptionalMinSizeType, null, showInInspector: false);
-    internal static readonly ModelField<double?> MaxWidthField = new("maxWidth", "最大宽", OptionalSizeType, null, showInInspector: false);
-    internal static readonly ModelField<double?> MaxHeightField = new("maxHeight", "最大高", OptionalSizeType, null, showInInspector: false);
+    internal static readonly ModelField<double?> MaxWidthField = new("maxWidth", "最大宽", OptionalMaxSizeType, null, showInInspector: false);
+    internal static readonly ModelField<double?> MaxHeightField = new("maxHeight", "最大高", OptionalMaxSizeType, null, showInInspector: false);
 
     [ObservableProperty] public partial double? Width { get; set; }
     [ObservableProperty] public partial double? Height { get; set; }

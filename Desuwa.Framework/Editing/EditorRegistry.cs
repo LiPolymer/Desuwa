@@ -190,7 +190,9 @@ public static class EditorRegistry {
             VerticalAlignment = VerticalAlignment.Center,
             IsEnabled = !binding.IsReadOnly
         };
-        var innerBinding = innerType.CreateOptionalInnerBinding(binding, binding.DefaultObject);
+        var innerBinding = innerType.CreateOptionalInnerBinding(
+            binding,
+            binding.PropertyType.Hints.EnabledDefault ?? binding.DefaultObject);
         var innerControl = Create(innerBinding, context);
         innerControl.HorizontalAlignment = HorizontalAlignment.Stretch;
         var emptyLabel = new TextBlock {
@@ -207,6 +209,7 @@ public static class EditorRegistry {
         panel.Children.Add(toggle);
         panel.Children.Add(host);
 
+        object? lastNonNull = binding.IsMixed ? null : binding.ValueObject;
         bool syncing = false;
         void Sync() {
             syncing = true;
@@ -219,7 +222,9 @@ public static class EditorRegistry {
                     emptyLabel.IsVisible = false;
                 } else {
                     toggle.IsThreeState = false;
-                    bool hasValue = binding.ValueObject != null;
+                    var value = binding.ValueObject;
+                    bool hasValue = value != null;
+                    if (hasValue) lastNonNull = value;
                     toggle.IsChecked = hasValue;
                     innerControl.IsVisible = hasValue;
                     innerControl.IsEnabled = hasValue && !binding.IsReadOnly;
@@ -235,7 +240,10 @@ public static class EditorRegistry {
             if (toggle.IsChecked != true) {
                 binding.SetObject(null);
             } else {
-                var fallback = binding.DefaultObject ?? innerType.DefaultInstance();
+                var fallback = lastNonNull
+                    ?? binding.PropertyType.Hints.EnabledDefault
+                    ?? binding.DefaultObject
+                    ?? innerType.DefaultInstance();
                 binding.SetObject(fallback);
             }
         };
@@ -369,6 +377,7 @@ public static class EditorRegistry {
 
         pair.DragStarted += binding.BeginEdit;
         pair.DragEnded += binding.EndEdit;
+        pair.DragCancelled += binding.CancelEdit;
         pair.Edited += v => {
             if (!syncing)
                 binding.Set(v);
@@ -403,6 +412,7 @@ public static class EditorRegistry {
 
         pair.DragStarted += binding.BeginEdit;
         pair.DragEnded += binding.EndEdit;
+        pair.DragCancelled += binding.CancelEdit;
         pair.Edited += v => {
             if (!syncing)
                 binding.Set(new Point(v.X, v.Y));

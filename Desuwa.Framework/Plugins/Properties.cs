@@ -197,13 +197,13 @@ public static class Properties {
     }
 
     /// <summary>Wraps a reference-type <see cref="PropertyType{T}"/> so <see langword="null"/> is valid and serialized as JSON null.</summary>
-    public static PropertyType<T?> Optional<T>(PropertyType<T> inner) where T : class {
+    public static PropertyType<T?> Optional<T>(PropertyType<T> inner, T? enabledDefault = null) where T : class {
         ArgumentNullException.ThrowIfNull(inner);
         return new PropertyType<T?>(
             new PropertyCodec<T?>(
                 v => v is null ? null : inner.Encode(v),
                 node => node is null ? null : inner.Decode(node)),
-            new PropertyHints(IsOptional: true, InnerType: inner),
+            new PropertyHints(IsOptional: true, InnerType: inner, EnabledDefault: enabledDefault),
             validator: v => v is null || inner.IsValid(v),
             coerce: v => v is null ? null : inner.Normalize(v),
             comparer: EqualityComparer<T?>.Create(
@@ -216,13 +216,16 @@ public static class Properties {
     }
 
     /// <summary>Wraps a value-type <see cref="PropertyType{T}"/> so <see langword="null"/> is valid and serialized as JSON null.</summary>
-    public static PropertyType<T?> OptionalStruct<T>(PropertyType<T> inner) where T : struct {
+    public static PropertyType<T?> OptionalStruct<T>(PropertyType<T> inner, T? enabledDefault = null) where T : struct {
         ArgumentNullException.ThrowIfNull(inner);
+        object? defaultEnabled = enabledDefault.HasValue
+            ? enabledDefault.Value
+            : typeof(T) == typeof(bool) ? true : null;
         return new PropertyType<T?>(
             new PropertyCodec<T?>(
                 v => v.HasValue ? inner.Encode(v.Value) : null,
                 node => node is null ? null : inner.Decode(node)),
-            new PropertyHints(IsOptional: true, InnerType: inner),
+            new PropertyHints(IsOptional: true, InnerType: inner, EnabledDefault: defaultEnabled),
             validator: v => !v.HasValue || inner.IsValid(v.Value),
             coerce: v => v.HasValue ? inner.Normalize(v.Value) : null,
             comparer: EqualityComparer<T?>.Create(

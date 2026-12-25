@@ -17,11 +17,11 @@ public sealed partial class TypographyModifier : Modifier {
     internal const double MaxFontSize = 512;
 
     static readonly PropertyType<double?> OptionalFontSizeType =
-        Properties.OptionalStruct(CoreProperties.Dip.WithRange(MinFontSize, MaxFontSize));
+        Properties.OptionalStruct(CoreProperties.Dip.WithRange(MinFontSize, MaxFontSize), enabledDefault: 16.0);
     static readonly PropertyType<FontWeight?> OptionalFontWeightType =
-        Properties.OptionalStruct(CoreProperties.FontWeight);
+        Properties.OptionalStruct(CoreProperties.FontWeight, enabledDefault: Avalonia.Media.FontWeight.Normal);
     static readonly PropertyType<bool?> OptionalItalicType =
-        Properties.OptionalStruct(Properties.Boolean);
+        Properties.OptionalStruct(Properties.Boolean, enabledDefault: true);
 
     internal static readonly ModelField<string?> FontFamilyField = new("fontFamily", "字体",
         CoreProperties.FontFamily, null, showInInspector: false);

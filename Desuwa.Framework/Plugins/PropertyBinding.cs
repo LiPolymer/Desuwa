@@ -324,6 +324,8 @@ public sealed class OverrideBinding<T> : IPropertyBinding<T> {
     readonly IPropertyEditSession? _editSession;
     IDisposable? _activeEdit;
     int _editDepth;
+    (bool HadOverride, T Value) _editSnapshot;
+    bool _hasEditSnapshot;
     bool _writing;
     bool _disposed;
 
@@ -414,17 +416,49 @@ public sealed class OverrideBinding<T> : IPropertyBinding<T> {
 
     public void BeginEdit() {
         if (_disposed) return;
-        if (_editDepth++ == 0)
+        if (_editDepth++ == 0) {
+            _editSnapshot = _read();
+            _hasEditSnapshot = true;
             _activeEdit = _editSession?.BeginEdit(Field.Label);
+        }
     }
 
     public void EndEdit() {
         if (_editDepth == 0) return;
         if (--_editDepth == 0) {
+            _hasEditSnapshot = false;
+            _editSnapshot = default;
             var edit = _activeEdit;
             _activeEdit = null;
             edit?.Dispose();
         }
+    }
+
+    public void CancelEdit() {
+        if (_editDepth == 0) return;
+        var hasSnapshot = _hasEditSnapshot;
+        var snapshot = _editSnapshot;
+        _hasEditSnapshot = false;
+        _editSnapshot = default;
+        _editDepth = 0;
+        bool restored = false;
+        if (!_disposed && !IsReadOnly && hasSnapshot) {
+            var current = _read();
+            if (!snapshot.HadOverride) {
+                if (current.HasOverride) {
+                    RunWrite(_clear);
+                    restored = true;
+                }
+            } else if (!current.HasOverride || !Field.TypedType.ValuesEqual(current.Value, snapshot.Value)) {
+                RunWrite(() => _write(snapshot.Value));
+                restored = true;
+            }
+        }
+        var edit = _activeEdit;
+        _activeEdit = null;
+        edit?.Dispose();
+        if (restored && !_disposed)
+            Changed?.Invoke();
     }
 
     public void NotifyChanged() {
@@ -437,6 +471,8 @@ public sealed class OverrideBinding<T> : IPropertyBinding<T> {
         _disposed = true;
         _unsubscribe?.Invoke();
         _editDepth = 0;
+        _hasEditSnapshot = false;
+        _editSnapshot = default;
         var edit = _activeEdit;
         _activeEdit = null;
         edit?.Dispose();
@@ -541,6 +577,7 @@ internal sealed class OptionalInnerBinding<T> : IPropertyBinding<T> {
     public void Reset() => _outer.Reset();
     public void BeginEdit() => _outer.BeginEdit();
     public void EndEdit() => _outer.EndEdit();
+    public void CancelEdit() => _outer.CancelEdit();
 
     void OnOuterChanged() {
         if (!_disposed) Changed?.Invoke();

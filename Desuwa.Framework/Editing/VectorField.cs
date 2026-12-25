@@ -18,6 +18,7 @@ public sealed class VectorField : Grid {
     public event Action<Vector>? Edited;
     public event Action? DragStarted;
     public event Action? DragEnded;
+    public event Action? DragCancelled;
 
     public bool IsRatioLocked {
         get => _ratio?.IsChecked == true;
@@ -93,6 +94,7 @@ public sealed class VectorField : Grid {
             if (axis is ScrubNumber scrub) {
                 scrub.DragStarted += () => DragStarted?.Invoke();
                 scrub.DragEnded += () => DragEnded?.Invoke();
+                scrub.DragCancelled += () => DragCancelled?.Invoke();
                 scrub.ValueCommitted += v => Change(x, v);
             } else {
                 axis.ValueChanged += (_, e) => Change(x, e.NewValue);
