@@ -77,7 +77,8 @@ public sealed partial class FolderViewElement : Element {
                 return keys;
             })),
         [],
-        showInInspector: false);
+        showInInspector: false,
+        exposable: false);
 
     internal static readonly ModelField<IReadOnlyDictionary<string, Point>> PositionsField = new(
         "positions", "手动位置",
@@ -100,7 +101,8 @@ public sealed partial class FolderViewElement : Element {
                 return points;
             })),
         ReadOnlyDictionary<string, Point>.Empty,
-        showInInspector: false);
+        showInInspector: false,
+        exposable: false);
 
     internal static readonly ModelField<IReadOnlyList<double>> ColumnWidthsField = new(
         "columnWidths", "列宽",
@@ -122,7 +124,8 @@ public sealed partial class FolderViewElement : Element {
                 return widths;
             })),
         [240, 160, 120, 96],
-        showInInspector: false);
+        showInInspector: false,
+        exposable: false);
 
     [ObservableProperty] public partial string Path { get; set; } = string.Empty;
     [ObservableProperty] public partial FolderViewMode Mode { get; set; } = FolderViewMode.Desktop;

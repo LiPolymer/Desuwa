@@ -6,7 +6,9 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Plugins;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
 
@@ -59,19 +61,29 @@ internal static class FolderInspector {
         grid.Children.Add(pathText);
         Grid.SetColumn(browse, 1);
         grid.Children.Add(browse);
+        FieldHost.Identify(grid, target, FolderViewElement.PathField.Id);
         return grid;
     }
 
-    internal static Control BuildModeGrid(FolderViewElement target, CancellationToken lifetime) {
+    internal static Control BuildModeGrid(IPropertyBinding<FolderViewMode> binding, CancellationToken lifetime) {
         var list = new ListBox {
-            SelectionMode = SelectionMode.AlwaysSelected,
+            SelectionMode = SelectionMode.Single,
             ItemsSource = ViewModes,
-            SelectedItem = target.Mode,
+            SelectedItem = binding.IsMixed ? null : binding.Value,
             Padding = new(0),
             Background = Brushes.Transparent,
             ItemsPanel = new FuncTemplate<Panel?>(static () => new UniformGrid { Columns = 3, Rows = 3 }),
             ItemTemplate = new FuncDataTemplate<FolderViewMode>(static (mode, _) => ModeTile(mode))
         };
+        list.Styles.Add(new Style(x => x.OfType<ListBoxItem>()) {
+            Setters = {
+                new Setter(Layoutable.MinWidthProperty, 0.0),
+                new Setter(Layoutable.MinHeightProperty, 0.0),
+                new Setter(TemplatedControl.PaddingProperty, new Avalonia.Thickness(4, 6)),
+                new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Center),
+                new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Center)
+            }
+        });
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(list, "查看方式");
@@ -79,25 +91,17 @@ internal static class FolderInspector {
         bool syncing = false;
         list.SelectionChanged += (_, _) => {
             if (!syncing && list.SelectedItem is FolderViewMode mode)
-                target.Mode = mode;
+                binding.Set(mode);
         };
-        void OnChanged(object? sender, PropertyChangedEventArgs e) {
-            if (e.PropertyName == nameof(FolderViewElement.Mode)) {
-                syncing = true;
-                try { list.SelectedItem = target.Mode; }
-                finally { syncing = false; }
-            }
+        void Sync() {
+            syncing = true;
+            try { list.SelectedItem = binding.IsMixed ? null : binding.Value; }
+            finally { syncing = false; }
         }
-        target.PropertyChanged += OnChanged;
-        lifetime.Register(() => target.PropertyChanged -= OnChanged);
+        binding.Changed += Sync;
+        lifetime.Register(() => binding.Changed -= Sync);
 
-        return new StackPanel {
-            Spacing = 4,
-            Children = {
-                new TextBlock { Text = "查看方式" },
-                list
-            }
-        };
+        return list;
     }
 
     internal static Control BuildDesktopActions(FolderViewElement target, CancellationToken lifetime) {

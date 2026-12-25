@@ -11,9 +11,9 @@ internal static class ShapeInspectorHelpers {
     internal static Control CreateGizmoHint(ShapeElement target, InspectorContext context) {
         var hint = new TextBlock {
             FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = Brush.Parse("#999999")
+            TextWrapping = TextWrapping.Wrap
         };
+        hint.Bind(TextBlock.ForegroundProperty, hint.GetResourceObservable("TextFillColorSecondaryBrush"));
 
         void Refresh() {
             hint.Text = target.Kind switch {
@@ -52,14 +52,15 @@ internal static class ShapeInspectorHelpers {
             IsVisible = !ShapeView.TryParsePath(target.PathData, out _),
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.IndianRed,
             Text = "路径尚不可绘制，未保存。按 Esc 恢复上次有效路径。"
         };
+        error.Bind(TextBlock.ForegroundProperty, error.GetResourceObservable("SystemFillColorCriticalBrush"));
         var panel = new StackPanel {
             Spacing = 6,
             IsVisible = target.Kind == ShapeKind.CustomPath,
             Children = { label, box, error }
         };
+        FieldHost.Identify(panel, target, ShapeElement.PathDataField.Id);
 
         bool refreshing = false;
         box.TextChanging += (_, _) => {

@@ -5,12 +5,16 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Elements.AudioVisualizer;
+using Desuwa.CorePlugin.Elements.Shape;
+using Desuwa.CorePlugin.Elements.Typography;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Typography;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 
@@ -372,12 +376,18 @@ public sealed class BrushModel : OwnedModel {
                     Context = context,
                     ParameterServices = services,
                     Value = model.Value,
-                    AllowAcrylic = owner is BackgroundModifier,
-                    ResolveTarget = owner is Modifier modifier ? host => host.GetLayer(modifier) : null,
+                    AllowAcrylic = owner is BackgroundModifier || (owner is ShapeElement shape && ReferenceEquals(model, shape.FillModel)),
+                    ResolveTarget = owner is Modifier modifier ? host => host.GetLayer(modifier) : owner is Element ? static host => host.View : null,
                     ResolveSlot = owner switch {
                         BorderModifier => static view => (view as BorderRuntime)?.PaintSlot,
                         FadeMaskModifier => static view => (view as FadeMaskRuntime)?.PaintSlot,
                         TypographyModifier => static view => (view as TypographyRuntime)?.PaintSlot,
+                        ShapeElement s when ReferenceEquals(model, s.FillModel) => static view => (view as ShapeView)?.FillSlot,
+                        ShapeElement s when ReferenceEquals(model, s.StrokeModel) => static view => (view as ShapeView)?.StrokeSlot,
+                        TypographyElement t when ReferenceEquals(model, t.FillModel) => static view => (view as TypographyView)?.FillSlot,
+                        TypographyElement t when ReferenceEquals(model, t.StrokeModel) => static view => (view as TypographyView)?.StrokeSlot,
+                        AudioVisualizerElement a when ReferenceEquals(model, a.FillModel) => static view => (view as AudioVisualizerView)?.FillSlot,
+                        AudioVisualizerElement a when ReferenceEquals(model, a.PeakFillModel) => static view => (view as AudioVisualizerView)?.PeakSlot,
                         _ => null
                     }
                 };

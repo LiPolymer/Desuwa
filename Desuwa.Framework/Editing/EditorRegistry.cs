@@ -287,8 +287,21 @@ public static class EditorRegistry {
         box.DragEnded += binding.EndEdit;
         box.DragCancelled += binding.CancelEdit;
         box.ValueCommitted += v => {
-            if (!syncing)
-                binding.Set(v / scale);
+            if (syncing) return;
+            double next = v / scale;
+            if (!binding.IsMixed && binding.Field.Id == "lineHeight") {
+                double current = binding.Value;
+                if (current == 0 && next is > 0 and < 8 && binding.Field.Accepts(8))
+                    next = 8;
+                else if (current >= 8 && next is > 0 and < 8 && binding.Field.Accepts(0))
+                    next = 0;
+            }
+            binding.Set(next);
+            if (!binding.IsMixed && Math.Abs(box.Value - binding.Value * scale) > 1e-9) {
+                syncing = true;
+                try { box.Value = binding.Value * scale; }
+                finally { syncing = false; }
+            }
         };
         binding.Changed += Sync;
         Sync();
@@ -335,8 +348,13 @@ public static class EditorRegistry {
         box.DragEnded += binding.EndEdit;
         box.DragCancelled += binding.CancelEdit;
         box.ValueCommitted += v => {
-            if (!syncing)
-                binding.Set((int)Math.Round(v));
+            if (syncing) return;
+            binding.Set((int)Math.Round(v));
+            if (!binding.IsMixed && Math.Abs(box.Value - binding.Value) > 1e-9) {
+                syncing = true;
+                try { box.Value = binding.Value; }
+                finally { syncing = false; }
+            }
         };
         binding.Changed += Sync;
         Sync();
@@ -421,12 +439,14 @@ public static class EditorRegistry {
             syncing = true;
             try {
                 if (binding.IsMixed) {
+                    toggle.IsThreeState = true;
                     toggle.OffContent = MixedPlaceholder;
                     toggle.OnContent = MixedPlaceholder;
-                    toggle.IsChecked = false;
+                    toggle.IsChecked = null;
                 } else {
-                    toggle.OffContent = null;
-                    toggle.OnContent = null;
+                    toggle.IsThreeState = false;
+                    toggle.OffContent = "关";
+                    toggle.OnContent = "开";
                     toggle.IsChecked = binding.Value;
                 }
             } finally {
@@ -435,8 +455,8 @@ public static class EditorRegistry {
         }
 
         toggle.IsCheckedChanged += (_, _) => {
-            if (!syncing)
-                binding.Set(toggle.IsChecked == true);
+            if (!syncing && toggle.IsChecked is { } value)
+                binding.Set(value);
         };
         binding.Changed += Sync;
         Sync();
@@ -518,15 +538,33 @@ public static class EditorRegistry {
             text.FontFamily = new FontFamily("Consolas");
 
         bool syncing = false;
+        void RevertToValid() {
+            syncing = true;
+            try {
+                DataValidationErrors.ClearErrors(text);
+                text.Text = binding.IsMixed ? string.Empty : binding.Value;
+            } finally {
+                syncing = false;
+            }
+        }
+
         void Sync() {
             syncing = true;
             try {
                 if (binding.IsMixed) {
                     text.PlaceholderText = MixedPlaceholder;
-                    if (!text.IsKeyboardFocusWithin) text.Text = string.Empty;
+                    if (!text.IsKeyboardFocusWithin) {
+                        DataValidationErrors.ClearErrors(text);
+                        text.Text = string.Empty;
+                    }
                 } else {
                     text.PlaceholderText = hints?.Placeholder;
-                    if (text.Text != binding.Value) text.Text = binding.Value;
+                    if (!DataValidationErrors.GetHasErrors(text) && text.Text != binding.Value) {
+                        text.Text = binding.Value;
+                    } else if (!text.IsKeyboardFocusWithin && text.Text != binding.Value) {
+                        DataValidationErrors.ClearErrors(text);
+                        text.Text = binding.Value;
+                    }
                 }
             } finally {
                 syncing = false;
@@ -535,7 +573,27 @@ public static class EditorRegistry {
 
         text.TextChanging += (_, _) => {
             if (syncing) return;
-            binding.Set(text.Text ?? string.Empty);
+            var draft = text.Text ?? string.Empty;
+            if (binding.IsMixed && draft.Length == 0 && !text.IsKeyboardFocusWithin)
+                return;
+            if (binding.Field.AcceptsObject(draft)) {
+                DataValidationErrors.ClearErrors(text);
+                binding.Set(draft);
+            } else {
+                DataValidationErrors.SetError(text, new FormatException("格式无效，未提交。失焦或按 Esc 恢复。"));
+            }
+        };
+        text.LostFocus += (_, _) => {
+            if (DataValidationErrors.GetHasErrors(text))
+                RevertToValid();
+            else if (binding.IsMixed && string.IsNullOrEmpty(text.Text))
+                Sync();
+        };
+        text.KeyDown += (_, e) => {
+            if (e.Key == Key.Escape && DataValidationErrors.GetHasErrors(text)) {
+                RevertToValid();
+                e.Handled = true;
+            }
         };
         binding.Changed += Sync;
         Sync();

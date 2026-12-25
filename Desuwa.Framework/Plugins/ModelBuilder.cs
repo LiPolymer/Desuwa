@@ -84,6 +84,7 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
         bool drivable = false,
         bool transient = false,
         bool showInInspector = true,
+        bool exposable = true,
         Func<T, bool>? visible = null,
         Func<T, bool>? active = null,
         Func<T, bool>? persist = null,
@@ -91,7 +92,7 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
         Func<T, bool>? useSlotUnits = null,
         DriverSlot? slot = null) =>
         Field(new ModelField<TValue>(id, label, type, defaultValue,
-            drivable: drivable, transient: transient, showInInspector: showInInspector,
+            drivable: drivable, transient: transient, showInInspector: showInInspector, exposable: exposable,
             useSlotUnits: useSlotUnits == null ? null : model => useSlotUnits((T)model), slot: slot),
             get, set, visible: visible, active: active, persist: persist, when: when);
 

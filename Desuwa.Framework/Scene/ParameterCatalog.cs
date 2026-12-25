@@ -84,7 +84,7 @@ public static class ParameterCatalog {
             foreach (var field in fields) {
                 var target = $"{key}/field:{field.Id}";
                 if (!field.IsWritable || (!declared.Contains(target) &&
-                    (field.Active?.Invoke(model) == false || field.Visible?.Invoke(model) == false))) continue;
+                    (!field.Exposable || field.Active?.Invoke(model) == false || field.Visible?.Invoke(model) == false))) continue;
                 result.Add(new(target, field.Label, $"{path} › {field.Label}", model, element, variable, field));
             }
             if (model is not Driver) Drivers(model, element, variable, path);

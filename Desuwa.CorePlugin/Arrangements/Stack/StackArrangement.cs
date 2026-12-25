@@ -129,36 +129,53 @@ internal static class StackCrossEditor {
         new("竖直拉伸", AlignmentIcons.VerticalStretch)
     ];
 
-    internal static Control Create(StackArrangement target, CancellationToken lifetime) {
-        var lastOrientation = target.Orientation;
+    internal static Control Create(IReadOnlyList<StackArrangement> targets, CancellationToken lifetime) {
+        var lastOrientation = targets[0].Orientation;
+        bool mixedOrientation = targets.Count > 1 && targets.Any(t => t.Orientation != lastOrientation);
+        bool mixedCross = targets.Count > 1 && targets.Any(t => t.CrossAlignment != targets[0].CrossAlignment);
         var cross = new SegmentedChoice(lastOrientation == Orientation.Vertical ? HorizontalCrossOptions : VerticalCrossOptions) {
-            SelectedIndex = Array.IndexOf(CrossAlignments, target.CrossAlignment)
+            SelectedIndex = mixedCross ? -1 : Array.IndexOf(CrossAlignments, targets[0].CrossAlignment)
         };
         cross.SelectionChanged += index => {
-            if (index >= 0 && index < CrossAlignments.Length)
-                target.CrossAlignment = CrossAlignments[index];
+            if (index >= 0 && index < CrossAlignments.Length) {
+                var value = CrossAlignments[index];
+                foreach (var target in targets)
+                    target.CrossAlignment = value;
+            }
         };
 
-        void OnChanged(object? sender, PropertyChangedEventArgs e) {
-            if (e.PropertyName is nameof(StackArrangement.Orientation) && lastOrientation != target.Orientation) {
-                lastOrientation = target.Orientation;
-                cross.SetOptions(lastOrientation == Orientation.Vertical ? HorizontalCrossOptions : VerticalCrossOptions);
-                cross.SelectedIndex = Array.IndexOf(CrossAlignments, target.CrossAlignment);
-            } else if (e.PropertyName is nameof(StackArrangement.CrossAlignment)) {
-                cross.SelectedIndex = Array.IndexOf(CrossAlignments, target.CrossAlignment);
+        void Sync() {
+            var orientation = targets[0].Orientation;
+            bool oMixed = targets.Count > 1 && targets.Any(t => t.Orientation != orientation);
+            if (!oMixed && lastOrientation != orientation) {
+                lastOrientation = orientation;
+                cross.SetOptions(orientation == Orientation.Vertical ? HorizontalCrossOptions : VerticalCrossOptions);
             }
+            bool cMixed = targets.Count > 1 && targets.Any(t => t.CrossAlignment != targets[0].CrossAlignment);
+            cross.SelectedIndex = cMixed ? -1 : Array.IndexOf(CrossAlignments, targets[0].CrossAlignment);
         }
 
-        target.PropertyChanged += OnChanged;
-        lifetime.Register(() => target.PropertyChanged -= OnChanged);
+        void OnChanged(object? sender, PropertyChangedEventArgs e) {
+            if (e.PropertyName is nameof(StackArrangement.Orientation) or nameof(StackArrangement.CrossAlignment))
+                Sync();
+        }
+
+        foreach (var target in targets)
+            target.PropertyChanged += OnChanged;
+        lifetime.Register(() => {
+            foreach (var target in targets)
+                target.PropertyChanged -= OnChanged;
+        });
 
         var row = new Avalonia.Controls.Grid {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-            ColumnSpacing = 10
+            ColumnDefinitions = new ColumnDefinitions("88,*"),
+            ColumnSpacing = 8
         };
-        row.Children.Add(new TextBlock { Text = "交叉轴对齐", VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = "交叉轴对齐", FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
         Avalonia.Controls.Grid.SetColumn(cross, 1);
         row.Children.Add(cross);
+        if (targets.Count == 1)
+            Desuwa.Framework.Editing.FieldHost.Identify(row, targets[0], StackArrangement.CrossAlignmentField.Id);
         return row;
     }
 }

@@ -18,9 +18,9 @@ public sealed class InspectorForm<T> where T : class {
 
     internal bool CanRenderMulti => _items.Any(item => item.SupportsMulti);
 
-    public void Field(ModelField field, string? label = null) => Field(field.Id, label);
+    public void Field(ModelField field, string? label = null, bool stacked = false) => Field(field.Id, label, stacked);
 
-    public void Field(string fieldId, string? label = null) {
+    public void Field(string fieldId, string? label = null, bool stacked = false) {
         ArgumentException.ThrowIfNullOrWhiteSpace(fieldId);
         _items.Add(new Item(
             SupportsMulti: true,
@@ -29,7 +29,7 @@ public sealed class InspectorForm<T> where T : class {
                 var binding = field.CreateModelBinding((IDrivable)mount.Targets[0], mount.Context.EditSession);
                 mount.Disposables.Add(binding);
                 var buildCtx = new EditorBuildContext(mount.Context.Services, field.Slot, mount.Context, mount.Context.Lifetime);
-                return FieldHost.Bind(binding, buildCtx, label, _row, (IDrivable)mount.Targets[0]);
+                return FieldHost.Bind(binding, buildCtx, label, _row || stacked, (IDrivable)mount.Targets[0]);
             },
             RenderMulti: mount => {
                 var field = ResolveField(mount.Fields, fieldId);
@@ -37,7 +37,7 @@ public sealed class InspectorForm<T> where T : class {
                 var binding = field.CreateMultiBinding(drivables, mount.Context.EditSession);
                 mount.Disposables.Add(binding);
                 var buildCtx = new EditorBuildContext(mount.Context.Services, field.Slot, mount.Context, mount.Context.Lifetime);
-                return FieldHost.Bind(binding, buildCtx, label, _row, driverTarget: null);
+                return FieldHost.Bind(binding, buildCtx, label, _row || stacked, driverTarget: null);
             }));
     }
 

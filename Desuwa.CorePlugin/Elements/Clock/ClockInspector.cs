@@ -17,7 +17,7 @@ internal static class ClockInspector {
             TextWrapping = TextWrapping.Wrap
         };
         var previewRow = new Grid {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnDefinitions = new ColumnDefinitions("88,*"),
             ColumnSpacing = 8
         };
         previewRow.Children.Add(new TextBlock {

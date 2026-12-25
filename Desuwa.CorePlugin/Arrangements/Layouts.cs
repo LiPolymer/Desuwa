@@ -51,7 +51,7 @@ internal static class Layouts {
                     r.Field(StackArrangement.OrientationField);
                     r.Field(StackArrangement.SpacingField, "间距（DIP）");
                 });
-                ui.Custom(static (target, context) => StackCrossEditor.Create(target, context.Lifetime));
+                ui.CustomMulti(static (targets, context) => StackCrossEditor.Create(targets, context.Lifetime));
             });
     }
 }

@@ -22,6 +22,7 @@ public abstract record ModelField {
     public bool Drivable { get; init; }
     public bool Transient { get; init; }
     public bool ShowInInspector { get; init; } = true;
+    public bool Exposable { get; init; } = true;
     public Func<IDrivable, bool>? Visible { get; internal init; }
     public Func<IDrivable, bool>? Active { get; internal init; }
     public Func<IDrivable, bool>? Persist { get; internal init; }
@@ -142,6 +143,7 @@ public sealed record ModelField<T> : ModelField {
         bool drivable = false,
         bool transient = false,
         bool showInInspector = true,
+        bool exposable = true,
         Func<IDrivable, bool>? visible = null,
         Func<IDrivable, bool>? active = null,
         Func<IDrivable, bool>? persist = null,
@@ -153,6 +155,7 @@ public sealed record ModelField<T> : ModelField {
         Drivable = drivable;
         Transient = transient;
         ShowInInspector = showInInspector;
+        Exposable = exposable;
         Visible = visible;
         Active = active;
         Persist = persist;

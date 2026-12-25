@@ -76,18 +76,22 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 })
             .View<FolderView>()
             .Field(FolderViewElement.PathField, static m => m.Path, static (m, v) => m.Path = v)
-            .Field(FolderViewElement.ModeField, static m => m.Mode, static (m, v) => m.Mode = v)
-            .Field(FolderViewElement.IconSizeField, static m => m.IconSize, static (m, v) => m.IconSize = v)
-            .Field(FolderViewElement.AutoArrangeField, static m => m.AutoArrange, static (m, v) => m.AutoArrange = v)
-            .Field(FolderViewElement.SnapToGridField, static m => m.SnapToGrid, static (m, v) => m.SnapToGrid = v)
+            .Field(FolderViewElement.ModeField.WithEditor(static (binding, ctx) => FolderInspector.BuildModeGrid(binding, ctx.Lifetime)), static m => m.Mode, static (m, v) => m.Mode = v)
+            .Field(FolderViewElement.IconSizeField, static m => m.IconSize, static (m, v) => m.IconSize = v,
+                visible: static m => m.Mode == FolderViewMode.Desktop)
+            .Field(FolderViewElement.AutoArrangeField, static m => m.AutoArrange, static (m, v) => m.AutoArrange = v,
+                visible: static m => m.Mode == FolderViewMode.Desktop)
+            .Field(FolderViewElement.SnapToGridField, static m => m.SnapToGrid, static (m, v) => m.SnapToGrid = v,
+                visible: static m => m.Mode == FolderViewMode.Desktop)
             .Field(FolderViewElement.SortField, static m => m.Sort, static (m, v) => m.Sort = v)
-            .Field(FolderViewElement.DescendingField, static m => m.Descending, static (m, v) => m.Descending = v)
+            .Field(FolderViewElement.DescendingField, static m => m.Descending, static (m, v) => m.Descending = v,
+                visible: static m => m.Sort != FolderSort.Manual)
             .Field(FolderViewElement.OrderField, static m => m.Order, static (m, v) => m.Order = v)
             .Field(FolderViewElement.PositionsField, static m => m.Positions, static (m, v) => m.Positions = v)
             .Field(FolderViewElement.ColumnWidthsField, static m => m.ColumnWidths, static (m, v) => m.ColumnWidths = v)
             .Inspector("文件夹视图设置", static ui => {
                 ui.Custom(static (target, context) => FolderInspector.BuildPathRow(target, context.Lifetime));
-                ui.Custom(static (target, context) => FolderInspector.BuildModeGrid(target, context.Lifetime));
+                ui.Field(FolderViewElement.ModeField, stacked: true);
                 ui.Row(static r => {
                     r.Field(FolderViewElement.SortField);
                     r.Field(FolderViewElement.DescendingField, "降序");
@@ -236,8 +240,10 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<VideoView>()
             .Preview(PreviewMedia.Video)
             .Field(VideoElement.IsMutedField, static m => m.IsMuted, static (m, v) => m.IsMuted = v)
-            .Field(VideoElement.VolumeField, static m => m.Volume, static (m, v) => m.Volume = v)
-            .Field(VideoElement.PlaybackSpeedField, static m => m.PlaybackSpeed, static (m, v) => m.PlaybackSpeed = v)
+            .Field(VideoElement.VolumeField, static m => m.Volume, static (m, v) => m.Volume = v,
+                visible: static m => !m.IsMuted)
+            .Field(VideoElement.PlaybackSpeedField, static m => m.PlaybackSpeed, static (m, v) => m.PlaybackSpeed = v,
+                visible: static m => string.IsNullOrEmpty(m.SyncGroup))
             .Field(VideoElement.IsLoopingField, static m => m.IsLooping, static (m, v) => m.IsLooping = v)
             .Field(VideoElement.DisableAlphaField, static m => m.DisableAlpha, static (m, v) => m.DisableAlpha = v)
             .Inspector("视频壁纸设置", static ui => {
@@ -465,7 +471,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Owned("peakFill", static m => m.PeakFillModel)
             .View<AudioVisualizerView>()
             .Preview()
-            .Field(AudioVisualizerElement.StyleField, static m => m.Style, static (m, v) => m.Style = v)
+            .Field(AudioVisualizerElement.StyleField.WithEditor(static (binding, ctx) => AudioVisualizerInspectorHelpers.EditStyle(binding, ctx.Lifetime)), static m => m.Style, static (m, v) => m.Style = v)
             .Field(AudioVisualizerElement.BarCountField, static m => m.BarCount, static (m, v) => m.BarCount = v)
             .Field(AudioVisualizerElement.SensitivityField, static m => m.Sensitivity, static (m, v) => m.Sensitivity = v)
             .Field(AudioVisualizerElement.SmoothingField, static m => m.Smoothing, static (m, v) => m.Smoothing = v)
@@ -481,10 +487,34 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 visible: static m => m.Style != VisualizerStyle.Ring)
             .Field(AudioVisualizerElement.HideWhenSilentField, static m => m.HideWhenSilent, static (m, v) => m.HideWhenSilent = v)
             .Inspector("音频频谱设置", static ui => {
-                ui.Custom(AudioVisualizerInspectorHelpers.EditStyle);
+                ui.Field(AudioVisualizerElement.StyleField, stacked: true);
                 ui.Row(static r => {
                     r.Owned(static m => m.FillModel, "主色画刷");
-                    r.Owned(static m => m.PeakFillModel, "峰值 / 描边画刷");
+                    r.CustomMulti(static (targets, context) => {
+                        var children = targets.Select(static t => t.PeakFillModel).ToArray();
+                        var editor = targets.Count == 1
+                            ? context.EditOwned(children[0])
+                            : context.TryEditOwnedMulti(children);
+                        if (editor == null) return null;
+                        var wrapper = new Avalonia.Controls.StackPanel {
+                            Spacing = 4,
+                            Children = {
+                                new Avalonia.Controls.TextBlock { Text = "峰值 / 描边画刷", FontSize = 12, FontWeight = Avalonia.Media.FontWeight.Medium },
+                                editor
+                            }
+                        };
+                        void SyncVisibility() => wrapper.IsVisible = targets.All(static t => t.Style != VisualizerStyle.Ring);
+                        void OnChanged(object? _, System.ComponentModel.PropertyChangedEventArgs e) {
+                            if (e.PropertyName == nameof(AudioVisualizerElement.Style))
+                                SyncVisibility();
+                        }
+                        foreach (var t in targets) t.PropertyChanged += OnChanged;
+                        context.Lifetime.Register(() => {
+                            foreach (var t in targets) t.PropertyChanged -= OnChanged;
+                        });
+                        SyncVisibility();
+                        return wrapper;
+                    });
                 });
                 ui.Field(AudioVisualizerElement.BarCountField);
                 ui.Field(AudioVisualizerElement.SensitivityField);
@@ -513,7 +543,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(SkiaShaderElement.PointerReactiveField, static m => m.PointerReactive, static (m, v) => m.PointerReactive = v)
             .Field(SkiaShaderElement.CustomSkslField, static m => m.CustomSksl, static (m, v) => m.CustomSksl = v)
             .Inspector("着色器底纹设置", static ui => {
-                ui.Custom(SkiaShaderInspectorHelpers.CreatePresetSelector);
+                ui.CustomMulti(SkiaShaderInspectorHelpers.CreatePresetSelector);
                 ui.Row(static r => {
                     r.Field(SkiaShaderElement.Color1Field);
                     r.Field(SkiaShaderElement.Color2Field);
@@ -538,7 +568,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 creator: static _ => ValueTask.FromResult<NowPlayingElement?>(NowPlayingElement.CreateDefault()))
             .View<NowPlayingView>()
             .Preview()
-            .Field(NowPlayingElement.LayoutField, static m => m.Layout, static (m, v) => m.Layout = v)
+            .Field(NowPlayingElement.LayoutField.WithEditor(static (binding, ctx) => NowPlayingInspector.EditLayout(binding, ctx.Lifetime)), static m => m.Layout, static (m, v) => m.Layout = v)
             .Field(NowPlayingElement.ShowCoverField, static m => m.ShowCover, static (m, v) => m.ShowCover = v)
             .Field(NowPlayingElement.ShowArtistField, static m => m.ShowArtist, static (m, v) => m.ShowArtist = v)
             .Field(NowPlayingElement.ShowAlbumField, static m => m.ShowAlbum, static (m, v) => m.ShowAlbum = v,
@@ -550,7 +580,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(NowPlayingElement.CoverCornerRadiusField, static m => m.CoverCornerRadius, static (m, v) => m.CoverCornerRadius = v,
                 visible: static m => m.ShowCover && m.Layout != NowPlayingLayout.Vinyl)
             .Inspector("正在播放设置", static ui => {
-                ui.Custom(NowPlayingInspector.EditLayout);
+                ui.Field(NowPlayingElement.LayoutField, stacked: true);
                 ui.Field(NowPlayingElement.ShowCoverField);
                 ui.Field(NowPlayingElement.CoverCornerRadiusField, "封面圆角（DIP）");
                 ui.Field(NowPlayingElement.ShowArtistField, "显示艺人");

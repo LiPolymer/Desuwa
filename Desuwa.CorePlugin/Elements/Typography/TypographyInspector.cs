@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Desuwa.Framework.Editing;
 
 namespace Desuwa.CorePlugin.Elements.Typography;
@@ -22,9 +23,38 @@ internal static class TypographyInspectorHelpers {
                 FontSize = 12
             };
             ToolTip.SetTip(chip, $"插入 {token}");
-            chip.Click += (_, _) => target.Text = (target.Text ?? string.Empty) + token;
+            chip.Click += (_, _) => {
+                var box = FindTextEditor(panel, target);
+                var current = target.Text ?? string.Empty;
+                if (box != null) {
+                    int start = Math.Clamp(Math.Min(box.SelectionStart, box.SelectionEnd), 0, current.Length);
+                    int end = Math.Clamp(Math.Max(box.SelectionStart, box.SelectionEnd), start, current.Length);
+                    var next = string.Concat(current.AsSpan(0, start), token, current.AsSpan(end));
+                    target.Text = next;
+                    if (box.Text != next)
+                        box.Text = next;
+                    int caret = start + token.Length;
+                    box.SelectionStart = caret;
+                    box.SelectionEnd = caret;
+                    box.CaretIndex = caret;
+                    box.Focus();
+                } else {
+                    target.Text = current + token;
+                }
+            };
             panel.Children.Add(chip);
         }
         return panel;
+    }
+
+    static TextBox? FindTextEditor(Control anchor, TypographyElement target) {
+        if (anchor.Parent is not Panel parent)
+            return null;
+        foreach (var child in parent.Children) {
+            var id = FieldHost.TargetOf(child);
+            if (id != null && ReferenceEquals(id.Model, target) && id.FieldId == TypographyElement.TextField.Id)
+                return child.FindDescendantOfType<TextBox>();
+        }
+        return null;
     }
 }

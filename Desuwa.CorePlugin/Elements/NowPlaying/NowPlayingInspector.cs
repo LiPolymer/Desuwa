@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Plugins;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
 
@@ -21,21 +22,23 @@ internal static class NowPlayingInspector {
         new("黑胶唱片", static () => new FluentIcon { Icon = Icon.Record, FontSize = 15, IsHitTestVisible = false })
     ];
 
-    internal static Control EditLayout(NowPlayingElement target, InspectorContext context) {
-        var layout = new SegmentedChoice(LayoutOptions) { SelectedIndex = Array.IndexOf(Layouts, target.Layout) };
+    internal static Control EditLayout(IPropertyBinding<NowPlayingLayout> binding, CancellationToken lifetime) {
+        var layout = new SegmentedChoice(LayoutOptions) {
+            SelectedIndex = binding.IsMixed ? -1 : Array.IndexOf(Layouts, binding.Value)
+        };
         AutomationProperties.SetName(layout, "布局样式");
         layout.SelectionChanged += Select;
-        target.PropertyChanged += Refresh;
-        context.Lifetime.Register(() => {
-            target.PropertyChanged -= Refresh;
+        binding.Changed += Refresh;
+        lifetime.Register(() => {
+            binding.Changed -= Refresh;
             layout.SelectionChanged -= Select;
         });
-        return new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "布局样式" }, layout } };
+        return layout;
 
-        void Select(int index) => target.Layout = Layouts[index];
-        void Refresh(object? sender, PropertyChangedEventArgs e) {
-            if (e.PropertyName == nameof(NowPlayingElement.Layout))
-                layout.SelectedIndex = Array.IndexOf(Layouts, target.Layout);
+        void Select(int index) {
+            if (index >= 0 && index < Layouts.Length)
+                binding.Set(Layouts[index]);
         }
+        void Refresh() => layout.SelectedIndex = binding.IsMixed ? -1 : Array.IndexOf(Layouts, binding.Value);
     }
 }

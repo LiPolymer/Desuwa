@@ -90,7 +90,7 @@ public sealed class FilePicker : UserControl {
     }
 
     void Commit(FileReference? source) {
-        if (_lifetime.IsCancellationRequested || !IsEffectivelyVisible)
+        if (_lifetime.IsCancellationRequested)
             return;
         bool wasMixed = IsMixed;
         if (wasMixed) IsMixed = false;
@@ -149,7 +149,7 @@ public sealed class FilePicker : UserControl {
         e.Handled = true;
         var copy = e.DragEffects & DragDropEffects.Copy;
         e.DragEffects = DragDropEffects.None;
-        if (!_button.IsEnabled || _lifetime.IsCancellationRequested || copy == DragDropEffects.None)
+        if (!IsEffectivelyEnabled || !_button.IsEnabled || _lifetime.IsCancellationRequested || copy == DragDropEffects.None)
             return;
         if (AssetDrag.Read(e.DataTransfer) is { } asset) {
             if (asset.Resolve(_services) is not { } resolved || !_type.Accepts(resolved))

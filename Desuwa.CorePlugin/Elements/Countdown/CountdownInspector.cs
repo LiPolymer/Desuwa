@@ -28,6 +28,7 @@ internal static class CountdownInspectorHelpers {
                 datePicker
             }
         };
+        FieldHost.Identify(dateSection, target, CountdownElement.TargetDateIsoField.Id);
         var timeSection = new StackPanel {
             Spacing = 4,
             Children = {
@@ -35,6 +36,9 @@ internal static class CountdownInspectorHelpers {
                 timeBox
             }
         };
+        FieldHost.Identify(timeSection, target, target.Mode == CountdownMode.DailyTime
+            ? CountdownElement.TargetTimeOfDayField.Id
+            : CountdownElement.TargetDateIsoField.Id);
         var root = new StackPanel {
             Spacing = 6,
             Children = { dateSection, timeSection }
@@ -78,6 +82,9 @@ internal static class CountdownInspectorHelpers {
                 dateSection.IsVisible = isTargetDate;
                 timeSection.IsVisible = isTargetDate || isDailyTime;
                 root.IsVisible = isTargetDate || isDailyTime;
+                FieldHost.Identify(timeSection, target, isDailyTime
+                    ? CountdownElement.TargetTimeOfDayField.Id
+                    : CountdownElement.TargetDateIsoField.Id);
 
                 if (isTargetDate) {
                     if (CountdownElement.TryParseTargetDate(target.TargetDateIso, out var dt)) {

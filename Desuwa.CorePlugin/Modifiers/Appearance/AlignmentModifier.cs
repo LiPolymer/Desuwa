@@ -122,10 +122,10 @@ public sealed partial class AlignmentModifier : Modifier {
 
     static Grid Row(string label, Control field) {
         var grid = new Grid {
-            ColumnDefinitions = new ColumnDefinitions("56,*"),
-            ColumnSpacing = 10
+            ColumnDefinitions = new ColumnDefinitions("88,*"),
+            ColumnSpacing = 8
         };
-        grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        grid.Children.Add(new TextBlock { Text = label, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(field, 1);
         grid.Children.Add(field);
         return grid;

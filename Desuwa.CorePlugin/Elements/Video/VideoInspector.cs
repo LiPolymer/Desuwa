@@ -18,9 +18,9 @@ internal static class VideoInspector {
         var info = new TextBlock { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
         var notice = new TextBlock {
             FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.IndianRed
+            TextWrapping = TextWrapping.Wrap
         };
+        notice.Bind(TextBlock.ForegroundProperty, notice.GetResourceObservable("SystemFillColorCriticalBrush"));
         var panel = new StackPanel { Spacing = 4, Children = { info, notice } };
 
         void Sync() {
@@ -86,13 +86,15 @@ internal static class VideoInspector {
         });
         RefreshChoices();
 
-        return new StackPanel {
+        var root = new StackPanel {
             Spacing = 4,
             Children = {
-                new TextBlock { Text = "同步组" },
+                new TextBlock { Text = "同步组", FontSize = 12 },
                 box
             }
         };
+        FieldHost.Identify(root, target, VideoElement.SyncGroupField.Id);
+        return root;
     }
 
     sealed class SyncGroupBox : AutoCompleteBox {
@@ -146,7 +148,7 @@ internal static class VideoInspector {
             base.OnLostFocus(e);
             if (!IsKeyboardFocusWithin && !(e.NewFocusedElement is Avalonia.Visual next &&
                 _popup?.Child is { } content && (content == next || content.IsVisualAncestorOf(next))))
-                Canceled?.Invoke();
+                Accepted?.Invoke(Text ?? "");
         }
     }
 }

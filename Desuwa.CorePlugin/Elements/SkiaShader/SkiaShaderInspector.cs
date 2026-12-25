@@ -31,18 +31,20 @@ internal static class SkiaShaderInspectorHelpers {
         "uniform half4  iColor1..4;    // 配色 1..4\n" +
         "half4 main(float2 fragCoord)";
 
-    internal static Control CreatePresetSelector(SkiaShaderElement target, InspectorContext context) {
+    internal static Control CreatePresetSelector(IReadOnlyList<SkiaShaderElement> targets, InspectorContext context) {
+        bool isMixed = targets.Count > 1 && targets.Any(t => t.Preset != targets[0].Preset);
         var combo = new ComboBox {
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            PlaceholderText = "— 混合值 —",
             ItemsSource = Presets.Select(static p => p.Label).ToArray(),
-            SelectedIndex = Array.FindIndex(Presets, p => p.Preset == target.Preset)
+            SelectedIndex = isMixed ? -1 : Array.FindIndex(Presets, p => p.Preset == targets[0].Preset)
         };
         AutomationProperties.SetName(combo, "预设效果");
 
         var resetColors = new Button {
             Content = "重置为预设配色",
             HorizontalAlignment = HorizontalAlignment.Right,
-            IsVisible = target.Preset != ShaderPreset.Custom
+            IsVisible = !isMixed && targets[0].Preset != ShaderPreset.Custom
         };
         AutomationProperties.SetName(resetColors, "重置为预设配色");
 
@@ -51,37 +53,47 @@ internal static class SkiaShaderInspectorHelpers {
             if (refreshing || combo.SelectedIndex < 0 || combo.SelectedIndex >= Presets.Length)
                 return;
             var selected = Presets[combo.SelectedIndex].Preset;
-            if (selected == target.Preset)
-                return;
-            if (selected == ShaderPreset.Custom) {
-                target.Preset = ShaderPreset.Custom;
-                if (string.IsNullOrWhiteSpace(target.CustomSksl))
-                    target.CustomSksl = ShaderPresets.CustomStarterTemplate;
-            } else {
-                target.ApplyPresetDefaults(selected);
+            foreach (var target in targets) {
+                if (selected == ShaderPreset.Custom) {
+                    target.Preset = ShaderPreset.Custom;
+                    if (string.IsNullOrWhiteSpace(target.CustomSksl))
+                        target.CustomSksl = ShaderPresets.CustomStarterTemplate;
+                } else {
+                    target.ApplyPresetDefaults(selected);
+                }
             }
         };
         resetColors.Click += (_, _) => {
-            if (target.Preset != ShaderPreset.Custom)
-                target.ApplyPresetColors(target.Preset);
+            foreach (var target in targets) {
+                if (target.Preset != ShaderPreset.Custom)
+                    target.ApplyPresetColors(target.Preset);
+            }
         };
 
-        void OnChanged(object? sender, PropertyChangedEventArgs e) {
-            if (e.PropertyName != nameof(SkiaShaderElement.Preset))
-                return;
+        void Sync() {
             refreshing = true;
             try {
-                combo.SelectedIndex = Array.FindIndex(Presets, p => p.Preset == target.Preset);
-                resetColors.IsVisible = target.Preset != ShaderPreset.Custom;
+                bool mixed = targets.Count > 1 && targets.Any(t => t.Preset != targets[0].Preset);
+                combo.SelectedIndex = mixed ? -1 : Array.FindIndex(Presets, p => p.Preset == targets[0].Preset);
+                resetColors.IsVisible = !mixed && targets[0].Preset != ShaderPreset.Custom;
             } finally {
                 refreshing = false;
             }
         }
 
-        target.PropertyChanged += OnChanged;
-        context.Lifetime.Register(() => target.PropertyChanged -= OnChanged);
+        void OnChanged(object? sender, PropertyChangedEventArgs e) {
+            if (e.PropertyName == nameof(SkiaShaderElement.Preset))
+                Sync();
+        }
 
-        return new StackPanel {
+        foreach (var target in targets)
+            target.PropertyChanged += OnChanged;
+        context.Lifetime.Register(() => {
+            foreach (var target in targets)
+                target.PropertyChanged -= OnChanged;
+        });
+
+        var root = new StackPanel {
             Spacing = 6,
             Children = {
                 new TextBlock { Text = "预设效果", FontSize = 12 },
@@ -89,6 +101,9 @@ internal static class SkiaShaderInspectorHelpers {
                 resetColors
             }
         };
+        if (targets.Count == 1)
+            FieldHost.Identify(root, targets[0], SkiaShaderElement.PresetField.Id);
+        return root;
     }
 
     internal static Control CreateCustomSkslEditor(SkiaShaderElement target, InspectorContext context) {
@@ -135,8 +150,6 @@ internal static class SkiaShaderInspectorHelpers {
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(8),
             BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)),
-            Background = new SolidColorBrush(Color.FromArgb(20, 128, 128, 128)),
             Child = new StackPanel {
                 Spacing = 4,
                 Children = {
@@ -151,12 +164,15 @@ internal static class SkiaShaderInspectorHelpers {
                 }
             }
         };
+        cheatSheetCard.Bind(Border.BorderBrushProperty, cheatSheetCard.GetResourceObservable("CardStrokeColorDefaultBrush"));
+        cheatSheetCard.Bind(Border.BackgroundProperty, cheatSheetCard.GetResourceObservable("CardBackgroundFillColorSecondaryBrush"));
 
         var section = new StackPanel {
             Spacing = 8,
             IsVisible = target.Preset == ShaderPreset.Custom,
             Children = { codeHeader, codeBox, compileErrorBar, cheatSheetCard }
         };
+        FieldHost.Identify(section, target, SkiaShaderElement.CustomSkslField.Id);
 
         bool refreshing = false;
         codeBox.TextChanged += (_, _) => {

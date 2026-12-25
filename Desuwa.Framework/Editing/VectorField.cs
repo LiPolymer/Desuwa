@@ -57,7 +57,13 @@ public sealed class VectorField : Grid {
         AddAxis(_x, 0);
         if (allowRatio) {
             _ratio = new ToggleButton {
-                Content = lockIcon ?? new TextBlock { Text = "等比" },
+                Content = lockIcon ?? new PathIcon {
+                    Data = Avalonia.Media.Geometry.Parse("M 3.9,12 C 3.9,10.29 5.29,8.9 7,8.9 L 11,8.9 L 11,7 L 7,7 C 4.24,7 2,9.24 2,12 C 2,14.76 4.24,17 7,17 L 11,17 L 11,15.1 L 7,15.1 C 5.29,15.1 3.9,13.71 3.9,12 Z M 8,13 L 16,13 L 16,11 L 8,11 L 8,13 Z M 17,7 L 13,7 L 13,8.9 L 17,8.9 C 18.71,8.9 20.1,10.29 20.1,12 C 20.1,13.71 18.71,15.1 17,15.1 L 13,15.1 L 13,17 L 17,17 C 19.76,17 22,14.76 22,12 C 22,9.24 19.76,7 17,7 Z"),
+                    Width = 14,
+                    Height = 14,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                },
                 Width = 28, Height = 32, MinWidth = 0, MinHeight = 0,
                 Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center
             };
