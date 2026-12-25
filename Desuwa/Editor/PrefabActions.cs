@@ -165,18 +165,20 @@ internal sealed class PrefabActions {
         }
     }
 
-    internal async Task PromoteToGlobalAsync(PrefabElement element, Window owner) {
+    internal async Task<bool> PromoteToGlobalAsync(PrefabElement element, Window owner) {
         if (_scoped == null || _scoped.Bundle == null)
-            return;
+            return false;
         try {
             await ScopedAssetServices.PromotePrefabClosureToGlobalAsync(
                 element.PrefabId, _scoped.Bundle, _scoped.GlobalAssets, _scoped.GlobalPrefabs, CancellationToken.None);
+            return true;
         } catch (Exception ex) {
             await new FAContentDialog {
                 Title = "保存到全局预置库失败",
                 Content = ex.Message,
                 CloseButtonText = "确定"
             }.ShowAsync(owner);
+            return false;
         }
     }
 

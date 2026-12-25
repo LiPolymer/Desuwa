@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Prefabs;
@@ -49,7 +50,18 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
         _bundle.Prefabs.Changed += OnPrefabChanged;
     }
 
-    void OnPrefabChanged(Guid id) => PrefabChanged?.Invoke(id);
+    void OnPrefabChanged(Guid id) {
+        if (_disposed)
+            return;
+        if (Dispatcher.UIThread.CheckAccess()) {
+            PrefabChanged?.Invoke(id);
+            return;
+        }
+        Dispatcher.UIThread.Post(() => {
+            if (!_disposed)
+                PrefabChanged?.Invoke(id);
+        });
+    }
 
     public object? GetService(Type serviceType) {
         if (serviceType == typeof(IFileResolver) || serviceType == typeof(IPrefabResolver) || serviceType == typeof(ScopedAssetServices))

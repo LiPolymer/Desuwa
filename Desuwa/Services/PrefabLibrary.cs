@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Threading;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 
@@ -90,8 +92,7 @@ internal sealed class PrefabLibrary {
                 _rows.Insert(0, row);
             SaveIndexLocked();
         }
-        Changed?.Invoke(id);
-        ListChanged?.Invoke();
+        RaiseChanged(id);
     }
 
     internal void Rename(Guid id, string newName) {
@@ -112,11 +113,23 @@ internal sealed class PrefabLibrary {
             removed = true;
         }
         TryDeleteFile(GetPath(id));
-        if (removed) {
+        if (removed)
+            RaiseChanged(id);
+        return removed;
+    }
+
+    void RaiseChanged(Guid id) {
+        if (Changed == null && ListChanged == null)
+            return;
+        if (Application.Current == null || Dispatcher.UIThread.CheckAccess()) {
             Changed?.Invoke(id);
             ListChanged?.Invoke();
+            return;
         }
-        return removed;
+        Dispatcher.UIThread.Post(() => {
+            Changed?.Invoke(id);
+            ListChanged?.Invoke();
+        });
     }
 
     void LoadIndex() {

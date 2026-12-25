@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
@@ -78,6 +79,16 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
     }
 
     void OnPrefabChanged(Guid prefabId) {
+        if (_element == null || _element.PrefabId != prefabId)
+            return;
+        if (!Dispatcher.UIThread.CheckAccess()) {
+            Dispatcher.UIThread.Post(() => ApplyPrefabChanged(prefabId));
+            return;
+        }
+        ApplyPrefabChanged(prefabId);
+    }
+
+    void ApplyPrefabChanged(Guid prefabId) {
         if (_element == null || _element.PrefabId != prefabId)
             return;
         if (_inPlaceEditing) {

@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Prefabs;
@@ -31,9 +32,13 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     readonly PrefabActions? _actions;
     readonly Window _owner;
     readonly List<Action> _cleanup = [];
+    readonly DispatcherTimer _feedbackTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     event Action? _overridesChanged;
     InspectorSection? _ownedContext;
     Action? _syncSummary;
+    Guid? _promotedPrefabId;
+    bool _promoting;
+    bool _disposed;
 
     internal PrefabInspectorSection(
         PrefabElement element,
@@ -50,6 +55,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         _owner = owner;
         Spacing = 10;
 
+        _feedbackTimer.Tick += OnFeedbackTimerTick;
         _element.PropertyChanged += OnElementChanged;
         _element.Drivers.Changed += SyncSummary;
         if (_resolver != null)
@@ -58,8 +64,21 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         Rebuild();
     }
 
+    void OnFeedbackTimerTick(object? sender, EventArgs e) {
+        _feedbackTimer.Stop();
+        if (_disposed || _promotedPrefabId == null)
+            return;
+        _promotedPrefabId = null;
+        Rebuild();
+    }
+
     void OnElementChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
+        if (_disposed)
+            return;
         if (e.PropertyName == nameof(PrefabElement.PrefabId)) {
+            _feedbackTimer.Stop();
+            _promotedPrefabId = null;
+            _promoting = false;
             Rebuild();
         } else if (e.PropertyName == nameof(PrefabElement.Overrides)) {
             _overridesChanged?.Invoke();
@@ -68,8 +87,16 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     }
 
     void OnPrefabChanged(Guid id) {
-        if (id == _element.PrefabId)
-            Rebuild();
+        if (_disposed || id != _element.PrefabId)
+            return;
+        if (!Dispatcher.UIThread.CheckAccess()) {
+            Dispatcher.UIThread.Post(() => {
+                if (!_disposed && id == _element.PrefabId)
+                    Rebuild();
+            });
+            return;
+        }
+        Rebuild();
     }
 
     void ClearBody() {
@@ -129,16 +156,29 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             actionRow.Children.Add(MakeAction("解包", FluentGlyph.BoxArrowUp, _actions.CanUnpack([_element]),
                 () => _ = _actions.UnpackAsync(_element, _owner)));
             if (info?.Source == PrefabSource.SceneBundle) {
-                actionRow.Children.Add(MakeAction("保存到我的预置库", FluentGlyph.Save, true,
-                    () => _ = _actions.PromoteToGlobalAsync(_element, _owner)));
+                var targetId = _element.PrefabId;
+                actionRow.Children.Add(MakeAction(_promoting ? "保存中…" : "保存到我的预置库", FluentGlyph.Save, !_promoting,
+                    () => _ = PromoteAsync(targetId)));
             }
+        }
+
+        var cardBody = new StackPanel { Children = { infoHeader, actionRow } };
+        if (_promotedPrefabId == _element.PrefabId && info?.Source == PrefabSource.SceneBundle) {
+            var feedback = new TextBlock {
+                Text = "已保存副本到「我的预置库」，当前实例仍引用当前壁纸素材集。",
+                FontSize = 11.5,
+                Margin = new Thickness(0, 6, 0, 0),
+                TextWrapping = TextWrapping.Wrap
+            };
+            feedback.Bind(TextBlock.ForegroundProperty, feedback.GetResourceObservable("SystemFillColorSuccessBrush"));
+            cardBody.Children.Add(feedback);
         }
 
         var card = new Border {
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 8),
             BorderThickness = new Thickness(1),
-            Child = new StackPanel { Children = { infoHeader, actionRow } }
+            Child = cardBody
         };
         card.Bind(Border.BackgroundProperty, card.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
         card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("CardStrokeColorDefaultBrush"));
@@ -375,7 +415,30 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         button.Focusable = isOverridden;
     }
 
+    async System.Threading.Tasks.Task PromoteAsync(Guid targetId) {
+        if (_actions == null || _promoting || _disposed || _element.PrefabId != targetId)
+            return;
+        _promoting = true;
+        Rebuild();
+        try {
+            if (await _actions.PromoteToGlobalAsync(_element, _owner) && !_disposed && _element.PrefabId == targetId) {
+                _promotedPrefabId = targetId;
+                _feedbackTimer.Stop();
+                _feedbackTimer.Start();
+            }
+        } finally {
+            if (_element.PrefabId == targetId) {
+                _promoting = false;
+                if (!_disposed)
+                    Rebuild();
+            }
+        }
+    }
+
     public void Dispose() {
+        _disposed = true;
+        _feedbackTimer.Stop();
+        _feedbackTimer.Tick -= OnFeedbackTimerTick;
         _element.PropertyChanged -= OnElementChanged;
         _element.Drivers.Changed -= SyncSummary;
         if (_resolver != null)
