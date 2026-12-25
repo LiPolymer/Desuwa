@@ -9,21 +9,21 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class PaddingModifier : Modifier {
-    internal static readonly ModelField<double> LeftField = new("left", "左内边距", 16, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("left", "左内边距", 0, AppearanceModifiers.MaxDip, "DIP",
+    internal static readonly ModelField<double> LeftField = new("left", "左内边距",
+        CoreProperties.Dip, 16.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("left", "左内边距", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -512, maxAmount: 512, defaultAmount: 16, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> TopField = new("top", "上内边距", 16, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("top", "上内边距", 0, AppearanceModifiers.MaxDip, "DIP",
+    internal static readonly ModelField<double> TopField = new("top", "上内边距",
+        CoreProperties.Dip, 16.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("top", "上内边距", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -512, maxAmount: 512, defaultAmount: 16, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> RightField = new("right", "右内边距", 16, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("right", "右内边距", 0, AppearanceModifiers.MaxDip, "DIP",
+    internal static readonly ModelField<double> RightField = new("right", "右内边距",
+        CoreProperties.Dip, 16.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("right", "右内边距", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -512, maxAmount: 512, defaultAmount: 16, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> BottomField = new("bottom", "下内边距", 16, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("bottom", "下内边距", 0, AppearanceModifiers.MaxDip, "DIP",
+    internal static readonly ModelField<double> BottomField = new("bottom", "下内边距",
+        CoreProperties.Dip, 16.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("bottom", "下内边距", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -512, maxAmount: 512, defaultAmount: 16, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
 
     [ObservableProperty] public partial double Left { get; set; } = 16;

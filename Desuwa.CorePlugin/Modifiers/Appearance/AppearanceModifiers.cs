@@ -6,7 +6,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 internal static class AppearanceModifiers {
-    internal const double MaxDip = 65_535;
+    internal const double MaxDip = CoreProperties.MaxDip;
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<PaddingModifier>("padding")
@@ -32,12 +32,7 @@ internal static class AppearanceModifiers {
         BorderModifier.Register(builder);
         ClipModifier.Register(builder);
         ShadowModifier.Register(builder);
-        builder.Modifier<BackgroundModifier>("background")
-            .Catalog("背景", "外观", static () => Icon(FluentGlyph.ColorBackground))
-            .Runtime<BackgroundRuntime>()
-            .Owned("brush", static model => model.BrushModel)
-            .Inspector<BackgroundInspector>("背景")
-            .Field(BackgroundModifier.Radius, static m => m.CornerRadius, static (m, v) => m.CornerRadius = v);
+        BackgroundModifier.Register(builder);
         builder.Modifier<OpacityModifier>("opacity")
             .Catalog("不透明度", "外观", static () => Icon(FluentGlyph.TransparencySquare))
             .Runtime<OpacityRuntime>()

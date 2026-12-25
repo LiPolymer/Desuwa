@@ -15,21 +15,28 @@ public sealed partial class FloatModifier : Modifier {
     internal const double MinPeriod = 0.2;
     internal const double MaxPeriod = 60;
 
-    internal static readonly ModelField<double> AmplitudeXField = new("amplitudeX", "水平幅度", 0, 0, MaxAmplitude,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("amplitudeX", "水平幅度", 0, MaxAmplitude, "DIP",
+    static readonly PropertyType<double> AmplitudeType =
+        CoreProperties.Dip.WithRange(0, MaxAmplitude).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#");
+    static readonly PropertyType<double> PeriodType =
+        Properties.Duration.WithRange(MinPeriod, MaxPeriod).WithStep(0.1, largeStep: 1, dragStep: 0.05).WithUnit("秒").WithFormat("0.##");
+    static readonly PropertyType<double> PhaseType =
+        Properties.Angle.WithRange(0, 360, clamp: false).WithStep(5, largeStep: 15, dragStep: 0.5).WithFormat("0.#");
+
+    internal static readonly ModelField<double> AmplitudeXField = new("amplitudeX", "水平幅度",
+        AmplitudeType, 0.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("amplitudeX", "水平幅度", 0, MaxAmplitude, "DIP",
             minAmount: -MaxAmplitude, maxAmount: MaxAmplitude, defaultAmount: 12, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> AmplitudeYField = new("amplitudeY", "垂直幅度", 8, 0, MaxAmplitude,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("amplitudeY", "垂直幅度", 0, MaxAmplitude, "DIP",
+    internal static readonly ModelField<double> AmplitudeYField = new("amplitudeY", "垂直幅度",
+        AmplitudeType, 8.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("amplitudeY", "垂直幅度", 0, MaxAmplitude, "DIP",
             minAmount: -MaxAmplitude, maxAmount: MaxAmplitude, defaultAmount: 12, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> PeriodSecondsField = new("periodSeconds", "周期", 4, MinPeriod, MaxPeriod,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("periodSeconds", "周期", MinPeriod, MaxPeriod, "秒",
+    internal static readonly ModelField<double> PeriodSecondsField = new("periodSeconds", "周期",
+        PeriodType, 4.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("periodSeconds", "周期", MinPeriod, MaxPeriod, "秒",
             minAmount: -30, maxAmount: 30, defaultAmount: 1, smallChange: 0.1, largeChange: 1, dragStep: 0.05, format: "0.##"));
-    internal static readonly ModelField<double> PhaseOffsetField = new("phaseOffset", "相位偏移", 0, 0, 360,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("phaseOffset", "相位偏移", 0, 360, "°", clamp: false,
+    internal static readonly ModelField<double> PhaseOffsetField = new("phaseOffset", "相位偏移",
+        PhaseType, 0.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("phaseOffset", "相位偏移", 0, 360, "°", clamp: false,
             minAmount: -360, maxAmount: 360, defaultAmount: 45, smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#"));
 
     public override PresentationActivity Activity => AmplitudeX > 0 || AmplitudeY > 0

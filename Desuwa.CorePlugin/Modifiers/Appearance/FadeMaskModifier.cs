@@ -2,14 +2,13 @@ using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Data;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Paint;
-using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -36,7 +35,51 @@ public sealed class FadeMaskModifier : Modifier {
             .Catalog("渐隐蒙版", "外观", static () => new FluentIcon { Icon = FluentGlyph.CircleHalfFill, FontSize = 16 })
             .Runtime<FadeMaskRuntime>()
             .Owned("mask", static model => model.MaskModel)
-            .Inspector<FadeMaskInspector>("渐隐蒙版");
+            .Inspector("渐隐蒙版", static ui => {
+                ui.CustomMulti(static (targets, _) => BuildPresets(targets));
+                ui.Owned(static m => m.MaskModel, "蒙版画刷");
+                ui.CustomMulti(static (_, _) => new TextBlock {
+                    FontSize = 12,
+                    Opacity = 0.75,
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = "只取画刷的透明度。点画刷后可在画布上拖动渐变端点和色标。"
+                });
+            });
+    }
+
+    static Control BuildPresets(IReadOnlyList<FadeMaskModifier> targets) {
+        Button Preset(string label, string name, Func<BrushSpec?> factory) {
+            var button = new Button {
+                Content = label,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                Padding = new Thickness(4, 5)
+            };
+            AutomationProperties.SetName(button, name);
+            button.Click += (_, _) => {
+                foreach (var target in targets)
+                    target.Mask = factory();
+            };
+            return button;
+        }
+
+        return new StackPanel {
+            Spacing = 6,
+            Children = {
+                new TextBlock { Text = "快速渐隐" },
+                new UniformGrid {
+                    Columns = 3, ColumnSpacing = 6, RowSpacing = 6,
+                    Children = {
+                        Preset("向上", "向上渐隐", Up),
+                        Preset("向下", "向下渐隐", Down),
+                        Preset("四周", "四周渐隐", Edges),
+                        Preset("向左", "向左渐隐", Left),
+                        Preset("向右", "向右渐隐", Right),
+                        Preset("清除", "清除蒙版", static () => null)
+                    }
+                }
+            }
+        };
     }
 }
 
@@ -86,34 +129,5 @@ internal sealed class FadeMaskRuntime : Decorator, IModifierRuntime<FadeMaskModi
         _binding = null;
         OpacityMask = null;
         PaintSlot.Dispose();
-    }
-}
-
-internal sealed partial class FadeMaskInspector : UserControl, IInspector<FadeMaskModifier> {
-    readonly BrushEditor _brush = new() { ResolveSlot = static view => (view as FadeMaskRuntime)?.PaintSlot };
-
-    public FadeMaskInspector() {
-        InitializeComponent();
-        MaskHost.Child = _brush;
-        AutomationProperties.SetName(_brush, "蒙版画刷");
-        _brush.Bind(BrushEditor.ValueProperty, new Binding(nameof(FadeMaskModifier.Mask)) { Mode = BindingMode.TwoWay });
-        _up.Click += (_, _) => _brush.Value = FadeMaskModifier.Up();
-        _down.Click += (_, _) => _brush.Value = FadeMaskModifier.Down();
-        _edges.Click += (_, _) => _brush.Value = FadeMaskModifier.Edges();
-        _left.Click += (_, _) => _brush.Value = FadeMaskModifier.Left();
-        _right.Click += (_, _) => _brush.Value = FadeMaskModifier.Right();
-        _clear.Click += (_, _) => _brush.Value = null;
-    }
-
-    public void Mount(FadeMaskModifier target, InspectorContext context) {
-        _brush.Model = target.MaskModel;
-        _brush.Context = context;
-        _brush.ResolveTarget = host => host.GetLayer(target);
-    }
-
-    public void Unmount() {
-        _brush.Context = null;
-        _brush.Model = null;
-        _brush.ResolveTarget = null;
     }
 }

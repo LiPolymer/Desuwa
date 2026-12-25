@@ -35,7 +35,7 @@ internal sealed class AlignmentGizmo : InsetGizmo<AlignmentModifier, AlignmentRu
         _cursor = new Cursor(StandardCursorType.Hand);
         for (int i = 0; i < _choices.Length; i++) {
             var axis = i < 4 ? "水平" : "垂直";
-            var label = i < 4 ? AlignmentInspector.HorizontalLabels[i] : AlignmentInspector.VerticalLabels[i - 4];
+            var label = i < 4 ? AlignmentModifier.HorizontalLabels[i] : AlignmentModifier.VerticalLabels[i - 4];
             if (i % 4 == 0)
                 _grid.Children.Add(Label(axis));
             var cell = _choices[i] = new Border {

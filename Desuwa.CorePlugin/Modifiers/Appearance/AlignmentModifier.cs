@@ -1,8 +1,6 @@
-using System.Text.Json;
+using System.ComponentModel;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
@@ -10,29 +8,50 @@ using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class AlignmentModifier : Modifier {
-    internal static readonly ModelField<string> HorizontalField = new("horizontal", "水平对齐", "stretch",
-        Choices: [
-            new("stretch", "拉伸"),
-            new("left", "靠左"),
-            new("center", "居中"),
-            new("right", "靠右")
-        ],
-        ShowInInspector: false);
-    internal static readonly ModelField<string> VerticalField = new("vertical", "竖直对齐", "stretch",
-        Choices: [
-            new("stretch", "拉伸"),
-            new("top", "靠上"),
-            new("center", "居中"),
-            new("bottom", "靠下")
-        ],
-        ShowInInspector: false);
+    static readonly PropertyType<HorizontalAlignment> HorizontalType = Properties.Enum<HorizontalAlignment>(
+        (HorizontalAlignment.Stretch, "拉伸"),
+        (HorizontalAlignment.Left, "靠左"),
+        (HorizontalAlignment.Center, "居中"),
+        (HorizontalAlignment.Right, "靠右"));
+
+    static readonly PropertyType<VerticalAlignment> VerticalType = Properties.Enum<VerticalAlignment>(
+        (VerticalAlignment.Stretch, "拉伸"),
+        (VerticalAlignment.Top, "靠上"),
+        (VerticalAlignment.Center, "居中"),
+        (VerticalAlignment.Bottom, "靠下"));
+
+    internal static readonly ModelField<HorizontalAlignment> HorizontalField = new("horizontal", "水平对齐",
+        HorizontalType, HorizontalAlignment.Stretch, showInInspector: false);
+    internal static readonly ModelField<VerticalAlignment> VerticalField = new("vertical", "竖直对齐",
+        VerticalType, VerticalAlignment.Stretch, showInInspector: false);
+
+    internal static readonly IReadOnlyList<string> HorizontalLabels = ["拉伸", "靠左", "居中", "靠右"];
+    internal static readonly IReadOnlyList<string> VerticalLabels = ["拉伸", "靠上", "居中", "靠下"];
+
+    static readonly HorizontalAlignment[] HorizontalValues = [
+        HorizontalAlignment.Left, HorizontalAlignment.Center, HorizontalAlignment.Right, HorizontalAlignment.Stretch
+    ];
+    static readonly VerticalAlignment[] VerticalValues = [
+        VerticalAlignment.Top, VerticalAlignment.Center, VerticalAlignment.Bottom, VerticalAlignment.Stretch
+    ];
+    static readonly SegmentedOption[] HorizontalOptions = [
+        new("靠左", AlignmentIcons.HorizontalLeft),
+        new("居中", AlignmentIcons.HorizontalCenter),
+        new("靠右", AlignmentIcons.HorizontalRight),
+        new("拉伸", AlignmentIcons.HorizontalStretch)
+    ];
+    static readonly SegmentedOption[] VerticalOptions = [
+        new("靠上", AlignmentIcons.VerticalTop),
+        new("居中", AlignmentIcons.VerticalCenter),
+        new("靠下", AlignmentIcons.VerticalBottom),
+        new("拉伸", AlignmentIcons.VerticalStretch)
+    ];
 
     [ObservableProperty] public partial HorizontalAlignment Horizontal { get; set; } = HorizontalAlignment.Stretch;
     [ObservableProperty] public partial VerticalAlignment Vertical { get; set; } = VerticalAlignment.Stretch;
@@ -41,38 +60,75 @@ public sealed partial class AlignmentModifier : Modifier {
         builder.Modifier<AlignmentModifier>("alignment")
             .Catalog("对齐", "外观", static () => new FluentIcon { Icon = FluentGlyph.AlignLeft, FontSize = 16 })
             .Runtime<AlignmentRuntime>()
-            .Inspector<AlignmentInspector>("对齐")
             .Gizmo<AlignmentGizmo>(GizmoActivation.Focused)
-            .Field(HorizontalField,
-                static model => model.Horizontal switch {
-                    HorizontalAlignment.Stretch => "stretch",
-                    HorizontalAlignment.Left => "left",
-                    HorizontalAlignment.Center => "center",
-                    HorizontalAlignment.Right => "right",
-                    _ => throw new JsonException("Invalid horizontal alignment.")
-                },
-                static (model, value) => model.Horizontal = value switch {
-                    "stretch" => HorizontalAlignment.Stretch,
-                    "left" => HorizontalAlignment.Left,
-                    "center" => HorizontalAlignment.Center,
-                    "right" => HorizontalAlignment.Right,
-                    _ => throw new JsonException("Invalid horizontal alignment.")
-                })
-            .Field(VerticalField,
-                static model => model.Vertical switch {
-                    VerticalAlignment.Stretch => "stretch",
-                    VerticalAlignment.Top => "top",
-                    VerticalAlignment.Center => "center",
-                    VerticalAlignment.Bottom => "bottom",
-                    _ => throw new JsonException("Invalid vertical alignment.")
-                },
-                static (model, value) => model.Vertical = value switch {
-                    "stretch" => VerticalAlignment.Stretch,
-                    "top" => VerticalAlignment.Top,
-                    "center" => VerticalAlignment.Center,
-                    "bottom" => VerticalAlignment.Bottom,
-                    _ => throw new JsonException("Invalid vertical alignment.")
-                });
+            .Inspector("对齐", static ui => ui.CustomMulti(BuildChoices))
+            .Field(HorizontalField, static model => model.Horizontal, static (model, value) => model.Horizontal = value)
+            .Field(VerticalField, static model => model.Vertical, static (model, value) => model.Vertical = value);
+    }
+
+    static Control BuildChoices(IReadOnlyList<AlignmentModifier> targets, InspectorContext context) {
+        var horizontal = new SegmentedChoice(HorizontalOptions);
+        var vertical = new SegmentedChoice(VerticalOptions);
+        if (targets.Count == 1) {
+            FieldHost.Identify(horizontal, targets[0], HorizontalField.Id);
+            FieldHost.Identify(vertical, targets[0], VerticalField.Id);
+        }
+
+        bool syncing = false;
+        void Sync() {
+            syncing = true;
+            try {
+                var h = targets[0].Horizontal;
+                bool hMixed = false;
+                var v = targets[0].Vertical;
+                bool vMixed = false;
+                for (int i = 1; i < targets.Count; i++) {
+                    if (targets[i].Horizontal != h) hMixed = true;
+                    if (targets[i].Vertical != v) vMixed = true;
+                }
+                horizontal.SelectedIndex = hMixed ? -1 : Array.IndexOf(HorizontalValues, h);
+                vertical.SelectedIndex = vMixed ? -1 : Array.IndexOf(VerticalValues, v);
+            } finally {
+                syncing = false;
+            }
+        }
+
+        horizontal.SelectionChanged += index => {
+            if (syncing || index < 0 || index >= HorizontalValues.Length) return;
+            var value = HorizontalValues[index];
+            foreach (var target in targets) target.Horizontal = value;
+        };
+        vertical.SelectionChanged += index => {
+            if (syncing || index < 0 || index >= VerticalValues.Length) return;
+            var value = VerticalValues[index];
+            foreach (var target in targets) target.Vertical = value;
+        };
+
+        void OnChanged(object? _, PropertyChangedEventArgs e) {
+            if (e.PropertyName is nameof(Horizontal) or nameof(Vertical) or null or "")
+                Sync();
+        }
+        foreach (var target in targets) target.PropertyChanged += OnChanged;
+        context.Lifetime.Register(() => {
+            foreach (var target in targets) target.PropertyChanged -= OnChanged;
+        });
+        Sync();
+
+        return new StackPanel {
+            Spacing = 8,
+            Children = { Row("水平对齐", horizontal), Row("竖直对齐", vertical) }
+        };
+    }
+
+    static Grid Row(string label, Control field) {
+        var grid = new Grid {
+            ColumnDefinitions = new ColumnDefinitions("56,*"),
+            ColumnSpacing = 10
+        };
+        grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(field, 1);
+        grid.Children.Add(field);
+        return grid;
     }
 }
 
@@ -109,69 +165,5 @@ internal sealed class AlignmentRuntime : Decorator, IModifierRuntime<AlignmentMo
         };
         child.Arrange(new Rect(x, y, width, height));
         return finalSize;
-    }
-}
-
-internal sealed class AlignmentInspector : AppearanceInspector<AlignmentModifier> {
-    static readonly HorizontalAlignment[] HorizontalValues = [
-        HorizontalAlignment.Left, HorizontalAlignment.Center, HorizontalAlignment.Right, HorizontalAlignment.Stretch
-    ];
-    static readonly VerticalAlignment[] VerticalValues = [
-        VerticalAlignment.Top, VerticalAlignment.Center, VerticalAlignment.Bottom, VerticalAlignment.Stretch
-    ];
-    static readonly SegmentedOption[] HorizontalOptions = [
-        new("靠左", AlignmentIcons.HorizontalLeft),
-        new("居中", AlignmentIcons.HorizontalCenter),
-        new("靠右", AlignmentIcons.HorizontalRight),
-        new("拉伸", AlignmentIcons.HorizontalStretch)
-    ];
-    static readonly SegmentedOption[] VerticalOptions = [
-        new("靠上", AlignmentIcons.VerticalTop),
-        new("居中", AlignmentIcons.VerticalCenter),
-        new("靠下", AlignmentIcons.VerticalBottom),
-        new("拉伸", AlignmentIcons.VerticalStretch)
-    ];
-
-    internal static readonly IReadOnlyList<string> HorizontalLabels = ["拉伸", "靠左", "居中", "靠右"];
-    internal static readonly IReadOnlyList<string> VerticalLabels = ["拉伸", "靠上", "居中", "靠下"];
-
-    readonly SegmentedChoice _horizontal = new(HorizontalOptions);
-    readonly SegmentedChoice _vertical = new(VerticalOptions);
-
-    public AlignmentInspector() {
-        _horizontal.SelectionChanged += index => {
-            if (Editing is { } target && index >= 0 && index < HorizontalValues.Length)
-                target.Horizontal = HorizontalValues[index];
-        };
-        _vertical.SelectionChanged += index => {
-            if (Editing is { } target && index >= 0 && index < VerticalValues.Length)
-                target.Vertical = VerticalValues[index];
-        };
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = { Row("水平对齐", _horizontal), Row("竖直对齐", _vertical) }
-        };
-    }
-
-    static Avalonia.Controls.Grid Row(string label, Control field) {
-        var grid = new Avalonia.Controls.Grid {
-            ColumnDefinitions = new ColumnDefinitions("56,*"),
-            ColumnSpacing = 10
-        };
-        grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-        Avalonia.Controls.Grid.SetColumn(field, 1);
-        grid.Children.Add(field);
-        return grid;
-    }
-
-    public override void Mount(AlignmentModifier target, InspectorContext context) {
-        FieldHost.Identify(_horizontal, target, AlignmentModifier.HorizontalField.Id);
-        FieldHost.Identify(_vertical, target, AlignmentModifier.VerticalField.Id);
-        base.Mount(target, context);
-    }
-
-    protected override void ShowValues(AlignmentModifier target) {
-        _horizontal.SelectedIndex = Array.IndexOf(HorizontalValues, target.Horizontal);
-        _vertical.SelectedIndex = Array.IndexOf(VerticalValues, target.Vertical);
     }
 }

@@ -12,9 +12,10 @@ namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class BlurModifier : Modifier {
     internal const double MaxRadius = 64;
-    internal static readonly ModelField<double> RadiusField = new("radius", "模糊半径", 8, 0, MaxRadius,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("radius", "模糊半径", 0, MaxRadius, "px",
+    internal static readonly ModelField<double> RadiusField = new("radius", "模糊半径",
+        Properties.Length.WithRange(0, MaxRadius).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#"), 8.0,
+        drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("radius", "模糊半径", 0, MaxRadius, "px",
             minAmount: -MaxRadius, maxAmount: MaxRadius, defaultAmount: 8,
             smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
 

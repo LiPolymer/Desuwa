@@ -14,20 +14,24 @@ public sealed partial class ParallaxModifier : Modifier {
     internal const double MaxStrength = 200;
     internal const double MinSmoothness = 0.05;
 
-    internal static readonly ModelField<double> StrengthXField = new("strengthX", "水平幅度", 24, -MaxStrength, MaxStrength,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("strengthX", "水平幅度", -MaxStrength, MaxStrength, "DIP",
+    static readonly PropertyType<double> StrengthType =
+        Properties.Number.WithRange(-MaxStrength, MaxStrength).WithStep(2, largeStep: 10, dragStep: 0.5).WithUnit("DIP").WithFormat("0.#");
+
+    internal static readonly ModelField<double> StrengthXField = new("strengthX", "水平幅度",
+        StrengthType, 24.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("strengthX", "水平幅度", -MaxStrength, MaxStrength, "DIP",
             minAmount: -MaxStrength, maxAmount: MaxStrength, defaultAmount: 24, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> StrengthYField = new("strengthY", "垂直幅度", 24, -MaxStrength, MaxStrength,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("strengthY", "垂直幅度", -MaxStrength, MaxStrength, "DIP",
+    internal static readonly ModelField<double> StrengthYField = new("strengthY", "垂直幅度",
+        StrengthType, 24.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("strengthY", "垂直幅度", -MaxStrength, MaxStrength, "DIP",
             minAmount: -MaxStrength, maxAmount: MaxStrength, defaultAmount: 24, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> SmoothnessField = new("smoothness", "跟随响应", 0.15, MinSmoothness, 1,
-        DisplayScale: 100, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("smoothness", "跟随响应", MinSmoothness, 1, "%", displayScale: 100,
+    internal static readonly ModelField<double> SmoothnessField = new("smoothness", "跟随响应",
+        Properties.Ratio.WithRange(MinSmoothness, 1), 0.15, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("smoothness", "跟随响应", MinSmoothness, 1, "%", displayScale: 100,
             minAmount: -95, maxAmount: 95, defaultAmount: 0.15, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<bool> InvertField = new("invert", "反向跟随", false,
-        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Bool("invert", "反向跟随"));
+    internal static readonly ModelField<bool> InvertField = new("invert", "反向跟随",
+        Properties.Boolean, false, drivable: true, showInInspector: false,
+        slot: DriverSlot.Bool("invert", "反向跟随"));
 
     public override PresentationActivity Activity => StrengthX != 0 || StrengthY != 0
         ? PresentationActivity.Pointer : PresentationActivity.Static;

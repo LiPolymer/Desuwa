@@ -1,8 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
@@ -19,23 +19,35 @@ public sealed partial class TransformModifier : Modifier {
     internal const double MaxScale = 5;
     internal const double MaxOffset = 4096;
 
-    internal static readonly ModelField<double> RotationField = new("rotation", "旋转", 0, -MaxRotation, MaxRotation,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("rotation", "旋转", -MaxRotation, MaxRotation, "°", clamp: false,
+    static readonly PropertyType<double> RotationType =
+        Properties.Angle.WithRange(-MaxRotation, MaxRotation, clamp: false).WithStep(5, largeStep: 15, dragStep: 0.5).WithFormat("0.#");
+    static readonly PropertyType<Vector> ScaleType =
+        Properties.Vector2.WithRange(MinScale, MaxScale).WithStep(0.1, largeStep: 1, dragStep: 0.01)
+            .WithUnit("×").WithFormat("0.##").WithRatioLock(true);
+    static readonly PropertyType<Vector> OffsetType =
+        Properties.Vector2.WithRange(-MaxOffset, MaxOffset).WithStep(1, largeStep: 10, dragStep: 1).WithUnit("DIP").WithFormat("0.#");
+    static readonly PropertyType<Vector> OriginType =
+        Properties.RelativePoint.WithRange(0, 1);
+
+    internal static readonly ModelField<double> RotationField = new("rotation", "旋转",
+        RotationType, 0.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("rotation", "旋转", -MaxRotation, MaxRotation, "°", clamp: false,
             minAmount: -MaxRotation, maxAmount: MaxRotation, defaultAmount: 15,
             smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<Vector> ScaleField = new("scale", "缩放", new(1, 1), MinScale, MaxScale,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Vector2("scale", "缩放", MinScale, MaxScale, "×", smallChange: 0.05));
-    internal static readonly ModelField<Vector> OffsetField = new("offset", "偏移", default, -MaxOffset, MaxOffset,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Vector2("offset", "偏移", -MaxOffset, MaxOffset, "DIP", smallChange: 2, format: "0.#"));
-    internal static readonly ModelField<Vector> OriginField = new("origin", "变换中心", new(0.5, 0.5), 0, 1,
-        DisplayScale: 100, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Vector2("origin", "变换中心", 0, 1, "%", displayScale: 100));
-    internal static readonly ModelField<bool> FlipXField = new("flipX", "水平翻转", false,
-        Drivable: true, ShowInInspector: false, Slot: DriverSlot.Bool("flipX", "水平翻转"));
-    internal static readonly ModelField<bool> FlipYField = new("flipY", "垂直翻转", false, ShowInInspector: false);
+    internal static readonly ModelField<Vector> ScaleField = new("scale", "缩放",
+        ScaleType, new(1, 1), drivable: true, showInInspector: false,
+        slot: DriverSlot.Vector2("scale", "缩放", MinScale, MaxScale, "×", smallChange: 0.05));
+    internal static readonly ModelField<Vector> OffsetField = new("offset", "偏移",
+        OffsetType, default, drivable: true, showInInspector: false,
+        slot: DriverSlot.Vector2("offset", "偏移", -MaxOffset, MaxOffset, "DIP", smallChange: 2, format: "0.#"));
+    internal static readonly ModelField<Vector> OriginField = new("origin", "变换中心",
+        OriginType, new(0.5, 0.5), drivable: true, showInInspector: false,
+        slot: DriverSlot.Vector2("origin", "变换中心", 0, 1, "%", displayScale: 100));
+    internal static readonly ModelField<bool> FlipXField = new("flipX", "水平翻转",
+        Properties.Boolean, false, drivable: true, showInInspector: false,
+        slot: DriverSlot.Bool("flipX", "水平翻转"));
+    internal static readonly ModelField<bool> FlipYField = new("flipY", "垂直翻转",
+        Properties.Boolean, false, showInInspector: false);
 
     [ObservableProperty] public partial double Rotation { get; set; }
     [ObservableProperty] public partial Vector Scale { get; set; } = new(1, 1);
@@ -50,7 +62,30 @@ public sealed partial class TransformModifier : Modifier {
             .Catalog("变换", "外观", static () => new FluentIcon { Icon = FluentGlyph.SelectObjectSkew, FontSize = 16 })
             .Runtime<TransformRuntime>()
             .Gizmo<TransformGizmo>(GizmoActivation.Focused)
-            .Inspector<TransformInspector>("变换")
+            .Inspector("变换", static ui => {
+                ui.Field(RotationField, "旋转（°）");
+                ui.Field(ScaleField, "缩放 ×");
+                ui.Field(OffsetField, "偏移 DIP");
+                ui.Field(OriginField, "中心 %");
+                ui.Row(static row => {
+                    row.Field(FlipXField, "水平翻转");
+                    row.Field(FlipYField, "垂直翻转");
+                });
+                ui.CustomMulti(static (targets, _) => {
+                    var reset = new Button { Content = "重置", HorizontalAlignment = HorizontalAlignment.Right };
+                    reset.Click += (_, _) => {
+                        foreach (var target in targets) {
+                            target.Rotation = 0;
+                            target.Scale = new Vector(1, 1);
+                            target.FlipX = false;
+                            target.FlipY = false;
+                            target.Offset = default;
+                            target.Origin = new Vector(0.5, 0.5);
+                        }
+                    };
+                    return reset;
+                });
+            })
             .Field(RotationField, static model => model.Rotation, static (model, value) => model.Rotation = value)
             .Field(ScaleField, static model => model.Scale, static (model, value) => model.Scale = value)
             .Field(OffsetField, static model => model.Offset, static (model, value) => model.Offset = value)
@@ -117,75 +152,5 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
         _drivers = null;
         _model = null;
         RenderTransform = null;
-    }
-}
-
-internal sealed partial class TransformInspector : AppearanceInspector<TransformModifier> {
-    readonly VectorField _scale = new(TransformModifier.MinScale, TransformModifier.MaxScale, step: 0.1, allowRatio: true,
-        createAxis: static label => new ScrubNumber { Label = label, LargeChange = 1, DragStep = 0.01 },
-        lockIcon: new FluentIcon { Icon = FluentGlyph.Link, FontSize = 14 });
-    readonly VectorField _offset = new(-TransformModifier.MaxOffset, TransformModifier.MaxOffset,
-        createAxis: static label => new ScrubNumber { Label = label, ShowFill = false });
-    readonly VectorField _origin = new(0, 1, displayScale: 100,
-        createAxis: static label => new ScrubNumber { Label = label });
-
-    public TransformInspector() {
-        InitializeComponent();
-        _rotation.Minimum = -TransformModifier.MaxRotation;
-        _rotation.Maximum = TransformModifier.MaxRotation;
-        _rotation.ValueChanged += (_, e) => {
-            if (Editing is { } model)
-                model.Rotation = e.NewValue;
-        };
-
-        ScaleHost.Children.Add(_scale);
-        OffsetHost.Children.Add(_offset);
-        OriginHost.Children.Add(_origin);
-        _scale.Edited += value => {
-            if (Editing is { } target)
-                target.Scale = value;
-        };
-        _offset.Edited += value => {
-            if (Editing is { } target)
-                target.Offset = value;
-        };
-        _origin.Edited += value => {
-            if (Editing is { } target)
-                target.Origin = value;
-        };
-        _flipX.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.FlipX = _flipX.IsChecked == true;
-        };
-        _flipY.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.FlipY = _flipY.IsChecked == true;
-        };
-
-        ResetButton.Click += (_, _) => {
-            if (Editing is not { } target)
-                return;
-            target.Rotation = 0;
-            target.Scale = new Vector(1, 1);
-            target.FlipX = false;
-            target.FlipY = false;
-            target.Offset = default;
-            target.Origin = new Vector(0.5, 0.5);
-        };
-    }
-
-    public override void Mount(TransformModifier target, InspectorContext context) {
-        FieldHost.Identify(_flipY, target, TransformModifier.FlipYField.Id);
-        _scale.IsRatioLocked = target.Scale.X == target.Scale.Y;
-        base.Mount(target, context);
-    }
-
-    protected override void ShowValues(TransformModifier target) {
-        _rotation.Value = target.Rotation;
-        _scale.Value = target.Scale;
-        _flipX.IsChecked = target.FlipX;
-        _flipY.IsChecked = target.FlipY;
-        _offset.Value = target.Offset;
-        _origin.Value = target.Origin;
     }
 }

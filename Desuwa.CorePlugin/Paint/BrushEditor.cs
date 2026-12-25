@@ -117,9 +117,9 @@ public sealed class BrushEditor : UserControl {
 
     void UpdateSummary() {
         int count = 0;
-        if (Context is { } context && Model is { BaseValue: not null } model) {
+        if (Context is { } context && Model is { Kind: not BrushKind.None } model) {
             count = context.CountActiveDriverSlots(model);
-            if (model.BaseValue is GradientSpec)
+            if (model.IsGradient)
                 foreach (var stop in _observedStops) count += context.CountActiveDriverSlots(stop);
         }
         if (count == _driverCount) return;

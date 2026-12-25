@@ -1,13 +1,8 @@
-using System.Text.Json;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Data;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Paint;
-using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -18,6 +13,14 @@ namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class BorderModifier : Modifier {
     internal const double MaxThickness = 256;
+
+    static readonly PropertyType<double> ThicknessType =
+        CoreProperties.Dip.WithRange(0, MaxThickness).WithStep(0.1, largeStep: 1, dragStep: 0.1).WithFormat("0.##");
+
+    internal static readonly ModelField<double> ThicknessField = new("thickness", "线宽（DIP）",
+        ThicknessType, 1.5, showInInspector: false);
+    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角（DIP）",
+        CoreProperties.CornerRadius, 12.0, showInInspector: false);
 
     public BorderModifier() =>
         BrushModel = new(this, () => OnPropertyChanged(nameof(Brush)), new SolidSpec(Color.FromArgb(160, 255, 255, 255)));
@@ -32,20 +35,16 @@ public sealed partial class BorderModifier : Modifier {
             .Catalog("边框", "外观", static () => new FluentIcon { Icon = FluentGlyph.BorderOutside, FontSize = 16 })
             .Runtime<BorderRuntime>()
             .Owned("brush", static model => model.BrushModel)
-            .Inspector<BorderInspector>("边框")
-            .State(write: static (model, data) => {
-                data["thickness"] = Validate(model.Thickness, "thickness", MaxThickness);
-                data["cornerRadius"] = Validate(model.CornerRadius, "cornerRadius", AppearanceModifiers.MaxDip);
-            }, read: static (model, data) => {
-                var thickness = Validate(CorePlugin.Required<double>(data, "thickness"), "thickness", MaxThickness);
-                var radius = Validate(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius", AppearanceModifiers.MaxDip);
-                model.Thickness = thickness;
-                model.CornerRadius = radius;
-            });
+            .Inspector("边框", static ui => {
+                ui.Owned(static m => m.BrushModel, "画刷");
+                ui.Row(static row => {
+                    row.Field(ThicknessField, "线宽（DIP）");
+                    row.Field(CornerRadiusField, "圆角（DIP）");
+                });
+            })
+            .Field(ThicknessField, static model => model.Thickness, static (model, value) => model.Thickness = value)
+            .Field(CornerRadiusField, static model => model.CornerRadius, static (model, value) => model.CornerRadius = value);
     }
-
-    static double Validate(double value, string field, double maximum) =>
-        value >= 0 && value <= maximum ? value : throw new JsonException($"Expected '{field}' between 0 and {maximum}.");
 }
 
 internal sealed class BorderRuntime : Decorator, IModifierRuntime<BorderModifier> {
@@ -110,44 +109,5 @@ internal sealed class BorderRuntime : Decorator, IModifierRuntime<BorderModifier
         _binding = null;
         _stroke = null;
         _resolver.Dispose();
-    }
-}
-
-internal sealed class BorderInspector : AppearanceInspector<BorderModifier> {
-    readonly BrushEditor _brush = new() { ResolveSlot = static view => (view as BorderRuntime)?.PaintSlot };
-    readonly ScrubNumber _thickness, _radius;
-
-    public BorderInspector() {
-        AutomationProperties.SetName(_brush, "边框画刷");
-        _brush.Bind(BrushEditor.ValueProperty, new Binding(nameof(BorderModifier.Brush)) { Mode = BindingMode.TwoWay });
-        _thickness = Number("线宽（DIP）", static (model, value) => model.Thickness = value, BorderModifier.MaxThickness);
-        _thickness.SmallChange = 0.1;
-        _thickness.LargeChange = 1;
-        _radius = Number("圆角（DIP）", static (model, value) => model.CornerRadius = value);
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "画刷" }, _brush } },
-                InspectorFieldPair.Create(_thickness, _radius)
-            }
-        };
-    }
-
-    public override void Mount(BorderModifier target, InspectorContext context) {
-        base.Mount(target, context);
-        _brush.Model = target.BrushModel;
-        _brush.Context = context;
-        _brush.ResolveTarget = host => host.GetLayer(target);
-    }
-
-    protected override void Detach() {
-        _brush.Context = null;
-        _brush.Model = null;
-        _brush.ResolveTarget = null;
-    }
-
-    protected override void ShowValues(BorderModifier target) {
-        _thickness.Value = target.Thickness;
-        _radius.Value = target.CornerRadius;
     }
 }

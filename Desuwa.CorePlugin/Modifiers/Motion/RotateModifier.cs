@@ -15,13 +15,18 @@ public sealed partial class RotateModifier : Modifier {
     internal const double MaxAngle = 360;
     internal const double MaxSpeed = 360;
 
-    internal static readonly ModelField<double> AngleField = new("angle", "初始角度", 0, -MaxAngle, MaxAngle,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("angle", "初始角度", -MaxAngle, MaxAngle, "°", clamp: false,
+    static readonly PropertyType<double> AngleType =
+        Properties.Angle.WithRange(-MaxAngle, MaxAngle, clamp: false).WithStep(5, largeStep: 15, dragStep: 0.5).WithFormat("0.#");
+    static readonly PropertyType<double> SpeedType =
+        Properties.Number.WithRange(-MaxSpeed, MaxSpeed).WithStep(2, largeStep: 10, dragStep: 0.5).WithUnit("°/秒").WithFormat("0.#");
+
+    internal static readonly ModelField<double> AngleField = new("angle", "初始角度",
+        AngleType, 0.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("angle", "初始角度", -MaxAngle, MaxAngle, "°", clamp: false,
             minAmount: -MaxAngle, maxAmount: MaxAngle, defaultAmount: 30, smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> SpeedDegPerSecField = new("speedDegPerSec", "旋转速度", 12, -MaxSpeed, MaxSpeed,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("speedDegPerSec", "旋转速度", -MaxSpeed, MaxSpeed, "°/秒",
+    internal static readonly ModelField<double> SpeedDegPerSecField = new("speedDegPerSec", "旋转速度",
+        SpeedType, 12.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("speedDegPerSec", "旋转速度", -MaxSpeed, MaxSpeed, "°/秒",
             minAmount: -MaxSpeed, maxAmount: MaxSpeed, defaultAmount: 30, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
 
     public override PresentationActivity Activity => SpeedDegPerSec != 0
