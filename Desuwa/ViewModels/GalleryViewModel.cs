@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Desuwa.Framework.Assets;
 using Desuwa.Services;
 using FluentAvalonia.UI.Controls;
 using Icon = FluentIcons.Common.Icon;
@@ -25,13 +26,16 @@ public sealed class PresetMediaItemViewModel {
     public string StatusLabel { get; }
     public bool IsMissing { get; }
 
-    internal PresetMediaItemViewModel(MediaReference reference, AssetLibrary assets) {
+    internal PresetMediaItemViewModel(MediaReference reference, IFileResolver resolver) {
         Reference = reference;
-        FileName = assets.DisplayName(reference.Source);
+        FileName = resolver.DisplayName(reference.Source);
         Path = reference.Path.Length == 0 ? FileName : reference.Path;
         IsMissing = reference.Missing;
         KindLabel = reference.Type.Name;
-        StatusLabel = IsMissing ? "已缺失" : assets.IsManaged(reference.Source) ? "已托管" : "引用原文件";
+        StatusLabel = IsMissing ? "已缺失"
+            : reference.Source is FileReference.Managed managed
+                ? (resolver is ScopedAssetServices scoped && scoped.Bundle?.Assets.Find(managed.AssetId) != null ? "包内素材" : "已托管")
+                : "引用原文件";
     }
 }
 
@@ -45,6 +49,7 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasAssignedDisplaysText))]
     public partial string? AssignedDisplaysText { get; set; }
     [ObservableProperty] public partial bool CanApplyToOtherDisplays { get; set; }
+    [ObservableProperty] public partial bool CanApplyOrEdit { get; set; } = true;
     [ObservableProperty] public partial bool IsSelected { get; set; }
     [ObservableProperty] public partial bool CanDelete { get; set; }
     [ObservableProperty] public partial string ApplyLabel { get; set; } = "应用";
@@ -81,6 +86,7 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
 
     internal void UpdateActions(bool isRunning, bool canEdit, bool hasOtherDisplays) {
         CanApplyToOtherDisplays = isRunning && hasOtherDisplays;
+        CanApplyOrEdit = !isRunning || canEdit || hasOtherDisplays;
         ShowDisplayAction = CanApplyToOtherDisplays && canEdit;
         (ApplyLabel, ApplyIcon) = !isRunning ? ("应用", Icon.DesktopArrowRight)
             : canEdit ? ("编辑壁纸", Icon.Edit)
@@ -119,6 +125,7 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
 public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     readonly DesktopService _desktop;
     readonly SceneLibrary _library;
+    readonly PrefabLibrary _prefabs;
     readonly Window _owner;
     readonly GalleryPreviews _previews;
     readonly WallpaperPackageService _packages;
@@ -131,6 +138,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     public ObservableCollection<ScenePresetItemViewModel> FilteredPresets { get; } = [];
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DesktopNotice)), NotifyPropertyChangedFor(nameof(HasDesktopAlerts))]
     public partial string? Notice { get; private set; }
+    [ObservableProperty] public partial bool IsNoticeError { get; private set; } = true;
     [ObservableProperty] public partial string SearchText { get; set; } = string.Empty;
     [ObservableProperty] public partial int FilterIndex { get; set; }
     [ObservableProperty] public partial int SortIndex { get; set; }
@@ -146,6 +154,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
 
     internal GalleryViewModel(DesktopService desktop, SceneLibrary library, Window owner, AssetServices assets) {
         _assets = assets.Library;
+        _prefabs = assets.Prefabs;
         _media = new WallpaperMedia(library.Registry, _assets);
         _desktop = desktop;
         _library = library;
@@ -153,11 +162,30 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         _previews = new GalleryPreviews(library, assets);
         _packages = new WallpaperPackageService(library, _assets, assets.Prefabs);
         Notice = library.RecoveryNotice;
+        IsNoticeError = library.RecoveryNotice != null;
         _desktop.SceneSaved += OnSceneSaved;
         _desktop.ActiveSceneChanged += Refresh;
         _desktop.PropertyChanged += OnDesktopPropertyChanged;
         InitParameters(assets);
         Refresh();
+    }
+
+    internal ScopedAssetServices CreateScopedServices(string sceneId) =>
+        new(_library.Bundles.GetBundle(sceneId), _assets, _prefabs);
+
+    void SetSuccessNotice(string message) {
+        IsNoticeError = false;
+        Notice = message;
+    }
+
+    internal void ReportDropError(string message) {
+        IsNoticeError = true;
+        Notice = message;
+    }
+
+    partial void OnNoticeChanged(string? value) {
+        if (value == null)
+            IsNoticeError = true;
     }
 
     partial void OnSearchTextChanged(string value) => UpdateFilter();
@@ -528,7 +556,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             Spacing = 10,
             Children = {
                 new TextBlock {
-                    Text = $"选择要应用“{sceneName}”的显示器：",
+                    Text = $"选择要应用「{sceneName}」的显示器：",
                     TextWrapping = TextWrapping.Wrap
                 },
                 selectAll,
@@ -573,14 +601,21 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     [RelayCommand]
     async Task RenamePresetAsync(ScenePresetItemViewModel item) {
         Notice = null;
-        var input = new TextBox { Text = item.Name, PlaceholderText = "输入壁纸名称" };
-        var result = await new FAContentDialog {
+        var input = new TextBox { Text = item.Name, PlaceholderText = "输入壁纸名称", MaxLength = 128 };
+        var dialog = new FAContentDialog {
             Title = "重命名壁纸",
             Content = input,
             PrimaryButtonText = "保存",
             CloseButtonText = "取消",
-            DefaultButton = FAContentDialogButton.Primary
-        }.ShowAsync(_owner);
+            DefaultButton = FAContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text)
+        };
+        input.TextChanging += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text);
+        input.AttachedToVisualTree += (_, _) => {
+            input.Focus();
+            input.SelectAll();
+        };
+        var result = await dialog.ShowAsync(_owner);
         if (result != FAContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text))
             return;
         try {
@@ -588,6 +623,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             Refresh();
             NotifyLibraryChanged();
         } catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) {
+            IsNoticeError = true;
             Notice = $"重命名失败：{ex.Message}";
         }
     }
@@ -599,7 +635,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         Notice = null;
         var result = await new FAContentDialog {
             Title = "删除壁纸",
-            Content = $"确定要删除“{item.Name}”吗？此操作无法撤销。",
+            Content = $"确定要删除「{item.Name}」吗？此操作无法撤销。",
             PrimaryButtonText = "删除",
             CloseButtonText = "取消",
             DefaultButton = FAContentDialogButton.Close
@@ -647,11 +683,14 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             if (path == null)
                 return;
             if (!WallpaperPackage.IsPackagePath(path)) {
-                if (EnsureSaved(item.Id))
+                if (EnsureSaved(item.Id)) {
                     _library.Export(item.Id, path);
+                    SetSuccessNotice($"已导出场景：{Path.GetFileName(path)}");
+                }
                 return;
             }
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) {
+            IsNoticeError = true;
             Notice = $"导出失败：{ex.Message}";
             return;
         }

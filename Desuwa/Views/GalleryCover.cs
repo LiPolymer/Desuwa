@@ -110,7 +110,8 @@ public sealed class GalleryCover : Grid {
             var key = metadata == null ? null : await metadata.FingerprintAsync(item.Id, request.Token);
             if (request.IsCancellationRequested)
                 return;
-            if (_image.Source != null && metadata != null && _metadata == metadata && _mediaKey == key) {
+            var force = id != null;
+            if (!force && _image.Source != null && metadata != null && _metadata == metadata && _mediaKey == key) {
                 if (IsPointerOver)
                     StartHover();
                 return;

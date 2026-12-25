@@ -38,6 +38,19 @@ internal sealed partial class AssetBrowser : UserControl {
 
     internal IReadOnlyList<AssetEntry> Selection { get; private set; } = [];
     internal IReadOnlyList<AssetEntry> VisibleEntries => Array.ConvertAll(_items, static tile => tile.Entry);
+
+    internal AssetLibrary? ResolveOwnerLibrary(AssetEntry entry) {
+        if (_known.TryGetValue(entry.Reference.AssetId, out var tile)) {
+            if (tile.IsPrefab)
+                return null;
+            return tile.BundleAssetLibrary ?? _library;
+        }
+        return _library.Find(entry.Reference.AssetId) != null ? _library : _prefabs?.Bundle?.Assets.Find(entry.Reference.AssetId) != null ? _prefabs.Bundle.Assets : null;
+    }
+
+    internal bool IsGlobalAsset(AssetEntry entry) =>
+        entry.KindId != PrefabPlugin.ElementTypeId &&
+        (!_known.TryGetValue(entry.Reference.AssetId, out var tile) || (!tile.IsPrefab && !tile.IsSceneBundle));
     internal event Action? SelectionChanged;
     internal event Action<AssetEntry>? Invoked;
     internal new event Action? ContextRequested;
@@ -144,9 +157,9 @@ internal sealed partial class AssetBrowser : UserControl {
                 bytes = new FileInfo(path).Length;
             }
             return bytes switch {
-                >= 1073741824 => $"{bytes / 1073741824d:0.#} GB",
-                >= 1048576 => $"{bytes / 1048576d:0.#} MB",
-                >= 1024 => $"{bytes / 1024d:0.#} KB",
+                >= 1073741824 => $"{bytes / 1073741824d:0.#} GiB",
+                >= 1048576 => $"{bytes / 1048576d:0.#} MiB",
+                >= 1024 => $"{bytes / 1024d:0.#} KiB",
                 _ => $"{bytes} B"
             };
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {

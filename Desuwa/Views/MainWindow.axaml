@@ -60,15 +60,19 @@
                 </Style>
             </ui:FANavigationView.Styles>
             <ui:FANavigationView.MenuItems>
-                <ui:FANavigationViewItem x:Name="GalleryItem" Content="壁纸库" TextOptions.TextRenderingMode="Antialias"
+                <ui:FANavigationViewItem x:Name="GalleryItem" Content="壁纸库" ToolTip.Tip="壁纸库"
+                                         TextOptions.TextRenderingMode="Antialias"
                                          IconSource="{icx:FluentIconSource Icon=ImageMultiple, IconSize=Size20}" />
-                <ui:FANavigationViewItem x:Name="AssetsItem" Content="素材库" TextOptions.TextRenderingMode="Antialias"
+                <ui:FANavigationViewItem x:Name="AssetsItem" Content="素材库" ToolTip.Tip="素材库"
+                                         TextOptions.TextRenderingMode="Antialias"
                                          IconSource="{icx:FluentIconSource Icon=Collections, IconSize=Size20}" />
             </ui:FANavigationView.MenuItems>
             <ui:FANavigationView.FooterMenuItems>
-                <ui:FANavigationViewItem x:Name="DiagnosticsItem" Content="运行诊断" TextOptions.TextRenderingMode="Antialias"
+                <ui:FANavigationViewItem x:Name="DiagnosticsItem" Content="运行诊断" ToolTip.Tip="运行诊断"
+                                         TextOptions.TextRenderingMode="Antialias"
                                          IconSource="{icx:FluentIconSource Icon=DesktopPulse, IconSize=Size20}" />
-                <ui:FANavigationViewItem x:Name="SettingsItem" Content="设置" TextOptions.TextRenderingMode="Antialias"
+                <ui:FANavigationViewItem x:Name="SettingsItem" Content="设置" ToolTip.Tip="设置"
+                                         TextOptions.TextRenderingMode="Antialias"
                                          IconSource="{icx:FluentIconSource Icon=Settings, IconSize=Size20}" />
             </ui:FANavigationView.FooterMenuItems>
         </ui:FANavigationView>

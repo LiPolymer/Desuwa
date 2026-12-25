@@ -45,6 +45,7 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
             Start(baseline: false);
         } else {
             _run?.Cancel();
+            _collecting = false;
             HasSample = false;
         }
     }
@@ -104,8 +105,10 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
             } while (!baseline);
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
         } finally {
-            if (_run == source)
+            if (_run == source) {
                 _run = null;
+                _collecting = false;
+            }
             source.Dispose();
         }
     }
@@ -251,7 +254,7 @@ public sealed partial class DisplayDiagnostics : ViewModelBase {
         Title = $"显示器 {display.Number} · {metrics.Scene ?? display.Name}";
         var target = display.EffectiveTargetFps switch {
             FrameRateLimits.VSync => "垂直同步",
-            FrameRateLimits.Unlimited => "不限帧",
+            FrameRateLimits.Unlimited => "无限制",
             var fps => $"上限 {fps} FPS"
         };
         var mode = $"{display.Width} × {display.Height} · {display.RefreshRateHz:0.#} Hz";

@@ -28,14 +28,17 @@
         <ui:FASettingsExpander Header="桌面模式" IconSource="{icx:FluentIconSource Icon=Desktop}"
                                Description="{Binding SelectedMode.Description}">
             <ui:FASettingsExpander.Footer>
-                <ComboBox MinWidth="148" AutomationProperties.Name="桌面模式" IsEnabled="False"
-                          ItemsSource="{Binding Modes}" SelectedItem="{Binding SelectedMode, Mode=TwoWay}">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:DesktopModeOption">
-                            <TextBlock Text="{Binding Name}" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
+                <Border ToolTip.Tip="接管模式暂未开放，当前固定为壁纸模式">
+                    <ComboBox MinWidth="148" AutomationProperties.Name="桌面模式" IsEnabled="False"
+                              ToolTip.ShowOnDisabled="True"
+                              ItemsSource="{Binding Modes}" SelectedItem="{Binding SelectedMode, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DesktopModeOption">
+                                <TextBlock Text="{Binding Name}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Border>
             </ui:FASettingsExpander.Footer>
         </ui:FASettingsExpander>
 
@@ -65,7 +68,8 @@
                                         <Border Grid.Column="1" IsVisible="{Binding IsPrimary}" CornerRadius="4" Padding="6,1"
                                                 VerticalAlignment="Center"
                                                 Background="{DynamicResource AccentFillColorDefaultBrush}">
-                                            <TextBlock Text="主显示器" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                            <TextBlock Text="主显示器" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                                         </Border>
                                     </Grid>
                                     <StackPanel Orientation="Horizontal" Spacing="12">

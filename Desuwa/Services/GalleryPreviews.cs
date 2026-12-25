@@ -20,6 +20,8 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
     static readonly SceneSerializer Serializer = new(Registry);
     readonly CoverCache _cache = new(library.BaseDirectory);
     readonly SemaphoreSlim _render = new(1, 1);
+    readonly object _staleLock = new();
+    readonly HashSet<string> _staleCovers = new(StringComparer.Ordinal);
     Action? _stopPreview;
 
     internal bool Visible { get; private set; }
@@ -38,7 +40,16 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
         Invalidate();
     }
 
-    internal void Invalidate(string? id = null) => Invalidated?.Invoke(id);
+    internal void MarkCoverStale(string id) {
+        lock (_staleLock)
+            _staleCovers.Add(id);
+    }
+
+    internal void Invalidate(string? id = null) {
+        if (id != null)
+            MarkCoverStale(id);
+        Invalidated?.Invoke(id);
+    }
 
     internal void StopPreview() => _stopPreview?.Invoke();
 
@@ -52,12 +63,19 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
             _stopPreview = null;
     }
 
-    internal Task<byte[]?> ReadCoverPngAsync(string id, CancellationToken token) =>
-        Task.Run(() => _cache.ReadPng(id), token);
+    internal Task<byte[]?> ReadCoverPngAsync(string id, CancellationToken token) {
+        lock (_staleLock) {
+            if (_staleCovers.Contains(id))
+                return Task.FromResult<byte[]?>(null);
+        }
+        return Task.Run(() => _cache.ReadPng(id), token);
+    }
 
     internal async Task RemoveAsync(string id) {
         await _render.WaitAsync();
         try {
+            lock (_staleLock)
+                _staleCovers.Remove(id);
             await Task.Run(() => _cache.Remove(id));
         } finally {
             _render.Release();
@@ -75,18 +93,23 @@ internal sealed class GalleryPreviews(SceneLibrary library, AssetServices assets
                 var bundle = library.Bundles.GetBundle(id);
                 var scoped = new ScopedAssetServices(bundle, assets.Library, assets.Prefabs);
                 var prefabPayloads = CollectPrefabBytesForCover(scene, scoped);
-                var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, assets.Library), token, overrideBytes, prefabPayloads);
+                var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, scoped), token, overrideBytes, prefabPayloads);
                 return (scene, overrideMap, scoped, key, _cache.Read(key));
             }, token);
             using var scopedLifetime = scoped;
             var hasMotion = SceneActivity.Get(document, Registry) != PresentationActivity.Static;
-            if (cached != null)
+            if (cached != null) {
+                lock (_staleLock)
+                    _staleCovers.Remove(id);
                 return (cached, hasMotion);
+            }
             token.ThrowIfCancellationRequested();
             using var preview = await GalleryPreview.CreateAsync(document, Registry, scoped, ScenePurpose.Thumbnail, token, overrides);
             var bitmap = preview.Capture(mount);
             try {
                 await Task.Run(() => _cache.Write(key, bitmap, token), token);
+                lock (_staleLock)
+                    _staleCovers.Remove(id);
                 return (bitmap, hasMotion);
             } catch {
                 bitmap.Dispose();

@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
@@ -76,8 +79,21 @@ public sealed partial class ExposedParameterGroupViewModel(string groupName, IRe
 public sealed partial class ScenePresetItemViewModel {
     public ObservableCollection<ExposedParameterGroupViewModel> ParameterGroups { get; } = [];
     [ObservableProperty] public partial bool HasExposedParameters { get; internal set; }
+    [ObservableProperty] public partial bool HasOverriddenParameters { get; internal set; }
     internal int ParameterScan { get; set; }
     internal event Action? ParametersChanged;
+
+    internal void UpdateOverriddenFlag() {
+        foreach (var group in ParameterGroups) {
+            foreach (var item in group.Items) {
+                if (item.IsOverridden) {
+                    HasOverriddenParameters = true;
+                    return;
+                }
+            }
+        }
+        HasOverriddenParameters = false;
+    }
 
     internal void ApplyParameters(IReadOnlyList<ExposedParameterGroupViewModel> groups) {
         var expanded = new Dictionary<string, bool>(StringComparer.Ordinal);
@@ -91,6 +107,7 @@ public sealed partial class ScenePresetItemViewModel {
             ParameterGroups.Add(group);
         }
         HasExposedParameters = ParameterGroups.Count > 0;
+        UpdateOverriddenFlag();
         ParametersChanged?.Invoke();
     }
 }
@@ -189,30 +206,83 @@ public sealed partial class GalleryViewModel {
             return;
         }
 
+        var prevValue = item.EffectiveValue;
+        var prevOverridden = item.IsOverridden;
         item.ApplyOverrideState(value, true);
+        preset.UpdateOverriddenFlag();
 
         _suppressGalleryOverrideSceneId = preset.Id;
         try {
             _desktop.SetVariableOverride(preset.Id, item.Id, value);
+            Notice = null;
+            _previews.MarkCoverStale(preset.Id);
+            ScheduleCoverInvalidation(preset.Id);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) {
+            item.ApplyOverrideState(prevValue, prevOverridden);
+            preset.UpdateOverriddenFlag();
+            IsNoticeError = true;
+            Notice = $"保存参数失败：{ex.Message}";
         } finally {
             _suppressGalleryOverrideSceneId = null;
         }
-        ScheduleCoverInvalidation(preset.Id);
     }
 
     internal void ResetExposedParameter(ScenePresetItemViewModel preset, ExposedParameterItemViewModel item) {
         if (!item.IsOverridden && item.EffectiveValue == item.DefaultValue)
             return;
 
+        var prevValue = item.EffectiveValue;
+        var prevOverridden = item.IsOverridden;
         item.ApplyOverrideState(item.DefaultValue, false);
+        preset.UpdateOverriddenFlag();
 
         _suppressGalleryOverrideSceneId = preset.Id;
         try {
             _desktop.RemoveVariableOverride(preset.Id, item.Id);
+            Notice = null;
+            _previews.MarkCoverStale(preset.Id);
+            ScheduleCoverInvalidation(preset.Id);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) {
+            item.ApplyOverrideState(prevValue, prevOverridden);
+            preset.UpdateOverriddenFlag();
+            IsNoticeError = true;
+            Notice = $"重置参数失败：{ex.Message}";
         } finally {
             _suppressGalleryOverrideSceneId = null;
         }
-        ScheduleCoverInvalidation(preset.Id);
+    }
+
+    [RelayCommand]
+    void ResetAllParameters(ScenePresetItemViewModel? preset) {
+        if (preset == null || !preset.HasOverriddenParameters)
+            return;
+
+        var snapshots = new List<(ExposedParameterItemViewModel Item, ParameterValue Value, bool Overridden)>();
+        foreach (var group in preset.ParameterGroups) {
+            foreach (var item in group.Items) {
+                if (item.IsOverridden || item.EffectiveValue != item.DefaultValue) {
+                    snapshots.Add((item, item.EffectiveValue, item.IsOverridden));
+                    item.ApplyOverrideState(item.DefaultValue, false);
+                }
+            }
+        }
+        preset.UpdateOverriddenFlag();
+
+        _suppressGalleryOverrideSceneId = preset.Id;
+        try {
+            _desktop.ClearVariableOverrides(preset.Id);
+            Notice = null;
+            _previews.MarkCoverStale(preset.Id);
+            ScheduleCoverInvalidation(preset.Id);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) {
+            foreach (var (item, value, overridden) in snapshots)
+                item.ApplyOverrideState(value, overridden);
+            preset.UpdateOverriddenFlag();
+            IsNoticeError = true;
+            Notice = $"重置全部参数失败：{ex.Message}";
+        } finally {
+            _suppressGalleryOverrideSceneId = null;
+        }
     }
 
     void ScheduleCoverInvalidation(string sceneId) {

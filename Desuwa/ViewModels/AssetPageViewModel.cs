@@ -34,6 +34,7 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
     internal AssetDependencyIndex Dependencies { get; }
     internal Window Owner => _owner;
     internal Guid? CurrentGroup { get; set; }
+    internal bool IsManagedVisible { get; set; } = true;
     internal event Action? RefreshRequested;
     readonly PluginRegistry _registry;
     readonly Window _owner;
@@ -66,6 +67,8 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
 
     [RelayCommand]
     void Dismiss() => Notice = null;
+
+    internal void ReportDropError(string message) => Notice = message;
 
     [RelayCommand]
     Task RefreshAsync() => RunAsync("正在刷新素材和引用…", token => {

@@ -18,6 +18,7 @@ namespace Desuwa.Views;
 public sealed class GalleryParameterEditor : StackPanel {
     GalleryViewModel? _gallery;
     ScenePresetItemViewModel? _preset;
+    Desuwa.Services.ScopedAssetServices? _scoped;
     readonly List<Action> _cleanup = [];
 
     public GalleryParameterEditor() => Spacing = 10;
@@ -56,6 +57,8 @@ public sealed class GalleryParameterEditor : StackPanel {
         foreach (var dispose in _cleanup)
             dispose();
         _cleanup.Clear();
+        _scoped?.Dispose();
+        _scoped = null;
         Children.Clear();
     }
 
@@ -63,6 +66,8 @@ public sealed class GalleryParameterEditor : StackPanel {
         ClearRows();
         if (_gallery == null || _preset == null || !_preset.HasExposedParameters)
             return;
+
+        _scoped = _gallery.CreateScopedServices(_preset.Id);
 
         foreach (var group in _preset.ParameterGroups) {
             var itemsHost = new StackPanel {
@@ -181,18 +186,19 @@ public sealed class GalleryParameterEditor : StackPanel {
         headerRow.Children.Add(label);
         headerRow.Children.Add(trailing);
 
+        IServiceProvider? services = _scoped ?? gallery.ParameterServices;
         Control editor;
         if (!item.Parameter.Source.IsOwned) {
             var binding = gallery.CreateExposedParameterOverrideBinding(preset, item);
             _cleanup.Add(binding.Dispose);
             binding.Changed += () => SyncResetButton(resetButton, binding.IsOverridden);
             resetButton.Click += (_, _) => binding.Reset();
-            var buildCtx = new EditorBuildContext(gallery.ParameterServices, item.Parameter.Source.Field?.Slot);
+            var buildCtx = new EditorBuildContext(services, item.Parameter.Source.Field?.Slot);
             editor = new FieldHost(EditorRegistry.Create(binding, buildCtx));
         } else {
             resetButton.Click += (_, _) => gallery.ResetExposedParameter(preset, item);
             var (ownedEditor, sync) = item.Parameter.CreateEditor(item.EffectiveValue,
-                value => gallery.SetExposedParameterValue(preset, item, value), gallery.ParameterServices);
+                value => gallery.SetExposedParameterValue(preset, item, value), services);
             editor = ownedEditor;
             void SyncOwned() {
                 SyncResetButton(resetButton, item.IsOverridden);

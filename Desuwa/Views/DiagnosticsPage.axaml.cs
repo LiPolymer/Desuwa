@@ -46,6 +46,7 @@ public partial class DiagnosticsPage : UserControl {
             ? DataContext as DiagnosticsViewModel : null;
         if (_model == next)
             return;
+        CopyStatus.Text = string.Empty;
         _model?.SetVisible(false);
         _model = next;
         _model?.SetVisible(true);
