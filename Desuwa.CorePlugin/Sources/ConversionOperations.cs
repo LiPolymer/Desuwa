@@ -49,33 +49,33 @@ public sealed partial class ColorChannelDriver : Driver {
 }
 
 internal static class ConversionOperations {
-    static readonly ModelField<double> Threshold = new("threshold", "阈值 (≥)", .5, Step: .05, Drivable: true);
-    static readonly ModelField<double> TrueNumber = new("true", "为真时", 1, UseSlotUnits: static _ => true, Drivable: true);
-    static readonly ModelField<double> FalseNumber = new("false", "为假时", 0, UseSlotUnits: static _ => true, Drivable: true);
-    static readonly ModelField<string> TrueText = new("true", "为真时", "true", Drivable: true);
-    static readonly ModelField<string> FalseText = new("false", "为假时", "false", Drivable: true);
-    static readonly ModelField<string> Format = new("format", "格式", "0.##", Choices: [
+    static readonly ModelField<double> Threshold = new("threshold", "阈值 (≥)", Properties.Number.WithStep(.05), .5, drivable: true);
+    static readonly ModelField<double> TrueNumber = new("true", "为真时", Properties.Number, 1, useSlotUnits: static _ => true, drivable: true);
+    static readonly ModelField<double> FalseNumber = new("false", "为假时", Properties.Number, 0, useSlotUnits: static _ => true, drivable: true);
+    static readonly ModelField<string> TrueText = new("true", "为真时", Properties.Text, "true", drivable: true);
+    static readonly ModelField<string> FalseText = new("false", "为假时", Properties.Text, "false", drivable: true);
+    static readonly ModelField<string> Format = new("format", "格式", Properties.Text.WithChoices([
         new("0.##", "自动 (最多两位小数)"), new("0", "整数"), new("0.0", "一位小数"),
         new("0.00", "两位小数"), new("0%", "百分比"), new("0.0%", "百分比 (一位小数)")
-    ]);
-    static readonly ModelField<string> Prefix = new("prefix", "前缀", "", Drivable: true);
-    static readonly ModelField<string> Suffix = new("suffix", "后缀", "", Drivable: true);
-    static readonly ModelField<string> Mapping = new("mapping", "映射", "gradient", Choices: [
+    ]), "0.##");
+    static readonly ModelField<string> Prefix = new("prefix", "前缀", Properties.Text, "", drivable: true);
+    static readonly ModelField<string> Suffix = new("suffix", "后缀", Properties.Text, "", drivable: true);
+    static readonly ModelField<string> Mapping = new("mapping", "映射", Properties.Text.WithChoices([
         new("gradient", "渐变"), new("grayscale", "灰度")
-    ]);
-    static readonly ModelField<Color> Start = new("start", "起点 (0)", Colors.Black,
-        Visible: IsGradient, Drivable: true, Active: IsGradient);
-    static readonly ModelField<Color> End = new("end", "终点 (1)", Colors.DeepSkyBlue,
-        Visible: IsGradient, Drivable: true, Active: IsGradient);
-    static readonly ModelField<Color> TrueColor = new("true", "为真时", Colors.White, Drivable: true);
-    static readonly ModelField<Color> FalseColor = new("false", "为假时", Colors.Black, Drivable: true);
-    static readonly ModelField<string> Channel = new("channel", "通道", "luma", Choices: [
+    ]), "gradient");
+    static readonly ModelField<Color> Start = new("start", "起点 (0)", Properties.Color, Colors.Black,
+        visible: IsGradient, drivable: true, active: IsGradient);
+    static readonly ModelField<Color> End = new("end", "终点 (1)", Properties.Color, Colors.DeepSkyBlue,
+        visible: IsGradient, drivable: true, active: IsGradient);
+    static readonly ModelField<Color> TrueColor = new("true", "为真时", Properties.Color, Colors.White, drivable: true);
+    static readonly ModelField<Color> FalseColor = new("false", "为假时", Properties.Color, Colors.Black, drivable: true);
+    static readonly ModelField<string> Channel = new("channel", "通道", Properties.Text.WithChoices([
         new("luma", "亮度"), new("red", "红"), new("green", "绿"), new("blue", "蓝"), new("alpha", "不透明度")
-    ]);
+    ]), "luma");
 
-    static readonly ModelField<string> Axis = new("axis", "分量", "x", Choices: [
+    static readonly ModelField<string> Axis = new("axis", "分量", Properties.Text.WithChoices([
         new("x", "X"), new("y", "Y")
-    ]);
+    ]), "x");
 
     internal static void Register(PluginBuilder builder) {
         DriverBuilder<T> Add<T>(string id, string label, Kind input, Kind output, ConvertValue convert)

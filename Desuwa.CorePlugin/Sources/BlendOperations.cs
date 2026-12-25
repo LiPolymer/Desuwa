@@ -23,24 +23,24 @@ public sealed partial class BlendDriver<T> : OperandDriver {
 internal static class BlendOperations {
     const string Content = "content";
     static readonly FieldChoice Replace = new("override", "覆盖 (=)");
-    static readonly ModelField<string> NumberMode = new("mode", "运算", Replace.Id, Choices: [
+    static readonly ModelField<string> NumberMode = new("mode", "运算", Properties.Text.WithChoices([
         Replace, new("add", "叠加 (+)"), new("subtract", "相减 (−)"), new("multiply", "相乘 (×)"),
         new("divide", "相除 (÷)"), new("relativeMultiply", "相对增幅"), new("min", "最小值"), new("max", "最大值")
-    ]);
-    static readonly ModelField<string> BoolMode = new("mode", "运算", Replace.Id, Choices: [
+    ]), Replace.Id);
+    static readonly ModelField<string> BoolMode = new("mode", "运算", Properties.Text.WithChoices([
         Replace, new("invert", "取反"), new("and", "与"), new("or", "或"), new("xor", "异或")
-    ]);
-    static readonly ModelField<string> ColorMode = new("mode", "运算", Replace.Id, Choices: [
+    ]), Replace.Id);
+    static readonly ModelField<string> ColorMode = new("mode", "运算", Properties.Text.WithChoices([
         Replace, new("multiply", "正片叠底"), new("screen", "滤色"), new("overlay", "叠加"),
         new("darken", "变暗"), new("lighten", "变亮")
-    ]);
-    static readonly ModelField<string> StringMode = new("mode", "运算", Replace.Id, Choices: [
+    ]), Replace.Id);
+    static readonly ModelField<string> StringMode = new("mode", "运算", Properties.Text.WithChoices([
         Replace, new("prepend", "前置"), new("append", "追加")
-    ]);
-    static readonly ModelField<double> Amount = new("amount", "幅度", 1,
-        Visible: UsesAmount, UseSlotUnits: static d => ((OperandDriver)d).Mode is "add" or "subtract",
-        Drivable: true, Active: UsesAmount);
-    static readonly ModelField<double> Mix = new("mix", "混合强度 (%)", 1, 0, 1, .01, DisplayScale: 100, Drivable: true);
+    ]), Replace.Id);
+    static readonly ModelField<double> Amount = new("amount", "幅度", Properties.Number, 1,
+        visible: UsesAmount, useSlotUnits: static d => ((OperandDriver)d).Mode is "add" or "subtract",
+        drivable: true, active: UsesAmount);
+    static readonly ModelField<double> Mix = new("mix", "混合强度 (%)", Properties.Ratio, 1, drivable: true);
 
     static bool UsesAmount(IDrivable driver) => UsesAmount(((OperandDriver)driver).Mode);
     static bool UsesAmount(string mode) => mode is "add" or "subtract" or "relativeMultiply";

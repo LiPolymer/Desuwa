@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Paint;
@@ -20,13 +18,6 @@ public enum ShapeKind {
 }
 
 public sealed partial class ShapeElement : Element {
-    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角", 16,
-        MinCornerRadius, MaxCornerRadius, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("cornerRadius", "圆角", MinCornerRadius, MaxCornerRadius, "px", defaultAmount: 12));
-    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "描边粗细", 0,
-        MinStrokeThickness, MaxStrokeThickness, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("strokeThickness", "描边粗细", MinStrokeThickness, MaxStrokeThickness, "px", defaultAmount: 4));
-
     internal const double MinStrokeThickness = 0;
     internal const double MaxStrokeThickness = 64;
     internal const double MinCornerRadius = 0;
@@ -43,6 +34,57 @@ public sealed partial class ShapeElement : Element {
     internal const double MaxDashLength = 256;
     internal const double MinDashGap = 0;
     internal const double MaxDashGap = 256;
+
+    internal static readonly ModelField<ShapeKind> KindField = new("kind", "图形类型",
+        Properties.Enum(
+            (ShapeKind.Rectangle, "矩形"),
+            (ShapeKind.Ellipse, "椭圆"),
+            (ShapeKind.Polygon, "多边形"),
+            (ShapeKind.Star, "星形"),
+            (ShapeKind.Line, "直线"),
+            (ShapeKind.Arc, "圆弧"),
+            (ShapeKind.CustomPath, "自定义路径")),
+        ShapeKind.Rectangle, showInInspector: false);
+    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角",
+        Properties.Number.WithRange(MinCornerRadius, MaxCornerRadius).WithStep(1, largeStep: 8, dragStep: 1).WithUnit("DIP").WithFormat("0.##"),
+        16, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("cornerRadius", "圆角", MinCornerRadius, MaxCornerRadius, "px", defaultAmount: 12));
+    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "描边粗细",
+        Properties.Number.WithRange(MinStrokeThickness, MaxStrokeThickness).WithStep(0.1, largeStep: 1, dragStep: 0.2).WithUnit("DIP").WithFormat("0.##"),
+        0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("strokeThickness", "描边粗细", MinStrokeThickness, MaxStrokeThickness, "px", defaultAmount: 4));
+    internal static readonly ModelField<int> SidesField = new("sides", "边数 / 角数",
+        Properties.Integer.WithRange(MinSides, MaxSides),
+        6, showInInspector: false);
+    internal static readonly ModelField<double> InnerRadiusRatioField = new("innerRadiusRatio", "内径比例",
+        Properties.Number.WithRange(MinInnerRadiusRatio, MaxInnerRadiusRatio).WithStep(0.05, largeStep: 0.1, dragStep: 0.01).WithFormat("0.##"),
+        0.45, showInInspector: false);
+    internal static readonly ModelField<double> StartAngleField = new("startAngle", "起始角",
+        Properties.Number.WithRange(MinAngle, MaxAngle).WithStep(1, largeStep: 15, dragStep: 1).WithUnit("°").WithFormat("0.##"),
+        -90, showInInspector: false);
+    internal static readonly ModelField<double> SweepAngleField = new("sweepAngle", "扫掠角",
+        Properties.Number.WithRange(MinAngle, MaxAngle).WithStep(1, largeStep: 15, dragStep: 1).WithUnit("°").WithFormat("0.##"),
+        270, showInInspector: false);
+    internal static readonly ModelField<double> LineAngleField = new("lineAngle", "角度",
+        Properties.Number.WithRange(MinLineAngle, MaxLineAngle).WithStep(1, largeStep: 15, dragStep: 1).WithUnit("°").WithFormat("0.##"),
+        0, showInInspector: false);
+    internal static readonly ModelField<bool> DashedField = new("dashed", "虚线描边", Properties.Boolean, false, showInInspector: false);
+    internal static readonly ModelField<double> DashLengthField = new("dashLength", "虚线长度",
+        Properties.Number.WithRange(MinDashLength, MaxDashLength).WithStep(0.5, largeStep: 4, dragStep: 0.5).WithFormat("0.##"),
+        8, showInInspector: false);
+    internal static readonly ModelField<double> DashGapField = new("dashGap", "虚线间隔",
+        Properties.Number.WithRange(MinDashGap, MaxDashGap).WithStep(0.5, largeStep: 4, dragStep: 0.5).WithFormat("0.##"),
+        6, showInInspector: false);
+    internal static readonly ModelField<string> PathDataField = new("pathData", "SVG 路径数据",
+        Properties.Text.WithMultiline().WithPlaceholder("例如 M 0,0 L 100,100"),
+        string.Empty, showInInspector: false);
+    internal static readonly ModelField<Stretch> PathStretchField = new("pathStretch", "路径缩放方式",
+        Properties.Enum(
+            (Stretch.None, "原始大小"),
+            (Stretch.Fill, "拉伸填满"),
+            (Stretch.Uniform, "等比适应"),
+            (Stretch.UniformToFill, "等比填满")),
+        Stretch.Uniform, showInInspector: false);
 
     [ObservableProperty] public partial ShapeKind Kind { get; set; } = ShapeKind.Rectangle;
     public ShapeElement() {
@@ -74,87 +116,4 @@ public sealed partial class ShapeElement : Element {
         StrokeThickness = 1.5,
         CornerRadius = 16
     };
-}
-
-internal static class ShapeState {
-    internal static void Write(ShapeElement shape, JsonObject data) {
-        data["kind"] = shape.Kind switch {
-            ShapeKind.Rectangle => "rectangle",
-            ShapeKind.Ellipse => "ellipse",
-            ShapeKind.Polygon => "polygon",
-            ShapeKind.Star => "star",
-            ShapeKind.Line => "line",
-            ShapeKind.Arc => "arc",
-            ShapeKind.CustomPath => "customPath",
-            _ => throw new JsonException("Invalid shape kind.")
-        };
-
-        data["sides"] = ValidateIntRange(shape.Sides, "sides", ShapeElement.MinSides, ShapeElement.MaxSides);
-        data["innerRadiusRatio"] = ValidateRange(shape.InnerRadiusRatio, "innerRadiusRatio", ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio);
-        data["startAngle"] = ValidateRange(shape.StartAngle, "startAngle", ShapeElement.MinAngle, ShapeElement.MaxAngle);
-        data["sweepAngle"] = ValidateRange(shape.SweepAngle, "sweepAngle", ShapeElement.MinAngle, ShapeElement.MaxAngle);
-        data["lineAngle"] = ValidateRange(shape.LineAngle, "lineAngle", ShapeElement.MinLineAngle, ShapeElement.MaxLineAngle);
-        data["dashed"] = shape.Dashed;
-        data["dashLength"] = ValidateRange(shape.DashLength, "dashLength", ShapeElement.MinDashLength, ShapeElement.MaxDashLength);
-        data["dashGap"] = ValidateRange(shape.DashGap, "dashGap", ShapeElement.MinDashGap, ShapeElement.MaxDashGap);
-        data["pathData"] = shape.PathData ?? string.Empty;
-        data["pathStretch"] = shape.PathStretch switch {
-            Stretch.None => "none",
-            Stretch.Fill => "fill",
-            Stretch.Uniform => "uniform",
-            Stretch.UniformToFill => "uniformToFill",
-            _ => throw new JsonException("Invalid shape pathStretch.")
-        };
-    }
-
-    internal static void Read(ShapeElement shape, JsonObject data) {
-        var kind = CorePlugin.Required<string>(data, "kind") switch {
-            "rectangle" => ShapeKind.Rectangle,
-            "ellipse" => ShapeKind.Ellipse,
-            "polygon" => ShapeKind.Polygon,
-            "star" => ShapeKind.Star,
-            "line" => ShapeKind.Line,
-            "arc" => ShapeKind.Arc,
-            "customPath" => ShapeKind.CustomPath,
-            _ => throw new JsonException("Invalid shape kind.")
-        };
-        var sides = ValidateIntRange(CorePlugin.Required<int>(data, "sides"), "sides", ShapeElement.MinSides, ShapeElement.MaxSides);
-        var innerRadiusRatio = ValidateRange(CorePlugin.Required<double>(data, "innerRadiusRatio"), "innerRadiusRatio", ShapeElement.MinInnerRadiusRatio, ShapeElement.MaxInnerRadiusRatio);
-        var startAngle = ValidateRange(CorePlugin.Required<double>(data, "startAngle"), "startAngle", ShapeElement.MinAngle, ShapeElement.MaxAngle);
-        var sweepAngle = ValidateRange(CorePlugin.Required<double>(data, "sweepAngle"), "sweepAngle", ShapeElement.MinAngle, ShapeElement.MaxAngle);
-        var lineAngle = ValidateRange(CorePlugin.Required<double>(data, "lineAngle"), "lineAngle", ShapeElement.MinLineAngle, ShapeElement.MaxLineAngle);
-        var dashed = CorePlugin.Required<bool>(data, "dashed");
-        var dashLength = ValidateRange(CorePlugin.Required<double>(data, "dashLength"), "dashLength", ShapeElement.MinDashLength, ShapeElement.MaxDashLength);
-        var dashGap = ValidateRange(CorePlugin.Required<double>(data, "dashGap"), "dashGap", ShapeElement.MinDashGap, ShapeElement.MaxDashGap);
-        var pathData = CorePlugin.Required<string>(data, "pathData");
-        var pathStretch = CorePlugin.Required<string>(data, "pathStretch") switch {
-            "none" => Stretch.None,
-            "fill" => Stretch.Fill,
-            "uniform" => Stretch.Uniform,
-            "uniformToFill" => Stretch.UniformToFill,
-            _ => throw new JsonException("Invalid shape pathStretch.")
-        };
-
-        shape.Kind = kind;
-        shape.Sides = sides;
-        shape.InnerRadiusRatio = innerRadiusRatio;
-        shape.StartAngle = startAngle;
-        shape.SweepAngle = sweepAngle;
-        shape.LineAngle = lineAngle;
-        shape.Dashed = dashed;
-        shape.DashLength = dashLength;
-        shape.DashGap = dashGap;
-        shape.PathData = pathData;
-        shape.PathStretch = pathStretch;
-    }
-
-    static double ValidateRange(double value, string field, double min, double max) =>
-        double.IsFinite(value) && value >= min && value <= max
-            ? value
-            : throw new JsonException($"Expected '{field}' between {min} and {max}.");
-
-    static int ValidateIntRange(int value, string field, int min, int max) =>
-        value >= min && value <= max
-            ? value
-            : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }

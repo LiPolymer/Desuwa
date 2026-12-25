@@ -1,10 +1,9 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.AudioVisualizer;
@@ -29,6 +28,35 @@ public sealed partial class AudioVisualizerElement : Element {
     internal const double MaxCornerRadius = 32.0;
     internal const double MinRingInnerRadius = 0.15;
     internal const double MaxRingInnerRadius = 0.85;
+
+    internal static readonly ModelField<VisualizerStyle> StyleField = new("style", "显示样式",
+        Properties.Enum(
+            (VisualizerStyle.Bars, "柱状频谱"),
+            (VisualizerStyle.MirrorWave, "对称波形"),
+            (VisualizerStyle.Ring, "环形频谱"),
+            (VisualizerStyle.Dots, "点阵矩阵")),
+        VisualizerStyle.Bars, showInInspector: false);
+    internal static readonly ModelField<int> BarCountField = new("barCount", "频段数量",
+        Properties.Integer.WithRange(MinBarCount, MaxBarCount),
+        48, showInInspector: false);
+    internal static readonly ModelField<double> SensitivityField = new("sensitivity", "灵敏度",
+        Properties.Number.WithRange(MinSensitivity, MaxSensitivity).WithStep(0.05, largeStep: 0.25, dragStep: 0.05).WithFormat("0.##"),
+        1.2, showInInspector: false);
+    internal static readonly ModelField<double> SmoothingField = new("smoothing", "平滑阻尼",
+        Properties.Number.WithRange(MinSmoothing, MaxSmoothing).WithStep(0.01, largeStep: 0.05, dragStep: 0.01).WithFormat("0.##"),
+        0.72, showInInspector: false);
+    internal static readonly ModelField<double> BarSpacingField = new("barSpacing", "条柱间距",
+        Properties.Number.WithRange(MinBarSpacing, MaxBarSpacing).WithStep(0.5, largeStep: 2, dragStep: 0.5).WithUnit("DIP").WithFormat("0.#"),
+        4.0, showInInspector: false);
+    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角半径",
+        Properties.Number.WithRange(MinCornerRadius, MaxCornerRadius).WithStep(0.5, largeStep: 2, dragStep: 0.5).WithUnit("DIP").WithFormat("0.#"),
+        4.0, showInInspector: false);
+    internal static readonly ModelField<double> RingInnerRadiusField = new("ringInnerRadius", "内环比例",
+        Properties.Number.WithRange(MinRingInnerRadius, MaxRingInnerRadius).WithStep(0.01, largeStep: 0.05, dragStep: 0.01).WithFormat("0.##"),
+        0.55, showInInspector: false);
+    internal static readonly ModelField<bool> ShowPeaksField = new("showPeaks", "显示峰值帽", Properties.Boolean, true, showInInspector: false);
+    internal static readonly ModelField<bool> MirrorField = new("mirror", "对称镜像", Properties.Boolean, false, showInInspector: false);
+    internal static readonly ModelField<bool> HideWhenSilentField = new("hideWhenSilent", "静音时淡出隐藏", Properties.Boolean, false, showInInspector: false);
 
     public override PresentationActivity Activity => PresentationActivity.Animated;
 
@@ -60,65 +88,4 @@ public sealed partial class AudioVisualizerElement : Element {
         ],
         new Point(0, 1),
         new Point(1, 0));
-}
-
-internal static class AudioVisualizerState {
-    internal static void Write(AudioVisualizerElement element, JsonObject data) {
-        data["style"] = element.Style switch {
-            VisualizerStyle.Bars => "bars",
-            VisualizerStyle.MirrorWave => "mirror-wave",
-            VisualizerStyle.Ring => "ring",
-            VisualizerStyle.Dots => "dots",
-            _ => throw new JsonException("Invalid visualizer style.")
-        };
-        data["barCount"] = ValidateInt(element.BarCount, "barCount", AudioVisualizerElement.MinBarCount, AudioVisualizerElement.MaxBarCount);
-        data["sensitivity"] = ValidateDouble(element.Sensitivity, "sensitivity", AudioVisualizerElement.MinSensitivity, AudioVisualizerElement.MaxSensitivity);
-        data["smoothing"] = ValidateDouble(element.Smoothing, "smoothing", AudioVisualizerElement.MinSmoothing, AudioVisualizerElement.MaxSmoothing);
-        data["barSpacing"] = ValidateDouble(element.BarSpacing, "barSpacing", AudioVisualizerElement.MinBarSpacing, AudioVisualizerElement.MaxBarSpacing);
-        data["cornerRadius"] = ValidateDouble(element.CornerRadius, "cornerRadius", AudioVisualizerElement.MinCornerRadius, AudioVisualizerElement.MaxCornerRadius);
-        data["showPeaks"] = element.ShowPeaks;
-        data["mirror"] = element.Mirror;
-        data["hideWhenSilent"] = element.HideWhenSilent;
-        data["ringInnerRadius"] = ValidateDouble(element.RingInnerRadius, "ringInnerRadius", AudioVisualizerElement.MinRingInnerRadius, AudioVisualizerElement.MaxRingInnerRadius);
-    }
-
-    internal static void Read(AudioVisualizerElement element, JsonObject data) {
-        var style = CorePlugin.Required<string>(data, "style") switch {
-            "bars" => VisualizerStyle.Bars,
-            "mirror-wave" => VisualizerStyle.MirrorWave,
-            "ring" => VisualizerStyle.Ring,
-            "dots" => VisualizerStyle.Dots,
-            _ => throw new JsonException("Invalid visualizer style.")
-        };
-        var barCount = ValidateInt(CorePlugin.Required<int>(data, "barCount"), "barCount", AudioVisualizerElement.MinBarCount, AudioVisualizerElement.MaxBarCount);
-        var sensitivity = ValidateDouble(CorePlugin.Required<double>(data, "sensitivity"), "sensitivity", AudioVisualizerElement.MinSensitivity, AudioVisualizerElement.MaxSensitivity);
-        var smoothing = ValidateDouble(CorePlugin.Required<double>(data, "smoothing"), "smoothing", AudioVisualizerElement.MinSmoothing, AudioVisualizerElement.MaxSmoothing);
-        var barSpacing = ValidateDouble(CorePlugin.Required<double>(data, "barSpacing"), "barSpacing", AudioVisualizerElement.MinBarSpacing, AudioVisualizerElement.MaxBarSpacing);
-        var cornerRadius = ValidateDouble(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius", AudioVisualizerElement.MinCornerRadius, AudioVisualizerElement.MaxCornerRadius);
-        var showPeaks = CorePlugin.Required<bool>(data, "showPeaks");
-        var mirror = CorePlugin.Required<bool>(data, "mirror");
-        var hideWhenSilent = CorePlugin.Required<bool>(data, "hideWhenSilent");
-        var ringInnerRadius = ValidateDouble(CorePlugin.Required<double>(data, "ringInnerRadius"), "ringInnerRadius", AudioVisualizerElement.MinRingInnerRadius, AudioVisualizerElement.MaxRingInnerRadius);
-
-        element.Style = style;
-        element.BarCount = barCount;
-        element.Sensitivity = sensitivity;
-        element.Smoothing = smoothing;
-        element.BarSpacing = barSpacing;
-        element.CornerRadius = cornerRadius;
-        element.ShowPeaks = showPeaks;
-        element.Mirror = mirror;
-        element.HideWhenSilent = hideWhenSilent;
-        element.RingInnerRadius = ringInnerRadius;
-    }
-
-    static int ValidateInt(int value, string field, int min, int max) =>
-        value >= min && value <= max
-            ? value
-            : throw new JsonException($"Expected '{field}' between {min} and {max}.");
-
-    static double ValidateDouble(double value, string field, double min, double max) =>
-        double.IsFinite(value) && value >= min && value <= max
-            ? value
-            : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }

@@ -5,11 +5,11 @@ using Desuwa.Framework.Plugins;
 namespace Desuwa.CorePlugin.Elements.SystemStats;
 
 public sealed partial class SystemStatsElement : Element, ITextElement {
-    internal static readonly ModelField<bool> ShowCpuField = new("showCpu", "显示 CPU", true, ShowInInspector: false);
-    internal static readonly ModelField<bool> ShowMemoryField = new("showMemory", "显示内存", true, ShowInInspector: false);
-    internal static readonly ModelField<bool> ShowBatteryField = new("showBattery", "显示电池", true, ShowInInspector: false);
-    internal static readonly ModelField<bool> ShowBarsField = new("showBars", "显示进度条", true, ShowInInspector: false);
-    internal static readonly ModelField<bool> HorizontalField = new("horizontal", "横向排列", false, ShowInInspector: false);
+    internal static readonly ModelField<bool> ShowCpuField = new("showCpu", "显示 CPU", Properties.Boolean, true, showInInspector: false);
+    internal static readonly ModelField<bool> ShowMemoryField = new("showMemory", "显示内存", Properties.Boolean, true, showInInspector: false);
+    internal static readonly ModelField<bool> ShowBatteryField = new("showBattery", "显示电池", Properties.Boolean, true, showInInspector: false);
+    internal static readonly ModelField<bool> ShowBarsField = new("showBars", "显示进度条", Properties.Boolean, true, showInInspector: false);
+    internal static readonly ModelField<bool> HorizontalField = new("horizontal", "横向排列", Properties.Boolean, false, showInInspector: false);
 
     [ObservableProperty] public partial bool ShowCpu { get; set; } = true;
     [ObservableProperty] public partial bool ShowMemory { get; set; } = true;
