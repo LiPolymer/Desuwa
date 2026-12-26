@@ -210,6 +210,7 @@ public sealed record ModelField<T> : ModelField {
 
     public override bool AcceptsSignal(DriverValue value) {
         if (TypedType.Signal is not { } signal || value.Kind != signal.Kind) return false;
+        if (value.Kind == DriverValueKind.Resource && value.ResourceType != Hints.File?.SlotType.ResourceType) return false;
         return TypedType.IsValid(signal.FromSignal(value));
     }
 
@@ -370,6 +371,7 @@ public static class ModelFieldValues {
                 DriverValueKind.Vector2 => DriverValue.FromVector(values.GetVector(field.Id, basis.AsVector())),
                 DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(field.Id, basis.AsBool())),
                 DriverValueKind.Color => DriverValue.FromColor(values.GetColor(field.Id, basis.AsColor())),
+                DriverValueKind.Resource => values.GetResource(field.Id, basis),
                 _ => DriverValue.FromString(values.GetString(field.Id, basis.AsString()))
             };
             return signal.FromSignal(driven);

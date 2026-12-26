@@ -266,6 +266,19 @@ public static class Properties {
                 RemapFiles: static (file, remap) => file == null ? null : remap(file)));
     }
 
+    /// <summary>Persistent file base with a typed runtime resource signal.</summary>
+    public static PropertyType<ResourceReference?> Resource(FileSlotType slot) {
+        var type = slot.ResourceType ?? throw new ArgumentException("A resource slot requires a content type.", nameof(slot));
+        var file = File(slot);
+        return new(new(ResourceReference.EncodePersistent, FileReference.Decode), file.Hints,
+            validator: slot.AcceptsResource,
+            signal: new(DriverValueKind.Resource, value => DriverValue.FromResource(type, value),
+                value => value.AsResource(), (id, label, _) => DriverSlot.Resource(id, label, type)),
+            references: new((value, visit) => file.References!.Collect(value as FileReference, visit),
+                (value, remap) => value is FileReference f ? file.References!.RemapIds!(f, remap) : value,
+                (value, remap) => value is FileReference f ? remap(f) : value));
+    }
+
     public static PropertyType<AssetId?> Asset(string slotName = "asset") {
         ArgumentException.ThrowIfNullOrWhiteSpace(slotName);
         return new PropertyType<AssetId?>(

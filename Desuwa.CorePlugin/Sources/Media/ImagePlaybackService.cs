@@ -10,13 +10,15 @@ using Desuwa.Framework.Scene;
 namespace Desuwa.CorePlugin.Sources.Media;
 
 internal sealed class ImagePlaybackService : IDisposable {
-    readonly Dictionary<Element, ImagePlayback> _players = new(ReferenceEqualityComparer.Instance);
+    // Two components never share a timeline. Mirrors of one component may resolve different driven sources.
+    readonly Dictionary<(Element, ResourceReference?), ImagePlayback> _players = [];
 
-    internal static ImagePresentation Acquire(ElementContext context, Control view) {
+    internal static ImagePresentation Acquire(ElementContext context, Control view, ResourceReference? source = null) {
         var service = context.Services.Require<ImagePlaybackService>();
-        if (!service._players.TryGetValue(context.Element, out var playback)) {
-            playback = new ImagePlayback(context);
-            service._players.Add(context.Element, playback);
+        var key = (context.Element, source);
+        if (!service._players.TryGetValue(key, out var playback)) {
+            playback = new ImagePlayback(context, source);
+            service._players.Add(key, playback);
         }
         var presentation = new ImagePresentation(service, playback, context, view);
         playback.Attach(presentation);
@@ -24,9 +26,9 @@ internal sealed class ImagePlaybackService : IDisposable {
     }
 
     internal void Release(Element element, ImagePresentation presentation) {
-        var playback = _players[element];
+        var playback = presentation.Playback;
         if (playback.Detach(presentation)) {
-            _players.Remove(element);
+            _players.Remove((element, playback.Source));
             playback.Dispose();
         }
     }
@@ -65,7 +67,10 @@ internal sealed class ImagePlayback : IDisposable {
     TimeSpan _fadeDuration;
     double _speed = 1;
 
-    internal ImagePlayback(ElementContext context) {
+    internal ResourceReference? Source { get; }
+
+    internal ImagePlayback(ElementContext context, ResourceReference? source) {
+        Source = source;
         _model = context.Element;
         _services = context.Services;
         _clock = context.Clock;
@@ -81,7 +86,7 @@ internal sealed class ImagePlayback : IDisposable {
     double Progress => Fading ? Math.Min(1, (Now - _phaseStart) / _fadeDuration) : 1;
     internal bool Fading => _previous != null;
     internal ImageFrame Frame => new(_current?.Bitmap, _previous?.Bitmap, Progress,
-        (_model is ImageElement image ? image.Source : ((SlideshowElement)_model).Source) is not null);
+        Source != null || _model is SlideshowElement { Source: not null });
 
     internal void Attach(ImagePresentation view) {
         _views.Add(view);
@@ -134,7 +139,7 @@ internal sealed class ImagePlayback : IDisposable {
         if (_views.Count == 0)
             return;
         switch (e.PropertyName) {
-            case nameof(ImageElement.Source):
+            case nameof(SlideshowElement.Source) when _model is SlideshowElement:
                 if (_loaded)
                     FreezePaused();
                 Reload();
@@ -220,8 +225,9 @@ internal sealed class ImagePlayback : IDisposable {
         _load?.Cancel();
         _load = null;
         var slide = _model as SlideshowElement;
-        var source = slide != null ? slide.Source : ((ImageElement)_model).Source;
-        if (source.Resolve(_services) is not { Length: > 0 } path) {
+        var path = slide?.Source.Resolve(_services);
+        var reader = Source.ResolveReader(_services);
+        if (reader == null && string.IsNullOrEmpty(path)) {
             _multiple = false;
             return;
         }
@@ -231,9 +237,9 @@ internal sealed class ImagePlayback : IDisposable {
         var token = request.Token;
         LoadedImage result;
         try {
-            result = await Task.Run(() => slide == null
-                ? new LoadedImage(AnimatedBitmapPlayer.Load(path), path, false)
-                : LoadSlide(path, previous, shuffle, token), token);
+            result = await Task.Run(() => reader != null
+                ? new LoadedImage(AnimatedBitmapPlayer.Load(reader), null, false)
+                : LoadSlide(path!, previous, shuffle, token), token);
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             return;
         }

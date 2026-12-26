@@ -13,6 +13,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Desuwa.Framework.Arrangements;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
@@ -46,6 +47,15 @@ public partial class VariablesWindow : Window {
         _workspace = workspace;
         _surface = workspace.ActiveLayer.Surface;
         _overrides = overrides;
+        foreach (var asset in _surface.Registry.FileAssets) {
+            if (asset.Type.ResourceType is not { } type) continue;
+            var item = new FAMenuFlyoutItem {
+                Text = $"{asset.Type.Name}变量",
+                IconSource = new FluentIconSource { Icon = type == ResourceType.Video ? FluentGlyph.Video : FluentGlyph.Image }
+            };
+            item.Click += (_, _) => AddVariable(DriverValueKind.Resource, resource: asset.Type);
+            ((FAMenuFlyout)AddButton.Flyout!).Items.Add(item);
+        }
         if (workspace.EditingPrefab) {
             Heading.Text = "预置变量";
             Title = "Desuwa · 预置变量";
@@ -243,9 +253,10 @@ public partial class VariablesWindow : Window {
         }, DispatcherPriority.Loaded);
     }
 
-    void AddVariable(DriverValueKind kind, SceneVariable? copy = null) {
+    void AddVariable(DriverValueKind kind, SceneVariable? copy = null, FileSlotType? resource = null) {
         string prefix = copy != null ? $"{copy.Name} 副本" : kind switch {
             DriverValueKind.Bool => "开关", DriverValueKind.Color => "颜色",
+            DriverValueKind.Resource => resource!.Name,
             DriverValueKind.String => "文本", DriverValueKind.Vector2 => "向量", _ => "变量"
         };
         int suffix = Variables.Count + 1;
@@ -253,6 +264,7 @@ public partial class VariablesWindow : Window {
         do name = $"{prefix} {suffix++}";
         while (Variables.Any(v => v.Name == name));
         var variable = new SceneVariable { Name = name, Kind = kind, DisplayScale = copy?.DisplayScale ?? 1 };
+        if (resource != null) variable.Value = DriverValue.FromResource(resource.ResourceType!, null);
         if (copy != null) {
             variable.Value = copy.Value;
             variable.Unit = copy.Unit;
@@ -367,7 +379,7 @@ public partial class VariablesWindow : Window {
             _window = window;
             _variable = variable;
             _slots = [variable.CreateSlot()];
-            _stackedEditor = variable.Kind is DriverValueKind.Vector2 or DriverValueKind.Color;
+            _stackedEditor = variable.Kind is DriverValueKind.Vector2 or DriverValueKind.Color or DriverValueKind.Resource;
             Root.Classes.Add("driverCard");
             FieldHost.Identify(Root, variable, null);
 
@@ -670,6 +682,7 @@ public partial class VariablesWindow : Window {
                 DriverValueKind.Bool => FluentGlyph.ToggleRight,
                 DriverValueKind.Color => FluentGlyph.Color,
                 DriverValueKind.String => FluentGlyph.TextT,
+                DriverValueKind.Resource => _variable.Value.ResourceType == ResourceType.Video ? FluentGlyph.Video : FluentGlyph.Image,
                 _ => FluentGlyph.NumberSymbol
             };
             var tip = _variable.IsExposed ? $"已公开为参数 · {DriverMath.KindLabel(_variable.Kind)}" : DriverMath.KindLabel(_variable.Kind);
@@ -680,7 +693,7 @@ public partial class VariablesWindow : Window {
         bool TryGetActiveOverride(out DriverValue value) {
             if (_variable.IsExposed &&
                 _window._surface.VariableOverrides.TryGetSignal(_variable.Id, out value) &&
-                value.Kind == _variable.Kind)
+                value.SameType(_variable.Value))
                 return true;
             value = default;
             return false;
@@ -788,6 +801,15 @@ public partial class VariablesWindow : Window {
                     colorRow.Children.Add(colorPicker);
                     colorRow.Children.Add(colorHex);
                     return colorRow;
+                case DriverValueKind.Resource:
+                    if (_variable.Value.ResourceType is not { } type || _window._surface.Registry.ResourceSlot(type) is not { } slot)
+                        return new TextBlock { Text = "资源类型不可用" };
+                    var picker = new FilePicker();
+                    picker.Bind(_window._surface.Services, slot, default);
+                    picker.ValueChanged += file => {
+                        if (!_updating) _variable.Value = DriverValue.FromResource(type, file);
+                    };
+                    return picker;
                 case DriverValueKind.String:
                     var text = new TextBox { MinWidth = 0, PlaceholderText = "文本值" };
                     text.TextChanging += (_, _) => {
@@ -820,6 +842,7 @@ public partial class VariablesWindow : Window {
             try {
                 var value = _variable.Value;
                 switch (_editor) {
+                    case FilePicker picker: picker.Value = value.AsResource() as FileReference; break;
                     case VectorField pair: pair.Value = value.AsVector(); break;
                     case ScrubNumber number:
                         number.Value = value.AsNumber() * _variable.DisplayScale;

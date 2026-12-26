@@ -13,8 +13,8 @@ public sealed partial class VideoElement : Element {
     internal const double MinSpeed = 0.1;
     internal const double MaxSpeed = 4.0;
 
-    internal static readonly ModelField<FileReference?> SourceField = new(
-        "source", "视频文件", Properties.File(MediaFiles.VideoSlot), null);
+    internal static readonly ModelField<ResourceReference?> SourceField = new(
+        "source", "视频来源", Properties.Resource(MediaFiles.VideoSlot), null, drivable: true);
     internal static readonly ModelField<Stretch> StretchField = new(
         "stretch", "缩放模式", CoreProperties.Stretch, Stretch.UniformToFill);
     internal static readonly ModelField<BitmapInterpolationMode> InterpolationField = new(
@@ -41,7 +41,7 @@ public sealed partial class VideoElement : Element {
 
     [ObservableProperty] public partial string SyncGroup { get; set; } = string.Empty;
 
-    [ObservableProperty] public partial FileReference? Source { get; set; }
+    [ObservableProperty] public partial ResourceReference? Source { get; set; }
     [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.UniformToFill;
     [ObservableProperty] public partial BitmapInterpolationMode InterpolationMode { get; set; } = BitmapInterpolationMode.LowQuality;
     [ObservableProperty] public partial AlignmentX AlignmentX { get; set; } = AlignmentX.Center;

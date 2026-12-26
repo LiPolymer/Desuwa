@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Video;
@@ -17,6 +18,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
     ElementContext? _context;
     readonly Action _present;
     VideoPlaybackService? _service;
+    MediaSourceBinding? _source;
     VideoPlayback? _playback;
     VideoImage? _frame;
 
@@ -34,9 +36,16 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         RenderOptions.SetBitmapInterpolationMode(this, element.InterpolationMode);
         _context = context;
         _service = context.Services.Require<VideoPlaybackService>();
-        _playback = _service.Acquire(element, context, this);
+        _source = new(context, VideoElement.SourceField, () => element.Source, source => {
+            if (_playback != null) {
+                SourceChanged();
+                _service.Release(element, _playback, this);
+                element.SetMetadata(0, 0, 0, null);
+            }
+            _playback = _service.Acquire(element, source, context, this);
+            RefreshDemand();
+        });
         context.PresentationChanged += RefreshDemand;
-        RefreshDemand();
     }
 
     public void Unmount() {
@@ -46,7 +55,9 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         _context.CancelFrame(_present);
         _frame?.Release();
         _frame = null;
-        _service!.Release(_element!, this);
+        _source!.Dispose();
+        _source = null;
+        _service!.Release(_element!, _playback!, this);
         _service = null;
         _playback = null;
         _context = null;
@@ -172,7 +183,7 @@ public sealed class VideoView : Control, IElementView<VideoElement> {
         }
 
         context.DrawRectangle(PlaceholderFill, PlaceholderBorder, new RoundedRect(bounds.Deflate(0.5), 8));
-        var label = _element?.Source is null
+        var label = _playback?.Source is null
             ? "尚未选择视频" : HasError ? "无法播放该视频" : "正在加载视频…";
         var formatted = new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             Typeface.Default, 13, PlaceholderText);

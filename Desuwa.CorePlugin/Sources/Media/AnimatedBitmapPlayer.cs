@@ -39,9 +39,12 @@ internal sealed class AnimatedBitmapPlayer : IDisposable, IThreadPoolWorkItem {
     }
 
     // Called only on a worker. SKCodec retains the encoded data, not the file handle.
-    internal static AnimatedBitmapPlayer? Load(string path) {
+    internal static AnimatedBitmapPlayer? Load(string path) =>
+        Load(() => File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+
+    internal static AnimatedBitmapPlayer? Load(Func<Stream> open) {
         try {
-            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = open();
             if (stream.Length is 0 || stream.Length > Array.MaxLength)
                 return null;
             using var data = SKData.Create(stream);

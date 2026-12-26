@@ -52,8 +52,8 @@ public static class EditorRegistry {
             return true;
         }
 
-        if (hints.File is { SlotType: var slotType } && binding is IPropertyBinding<FileReference?> fileBinding) {
-            control = CreateFileEditor(fileBinding, slotType, context);
+        if (hints.File is { SlotType: var slotType } && binding is IPropertyBinding<FileReference?> or IPropertyBinding<ResourceReference?>) {
+            control = CreateFileEditor(binding, slotType, context);
             return true;
         }
 
@@ -151,7 +151,7 @@ public static class EditorRegistry {
         return combo;
     }
 
-    static Control CreateFileEditor(IPropertyBinding<FileReference?> binding, FileSlotType slotType, EditorBuildContext context) {
+    static Control CreateFileEditor(IPropertyBinding binding, FileSlotType slotType, EditorBuildContext context) {
         var picker = new FilePicker { IsEnabled = !binding.IsReadOnly };
         if (context.Services != null)
             picker.Bind(context.Services, slotType, context.Lifetime);
@@ -162,7 +162,7 @@ public static class EditorRegistry {
             try {
                 picker.IsMixed = binding.IsMixed;
                 if (!binding.IsMixed)
-                    picker.Value = binding.Value;
+                    picker.Value = binding.ValueObject as FileReference;
             } finally {
                 syncing = false;
             }
@@ -170,7 +170,7 @@ public static class EditorRegistry {
 
         picker.ValueChanged += next => {
             if (!syncing)
-                binding.Set(next);
+                binding.SetObject(next);
         };
         binding.Changed += Sync;
         Sync();

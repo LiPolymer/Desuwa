@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 
@@ -63,7 +64,7 @@ public sealed class ExposedParameter {
         return ParameterValue.FromJson(value);
     }
 
-    static ModelField BuildVariableField(SceneVariable variable, string label) {
+    ModelField? BuildVariableField(SceneVariable variable, string label) {
         double min = variable.Clamp ? variable.Min : -DriverMath.MaxAmount;
         double max = variable.Clamp ? variable.Max : DriverMath.MaxAmount;
         double step = 0.1 / (variable.DisplayScale > 0 ? variable.DisplayScale : 1);
@@ -76,6 +77,8 @@ public sealed class ExposedParameter {
                 variable.Value.AsVector()),
             DriverValueKind.Bool => new ModelField<bool>("value", label, Properties.Boolean, variable.Value.AsBool()),
             DriverValueKind.Color => new ModelField<Avalonia.Media.Color>("value", label, Properties.Color, variable.Value.AsColor()),
+            DriverValueKind.Resource => variable.Value.ResourceType is { } type && _registry.ResourceSlot(type) is { } slot
+                ? new ModelField<ResourceReference?>("value", label, Properties.Resource(slot), variable.Value.AsResource()) : null,
             _ => new ModelField<string>("value", label, Properties.Text, variable.Value.AsString())
         };
     }
@@ -92,7 +95,8 @@ public sealed class ExposedParameter {
     public bool Accepts(ParameterValue value) {
         if (value.Kind != DefaultValue.Kind) return false;
         if (Source.Model is SceneVariable variable)
-            return value.TryGetSignal(out var sig) && sig.Kind == variable.Kind;
+            return value.TryGetSignal(out var sig) && sig.SameType(variable.Value) &&
+                (sig.ResourceType == null || _editorField?.AcceptsSignal(sig) == true);
         if (Source.Field is { } field) {
             if (field.Type.SupportsSignal)
                 return value.TryGetSignal(out var sig) && field.AcceptsSignal(sig);

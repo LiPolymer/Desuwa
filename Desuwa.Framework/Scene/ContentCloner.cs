@@ -126,6 +126,8 @@ public sealed class CloneContext(PluginRegistry registry) {
             }
 
             // 2. Remap VariableDriver & PrefabElement domain references
+            if (model is SceneVariable variable && variable.Value.ResourceType != null)
+                variable.Value = SnapshotReferences.RemapResource(variable.Value, ResolveId, FileRemap);
             if (model is VariableDriver { VariableId: { } varId } varDriver &&
                 ResolveId(varId) is { } nextVarId && nextVarId != varId) {
                 varDriver.RemapVariableId(nextVarId);

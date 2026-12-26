@@ -111,8 +111,7 @@ public sealed class PropertyVsSignalTests {
         Assert.False(exposed.DefaultValue.TryGetSignal(out _));
         Assert.True(exposed.Accepts(exposed.DefaultValue));
 
-        // Ensure no DriverSlot exists for the ImageElement's FileReference property or BrushModel owned child.
-        Assert.DoesNotContain(registry[typeof(ImageElement)].GetDriverSlots(), s => s.Id is "source" or "path");
+        Assert.Contains(registry[typeof(ImageElement)].GetDriverSlots(), s => s.Id == "source" && s.ResourceType == ResourceType.Image);
         Assert.DoesNotContain(registry[typeof(BackgroundModifier)].GetDriverSlots(), s => s.Id == "brush");
     }
 
@@ -124,5 +123,6 @@ public sealed class PropertyVsSignalTests {
         public bool GetBool(string slotId, bool baseValue) => baseValue;
         public Avalonia.Media.Color GetColor(string slotId, Avalonia.Media.Color baseValue) => baseValue;
         public string GetString(string slotId, string baseValue) => baseValue;
+        public DriverValue GetResource(string slotId, DriverValue basis) => basis;
     }
 }

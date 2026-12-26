@@ -1,3 +1,4 @@
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Driving;
@@ -355,6 +356,11 @@ internal sealed partial class DriverEngine {
                         NeedsMore |= more;
                     } else node.Issue = "操作未激活";
                     if (output.Kind != node.Output) node.Issue ??= "输出类型不匹配";
+                    else if (output.Kind == DriverValueKind.Resource &&
+                        (node.Source?.OutputResourceType is { } declared && output.ResourceType != declared ||
+                         input.Kind == DriverValueKind.Resource && !output.SameType(input) ||
+                         output.ResourceType is { } type && _engine._registry.ResourceSlot(type) is { } slot && !slot.AcceptsResource(output.AsResource())))
+                        node.Issue ??= "资源类型不匹配";
                 }
                 node.Finish();
                 if (Pending) return input;

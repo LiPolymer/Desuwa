@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Assets;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using FluentIcons.Avalonia.Fluent;
@@ -34,6 +36,11 @@ public sealed class BoolDriver() : LiteralDriver<bool>(false) { }
 public sealed class ColorDriver() : LiteralDriver<Color>(Colors.White) { }
 public sealed class StringDriver() : LiteralDriver<string>("") { }
 
+public sealed partial class ImageSourceDriver : Driver {
+    internal static readonly ModelField<FileReference?> File = new("source", "图片", Properties.File(MediaFiles.ImageSlot), null);
+    [ObservableProperty] public partial FileReference? Source { get; set; }
+}
+
 public sealed class ConditionalDriver<T> : Driver {
     public DriverStack Condition { get; } = new();
     public DriverStack Then { get; } = new();
@@ -66,6 +73,12 @@ internal static class ValueOperations {
         Register<bool, BoolDriver>(builder, Kind.Bool, "bool", Properties.Boolean, false);
         Register<Color, ColorDriver>(builder, Kind.Color, "color", Properties.Color, Colors.White);
         Register<string, StringDriver>(builder, Kind.String, "string", Properties.Text, "");
+        RegisterCondition<ResourceReference>(builder, Kind.Resource, "resource");
+        builder.Driver<ImageSourceDriver>("value-image")
+            .Catalog("指定图片", "输入", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 14 })
+            .Output(ResourceType.Image).Activity(OnChange)
+            .Field(ImageSourceDriver.File, static d => d.Source, static (d, v) => d.Source = v)
+            .Runtime(static (driver, _) => new ImageSource(driver));
     }
 
     static void Register<T, TDriver>(PluginBuilder builder, Kind kind, string suffix, PropertyType<T> type, T initial)
@@ -85,6 +98,10 @@ internal static class ValueOperations {
             .Runtime((_, _) => new Literal<T>(mode, value));
 
         BlendOperations.Register<T>(builder, kind, suffix);
+        RegisterCondition<T>(builder, kind, suffix);
+    }
+
+    static void RegisterCondition<T>(PluginBuilder builder, Kind kind, string suffix) {
         builder.Driver<ConditionalDriver<T>>("if-" + suffix)
             .Catalog("条件分支", "容器", static () => new FluentIcon { Icon = FluentGlyph.BranchFork, FontSize = 14 }).Input(kind).Output(kind).Activity(OnChange)
             .Stack(new("condition", "条件", Kind.Bool, Kind.Bool, AlwaysEvaluate: true), static d => d.Condition)
@@ -132,6 +149,14 @@ internal static class ValueOperations {
             return context.EvaluateStack("content", context.Input);
         }
 
+        public void Dispose() { }
+    }
+
+    sealed class ImageSource(ImageSourceDriver driver) : IDriverRuntime {
+        public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
+            needsMore = false;
+            return DriverValue.FromResource(ResourceType.Image, driver.Source);
+        }
         public void Dispose() { }
     }
 

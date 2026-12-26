@@ -13,8 +13,8 @@ public sealed partial class ImageElement : Element {
     internal const double MinSpeed = 0.1;
     internal const double MaxSpeed = 5.0;
 
-    internal static readonly ModelField<FileReference?> SourceField = new(
-        "source", "图片 / 动图文件", Properties.File(MediaFiles.ImageSlot), null);
+    internal static readonly ModelField<ResourceReference?> SourceField = new(
+        "source", "图片来源", Properties.Resource(MediaFiles.ImageSlot), null, drivable: true);
     internal static readonly ModelField<Stretch> StretchField = new(
         "stretch", "缩放模式", CoreProperties.Stretch, Stretch.Uniform);
     internal static readonly ModelField<AlignmentX> AlignmentXField = new(
@@ -30,7 +30,7 @@ public sealed partial class ImageElement : Element {
     internal static readonly ModelField<double> PlaybackSpeedField = new(
         "playbackSpeed", "播放速度", Properties.Number.WithRange(MinSpeed, MaxSpeed), 1.0, showInInspector: false);
 
-    [ObservableProperty] public partial FileReference? Source { get; set; }
+    [ObservableProperty] public partial ResourceReference? Source { get; set; }
     [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.Uniform;
     [ObservableProperty] public partial AlignmentX AlignmentX { get; set; } = AlignmentX.Center;
     [ObservableProperty] public partial AlignmentY AlignmentY { get; set; } = AlignmentY.Center;
@@ -42,7 +42,8 @@ public sealed partial class ImageElement : Element {
         get {
             if (!IsPlaying || PlaybackSpeed <= 0)
                 return PresentationActivity.Static;
-            var extension = Source?.FileExtension;
+            if (FrameCount > 1) return PresentationActivity.Animated;
+            var extension = (Source as FileReference)?.FileExtension;
             return string.Equals(extension, ".gif", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(extension, ".webp", StringComparison.OrdinalIgnoreCase)
                 ? PresentationActivity.Animated : PresentationActivity.Static;

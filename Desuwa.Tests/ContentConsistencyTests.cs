@@ -120,13 +120,13 @@ public class ContentConsistencyTests {
     }
 
     [Fact]
-    public void FileDescriptorUsesStructuredValuesOnly() {
+    public void ImageDescriptorUsesTypedResourcesAndRejectsArbitraryJson() {
         var registry = TestRegistry.CreateCore();
         var image = new ImageElement();
         var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(image));
         doc.Parameters = [new(Guid.NewGuid(), "image", "", $"element:{image.Id:D}/field:source")];
         var parameter = Assert.Single(ParameterCatalog.Resolve(doc, registry));
-        Assert.Null(parameter.Descriptor.SignalKind);
+        Assert.Equal(DriverValueKind.Resource, parameter.Descriptor.SignalKind);
         var file = new FileReference.External("cover.png");
         Assert.False(parameter.Accepts(ParameterValue.FromJson(new JsonObject { ["source"] = FileReference.Encode(file) })));
         parameter.SetDefault(parameter.EncodeFromObject(file));

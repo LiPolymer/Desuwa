@@ -18,6 +18,7 @@ public sealed class DriverRegistration : ModelRegistration<Driver> {
     public string? Category { get; internal set; }
     public DriverSourceScope Scope { get; internal set; }
     public DriverValueKind OutputKind { get; internal set; }
+    public Assets.ResourceType? OutputResourceType { get; internal set; }
     public DriverInput Input { get; internal set; }
     public PresentationActivity Activity { get; internal set; }
     public bool LiveOnly { get; internal set; }

@@ -308,7 +308,8 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     }
 
     bool HasLayers(DriverSlot slot) => _model.Drivers.Get(slot.Id).Count != 0;
-    bool Compatible(DriverSlot slot, SceneVariable variable) => Compatible(slot.Kind, variable);
+    bool Compatible(DriverSlot slot, SceneVariable variable) => Compatible(slot.Kind, variable) &&
+        (slot.Kind != DriverValueKind.Resource || slot.ResourceType == variable.Value.ResourceType);
     bool Compatible(DriverValueKind target, SceneVariable variable) =>
         (variable.Kind == target || Converters(variable.Kind, target).Any()) &&
         (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, variable.Id));
@@ -454,12 +455,16 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         }
 
         var category = _workspace.EditingPrefab || _section?.ParameterVariables != null ? "预置变量" : "场景变量";
+        var resource = ParamOf(branch)?.Slot?.ResourceType ?? slot.ResourceType;
         foreach (var v in _variables)
-            if (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, v.Id))
+            if ((target != DriverValueKind.Resource || v.Value.ResourceType == resource) &&
+                (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, v.Id)))
                 Offer(DriverSources.Variable, v.Name, v.Kind, category, v.Id);
         foreach (var group in Available.GroupBy(d => d.Category ?? "操作")) {
             foreach (var d in group) {
                 if (!Accepts(d, input)) continue;
+                if (d.OutputResourceType != null && d.OutputResourceType != resource) continue;
+                if (target == DriverValueKind.Resource && d.TransparentStack == null && d.OutputKind != target) continue;
                 if (d.Stacks.Length != 0 && Nesting(branch) + 1 >= DriverTree.MaxDepth) continue;
                 if (d.OutputKind != target && group.Any(other => other.Label == d.Label && other.OutputKind == target && Accepts(other, input))) continue;
                 Offer(d.Id, d.Label, d.TransparentStack != null ? input : d.OutputKind, group.Key);

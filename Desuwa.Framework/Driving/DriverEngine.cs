@@ -20,6 +20,7 @@ public interface IDriverValues {
     bool GetBool(string slotId, bool baseValue);
     Color GetColor(string slotId, Color baseValue);
     string GetString(string slotId, string baseValue);
+    DriverValue GetResource(string slotId, DriverValue basis);
 }
 
 internal interface IPreviewPointerTarget {
@@ -321,7 +322,7 @@ internal sealed partial class DriverEngine : IDisposable {
         if (_sceneVariables != null && !_bypassedOverrides.Contains(variable.Id) &&
             variable.IsExposed &&
             _surface.Session.VariableOverrides.TryGetSignal(variable.Id, out var overrideValue) &&
-            overrideValue.Kind == variable.Kind)
+            overrideValue.SameType(variable.Value))
             return overrideValue;
         return variable.Value;
     }
@@ -868,6 +869,9 @@ internal sealed partial class DriverEngine : IDisposable {
 
         public string GetString(string slotId, string baseValue) =>
             Evaluate(slotId, DriverValue.FromString(baseValue))?.AsString(baseValue) ?? baseValue;
+
+        public DriverValue GetResource(string slotId, DriverValue basis) =>
+            Evaluate(slotId, basis) is { } value && value.SameType(basis) ? value : basis;
 
         public void Dispose() {
             if (Disposed)

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Media;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Plugins;
 using static Desuwa.Framework.Scene.SceneJson;
 
@@ -82,6 +83,9 @@ public static class DriverCodec {
     }
 
     static void ValidateVariable(SceneVariable variable, PluginRegistry registry) {
+        if (variable.Value.ResourceType is { } type && registry.ResourceSlot(type) is { } slot &&
+            !slot.AcceptsResource(variable.Value.AsResource()))
+            throw new JsonException($"Variable '{variable.Name}' expects {type.Id}.");
         foreach (var (key, _) in variable.Drivers)
             if (key != SceneVariable.ValueTarget)
                 throw new JsonException($"Variable '{variable.Name}' has invalid driver target '{key}'.");
@@ -131,6 +135,7 @@ public static class DriverCodec {
         DriverValueKind.Bool => "bool",
         DriverValueKind.Color => "color",
         DriverValueKind.String => "string",
+        DriverValueKind.Resource => "resource",
         _ => throw new JsonException($"Unknown variable kind '{kind}'.")
     };
 
@@ -140,6 +145,7 @@ public static class DriverCodec {
         "bool" => DriverValueKind.Bool,
         "color" => DriverValueKind.Color,
         "string" => DriverValueKind.String,
+        "resource" => DriverValueKind.Resource,
         _ => throw new JsonException($"Invalid variable kind '{name}'.")
     };
 
@@ -150,10 +156,19 @@ public static class DriverCodec {
         DriverValueKind.Bool => JsonValue.Create(value.AsBool()),
         DriverValueKind.Color => JsonValue.Create(DriverValue.FormatColor(value.AsColor())),
         DriverValueKind.String => JsonValue.Create(value.AsString()),
+        DriverValueKind.Resource => new JsonObject {
+            ["type"] = value.ResourceType?.Id ?? throw new JsonException("Missing resource type."),
+            ["file"] = ResourceReference.EncodePersistent(value.AsResource())
+        },
         _ => throw new JsonException($"Unknown value kind '{kind}'.")
     };
 
     internal static DriverValue ReadValue(JsonNode? node, DriverValueKind kind) {
+        if (kind == DriverValueKind.Resource) {
+            if (node is not JsonObject obj || obj["type"] is not JsonValue type || !type.TryGetValue<string>(out var id) ||
+                string.IsNullOrWhiteSpace(id) || !obj.ContainsKey("file")) throw new JsonException("Invalid resource signal.");
+            return DriverValue.FromResource(new(id), FileReference.Decode(obj["file"]));
+        }
         if (kind == DriverValueKind.Vector2) {
             var pair = Object(node);
             return DriverValue.FromVector(new(FiniteDouble(pair, "x"), FiniteDouble(pair, "y")));

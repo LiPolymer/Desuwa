@@ -1,4 +1,5 @@
 using Avalonia.Media;
+using Desuwa.Framework.Assets;
 using Avalonia.Threading;
 using SkiaSharp;
 
@@ -72,6 +73,9 @@ internal sealed class MediaSessionService : IDisposable {
     bool _disposed;
 
     public MediaSessionSnapshot Current { get; private set; } = MediaSessionSnapshot.Empty;
+    PublishedResourceReference? _cover;
+    internal PublishedResourceReference? Cover => Current.CoverBytes is { Length: > 0 } bytes
+        ? _cover ??= ResourceReference.Publish(ResourceType.Image, bytes, "正在播放的封面") : null;
 
     public event Action<MediaSessionSnapshot>? Updated {
         add {
@@ -133,6 +137,7 @@ internal sealed class MediaSessionService : IDisposable {
             cts.Dispose();
         }
         Current = MediaSessionSnapshot.Empty;
+        _cover = null;
     }
 
     async Task RunWorkerAsync(int generation, CancellationToken ct) {
@@ -349,6 +354,7 @@ internal sealed class MediaSessionService : IDisposable {
                     return;
                 if (SnapshotsEquivalent(Current, snapshot))
                     return;
+                if (Current.CoverRevision != snapshot.CoverRevision) _cover = null;
                 Current = snapshot;
                 handlers = _updated;
             }

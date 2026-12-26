@@ -17,8 +17,8 @@ public static class MediaFiles {
     public static FilePickerFileType Images { get; } = new("图片 / 动图") { Patterns = ImagePatterns };
     public static FilePickerFileType Videos { get; } = new("视频文件") { Patterns = VideoPatterns };
 
-    public static FileSlotType ImageSlot { get; } = new("图片", Images, IsImage, ValidateImageAsync);
-    public static FileSlotType VideoSlot { get; } = new("视频", Videos, IsVideo, ValidateVideoAsync);
+    public static FileSlotType ImageSlot { get; } = new("图片", Images, IsImage, ValidateImageAsync) { ResourceType = ResourceType.Image };
+    public static FileSlotType VideoSlot { get; } = new("视频", Videos, IsVideo, ValidateVideoAsync) { ResourceType = ResourceType.Video };
     public static FileSlotType AlbumSlot { get; } = new("图片文件夹", ImageSlot);
 
     public static bool IsImage(string path) => Matches(path, ImagePatterns);

@@ -30,6 +30,12 @@ public sealed class DriverBuilder<T> : ModelBuilder<T, DriverBuilder<T>> where T
         d.Input = input;
         return this;
     }
+    public DriverBuilder<T> Output(Assets.ResourceType type) {
+        ArgumentNullException.ThrowIfNull(type);
+        Output(DriverValueKind.Resource);
+        Registration.OutputResourceType = type;
+        return this;
+    }
     public DriverBuilder<T> Output(DriverValueKind kind) {
         var d = Registration;
         if (_outputSet)

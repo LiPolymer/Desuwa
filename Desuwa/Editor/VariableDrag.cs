@@ -96,7 +96,9 @@ internal sealed partial class DriverSlotButton {
             e.Handled = true;
             var target = EndKind(slot, branch);
             int count = target == variable.Kind ? 1 : 2;
-            bool allowed = Compatible(target, variable) && Nesting(branch) < DriverTree.MaxDepth &&
+            bool allowed = Compatible(target, variable) &&
+                (target != DriverValueKind.Resource || variable.Value.ResourceType == (ParamOf(branch)?.Slot?.ResourceType ?? slot.ResourceType)) &&
+                Nesting(branch) < DriverTree.MaxDepth &&
                 Room(branch, Layers(branch).Count + count) && NodeCount + count <= DriverTree.MaxNodes;
             e.DragEffects &= allowed ? DragDropEffects.Copy : DragDropEffects.None;
             if (e.RoutedEvent == DragDrop.DropEvent) {

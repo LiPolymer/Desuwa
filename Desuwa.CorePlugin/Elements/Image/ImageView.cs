@@ -16,14 +16,22 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
 
     ImageElement? _element;
     ImagePresentation? _presentation;
+    MediaSourceBinding? _source;
     internal ImagePlayback? Playback => _presentation?.Playback;
 
     public void Mount(ImageElement element, ElementContext context) {
         _element = element;
-        _presentation = ImagePlaybackService.Acquire(context, this);
+        _source = new(context, ImageElement.SourceField, () => element.Source, source => {
+            _presentation?.Dispose();
+            element.SetFrameCount(0);
+            _presentation = ImagePlaybackService.Acquire(context, this, source);
+            _presentation.SourceChanged();
+        });
     }
 
     public void Unmount() {
+        _source?.Dispose();
+        _source = null;
         _presentation?.Dispose();
         _presentation = null;
         _element = null;

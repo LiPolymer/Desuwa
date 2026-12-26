@@ -177,6 +177,7 @@ public sealed partial class TemplateTextBox {
             return index < 0 ? 3 : index > 0 ? 2 : label.Length == prefix.Length ? 0 : 1;
         }
         foreach (var v in _variables) {
+            if (v.Kind == DriverValueKind.Resource) continue;
             int rank = Rank(v.Name);
             if (rank == 3) continue;
             string kind = v.Kind switch {

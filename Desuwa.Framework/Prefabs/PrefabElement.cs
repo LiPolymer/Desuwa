@@ -47,6 +47,7 @@ public static class PrefabParameters {
             DriverValueKind.Bool => DriverSlot.Bool(slotId, label),
             DriverValueKind.Color => DriverSlot.Color(slotId, label),
             DriverValueKind.String => DriverSlot.String(slotId, label),
+            DriverValueKind.Resource => DriverSlot.Resource(slotId, label, defaultSignal.ResourceType!),
             _ => DriverSlot.Number(slotId, label,
                 min: variable.Clamp ? variable.Min : double.NegativeInfinity,
                 max: variable.Clamp ? variable.Max : double.PositiveInfinity,
@@ -60,7 +61,7 @@ public static class PrefabParameters {
         return slot with {
             ReadBase = model => {
                 var target = (IPrefabInstance)model;
-                return target.Overrides.TryGetValue(variable.Id, out var ov) && ov.TryGetSignal(out var sig) && sig.Kind == defaultSignal.Kind
+                return target.Overrides.TryGetValue(variable.Id, out var ov) && ov.TryGetSignal(out var sig) && sig.SameType(defaultSignal)
                     ? sig : defaultSignal;
             }
         };
@@ -71,6 +72,7 @@ public static class PrefabParameters {
         DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(slotId, basis.AsBool())),
         DriverValueKind.Color => DriverValue.FromColor(values.GetColor(slotId, basis.AsColor())),
         DriverValueKind.String => DriverValue.FromString(values.GetString(slotId, basis.AsString())),
+        DriverValueKind.Resource => values.GetResource(slotId, basis),
         _ => DriverValue.FromNumber(values.GetNumber(slotId, basis.AsNumber()))
     };
 

@@ -226,5 +226,7 @@ public sealed class ModifierContext : IRuntimeContext, IPreviewPointerTarget, ID
             _inner != null ? _inner.GetColor(slotId, baseValue) : baseValue;
         public string GetString(string slotId, string baseValue) =>
             _inner != null ? _inner.GetString(slotId, baseValue) : baseValue;
+        public DriverValue GetResource(string slotId, DriverValue basis) =>
+            _inner?.GetResource(slotId, basis) ?? basis;
     }
 }

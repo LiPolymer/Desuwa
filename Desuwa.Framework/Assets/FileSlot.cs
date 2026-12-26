@@ -72,6 +72,13 @@ public static class SceneFiles {
         ContentGraph.Walk(document, registry, node => {
             var model = node.Model;
             var entry = node.Registration;
+            if (model is SceneVariable variable && variable.Value.ResourceType is { } type) {
+                if (registry.ResourceSlot(type) is { } slot)
+                    file(new FileSlot(document.Root, slot, () => variable.Value.AsResource() as FileReference,
+                        next => variable.Value = DriverValue.FromResource(type, next), registry[document.Root]));
+                else if (variable.Value.AsResource() is FileReference.Managed managed)
+                    asset?.Invoke(new(managed.AssetId, document.Root.Id, document.Root.Name, variable.Name));
+            }
             if (entry == null) return;
             var owner = node.OwningElement ?? document.Root;
             if (model is IPrefabInstance prefab)

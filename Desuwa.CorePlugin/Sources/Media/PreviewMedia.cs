@@ -6,6 +6,7 @@ using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.CorePlugin.Elements.Video;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -21,9 +22,12 @@ public sealed class PreviewMedia : IDisposable {
     static PreviewMedia For(IServiceProvider services) => services.Require<PreviewMedia>();
 
     internal static Control Image(ImageElement image, ElementContext context) {
-        if (context.Purpose == ScenePurpose.Preview && (image.Activity & PresentationActivity.Animated) != 0)
+        bool driven = image.Drivers.Get(ImageElement.SourceField.Id).Count != 0;
+        if (context.Purpose == ScenePurpose.Preview && (driven || (image.Activity & PresentationActivity.Animated) != 0))
             return new ImageView();
-        return For(context.Services).Add(PreviewFrame.ImageAsync, image.Source.Resolve(context.Services), image.Stretch,
+        var source = image.Source;
+        if (driven) context.BindDrivers(values => source = values.Get(ImageElement.SourceField, image.Source));
+        return For(context.Services).Add(PreviewFrame.ImageAsync, (source as FileReference).Resolve(context.Services), image.Stretch,
             image.AlignmentX, image.AlignmentY, image.InterpolationMode);
     }
 
@@ -33,7 +37,10 @@ public sealed class PreviewMedia : IDisposable {
 
     internal static Control Video(VideoElement video, ElementContext context) {
         var media = For(context.Services);
-        var path = video.Source.Resolve(context.Services);
+        var source = video.Source;
+        if (video.Drivers.Get(VideoElement.SourceField.Id).Count != 0)
+            context.BindDrivers(values => source = values.Get(VideoElement.SourceField, video.Source));
+        var path = (source as FileReference).Resolve(context.Services);
         if (context.Purpose == ScenePurpose.Preview && !media._playingVideo && !string.IsNullOrWhiteSpace(path)) {
             media._playingVideo = true;
             return new VideoView();

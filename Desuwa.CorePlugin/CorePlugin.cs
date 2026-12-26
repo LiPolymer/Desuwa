@@ -476,6 +476,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         Sources.ConversionOperations.Register(builder);
         Sources.SignalOperations.Register(builder);
         AudioDriverSources.Register(builder);
+        MediaCoverDriver.Register(builder);
         builder.Element<AudioVisualizerElement>("audio-visualizer")
             .Catalog("音频频谱", "视觉", static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 16 })
             .Owned("fill", static m => m.FillModel)

@@ -29,21 +29,20 @@ internal sealed class VideoPlaybackMetrics {
 }
 
 internal sealed class VideoPlaybackService : IDisposable {
-    readonly Dictionary<VideoElement, VideoPlayback> _players = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<(VideoElement, ResourceReference?), VideoPlayback> _players = [];
 
-    internal VideoPlayback Acquire(VideoElement element, ElementContext context, VideoView view) {
-        if (!_players.TryGetValue(element, out var playback)) {
-            playback = new VideoPlayback(element, context);
-            _players.Add(element, playback);
+    internal VideoPlayback Acquire(VideoElement element, ResourceReference? source, ElementContext context, VideoView view) {
+        if (!_players.TryGetValue((element, source), out var playback)) {
+            playback = new VideoPlayback(element, source, context);
+            _players.Add((element, source), playback);
         }
         playback.Attach(view);
         return playback;
     }
 
-    internal void Release(VideoElement element, VideoView view) {
-        var playback = _players[element];
+    internal void Release(VideoElement element, VideoPlayback playback, VideoView view) {
         if (playback.Detach(view)) {
-            _players.Remove(element);
+            _players.Remove((element, playback.Source));
             playback.Dispose();
         }
     }
@@ -79,7 +78,10 @@ internal sealed class VideoPlayback : IDisposable {
     double _divisor = 1;
     bool _ended;
 
-    internal VideoPlayback(VideoElement model, ElementContext context) {
+    internal ResourceReference? Source { get; }
+
+    internal VideoPlayback(VideoElement model, ResourceReference? source, ElementContext context) {
+        Source = source;
         _model = model;
         _services = context.Services;
         _preview = context.Purpose == ScenePurpose.Preview;
@@ -120,11 +122,11 @@ internal sealed class VideoPlayback : IDisposable {
         bool changed = _rate != rate || _divisor != divisor;
         _rate = rate;
         _divisor = divisor;
-        if (_stream == null && rate > 0 && !Failed && _model.Source is { } source) {
-            var path = source.Resolve(_services);
+        if (_stream == null && rate > 0 && !Failed && Source != null) {
+            var path = (Source as FileReference).Resolve(_services);
             if (string.IsNullOrWhiteSpace(path)) {
                 Failed = true;
-                _model.SetMetadata(0, 0, 0, "找不到视频文件。");
+                _model.SetMetadata(0, 0, 0, Source is FileReference ? "找不到视频文件。" : "视频播放需要文件来源。");
                 return;
             }
             _stream = new Stream(this);
@@ -150,8 +152,7 @@ internal sealed class VideoPlayback : IDisposable {
                 if (clock == _clock)
                     break;
                 _clock = clock;
-                goto case nameof(VideoElement.Source);
-            case nameof(VideoElement.Source):
+                goto case nameof(VideoElement.DisableAlpha);
             case nameof(VideoElement.DisableAlpha):
                 Stop();
                 Failed = _ended = false;

@@ -6,7 +6,7 @@ namespace Desuwa.Framework.Assets;
 
 // A reference is scene state, not an open file or a service. The extension is a
 // presentation hint for unmounted elements; only the resolver chooses a path.
-public abstract record FileReference {
+public abstract record FileReference : ResourceReference {
     private FileReference() { }
     public sealed record External(string Path) : FileReference;
     public sealed record Managed(AssetId AssetId, string Extension) : FileReference;
