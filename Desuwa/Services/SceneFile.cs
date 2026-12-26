@@ -63,7 +63,9 @@ internal sealed class SceneFile(string path, SceneSerializer serializer) {
 
     SceneDocument? Unsupported(string file, UnsupportedSceneVersionException error) {
         IsReadOnly = true;
-        Notice = $"场景版本过高，当前为只读。请更新 Desuwa 后再打开：{file}";
+        Notice = error.Version < SceneSerializer.CurrentVersion
+            ? $"不支持旧版场景（v{error.Version}），原文件已保留：{file}"
+            : $"场景版本过高，当前为只读。请更新 Desuwa 后再打开：{file}";
         return error.Preview;
     }
 

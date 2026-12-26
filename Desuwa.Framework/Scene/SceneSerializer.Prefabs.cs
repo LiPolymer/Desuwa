@@ -29,16 +29,20 @@ public sealed partial class SceneSerializer {
         children.Insert(index, replacement);
     }
 
+    internal JsonObject WriteElementSnapshot(SceneDocument? document, Element element) {
+        var context = new DriverStateContext(registry);
+        return WriteElement(document, element, 0, context);
+    }
+
     internal byte[] SerializeElementSubtree(SceneDocument document, Element element, out HashSet<Guid> referencedVariableIds) {
         var context = new DriverStateContext(registry);
         var node = WriteElement(document, element, 0, context);
-        referencedVariableIds = [];
-        CollectReferencedVariableIds(node, referencedVariableIds);
+        referencedVariableIds = ContentGraph.CollectVariableIds(element, registry);
         return JsonSerializer.SerializeToUtf8Bytes(node);
     }
 
-    internal Element CloneElementInto(SceneDocument targetDocument, JsonObject elementNode) {
-        var reader = new Reader(registry, cloneInto: targetDocument);
+    internal Element CloneElementInto(SceneDocument? targetDocument, JsonObject elementNode, Dictionary<Guid, Guid>? idMap = null) {
+        var reader = new Reader(registry, cloneInto: targetDocument, idMap: idMap, clone: true);
         return reader.ReadElement(elementNode);
     }
 

@@ -6,15 +6,16 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Prefabs;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Services;
 
 /// <summary>
-/// Two-tier service provider that resolves managed files and prefabs from a scene's local
-/// bundle first, falling back to the user's global asset and prefab libraries.
+/// Plugin IDs are reserved. User content resolves from the scene bundle before the global library.
 /// </summary>
 internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPrefabResolver, IDisposable {
     SceneBundle? _bundle;
@@ -29,7 +30,13 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
 
     public event Action<Guid>? PrefabChanged;
 
-    internal ScopedAssetServices(SceneBundle? bundle, AssetLibrary globalAssets, PrefabLibrary globalPrefabs) {
+    readonly PluginRegistry _registry;
+    readonly PrefabSerializer _reader;
+
+    internal ScopedAssetServices(SceneBundle? bundle, AssetLibrary globalAssets, PrefabLibrary globalPrefabs,
+        PluginRegistry? previewRegistry = null) {
+        _registry = previewRegistry ?? globalPrefabs.Registry;
+        _reader = previewRegistry == null ? globalPrefabs.Serializer : new PrefabSerializer(previewRegistry);
         _bundle = bundle;
         _globalAssets = globalAssets;
         _globalPrefabs = globalPrefabs;
@@ -49,7 +56,18 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
         _bundle.Prefabs.Changed += OnPrefabChanged;
     }
 
-    void OnPrefabChanged(Guid id) => PrefabChanged?.Invoke(id);
+    void OnPrefabChanged(Guid id) {
+        if (_disposed)
+            return;
+        if (Dispatcher.UIThread.CheckAccess()) {
+            PrefabChanged?.Invoke(id);
+            return;
+        }
+        Dispatcher.UIThread.Post(() => {
+            if (!_disposed)
+                PrefabChanged?.Invoke(id);
+        });
+    }
 
     public object? GetService(Type serviceType) {
         if (serviceType == typeof(IFileResolver) || serviceType == typeof(IPrefabResolver) || serviceType == typeof(ScopedAssetServices))
@@ -79,23 +97,47 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
         return _globalAssets.DisplayName(reference);
     }
 
-    public PrefabDocument? Resolve(Guid id) =>
-        _bundle?.Prefabs.Load(id) ?? _globalPrefabs.Load(id);
+    public PrefabDocument? Resolve(Guid id) {
+        if (_registry.FindPrefab(id) is { } plugin)
+            return plugin.Load(_reader);
+        return OwnerLibraryOf(id)?.Load(id, _reader);
+    }
+
+    internal Guid SavePluginCopy(Guid id, string name) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var source = _registry.FindPrefab(id) ?? throw new InvalidOperationException("找不到插件预置。");
+        var copy = source.Load(_reader) with { Id = Guid.NewGuid(), Name = name.Trim() };
+        _globalPrefabs.Save(copy);
+        return copy.Id;
+    }
+
+    internal IEnumerable<PrefabEntryInfo> ListPrefabs() {
+        foreach (var plugin in _registry.Prefabs)
+            yield return plugin.Info;
+        if (_bundle != null)
+            foreach (var row in _bundle.Prefabs.List())
+                yield return DescribeRow(row, PrefabSource.SceneBundle);
+        foreach (var row in _globalPrefabs.List())
+            yield return DescribeRow(row, PrefabSource.GlobalLibrary);
+    }
+
+    static PrefabEntryInfo DescribeRow(PrefabIndexRow row, PrefabSource source) =>
+        new(row.Id, row.Name, PrefabSerializer.ParseKind(row.Kind), source, row.Description, row.UpdatedAt);
 
     public PrefabEntryInfo? Describe(Guid id) {
+        if (_registry.FindPrefab(id) is { } plugin)
+            return plugin.Info;
         if (_bundle?.Prefabs.FindMeta(id) is { } local)
-            return new PrefabEntryInfo(local.Id, local.Name, PrefabSerializer.ParseKind(local.Kind),
-                PrefabSource.SceneBundle, local.Description, local.UpdatedAt);
-        if (_globalPrefabs.FindMeta(id) is { } global)
-            return new PrefabEntryInfo(global.Id, global.Name, PrefabSerializer.ParseKind(global.Kind),
-                PrefabSource.GlobalLibrary, global.Description, global.UpdatedAt);
-        return null;
+            return DescribeRow(local, PrefabSource.SceneBundle);
+        return _globalPrefabs.FindMeta(id) is { } global ? DescribeRow(global, PrefabSource.GlobalLibrary) : null;
     }
 
     internal byte[]? ReadPrefabRawBytes(Guid id) =>
-        _bundle?.Prefabs.ReadRawBytes(id) ?? _globalPrefabs.ReadRawBytes(id);
+        _registry.FindPrefab(id) is { } plugin ? plugin.Snapshot.ToArray() : OwnerLibraryOf(id)?.ReadRawBytes(id);
 
     internal PrefabLibrary? OwnerLibraryOf(Guid id) {
+        if (_globalPrefabs.Registry.FindPrefab(id) != null)
+            return null;
         if (_bundle?.Prefabs.Exists(id) == true)
             return _bundle.Prefabs;
         if (_globalPrefabs.Exists(id))
@@ -118,15 +160,14 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
 
         var visited = new HashSet<Guid>();
         var queue = new Queue<Guid>();
-        var ordered = new List<PrefabDocument>();
+        var ordered = new List<ElementPrefabDocument>();
         queue.Enqueue(rootPrefabId);
         visited.Add(rootPrefabId);
 
         while (queue.Count > 0) {
             token.ThrowIfCancellationRequested();
             var id = queue.Dequeue();
-            var doc = bundle.Prefabs.Load(id);
-            if (doc == null)
+            if (globalPrefabs.Registry.FindPrefab(id) != null || bundle.Prefabs.Load(id) is not ElementPrefabDocument doc)
                 continue;
             ordered.Add(doc);
             EnqueueNestedPrefabIds(doc.Content.Root, visited, queue);
@@ -142,7 +183,7 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
     }
 
     internal static async Task PromoteNestedPrefabsToGlobalAsync(
-        PrefabDocument rootPrefab,
+        ElementPrefabDocument rootPrefab,
         SceneBundle? bundle,
         AssetLibrary globalAssets,
         PrefabLibrary globalPrefabs,
@@ -172,8 +213,8 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
     /// Copies any scene-bundle-only managed assets referenced by <paramref name="prefab"/>
     /// into the global <see cref="AssetLibrary"/> and rewrites their IDs inside the prefab JSON.
     /// </summary>
-    internal static async Task<PrefabDocument> PromotePrivateAssetsToGlobalAsync(
-        PrefabDocument prefab,
+    internal static async Task<ElementPrefabDocument> PromotePrivateAssetsToGlobalAsync(
+        ElementPrefabDocument prefab,
         SceneBundle? bundle,
         AssetLibrary globalAssets,
         PrefabLibrary serializerHost,
@@ -214,7 +255,7 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
             return prefab;
 
         RewriteManagedAssetIds(rootNode["content"], remap);
-        return serializerHost.Serializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(rootNode));
+        return (ElementPrefabDocument)serializerHost.Serializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(rootNode));
     }
 
     internal static void CollectManagedAssetIds(JsonNode? node, HashSet<AssetId> ids) {

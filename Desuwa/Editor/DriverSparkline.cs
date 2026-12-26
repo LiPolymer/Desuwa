@@ -31,16 +31,20 @@ internal sealed class DriverSparkline : Control {
             var point = value.AsVector();
             _samples[_next] = point.X;
             (_vertical ??= new double[_samples.Length])[_next] = point.Y;
-        } else _samples[_next] = value.AsNumber();
+        } else {
+            _vertical = null;
+            _samples[_next] = value.AsNumber();
+        }
         _next = (_next + 1) % _samples.Length;
         _count = Math.Min(_count + 1, _samples.Length);
         InvalidateVisual();
     }
 
     internal void Clear() {
-        if (_count == 0)
+        if (_count == 0 && _vertical == null)
             return;
         _next = _count = 0;
+        _vertical = null;
         InvalidateVisual();
     }
 

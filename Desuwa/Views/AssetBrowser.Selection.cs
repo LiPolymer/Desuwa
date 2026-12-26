@@ -96,9 +96,9 @@ internal sealed partial class AssetBrowser {
             if (!tile.Selected)
                 Choose(index, KeyModifiers.None);
             if (tile.IsPrefab)
-                ShowPrefabContextMenu(tile);
+                ShowPrefabContextMenu(tile, atPointer: true);
             else if (tile.IsSceneBundle && tile.BundleAssetLibrary is { } bundleLib)
-                ShowSceneBundleAssetMenu(tile, bundleLib);
+                ShowSceneBundleAssetMenu(tile, bundleLib, atPointer: true);
             else
                 ContextRequested?.Invoke();
             return;
@@ -107,8 +107,8 @@ internal sealed partial class AssetBrowser {
         if (!tile.Selected || Selection.Count == 1 || e.KeyModifiers != KeyModifiers.None || e.ClickCount == 2)
             Choose(index, e.KeyModifiers);
         if (e.ClickCount == 2 && Selection.Count == 1 && tile.Selected) {
-            if (tile.IsPrefab && tile.PrefabId is { } prefabId)
-                _editPrefab?.Invoke(prefabId);
+            if (tile.IsPrefab)
+                InvokePrefab(tile);
             else
                 Invoked?.Invoke(tile.Entry);
         } else if (_filter == null && tile.Selected) {
@@ -116,7 +116,7 @@ internal sealed partial class AssetBrowser {
         }
     }
 
-    void ShowSceneBundleAssetMenu(AssetTile tile, AssetLibrary bundleLib) {
+    void ShowSceneBundleAssetMenu(AssetTile tile, AssetLibrary bundleLib, bool atPointer) {
         var menu = new FAMenuFlyout();
         var promote = new FAMenuFlyoutItem {
             Text = "保存到我的素材库",
@@ -140,11 +140,47 @@ internal sealed partial class AssetBrowser {
             }
         };
         menu.Items.Add(promote);
-        menu.ShowAt(this);
+        menu.ShowAt(this, atPointer);
     }
 
-    void ShowPrefabContextMenu(AssetTile tile) {
+    async void RenamePrefabAsync(AssetTile tile) {
         if (tile.PrefabId is not { } id || tile.PrefabOwner is not { } lib)
+            return;
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        if (owner == null)
+            return;
+        var input = new TextBox { Text = tile.Name, MaxLength = 128 };
+        var dialog = new FAContentDialog {
+            Title = "重命名预置",
+            Content = input,
+            PrimaryButtonText = "保存",
+            CloseButtonText = "取消",
+            DefaultButton = FAContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text)
+        };
+        input.TextChanging += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text);
+        input.AttachedToVisualTree += (_, _) => {
+            input.Focus();
+            input.SelectAll();
+        };
+        var res = await dialog.ShowAsync(owner);
+        if (res == FAContentDialogResult.Primary && !string.IsNullOrWhiteSpace(input.Text))
+            lib.Rename(id, input.Text);
+    }
+
+    void InvokePrefab(AssetTile tile) {
+        if (tile.PrefabId is not { } id)
+            return;
+        if (tile.PrefabSource == PrefabSource.Plugin) {
+            if (_prefabs != null && TopLevel.GetTopLevel(this) is Window owner)
+                _ = PrefabActions.CopyPluginPrefabAsync(_prefabs, id, owner);
+        } else {
+            _editPrefab?.Invoke(id);
+        }
+    }
+
+    void ShowPrefabContextMenu(AssetTile tile, bool atPointer) {
+        if (tile.PrefabId is not { } id)
             return;
         var menu = new FAMenuFlyout();
         FAMenuFlyoutItem Add(string text, FluentGlyph glyph, Action click) {
@@ -153,22 +189,16 @@ internal sealed partial class AssetBrowser {
             menu.Items.Add(item);
             return item;
         }
+        if (tile.PrefabSource == PrefabSource.Plugin) {
+            Add("另存副本…", FluentGlyph.Save, () => InvokePrefab(tile));
+            menu.ShowAt(this, atPointer);
+            return;
+        }
+        if (tile.PrefabOwner is not { } lib)
+            return;
         if (_editPrefab != null)
             Add("编辑预置", FluentGlyph.Edit, () => _editPrefab(id));
-        Add("重命名…", FluentGlyph.Rename, async () => {
-            var owner = TopLevel.GetTopLevel(this) as Window;
-            if (owner == null) return;
-            var input = new TextBox { Text = tile.Name, MaxLength = 128 };
-            var res = await new FAContentDialog {
-                Title = "重命名预置",
-                Content = input,
-                PrimaryButtonText = "保存",
-                CloseButtonText = "取消",
-                DefaultButton = FAContentDialogButton.Primary
-            }.ShowAsync(owner);
-            if (res == FAContentDialogResult.Primary && !string.IsNullOrWhiteSpace(input.Text))
-                lib.Rename(id, input.Text);
-        });
+        Add("重命名…", FluentGlyph.Rename, () => RenamePrefabAsync(tile));
         if (tile.PrefabSource == PrefabSource.SceneBundle && _prefabs != null) {
             Add("保存到我的预置库", FluentGlyph.Save, async () => {
                 await ScopedAssetServices.PromotePrefabClosureToGlobalAsync(
@@ -181,7 +211,7 @@ internal sealed partial class AssetBrowser {
             if (owner == null) return;
             var res = await new FAContentDialog {
                 Title = "删除预置",
-                Content = $"确定要删除预置“{tile.Name}”吗？引用此预置的实例将显示为缺失。",
+                Content = $"确定要删除预置「{tile.Name}」吗？引用此预置的实例将显示为缺失。",
                 PrimaryButtonText = "删除",
                 CloseButtonText = "取消",
                 DefaultButton = FAContentDialogButton.Close
@@ -189,7 +219,7 @@ internal sealed partial class AssetBrowser {
             if (res == FAContentDialogResult.Primary)
                 lib.Delete(id);
         });
-        menu.ShowAt(this);
+        menu.ShowAt(this, atPointer);
     }
 
     void BeginSelectionGesture(PointerPressedEventArgs e, AssetTile? tile) {
@@ -258,15 +288,19 @@ internal sealed partial class AssetBrowser {
             }
             return;
         }
-        var copy = Selection.Count == 1 && !tile.Missing;
+        var copy = !tile.Missing && (Selection.Count == 1 || _manager == null);
         if (!copy && _manager == null)
             return;
         // AssetDrag.Read requires a single item, even when it also supports a group move.
         var item = new DataTransferItem();
         var effects = DragDropEffects.None;
         if (_manager != null) {
-            item.Set(AssetMove.Format, new AssetMove(_library, [.. _selected]));
-            effects |= DragDropEffects.Move;
+            var movableIds = _items.Where(t => _selected.Contains(t.Id) && !t.IsPrefab && !t.IsSceneBundle)
+                .Select(t => t.Id).ToArray();
+            if (movableIds.Length > 0) {
+                item.Set(AssetMove.Format, new AssetMove(_library, movableIds));
+                effects |= DragDropEffects.Move;
+            }
         }
         if (copy) {
             item.Set(AssetDrag.Format, tile.Entry.Reference);
@@ -349,14 +383,32 @@ internal sealed partial class AssetBrowser {
                 CancelSelectionGesture();
                 ClearSelection();
                 return;
-            case Key.F2 when _manager != null && Selection is [var entry]:
-                await _manager.RenameAsync(entry);
+            case Key.F2 when Selection is [var entry]:
+                if (_known.TryGetValue(entry.Reference.AssetId, out var renameTile) && renameTile.IsPrefab) {
+                    RenamePrefabAsync(renameTile);
+                } else if (_manager != null && IsGlobalAsset(entry)) {
+                    await _manager.RenameAsync(entry);
+                }
                 return;
             case Key.Space or Key.Enter when Selection is [var selected]:
-                Invoked?.Invoke(selected);
+                if (_known.TryGetValue(selected.Reference.AssetId, out var invokeTile) && invokeTile.IsPrefab) {
+                    InvokePrefab(invokeTile);
+                } else {
+                    Invoked?.Invoke(selected);
+                }
                 return;
             case Key.Apps when Selection.Count > 0:
             case Key.F10 when Selection.Count > 0 && e.KeyModifiers.HasFlag(KeyModifiers.Shift):
+                if (Selection is [var ctxEntry] && _known.TryGetValue(ctxEntry.Reference.AssetId, out var ctxTile)) {
+                    if (ctxTile.IsPrefab) {
+                        ShowPrefabContextMenu(ctxTile, atPointer: false);
+                        return;
+                    }
+                    if (ctxTile.IsSceneBundle && ctxTile.BundleAssetLibrary is { } bLib) {
+                        ShowSceneBundleAssetMenu(ctxTile, bLib, atPointer: false);
+                        return;
+                    }
+                }
                 ContextRequested?.Invoke();
                 return;
         }

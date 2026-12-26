@@ -121,11 +121,13 @@ public abstract partial class Driver : DriverModel {
 }
 
 public sealed class VariableDriver : Driver {
+    Guid _variableId;
     public VariableDriver(Guid variableId) {
         SourceId = DriverSources.Variable;
-        VariableId = variableId;
+        _variableId = variableId;
     }
-    public override Guid? VariableId { get; }
+    public override Guid? VariableId => _variableId;
+    internal void RemapVariableId(Guid newId) => _variableId = newId;
 }
 
 public sealed class MissingDriver : Driver {
@@ -162,10 +164,11 @@ public abstract class DriverPart : DriverModel {
         field.Validate();
         if (Group != null || Fields.Any(p => p.Id == field.Id)) throw new InvalidOperationException("Register unique fields before attachment.");
         Fields.Add(field with {
-            Getter = _ => field.Encode(read()),
-            Setter = (_, value) => write(field.Decode(value)),
+            TypedGetter = _ => read(),
+            TypedSetter = (_, value) => write(value),
             Visible = field.Visible == null ? null : _ => field.Visible(this),
             Active = field.Active == null ? null : _ => field.Active(this),
+            Persist = field.Persist == null ? null : _ => field.Persist(this),
             UseSlotUnits = field.UseSlotUnits == null ? null : _ => field.UseSlotUnits(this)
         });
     }

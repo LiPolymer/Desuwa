@@ -110,7 +110,7 @@ internal sealed class SceneRuntimePool : IDisposable {
             instance.Session.VariableOverrides.ReplaceAll(_library.Overrides.Load(sceneId));
     }
 
-    internal void SetVariableOverride(string sceneId, Guid variableId, DriverValue value) {
+    internal void SetVariableOverride(string sceneId, Guid variableId, ParameterValue value) {
         if (_active.TryGetValue(sceneId, out var instance))
             instance.Session.VariableOverrides.Set(variableId, value);
         _suppressOverrideSceneId = sceneId;
@@ -143,11 +143,11 @@ internal sealed class SceneRuntimePool : IDisposable {
         }
     }
 
-    internal void PruneVariableOverrides(string sceneId, IReadOnlyCollection<SceneVariable> variables) {
+    internal void PruneVariableOverrides(string sceneId, IReadOnlyCollection<ExposedParameter> parameters) {
         _suppressOverrideSceneId = sceneId;
         bool pruned;
         try {
-            pruned = _library.Overrides.Prune(sceneId, variables);
+            pruned = _library.Overrides.Prune(sceneId, parameters);
         } finally {
             _suppressOverrideSceneId = null;
         }

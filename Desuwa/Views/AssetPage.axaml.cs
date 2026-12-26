@@ -98,6 +98,8 @@ public partial class AssetPage : UserControl {
         var external = ExternalToggle.IsChecked == true;
         ExternalPanel.IsVisible = external;
         Managed.IsVisible = DetailToggle.IsVisible = !external;
+        if (_model != null)
+            _model.IsManagedVisible = Managed.IsVisible;
         Details.Width = _wide ? 320 : double.NaN;
         Details.BorderThickness = _wide ? new Thickness(1, 0, 0, 0) : default;
         Grid.SetColumn(Details, _wide ? 1 : 0);
@@ -184,7 +186,7 @@ public partial class AssetPage : UserControl {
     void ShowActions(Control target, bool atPointer) {
         if (_model is not { IsBusy: false } model || _browser?.Selection is not { Count: > 0 } selection)
             return;
-        var entries = selection.Where(static e => e.KindId != Desuwa.Framework.Prefabs.PrefabPlugin.ElementTypeId).ToArray();
+        var entries = selection.Where(_browser.IsGlobalAsset).ToArray();
         if (entries.Length == 0)
             return;
         var menu = new FAMenuFlyout();
@@ -271,16 +273,20 @@ public partial class AssetPage : UserControl {
     }
 
     async void PickGroup(object? sender, RoutedEventArgs e) {
-        if (_model != null && _browser?.Selection is { Count: > 0 } selected)
-            await _model.GroupAsync(selected.ToArray());
+        if (_model != null && _browser?.Selection is { Count: > 0 } selected) {
+            var entries = selected.Where(_browser.IsGlobalAsset).ToArray();
+            if (entries.Length > 0)
+                await _model.GroupAsync(entries);
+        }
     }
 
     void ShowSelection() {
         if (_model == null || _browser == null)
             return;
         var selected = _browser.Selection;
-        SelectionActions.IsVisible = Managed.IsVisible && selected.Count > 0;
-        CreateButton.IsVisible = selected is [var item] && _model.CanCreate(item);
+        var globalEntries = selected.Where(_browser.IsGlobalAsset).ToArray();
+        SelectionActions.IsVisible = Managed.IsVisible && globalEntries.Length > 0;
+        CreateButton.IsVisible = selected is [var item] && _browser.IsGlobalAsset(item) && _model.CanCreate(item);
         DetailToggle.IsEnabled = _wide || selected.Count != 0;
         if (!DetailToggle.IsEnabled)
             DetailToggle.IsChecked = false;
@@ -296,12 +302,14 @@ public partial class AssetPage : UserControl {
         }
         Single.IsVisible = DetailFavorite.IsVisible = entry != null;
         DetailHint.IsVisible = entry == null;
-        MoveSelection.IsVisible = selected.Count > 1;
+        MoveSelection.IsVisible = globalEntries.Length > 1;
         DetailTitle.Text = isSinglePrefab ? "预置详情" : selected.Count > 1 ? $"已选择 {selected.Count} 项" : "素材详情";
         if (entry == null) {
             ClearThumbnail();
             DetailHint.Text = isSinglePrefab
-                ? $"{selected[0].Name}\nElement 预置 · 我的预置库\n可在编辑器的素材库中拖到桌面实例化，或右键重命名/删除。"
+                ? _scoped?.Describe(selected[0].Reference.AssetId.Value) is { IsReadOnly: true } info
+                    ? $"{info.Name}\n插件预置 · 只读 · {info.PluginKey}\n{info.Description}\n右键另存可编辑副本，已有实例仍引用插件。"
+                    : $"{selected[0].Name}\n元素预置 · 我的预置库\n可在编辑器的素材库中拖到桌面实例化，或右键重命名/删除。"
                 : selected.Count > 1 ? "可批量整理、导出或移除素材。" : "选择素材以查看详情和引用位置。";
             return;
         }

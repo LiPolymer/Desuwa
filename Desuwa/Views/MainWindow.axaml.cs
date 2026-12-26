@@ -1,4 +1,7 @@
+using System;
+using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -19,7 +22,6 @@ public partial class MainWindow : FAAppWindow {
         TitleBar.ExtendsContentIntoTitleBar = true;
         TitleBar.Height = 44;
         Navigation.SelectedItem = GalleryItem;
-        Navigation.Loaded += OnNavigationLoaded;
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragEnterHandler(this, OnDragOver);
         DragDrop.AddDragOverHandler(this, OnDragOver);
@@ -33,12 +35,18 @@ public partial class MainWindow : FAAppWindow {
             e.DragEffects = DragDropEffects.None;
             return;
         }
-        bool assets = model.CurrentPage == model.Assets;
+        bool gallery = model.CurrentPage == model.Gallery;
+        bool assets = model.CurrentPage == model.Assets && model.Assets.IsManagedVisible;
+        if (!gallery && !assets) {
+            e.DragEffects = DragDropEffects.None;
+            model.Gallery.IsDragOver = model.Assets.IsDragOver = false;
+            return;
+        }
         bool busy = assets ? model.Assets.IsBusy : model.Gallery.IsBusy;
         e.DragEffects = !busy && e.DataTransfer.Contains(DataFormat.File)
             ? e.DragEffects & DragDropEffects.Copy : DragDropEffects.None;
         model.Assets.IsDragOver = assets && e.DragEffects != DragDropEffects.None;
-        model.Gallery.IsDragOver = !assets && e.DragEffects != DragDropEffects.None;
+        model.Gallery.IsDragOver = gallery && e.DragEffects != DragDropEffects.None;
     }
 
     void OnDragLeave(object? sender, DragEventArgs e) {
@@ -53,9 +61,28 @@ public partial class MainWindow : FAAppWindow {
         model.Gallery.IsDragOver = model.Assets.IsDragOver = false;
         if (e.DragEffects == DragDropEffects.None)
             return;
+        bool assets = model.CurrentPage == model.Assets && model.Assets.IsManagedVisible;
+        bool gallery = model.CurrentPage == model.Gallery;
+        if (!assets && !gallery)
+            return;
         // The transfer belongs to the drag source and expires when this event returns.
-        var paths = e.DataTransfer.TryGetFiles()?.Select(file => file.TryGetLocalPath() ?? "").ToArray() ?? [];
-        if (model.CurrentPage == model.Assets) {
+        string[] paths;
+        try {
+            paths = e.DataTransfer.TryGetFiles()?
+                .Select(static file => file.TryGetLocalPath())
+                .Where(static path => !string.IsNullOrEmpty(path))
+                .Cast<string>()
+                .ToArray() ?? [];
+        } catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or InvalidOperationException) {
+            if (assets)
+                model.Assets.ReportDropError($"无法读取拖入的文件：{ex.Message}");
+            else
+                model.Gallery.ReportDropError($"无法读取拖入的文件：{ex.Message}");
+            return;
+        }
+        if (paths.Length == 0)
+            return;
+        if (assets) {
             await model.Assets.DropAsync(paths);
         } else {
             ShowGallery();
@@ -74,11 +101,6 @@ public partial class MainWindow : FAAppWindow {
             else
                 ClearValue(BackgroundProperty);
         }
-    }
-
-    void OnNavigationLoaded(object? sender, RoutedEventArgs e) {
-        Navigation.Loaded -= OnNavigationLoaded;
-        Navigation.IsPaneOpen = false;
     }
 
     void OnSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {

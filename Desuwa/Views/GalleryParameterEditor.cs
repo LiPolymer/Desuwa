@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.Framework.Editing;
 using Desuwa.ViewModels;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
@@ -17,6 +18,7 @@ namespace Desuwa.Views;
 public sealed class GalleryParameterEditor : StackPanel {
     GalleryViewModel? _gallery;
     ScenePresetItemViewModel? _preset;
+    Desuwa.Services.ScopedAssetServices? _scoped;
     readonly List<Action> _cleanup = [];
 
     public GalleryParameterEditor() => Spacing = 10;
@@ -55,6 +57,8 @@ public sealed class GalleryParameterEditor : StackPanel {
         foreach (var dispose in _cleanup)
             dispose();
         _cleanup.Clear();
+        _scoped?.Dispose();
+        _scoped = null;
         Children.Clear();
     }
 
@@ -62,6 +66,8 @@ public sealed class GalleryParameterEditor : StackPanel {
         ClearRows();
         if (_gallery == null || _preset == null || !_preset.HasExposedParameters)
             return;
+
+        _scoped = _gallery.CreateScopedServices(_preset.Id);
 
         foreach (var group in _preset.ParameterGroups) {
             var itemsHost = new StackPanel {
@@ -168,15 +174,11 @@ public sealed class GalleryParameterEditor : StackPanel {
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Opacity = item.IsOverridden ? 1 : 0,
-            IsHitTestVisible = item.IsOverridden,
-            IsEnabled = item.IsOverridden,
-            Focusable = item.IsOverridden,
             VerticalAlignment = VerticalAlignment.Center
         };
+        SyncResetButton(resetButton, item.IsOverridden);
         ToolTip.SetTip(resetButton, "恢复默认值");
         AutomationProperties.SetName(resetButton, $"恢复 {item.DisplayName} 为默认值");
-        resetButton.Click += (_, _) => gallery.ResetExposedParameter(preset, item);
         trailing.Children.Add(resetButton);
 
         var headerRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, MinHeight = 22 };
@@ -184,21 +186,27 @@ public sealed class GalleryParameterEditor : StackPanel {
         headerRow.Children.Add(label);
         headerRow.Children.Add(trailing);
 
-        var (editor, sync) = item.Parameter.CreateEditor(item.EffectiveValue,
-            value => gallery.SetExposedParameterValue(preset, item, value), gallery.ParameterServices);
-
-        void OnItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
-            if (e.PropertyName == nameof(ExposedParameterItemViewModel.IsOverridden)) {
-                resetButton.Opacity = item.IsOverridden ? 1 : 0;
-                resetButton.IsHitTestVisible = item.IsOverridden;
-                resetButton.IsEnabled = item.IsOverridden;
-                resetButton.Focusable = item.IsOverridden;
-            } else if (e.PropertyName == nameof(ExposedParameterItemViewModel.EffectiveValue)) {
+        IServiceProvider? services = _scoped ?? gallery.ParameterServices;
+        Control editor;
+        if (!item.Parameter.Source.IsOwned) {
+            var binding = gallery.CreateExposedParameterOverrideBinding(preset, item);
+            _cleanup.Add(binding.Dispose);
+            binding.Changed += () => SyncResetButton(resetButton, binding.IsOverridden);
+            resetButton.Click += (_, _) => binding.Reset();
+            var buildCtx = new EditorBuildContext(services, item.Parameter.Source.Field?.Slot);
+            editor = new FieldHost(EditorRegistry.Create(binding, buildCtx));
+        } else {
+            resetButton.Click += (_, _) => gallery.ResetExposedParameter(preset, item);
+            var (ownedEditor, sync) = item.Parameter.CreateEditor(item.EffectiveValue,
+                value => gallery.SetExposedParameterValue(preset, item, value), services);
+            editor = ownedEditor;
+            void SyncOwned() {
+                SyncResetButton(resetButton, item.IsOverridden);
                 sync(item.EffectiveValue);
             }
+            item.OverrideStateChanged += SyncOwned;
+            _cleanup.Add(() => item.OverrideStateChanged -= SyncOwned);
         }
-        item.PropertyChanged += OnItemChanged;
-        _cleanup.Add(() => item.PropertyChanged -= OnItemChanged);
 
         var card = new Border {
             CornerRadius = new CornerRadius(6),
@@ -212,5 +220,12 @@ public sealed class GalleryParameterEditor : StackPanel {
         card.Bind(Border.BackgroundProperty, card.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
         card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("CardStrokeColorDefaultBrush"));
         return card;
+    }
+
+    static void SyncResetButton(Button button, bool isOverridden) {
+        button.Opacity = isOverridden ? 1 : 0;
+        button.IsHitTestVisible = isOverridden;
+        button.IsEnabled = isOverridden;
+        button.Focusable = isOverridden;
     }
 }

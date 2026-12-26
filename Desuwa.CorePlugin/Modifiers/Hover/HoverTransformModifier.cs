@@ -30,21 +30,26 @@ public sealed partial class HoverTransformModifier : Modifier {
     internal const double MinSmoothness = 1;
     internal const double MaxSmoothness = 40;
 
-    internal static readonly ModelField<double> ScaleField = new("scale", "缩放", DefaultScale, MinScale, MaxScale,
-        DisplayScale: 100, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("scale", "缩放", MinScale, MaxScale, "%", displayScale: 100,
+    static readonly PropertyType<double> ScaleType = Properties.Ratio.WithRange(MinScale, MaxScale);
+    static readonly PropertyType<double> LiftYType = Properties.Number.WithRange(MinLiftY, MaxLiftY).WithStep(1, largeStep: 5, dragStep: 0.25).WithUnit("DIP").WithFormat("0.#");
+    static readonly PropertyType<double> TiltAngleType = Properties.Angle.WithRange(MinTiltAngle, MaxTiltAngle).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#");
+    static readonly PropertyType<double> SmoothnessType = Properties.Number.WithRange(MinSmoothness, MaxSmoothness).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#");
+
+    internal static readonly ModelField<double> ScaleField = new("scale", "缩放",
+        ScaleType, DefaultScale, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("scale", "缩放", MinScale, MaxScale, "%", displayScale: 100,
             minAmount: -100, maxAmount: 100, defaultAmount: 0.1, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> LiftYField = new("liftY", "上浮位移 Y", DefaultLiftY, MinLiftY, MaxLiftY,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("liftY", "上浮位移 Y", MinLiftY, MaxLiftY, "DIP",
+    internal static readonly ModelField<double> LiftYField = new("liftY", "上浮位移 Y",
+        LiftYType, DefaultLiftY, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("liftY", "上浮位移 Y", MinLiftY, MaxLiftY, "DIP",
             minAmount: -100, maxAmount: 100, defaultAmount: -8, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> TiltAngleField = new("tiltAngle", "3D 倾角", DefaultTiltAngle, MinTiltAngle, MaxTiltAngle,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("tiltAngle", "3D 倾角", MinTiltAngle, MaxTiltAngle, "°",
+    internal static readonly ModelField<double> TiltAngleField = new("tiltAngle", "3D 倾角",
+        TiltAngleType, DefaultTiltAngle, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("tiltAngle", "3D 倾角", MinTiltAngle, MaxTiltAngle, "°",
             minAmount: -25, maxAmount: 25, defaultAmount: 6, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> SmoothnessField = new("smoothness", "平滑度", DefaultSmoothness, MinSmoothness, MaxSmoothness,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("smoothness", "平滑度", MinSmoothness, MaxSmoothness, "",
+    internal static readonly ModelField<double> SmoothnessField = new("smoothness", "平滑度",
+        SmoothnessType, DefaultSmoothness, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("smoothness", "平滑度", MinSmoothness, MaxSmoothness, "",
             minAmount: -39, maxAmount: 39, defaultAmount: 4, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
 
     public override PresentationActivity Activity => Scale != 1 || LiftY != 0 || TiltAngle > 0
@@ -69,13 +74,16 @@ public sealed partial class HoverTransformModifier : Modifier {
                     row.Field(TiltAngleField, "3D 倾角（°）");
                     row.Field(SmoothnessField);
                 });
-                ui.Custom(static (model, _) => {
+                ui.CustomMulti(static (targets, context) => {
                     var reset = new Button { Content = "重置", HorizontalAlignment = HorizontalAlignment.Left };
                     reset.Click += (_, _) => {
-                        model.Scale = DefaultScale;
-                        model.LiftY = DefaultLiftY;
-                        model.TiltAngle = DefaultTiltAngle;
-                        model.Smoothness = DefaultSmoothness;
+                        using var _ = context.EditSession?.BeginEdit("重置悬浮微动与 3D 倾角");
+                        foreach (var model in targets) {
+                            model.Scale = DefaultScale;
+                            model.LiftY = DefaultLiftY;
+                            model.TiltAngle = DefaultTiltAngle;
+                            model.Smoothness = DefaultSmoothness;
+                        }
                     };
                     return reset;
                 });

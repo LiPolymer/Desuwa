@@ -5,13 +5,16 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Desuwa.Framework.Assets;
 using Desuwa.Services;
+using Desuwa.Views;
 using FluentAvalonia.UI.Controls;
 using Icon = FluentIcons.Common.Icon;
 
@@ -25,13 +28,16 @@ public sealed class PresetMediaItemViewModel {
     public string StatusLabel { get; }
     public bool IsMissing { get; }
 
-    internal PresetMediaItemViewModel(MediaReference reference, AssetLibrary assets) {
+    internal PresetMediaItemViewModel(MediaReference reference, IFileResolver resolver) {
         Reference = reference;
-        FileName = assets.DisplayName(reference.Source);
+        FileName = resolver.DisplayName(reference.Source);
         Path = reference.Path.Length == 0 ? FileName : reference.Path;
         IsMissing = reference.Missing;
         KindLabel = reference.Type.Name;
-        StatusLabel = IsMissing ? "已缺失" : assets.IsManaged(reference.Source) ? "已托管" : "引用原文件";
+        StatusLabel = IsMissing ? "已缺失"
+            : reference.Source is FileReference.Managed managed
+                ? (resolver is ScopedAssetServices scoped && scoped.Bundle?.Assets.Find(managed.AssetId) != null ? "包内素材" : "已托管")
+                : "引用原文件";
     }
 }
 
@@ -45,6 +51,7 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasAssignedDisplaysText))]
     public partial string? AssignedDisplaysText { get; set; }
     [ObservableProperty] public partial bool CanApplyToOtherDisplays { get; set; }
+    [ObservableProperty] public partial bool CanApplyOrEdit { get; set; } = true;
     [ObservableProperty] public partial bool IsSelected { get; set; }
     [ObservableProperty] public partial bool CanDelete { get; set; }
     [ObservableProperty] public partial string ApplyLabel { get; set; } = "应用";
@@ -81,6 +88,7 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
 
     internal void UpdateActions(bool isRunning, bool canEdit, bool hasOtherDisplays) {
         CanApplyToOtherDisplays = isRunning && hasOtherDisplays;
+        CanApplyOrEdit = !isRunning || canEdit || hasOtherDisplays;
         ShowDisplayAction = CanApplyToOtherDisplays && canEdit;
         (ApplyLabel, ApplyIcon) = !isRunning ? ("应用", Icon.DesktopArrowRight)
             : canEdit ? ("编辑壁纸", Icon.Edit)
@@ -119,6 +127,7 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
 public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     readonly DesktopService _desktop;
     readonly SceneLibrary _library;
+    readonly PrefabLibrary _prefabs;
     readonly Window _owner;
     readonly GalleryPreviews _previews;
     readonly WallpaperPackageService _packages;
@@ -131,6 +140,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     public ObservableCollection<ScenePresetItemViewModel> FilteredPresets { get; } = [];
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DesktopNotice)), NotifyPropertyChangedFor(nameof(HasDesktopAlerts))]
     public partial string? Notice { get; private set; }
+    [ObservableProperty] public partial bool IsNoticeError { get; private set; } = true;
     [ObservableProperty] public partial string SearchText { get; set; } = string.Empty;
     [ObservableProperty] public partial int FilterIndex { get; set; }
     [ObservableProperty] public partial int SortIndex { get; set; }
@@ -144,20 +154,40 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     public string EmptyStateText => HasActiveFilters ? "没有符合当前搜索或筛选条件的壁纸。" : "壁纸库中还没有壁纸，拖入图片或视频即可添加。";
     public string DetailToggleTooltip => IsDetailOpen ? "收起详情面板" : "展开详情面板";
 
-    internal GalleryViewModel(DesktopService desktop, SceneLibrary library, Window owner, AssetServices assets) {
+    internal GalleryViewModel(DesktopService desktop, SceneLibrary library, Window owner, AssetServices assets, SceneCoverService covers) {
         _assets = assets.Library;
+        _prefabs = assets.Prefabs;
         _media = new WallpaperMedia(library.Registry, _assets);
         _desktop = desktop;
         _library = library;
         _owner = owner;
-        _previews = new GalleryPreviews(library, assets);
+        _previews = new GalleryPreviews(covers);
         _packages = new WallpaperPackageService(library, _assets, assets.Prefabs);
         Notice = library.RecoveryNotice;
+        IsNoticeError = library.RecoveryNotice != null;
         _desktop.SceneSaved += OnSceneSaved;
         _desktop.ActiveSceneChanged += Refresh;
         _desktop.PropertyChanged += OnDesktopPropertyChanged;
         InitParameters(assets);
         Refresh();
+    }
+
+    internal ScopedAssetServices CreateScopedServices(string sceneId) =>
+        new(_library.Bundles.GetBundle(sceneId), _assets, _prefabs);
+
+    void SetSuccessNotice(string message) {
+        IsNoticeError = false;
+        Notice = message;
+    }
+
+    internal void ReportDropError(string message) {
+        IsNoticeError = true;
+        Notice = message;
+    }
+
+    partial void OnNoticeChanged(string? value) {
+        if (value == null)
+            IsNoticeError = true;
     }
 
     partial void OnSearchTextChanged(string value) => UpdateFilter();
@@ -420,132 +450,136 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         bool anyAssigned = displays.Any(d => string.Equals(d.AssignedSceneId, sceneId, StringComparison.Ordinal));
         bool allAssigned = displays.All(d => string.Equals(d.AssignedSceneId, sceneId, StringComparison.Ordinal));
 
-        var dialog = new FAContentDialog {
-            Title = "选择目标显示器",
-            PrimaryButtonText = "应用",
-            CloseButtonText = "取消",
-            DefaultButton = FAContentDialogButton.Primary
-        };
-
-        var items = new List<(string PersistentId, CheckBox Box)>(displays.Count);
-        bool syncing = false;
-        var selectAll = new CheckBox {
-            Content = "全选",
-            FontWeight = FontWeight.SemiBold,
-            IsThreeState = false
-        };
-
-        void UpdateSelectAllAndButton() {
-            int checkedCount = items.Count(static x => x.Box.IsChecked == true);
-            dialog.IsPrimaryButtonEnabled = checkedCount > 0;
-            syncing = true;
-            try {
-                selectAll.IsChecked = checkedCount == items.Count ? true
-                    : checkedCount == 0 ? false
-                    : null;
-            } finally {
-                syncing = false;
-            }
-        }
-
-        selectAll.IsCheckedChanged += (_, _) => {
-            if (syncing)
-                return;
-            bool target = selectAll.IsChecked == true;
-            syncing = true;
-            try {
-                foreach (var (_, box) in items)
-                    box.IsChecked = target;
-            } finally {
-                syncing = false;
-            }
-            dialog.IsPrimaryButtonEnabled = target && items.Count > 0;
-        };
-
-        var list = new StackPanel { Spacing = 8 };
+        var topologyItems = new List<DisplayTopologyItem>(displays.Count);
+        var initialSelected = new List<string>(displays.Count);
         foreach (var display in displays) {
             bool assignedHere = string.Equals(display.AssignedSceneId, sceneId, StringComparison.Ordinal);
             bool defaultChecked = isRunning && anyAssigned && !allAssigned ? !assignedHere
                 : anyAssigned && !allAssigned ? assignedHere
                 : true;
+            if (defaultChecked)
+                initialSelected.Add(display.PersistentId);
 
-            var title = $"显示器 {display.Number}";
-            var headerRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            headerRow.Children.Add(new TextBlock {
-                Text = title,
-                FontWeight = FontWeight.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            if (!string.IsNullOrWhiteSpace(display.Name) && !string.Equals(display.Name, title, StringComparison.Ordinal)) {
-                headerRow.Children.Add(new TextBlock {
-                    Text = display.Name,
-                    Opacity = 0.72,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-            }
-            if (display.IsPrimary) {
-                headerRow.Children.Add(new TextBlock {
-                    Text = "主显示器",
-                    FontSize = 11,
-                    FontWeight = FontWeight.SemiBold,
-                    Opacity = 0.85,
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-            }
-
-            var currentName = display.AssignedSceneId is { } curId
-                ? $"当前：{GetPresetName(curId)}"
-                : "当前：原生桌面";
-            var content = new StackPanel {
-                Spacing = 2,
-                Children = {
-                    headerRow,
-                    new TextBlock {
-                        Text = currentName,
-                        FontSize = 12,
-                        Opacity = 0.72,
-                        TextTrimming = TextTrimming.CharacterEllipsis
-                    }
-                }
-            };
-
-            var check = new CheckBox {
-                IsChecked = defaultChecked,
-                Content = content
-            };
-            check.IsCheckedChanged += (_, _) => {
-                if (!syncing)
-                    UpdateSelectAllAndButton();
-            };
-            items.Add((display.PersistentId, check));
-            list.Children.Add(check);
+            topologyItems.Add(new DisplayTopologyItem(
+                PersistentId: display.PersistentId,
+                Number: display.Number,
+                Name: display.Name,
+                X: display.X,
+                Y: display.Y,
+                Width: display.Width,
+                Height: display.Height,
+                Scale: display.Scale,
+                RefreshRateHz: display.RefreshRateHz,
+                IsPrimary: display.IsPrimary,
+                AssignedSceneId: display.AssignedSceneId,
+                AssignedSceneName: display.AssignedSceneId is { } curId ? GetPresetName(curId) : null,
+                IsSelectable: true));
         }
 
-        UpdateSelectAllAndButton();
+        double topologyHeight = ComputeTopologyHeight(topologyItems);
+        var topology = new DisplayTopologyView {
+            SelectionMode = DisplayTopologySelectionMode.Multiple,
+            Covers = _previews.Covers,
+            Preview = new(sceneId, sceneName, "待应用", "已应用"),
+            Height = topologyHeight
+        };
+        topology.SetItems(topologyItems, initialSelected);
+        var dialog = BuildTargetDialog(topology, topologyItems, sceneName, _owner.Bounds.Width, _desktop.IdentifyDisplays);
+        if (await dialog.ShowAsync(_owner) != FAContentDialogResult.Primary)
+            return null;
+        return displays.Where(d => topology.SelectedIds.Contains(d.PersistentId))
+            .Select(static d => d.PersistentId).ToArray();
+    }
 
-        dialog.Content = new StackPanel {
+    static FAContentDialog BuildTargetDialog(DisplayTopologyView topology, IReadOnlyList<DisplayTopologyItem> displays,
+        string sceneName, double ownerWidth, Action identifyDisplays) {
+        var dialog = new FAContentDialog {
+            Title = "应用壁纸",
+            PrimaryButtonText = "应用",
+            CloseButtonText = "取消",
+            DefaultButton = FAContentDialogButton.Primary
+        };
+
+        var selectAll = new CheckBox {
+            Content = "全选",
+            IsThreeState = false,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+        var identify = new Button {
+            Content = new StackPanel {
+                Orientation = Orientation.Horizontal, Spacing = 6,
+                Children = {
+                    new FluentIcons.Avalonia.Fluent.FluentIcon { Icon = Icon.Desktop, FontSize = 16, VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = "识别显示器" }
+                }
+            },
+            Padding = new Thickness(10, 4),
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+        identify.Click += (_, _) => identifyDisplays();
+
+        var summary = new TextBlock {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap
+        };
+        summary.Bind(TextBlock.ForegroundProperty, summary.GetResourceObservable("TextFillColorSecondaryBrush"));
+
+        void SyncSelectionState() {
+            int count = topology.SelectedIds.Count;
+            dialog.IsPrimaryButtonEnabled = count > 0;
+            selectAll.IsChecked = count == displays.Count ? true : count == 0 ? false : null;
+            summary.Text = count == 0
+                ? "请至少选择一台显示器"
+                : count == displays.Count
+                    ? $"将应用至全部 {count} 台显示器"
+                    : $"将应用至显示器 {string.Join("、", displays.Where(d => topology.SelectedIds.Contains(d.PersistentId)).Select(static d => d.Number))}";
+        }
+
+        topology.SelectionChanged += SyncSelectionState;
+        // A partial selection should expand to all, regardless of the checkbox's null → false cycle.
+        selectAll.Click += (_, _) => topology.SelectAll(topology.SelectedIds.Count != displays.Count);
+        SyncSelectionState();
+
+        var actions = new StackPanel {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
             Spacing = 10,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Children = { selectAll, identify }
+        };
+        Grid.SetColumn(actions, 1);
+
+        var header = new Grid {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 12,
             Children = {
                 new TextBlock {
-                    Text = $"选择要应用“{sceneName}”的显示器：",
-                    TextWrapping = TextWrapping.Wrap
+                    Text = $"选择要应用「{sceneName}」的显示器",
+                    TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
                 },
-                selectAll,
-                new ScrollViewer {
-                    MaxHeight = 320,
-                    Content = list
-                }
+                actions
             }
         };
 
-        var result = await dialog.ShowAsync(_owner);
-        if (result != FAContentDialogResult.Primary)
-            return null;
+        dialog.Content = new StackPanel {
+            MinWidth = Math.Clamp(ownerWidth - 112, 300, 460),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Spacing = 10,
+            Children = { header, topology, summary }
+        };
 
-        return items.Where(static x => x.Box.IsChecked == true)
-            .Select(static x => x.PersistentId)
-            .ToArray();
+        return dialog;
+    }
+
+    static double ComputeTopologyHeight(IReadOnlyList<DisplayTopologyItem> items) {
+        if (items.Count <= 1)
+            return 216;
+        double minX = items.Min(static d => (double)d.X);
+        double minY = items.Min(static d => (double)d.Y);
+        double maxX = items.Max(static d => (double)d.X + Math.Max(1, d.Width));
+        double maxY = items.Max(static d => (double)d.Y + Math.Max(1, d.Height));
+        double aspect = (maxY - minY) / Math.Max(1, maxX - minX);
+        return aspect > 0.75 ? 272 : 224;
     }
 
     bool EnsureSaved(string id) {
@@ -573,14 +607,21 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     [RelayCommand]
     async Task RenamePresetAsync(ScenePresetItemViewModel item) {
         Notice = null;
-        var input = new TextBox { Text = item.Name, PlaceholderText = "输入壁纸名称" };
-        var result = await new FAContentDialog {
+        var input = new TextBox { Text = item.Name, PlaceholderText = "输入壁纸名称", MaxLength = 128 };
+        var dialog = new FAContentDialog {
             Title = "重命名壁纸",
             Content = input,
             PrimaryButtonText = "保存",
             CloseButtonText = "取消",
-            DefaultButton = FAContentDialogButton.Primary
-        }.ShowAsync(_owner);
+            DefaultButton = FAContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text)
+        };
+        input.TextChanging += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text);
+        input.AttachedToVisualTree += (_, _) => {
+            input.Focus();
+            input.SelectAll();
+        };
+        var result = await dialog.ShowAsync(_owner);
         if (result != FAContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text))
             return;
         try {
@@ -588,6 +629,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             Refresh();
             NotifyLibraryChanged();
         } catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) {
+            IsNoticeError = true;
             Notice = $"重命名失败：{ex.Message}";
         }
     }
@@ -599,7 +641,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         Notice = null;
         var result = await new FAContentDialog {
             Title = "删除壁纸",
-            Content = $"确定要删除“{item.Name}”吗？此操作无法撤销。",
+            Content = $"确定要删除「{item.Name}」吗？此操作无法撤销。",
             PrimaryButtonText = "删除",
             CloseButtonText = "取消",
             DefaultButton = FAContentDialogButton.Close
@@ -647,11 +689,14 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             if (path == null)
                 return;
             if (!WallpaperPackage.IsPackagePath(path)) {
-                if (EnsureSaved(item.Id))
+                if (EnsureSaved(item.Id)) {
                     _library.Export(item.Id, path);
+                    SetSuccessNotice($"已导出场景：{Path.GetFileName(path)}");
+                }
                 return;
             }
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) {
+            IsNoticeError = true;
             Notice = $"导出失败：{ex.Message}";
             return;
         }

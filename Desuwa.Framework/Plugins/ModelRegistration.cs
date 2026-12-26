@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 
 namespace Desuwa.Framework.Plugins;
@@ -12,21 +11,15 @@ public abstract class ModelRegistration {
     List<ChildRegistration>? _children;
     List<DriverSlot>? _driverSlots;
     Dictionary<string, DriverSlot>? _driverSlotMap;
-    InspectorRegistration? _single, _multi;
 
     private protected ModelRegistration(string id, Type modelType) => (Id, ModelType) = (id, modelType);
 
     public string Id { get; }
     public Type ModelType { get; }
+    public string? InspectorTitle { get; internal set; }
     internal bool Published { get; private set; }
-    internal List<ReferenceBinding>? References { get; private set; }
     internal IReadOnlyList<ChildRegistration> Children => _children is { } children ? children : [];
-
-    internal void AddReference(ReferenceBinding slot) {
-        if (Published)
-            throw new InvalidOperationException($"Cannot add a reference to published registration '{Id}'.");
-        (References ??= []).Add(slot);
-    }
+    internal bool HasAutoInspector => this is not DriverRegistration && _fields is { } fields && fields.Any(f => f.ShowInInspector);
 
     internal void AddChild(ChildRegistration child) {
         ModelField.ValidateKey(child.Key);
@@ -59,20 +52,7 @@ public abstract class ModelRegistration {
     public IReadOnlyList<DriverSlot> GetDriverSlots() => _driverSlots is { } slots ? slots : [];
     internal IReadOnlyDictionary<string, DriverSlot>? GetDriverSlotMap() => _driverSlotMap;
 
-    internal void AddInspector(InspectorRegistration inspector, bool multi) {
-        ref var current = ref (multi ? ref _multi : ref _single);
-        if (Published || current != null)
-            throw new InvalidOperationException($"Cannot redefine the inspector for '{Id}'.");
-        current = inspector;
-    }
-
-    public InspectorRegistration? GetInspector(bool multi) => multi ? _multi : _single;
-
-    internal virtual void Prepare() {
-        if (_single == null && _fields is { } fields && fields.Any(f => f.ShowInInspector))
-            _single = new(null, (targets, context) => InspectorMount.CreateFields((IDrivable)targets.Single(), fields, context.Services));
-    }
-
+    internal virtual void Prepare() { }
     internal virtual void Publish() => Published = true;
 
     internal void AddState<T>(Action<T, JsonObject, DriverStateContext> write, Action<T, JsonObject, DriverStateContext> read) where T : class {
@@ -108,7 +88,7 @@ public abstract class ModelRegistration {
             if (_fields == null || data.Count == 0) return;
             foreach (var field in _fields) {
                 if (field.Transient) data.Remove(field.Id);
-                else if (field.Setter != null) RejectCollision(data, field, Id);
+                else if (field.IsWritable && field.ShouldPersist(model)) RejectCollision(data, field, Id);
             }
         } else if (this is DriverRegistration && data.Count != 0) {
             // Scene records retain unknown extension fields; standalone driver records cannot.
@@ -127,12 +107,10 @@ public abstract class ModelRegistration {
     internal static void WriteFields(IDrivable model, JsonObject data, IReadOnlyList<ModelField> fields, string id) {
         for (int i = 0; i < fields.Count; i++) {
             var field = fields[i];
-            if (field.Transient || field.Setter == null) continue;
+            if (!field.IsWritable || !field.ShouldPersist(model)) continue;
             RejectCollision(data, field, id);
             try {
-                var value = field.Read(model);
-                if (!field.Accepts(value)) throw new JsonException($"Invalid value for '{id}.{field.Id}'.");
-                data.Add(field.Id, value.IsSnapshot ? value.ReadSnapshot() : DriverCodec.WriteValue(value, field.Default.Kind));
+                data.Add(field.Id, field.EncodeValue(model));
             } catch (Exception e) when (InvalidState(e)) {
                 throw new JsonException($"Invalid value for '{id}.{field.Id}'.", e);
             }
@@ -147,11 +125,9 @@ public abstract class ModelRegistration {
                 if (!retainTransient) data.Remove(field.Id);
                 continue;
             }
-            if (field.Setter == null || !data.Remove(field.Id, out var node)) continue;
+            if (!field.IsWritable || !field.ShouldPersist(model) || !data.Remove(field.Id, out var node)) continue;
             try {
-                field.Write(model, field.Default.IsSnapshot
-                    ? DriverValue.Snapshot(node as JsonObject ?? throw new JsonException($"Invalid property '{field.Id}'."))
-                    : DriverCodec.ReadValue(node, field.Default.Kind));
+                field.DecodeValue(model, node);
             } catch (Exception e) when (InvalidState(e)) {
                 throw new JsonException($"Invalid value for '{id}.{field.Id}'.", e);
             }

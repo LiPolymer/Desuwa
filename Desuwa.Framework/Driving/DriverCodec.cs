@@ -41,7 +41,8 @@ public static class DriverCodec {
         root["variables"] = array;
     }
 
-    internal static void ReadVariables(JsonObject root, VariableCollection target, HashSet<Guid> ids, PluginRegistry registry) {
+    internal static void ReadVariables(JsonObject root, VariableCollection target, HashSet<Guid> ids, PluginRegistry registry,
+        Dictionary<Guid, Guid>? idMap = null) {
         if (!root.Remove("variables", out var node) || node == null)
             return;
         if (node is not JsonArray array)
@@ -68,7 +69,9 @@ public static class DriverCodec {
                 Clamp = obj.ContainsKey("clamp") && Take<bool>(obj, "clamp"),
                 IsExposed = obj.ContainsKey("exposed") && Take<bool>(obj, "exposed")
             };
-            ReadDrivers(obj, variable.Drivers, registry, ids);
+            if (idMap != null)
+                idMap[id] = variable.Id = Guid.NewGuid();
+            new DriverStateContext(registry, ids, idMap: idMap).ReadDrivers(obj, variable.Drivers);
             if (!DriverMath.IsFiniteInRange(variable.DisplayScale, 0.000001, 1_000_000))
                 throw new JsonException($"Invalid display scale for '{name}'.");
             if (variable.Min > variable.Max)
@@ -96,9 +99,9 @@ public static class DriverCodec {
         HashSet<Guid> documentIds, bool clone = false) =>
         new DriverStateContext(registry, documentIds, clone).ReadDrivers(record, target);
 
-    internal static Driver Clone(Driver driver, PluginRegistry registry) {
+    internal static Driver Clone(Driver driver, PluginRegistry registry, Dictionary<Guid, Guid>? idMap = null) {
         var record = new DriverStateContext(registry).WriteOperation(driver);
-        return new DriverStateContext(registry, clone: true).ReadOperation(record);
+        return new DriverStateContext(registry, clone: true, idMap: idMap).ReadOperation(record);
     }
 
     static double FiniteDouble(JsonObject obj, string key) {
@@ -108,13 +111,15 @@ public static class DriverCodec {
         return value;
     }
 
-    public static JsonObject EncodeOverride(DriverValue value) => new() {
-        ["kind"] = value.IsSnapshot ? "property" : KindName(value.Kind),
-        ["value"] = value.IsSnapshot ? value.ReadSnapshot() : WriteValue(value, value.Kind)
+    public static JsonObject EncodeOverride(ParameterValue value) => new() {
+        ["kind"] = value.IsProperty ? "property" : KindName(value.Signal.Kind),
+        ["value"] = value.IsProperty ? value.ReadJson() : WriteValue(value.Signal, value.Signal.Kind)
     };
 
-    public static DriverValue DecodeOverride(string name, JsonNode? node) =>
-        name == "property" && node is JsonObject obj ? DriverValue.Snapshot(obj) : ReadValue(node, ParseKind(name));
+    public static ParameterValue DecodeOverride(string name, JsonNode? node) =>
+        name == "property"
+            ? ParameterValue.FromJson(node)
+            : ParameterValue.FromSignal(ReadValue(node, ParseKind(name)));
 
     public static string GetKindName(DriverValueKind kind) => KindName(kind);
     public static DriverValueKind ParseValueKind(string name) => ParseKind(name);

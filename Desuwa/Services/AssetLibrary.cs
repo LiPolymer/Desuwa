@@ -148,6 +148,9 @@ internal sealed class AssetLibrary : IFileResolver {
     internal (AssetEntry Entry, string Path)? FindIncludingRemoved(AssetId id) =>
         _snapshot.ById.TryGetValue(id, out var stored) ? (stored.Entry, stored.Path) : null;
 
+    internal FileAssetKind? Kind(FileSlotType type) =>
+        _kinds.FirstOrDefault(kind => kind.Type == type);
+
     internal FileAssetKind? Kind(AssetEntry entry) {
         if (entry.KindId is { } id)
             return _kinds.FirstOrDefault(kind => kind.Id == id && kind.Type.IsDirectory == entry.IsDirectory);

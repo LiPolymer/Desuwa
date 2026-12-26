@@ -12,6 +12,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using FluentIcons.Avalonia.Fluent;
 using IContainer = Desuwa.Framework.Elements.IContainer;
 
@@ -37,7 +38,9 @@ public partial class HierarchyTreeItem : TreeViewItem {
         _indent = parent == null ? 0 : Math.Min(48, parent._indent + 12);
         Model = model;
         _entry = entry;
-        Icon.Child = entry.Catalog?.IconFactory?.Invoke() ?? new FluentIcon { Icon = FluentIcons.Common.Icon.Apps, FontSize = 16 };
+        Icon.Child = model is PrefabElement
+            ? new FluentIcon { Icon = FluentIcons.Common.Icon.Cube, FontSize = 16 }
+            : entry.Catalog?.IconFactory?.Invoke() ?? new FluentIcon { Icon = FluentIcons.Common.Icon.Apps, FontSize = 16 };
         RefreshPresentation();
         model.PropertyChanged += OnModelChanged;
         if (model is IContainer container)
@@ -67,26 +70,41 @@ public partial class HierarchyTreeItem : TreeViewItem {
         _owner.RefreshFilter();
     }
 
+    string TypeLabel() => Model.Parent == null
+        ? "场景"
+        : Model is PrefabElement
+            ? "预置"
+            : _entry.Catalog?.Name ?? _entry.Id;
+
     void RefreshPresentation() {
-        string type = _entry.Catalog?.Name ?? _entry.Id;
+        string type = TypeLabel();
         string caption = string.IsNullOrWhiteSpace(Model.Name) ? type : Model.Name;
         Caption.Text = caption;
         _path = ParentRow == null ? caption : $"{ParentRow._path} › {caption}";
+        bool isRoot = Model.Parent == null;
         bool inheritedDisabled = ParentRow?._enabled == false;
+        bool inheritedLocked = ParentRow?._locked == true;
         _enabled = Model.IsEnabled && !inheritedDisabled;
-        _locked = Model.IsLocked || ParentRow?._locked == true;
+        _locked = Model.IsLocked || inheritedLocked;
         string? disabled = _enabled ? null : Model.IsEnabled ? "上级已停用" : "已停用";
         string? locked = !_locked ? null : Model.IsLocked ? "已锁定" : "上级已锁定";
 
         // Even an unavailable-on-the-desktop element stays selectable in the tree.
         Caption.Opacity = Icon.Opacity = _enabled ? 1 : 0.55;
         var action = Model.IsEnabled ? "停用" : "启用";
+        ToggleEnabledButton.IsVisible = !isRoot;
         ToggleEnabledIcon.Icon = Model.IsEnabled ? FluentIcons.Common.Icon.Eye : FluentIcons.Common.Icon.EyeOff;
         ToggleEnabledButton.Classes.Set("off", !Model.IsEnabled);
         ToolTip.SetTip(ToggleEnabledButton, inheritedDisabled ? $"{action}（上级已停用）" : action);
         AutomationProperties.SetName(ToggleEnabledButton, $"{action} {caption}");
-        LockIcon.IsVisible = locked != null;
-        ToolTip.SetTip(LockIcon, locked);
+
+        var lockAction = Model.IsLocked ? "解锁" : "锁定";
+        ToggleLockButton.IsVisible = !isRoot && locked != null;
+        ToggleLockIcon.Icon = Model.IsLocked ? FluentIcons.Common.Icon.LockClosed : FluentIcons.Common.Icon.LockOpen;
+        ToggleLockButton.Classes.Set("on", Model.IsLocked);
+        ToolTip.SetTip(ToggleLockButton, inheritedLocked && !Model.IsLocked ? "上级已锁定" : lockAction);
+        AutomationProperties.SetName(ToggleLockButton, $"{lockAction} {caption}");
+
         string details = $"{_path}\n{type}" + (disabled == null ? "" : $" · {disabled}") + (locked == null ? "" : $" · {locked}");
         Details.Text = details;
         AutomationProperties.SetName(this, caption);
@@ -96,15 +114,23 @@ public partial class HierarchyTreeItem : TreeViewItem {
     }
 
     void OnToggleEnabledClick(object? sender, RoutedEventArgs e) {
-        if (Model != null)
-            Model.IsEnabled = !Model.IsEnabled;
+        if (Model != null && Model.Parent != null)
+            _owner.ToggleElementEnabled(Model);
+        e.Handled = true;
+    }
+
+    void OnToggleLockClick(object? sender, RoutedEventArgs e) {
+        if (Model != null && Model.Parent != null)
+            _owner.ToggleElementLocked(Model);
         e.Handled = true;
     }
 
     bool Matches(string term) =>
         Model.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+        || TypeLabel().Contains(term, StringComparison.OrdinalIgnoreCase)
         || _entry.Id.Contains(term, StringComparison.OrdinalIgnoreCase)
         || _entry.Catalog?.Name.Contains(term, StringComparison.OrdinalIgnoreCase) == true
+        || (Model is PrefabElement && (term.Contains("预置", StringComparison.OrdinalIgnoreCase) || term.Contains("prefab", StringComparison.OrdinalIgnoreCase)))
         || (!_enabled && (term is "停用" or "已停用" || term.Equals("disabled", StringComparison.OrdinalIgnoreCase)))
         || (_locked && (term is "锁定" or "已锁定" || term.Equals("locked", StringComparison.OrdinalIgnoreCase)));
 

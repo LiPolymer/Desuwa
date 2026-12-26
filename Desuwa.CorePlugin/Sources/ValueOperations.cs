@@ -41,7 +41,7 @@ public sealed class ConditionalDriver<T> : Driver {
 }
 
 internal static class ValueOperations {
-    static readonly ModelField<double> Factor = new("factor", "因子", 1, Drivable: true);
+    static readonly ModelField<double> Factor = new("factor", "因子", Properties.Number, 1, drivable: true);
 
     internal static void Register(PluginBuilder builder) {
         builder.Driver<GroupDriver>("group")
@@ -61,20 +61,21 @@ internal static class ValueOperations {
             .Field(Factor, static d => d.Factor, static (d, v) => d.Factor = v)
             .Summary(static d => $"×{FromNumber(d.Factor)}")
             .Runtime(static (_, _) => new Scale());
-        Register<double, NumberDriver>(builder, Kind.Number, "number", 0);
-        Register<Vector, VectorDriver>(builder, Kind.Vector2, "vector2", default);
-        Register<bool, BoolDriver>(builder, Kind.Bool, "bool", false);
-        Register<Color, ColorDriver>(builder, Kind.Color, "color", Colors.White);
-        Register<string, StringDriver>(builder, Kind.String, "string", "");
+        Register<double, NumberDriver>(builder, Kind.Number, "number", Properties.Number, 0);
+        Register<Vector, VectorDriver>(builder, Kind.Vector2, "vector2", Properties.Vector2, default);
+        Register<bool, BoolDriver>(builder, Kind.Bool, "bool", Properties.Boolean, false);
+        Register<Color, ColorDriver>(builder, Kind.Color, "color", Properties.Color, Colors.White);
+        Register<string, StringDriver>(builder, Kind.String, "string", Properties.Text, "");
     }
 
-    static void Register<T, TDriver>(PluginBuilder builder, Kind kind, string suffix, T initial)
+    static void Register<T, TDriver>(PluginBuilder builder, Kind kind, string suffix, PropertyType<T> type, T initial)
         where TDriver : LiteralDriver<T>, new() {
         var mode = BlendOperations.ModeFor(kind);
-        var value = new ModelField<T>("value", "值", initial,
-            UseSlotUnits: kind is Kind.Number or Kind.Vector2
+        var value = new ModelField<T>("value", "值", type, initial,
+            drivable: true,
+            useSlotUnits: kind is Kind.Number or Kind.Vector2
                 ? static d => ((TDriver)d).Mode is not ("multiply" or "divide" or "relativeMultiply")
-                : null, Drivable: true);
+                : null);
         builder.Driver<TDriver>("value-" + suffix)
             .Catalog("值", "输入", static () => new FluentIcon { Icon = FluentGlyph.NumberSymbol, FontSize = 14 }).Input(DriverInput.None).Output(kind).Activity(OnChange)
             .Field(mode, static d => d.Mode, static (d, v) => d.Mode = v)

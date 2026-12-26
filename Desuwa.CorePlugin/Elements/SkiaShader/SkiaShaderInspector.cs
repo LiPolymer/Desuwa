@@ -5,13 +5,12 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.CorePlugin.Elements.SkiaShader;
 
-public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElement> {
+internal static class SkiaShaderInspectorHelpers {
     static readonly (ShaderPreset Preset, string Label)[] Presets = [
         (ShaderPreset.MeshGradient, "流体网格渐变"),
         (ShaderPreset.Aurora, "极光夜幕"),
@@ -19,7 +18,7 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
         (ShaderPreset.Ripples, "水波涟漪"),
         (ShaderPreset.CyberGrid, "赛博网格"),
         (ShaderPreset.Halftone, "半调点阵"),
-        (ShaderPreset.Custom, "自定义 SkSL"),
+        (ShaderPreset.Custom, "自定义 SkSL")
     ];
 
     const string UniformCheatSheet =
@@ -32,120 +31,102 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
         "uniform half4  iColor1..4;    // 配色 1..4\n" +
         "half4 main(float2 fragCoord)";
 
-    readonly ComboBox _preset = new() {
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        ItemsSource = Presets.Select(static p => p.Label).ToArray()
-    };
-    readonly ColorPicker _color1 = CreateColorPicker("颜色 1");
-    readonly ColorPicker _color2 = CreateColorPicker("颜色 2");
-    readonly ColorPicker _color3 = CreateColorPicker("颜色 3");
-    readonly ColorPicker _color4 = CreateColorPicker("颜色 4");
-    readonly Button _resetColors = new() {
-        Content = "重置为预设配色",
-        HorizontalAlignment = HorizontalAlignment.Right
-    };
+    internal static Control CreatePresetSelector(IReadOnlyList<SkiaShaderElement> targets, InspectorContext context) {
+        bool isMixed = targets.Count > 1 && targets.Any(t => t.Preset != targets[0].Preset);
+        var combo = new ComboBox {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            PlaceholderText = "— 混合值 —",
+            ItemsSource = Presets.Select(static p => p.Label).ToArray(),
+            SelectedIndex = isMixed ? -1 : Array.FindIndex(Presets, p => p.Preset == targets[0].Preset)
+        };
+        AutomationProperties.SetName(combo, "预设效果");
 
-    readonly ScrubNumber _speedNumber, _scaleNumber, _intensityNumber, _complexityNumber;
+        var resetColors = new Button {
+            Content = "重置为预设配色",
+            HorizontalAlignment = HorizontalAlignment.Right,
+            IsVisible = !isMixed && targets[0].Preset != ShaderPreset.Custom
+        };
+        AutomationProperties.SetName(resetColors, "重置为预设配色");
 
-    readonly ToggleSwitch _playing = new() {
-        OnContent = "播放",
-        OffContent = "暂停"
-    };
-    readonly ToggleSwitch _pointerReactive = new() {
-        OnContent = "开启",
-        OffContent = "关闭"
-    };
-
-    readonly StackPanel _customSection = new() { Spacing = 8, IsVisible = false };
-    readonly TextBox _customCode = new() {
-        AcceptsReturn = true,
-        TextWrapping = TextWrapping.NoWrap,
-        FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New, monospace"),
-        FontSize = 11.5,
-        MinHeight = 150,
-        MaxHeight = 300,
-        PlaceholderText = "输入 SkSL 代码…"
-    };
-    readonly FAInfoBar _compileErrorBar = new() {
-        Title = "SkSL 编译错误",
-        Severity = FAInfoBarSeverity.Error,
-        IsClosable = false,
-        IsOpen = false,
-        IsVisible = false
-    };
-
-    SkiaShaderElement? _target;
-    bool _refreshing;
-
-    SkiaShaderElement? Editing => _refreshing ? null : _target;
-
-    public SkiaShaderInspector() {
-        AutomationProperties.SetName(_preset, "预设效果");
-        _preset.SelectionChanged += (_, _) => {
-            if (Editing is not { } target || _preset.SelectedIndex < 0 || _preset.SelectedIndex >= Presets.Length)
+        bool refreshing = false;
+        combo.SelectionChanged += (_, _) => {
+            if (refreshing || combo.SelectedIndex < 0 || combo.SelectedIndex >= Presets.Length)
                 return;
-            var selected = Presets[_preset.SelectedIndex].Preset;
-            if (selected == target.Preset)
-                return;
-            if (selected == ShaderPreset.Custom) {
-                target.Preset = ShaderPreset.Custom;
-                if (string.IsNullOrWhiteSpace(target.CustomSksl))
-                    target.CustomSksl = ShaderPresets.CustomStarterTemplate;
-            } else {
-                target.ApplyPresetDefaults(selected);
+            var selected = Presets[combo.SelectedIndex].Preset;
+            foreach (var target in targets) {
+                if (selected == ShaderPreset.Custom) {
+                    target.Preset = ShaderPreset.Custom;
+                    if (string.IsNullOrWhiteSpace(target.CustomSksl))
+                        target.CustomSksl = ShaderPresets.CustomStarterTemplate;
+                } else {
+                    target.ApplyPresetDefaults(selected);
+                }
+            }
+        };
+        resetColors.Click += (_, _) => {
+            foreach (var target in targets) {
+                if (target.Preset != ShaderPreset.Custom)
+                    target.ApplyPresetColors(target.Preset);
             }
         };
 
-        _color1.ColorChanged += (_, e) => {
-            if (Editing is { } target) target.Color1 = e.NewColor;
-        };
-        _color2.ColorChanged += (_, e) => {
-            if (Editing is { } target) target.Color2 = e.NewColor;
-        };
-        _color3.ColorChanged += (_, e) => {
-            if (Editing is { } target) target.Color3 = e.NewColor;
-        };
-        _color4.ColorChanged += (_, e) => {
-            if (Editing is { } target) target.Color4 = e.NewColor;
-        };
+        void Sync() {
+            refreshing = true;
+            try {
+                bool mixed = targets.Count > 1 && targets.Any(t => t.Preset != targets[0].Preset);
+                combo.SelectedIndex = mixed ? -1 : Array.FindIndex(Presets, p => p.Preset == targets[0].Preset);
+                resetColors.IsVisible = !mixed && targets[0].Preset != ShaderPreset.Custom;
+            } finally {
+                refreshing = false;
+            }
+        }
 
-        AutomationProperties.SetName(_resetColors, "重置为预设配色");
-        _resetColors.Click += (_, _) => {
-            if (Editing is { } target && target.Preset != ShaderPreset.Custom)
-                target.ApplyPresetColors(target.Preset);
+        void OnChanged(object? sender, PropertyChangedEventArgs e) {
+            if (e.PropertyName == nameof(SkiaShaderElement.Preset))
+                Sync();
+        }
+
+        foreach (var target in targets)
+            target.PropertyChanged += OnChanged;
+        context.Lifetime.Register(() => {
+            foreach (var target in targets)
+                target.PropertyChanged -= OnChanged;
+        });
+
+        var root = new StackPanel {
+            Spacing = 6,
+            Children = {
+                new TextBlock { Text = "预设效果", FontSize = 12 },
+                combo,
+                resetColors
+            }
         };
+        if (targets.Count == 1)
+            FieldHost.Identify(root, targets[0], SkiaShaderElement.PresetField.Id);
+        return root;
+    }
 
-        _speedNumber = MakeSliderControl(
-            "速度", SkiaShaderElement.MinSpeed, SkiaShaderElement.MaxSpeed, 0.05, 0.1, "0.##",
-            static (m, v) => m.Speed = v);
-        _scaleNumber = MakeSliderControl(
-            "缩放", SkiaShaderElement.MinScale, SkiaShaderElement.MaxScale, 0.05, 0.1, "0.##",
-            static (m, v) => m.Scale = v);
-        _intensityNumber = MakeSliderControl(
-            "强度（%）", 0, 100, 1, 5, "0",
-            static (m, v) => m.Intensity = v / 100.0);
-        _complexityNumber = MakeSliderControl(
-            "复杂度（%）", 0, 100, 1, 5, "0",
-            static (m, v) => m.Complexity = v / 100.0);
-
-        AutomationProperties.SetName(_playing, "播放动画");
-        _playing.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.IsPlaying = _playing.IsChecked == true;
+    internal static Control CreateCustomSkslEditor(SkiaShaderElement target, InspectorContext context) {
+        var codeBox = new TextBox {
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.NoWrap,
+            FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New, monospace"),
+            FontSize = 11.5,
+            MinHeight = 150,
+            MaxHeight = 300,
+            PlaceholderText = "输入 SkSL 代码…",
+            Text = target.CustomSksl
         };
+        AutomationProperties.SetName(codeBox, "SkSL 着色器代码");
+        ScrollViewer.SetHorizontalScrollBarVisibility(codeBox, ScrollBarVisibility.Auto);
+        ScrollViewer.SetVerticalScrollBarVisibility(codeBox, ScrollBarVisibility.Auto);
 
-        AutomationProperties.SetName(_pointerReactive, "鼠标交互");
-        _pointerReactive.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.PointerReactive = _pointerReactive.IsChecked == true;
-        };
-
-        AutomationProperties.SetName(_customCode, "SkSL 着色器代码");
-        ScrollViewer.SetHorizontalScrollBarVisibility(_customCode, ScrollBarVisibility.Auto);
-        ScrollViewer.SetVerticalScrollBarVisibility(_customCode, ScrollBarVisibility.Auto);
-        _customCode.TextChanged += (_, _) => {
-            if (Editing is { } target)
-                target.CustomSksl = _customCode.Text ?? string.Empty;
+        var compileErrorBar = new FAInfoBar {
+            Title = "SkSL 编译错误",
+            Severity = FAInfoBarSeverity.Error,
+            IsClosable = false,
+            IsOpen = false,
+            IsVisible = false
         };
 
         var restoreTemplate = new Button {
@@ -154,10 +135,7 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
             FontSize = 12
         };
         AutomationProperties.SetName(restoreTemplate, "恢复模板");
-        restoreTemplate.Click += (_, _) => {
-            if (Editing is { } target)
-                target.CustomSksl = ShaderPresets.CustomStarterTemplate;
-        };
+        restoreTemplate.Click += (_, _) => target.CustomSksl = ShaderPresets.CustomStarterTemplate;
 
         var codeHeader = new Avalonia.Controls.Grid {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
@@ -172,8 +150,6 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(8),
             BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)),
-            Background = new SolidColorBrush(Color.FromArgb(20, 128, 128, 128)),
             Child = new StackPanel {
                 Spacing = 4,
                 Children = {
@@ -188,137 +164,51 @@ public sealed class SkiaShaderInspector : UserControl, IInspector<SkiaShaderElem
                 }
             }
         };
+        cheatSheetCard.Bind(Border.BorderBrushProperty, cheatSheetCard.GetResourceObservable("CardStrokeColorDefaultBrush"));
+        cheatSheetCard.Bind(Border.BackgroundProperty, cheatSheetCard.GetResourceObservable("CardBackgroundFillColorSecondaryBrush"));
 
-        _customSection.Children.Add(codeHeader);
-        _customSection.Children.Add(_customCode);
-        _customSection.Children.Add(_compileErrorBar);
-        _customSection.Children.Add(cheatSheetCard);
+        var section = new StackPanel {
+            Spacing = 8,
+            IsVisible = target.Preset == ShaderPreset.Custom,
+            Children = { codeHeader, codeBox, compileErrorBar, cheatSheetCard }
+        };
+        FieldHost.Identify(section, target, SkiaShaderElement.CustomSkslField.Id);
 
-        Content = new StackPanel {
-            Spacing = 10,
-            Children = {
-                Field("预设效果", _preset),
-                new UniformGrid {
-                    Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
-                    Children = {
-                        Field("颜色 1", new DriverField(SkiaShaderElement.Color1Field.Id, _color1)),
-                        Field("颜色 2", new DriverField(SkiaShaderElement.Color2Field.Id, _color2)),
-                        Field("颜色 3", new DriverField(SkiaShaderElement.Color3Field.Id, _color3)),
-                        Field("颜色 4", new DriverField(SkiaShaderElement.Color4Field.Id, _color4))
-                    }
-                },
-                _resetColors,
-                new DriverField(SkiaShaderElement.SpeedField.Id, _speedNumber),
-                new DriverField(SkiaShaderElement.ScaleField.Id, _scaleNumber),
-                new DriverField(SkiaShaderElement.IntensityField.Id, _intensityNumber),
-                new DriverField(SkiaShaderElement.ComplexityField.Id, _complexityNumber),
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { Field("播放动画", _playing), Field("鼠标交互", _pointerReactive) } },
-                _customSection
+        bool refreshing = false;
+        codeBox.TextChanged += (_, _) => {
+            if (!refreshing)
+                target.CustomSksl = codeBox.Text ?? string.Empty;
+        };
+
+        void RefreshCompileError() {
+            bool hasError = target.Preset == ShaderPreset.Custom && !string.IsNullOrEmpty(target.CompileError);
+            compileErrorBar.Message = target.CompileError ?? string.Empty;
+            compileErrorBar.IsOpen = hasError;
+            compileErrorBar.IsVisible = hasError;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs e) {
+            if (e.PropertyName == nameof(SkiaShaderElement.Preset)) {
+                section.IsVisible = target.Preset == ShaderPreset.Custom;
+                RefreshCompileError();
+            } else if (e.PropertyName == nameof(SkiaShaderElement.CustomSksl) && codeBox.Text != target.CustomSksl) {
+                refreshing = true;
+                try {
+                    codeBox.Text = target.CustomSksl;
+                } finally {
+                    refreshing = false;
+                }
             }
-        };
-    }
-
-    static ColorPicker CreateColorPicker(string label) {
-        var picker = new ColorPicker {
-            IsAlphaEnabled = true,
-            IsAlphaVisible = true,
-            IsHexInputVisible = true,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        AutomationProperties.SetName(picker, label);
-        return picker;
-    }
-
-    static StackPanel Field(string label, Control control) => new() {
-        Spacing = 4,
-        Children = { new TextBlock { Text = label }, control }
-    };
-
-    ScrubNumber MakeSliderControl(
-        string label,
-        double min,
-        double max,
-        double sliderStep,
-        double smallChange,
-        string numberFormat,
-        Action<SkiaShaderElement, double> commit) {
-        var slider = new ScrubNumber {
-            Label = label,
-            Minimum = min,
-            Maximum = max,
-            DragStep = sliderStep,
-            SmallChange = smallChange,
-            LargeChange = smallChange * 10,
-            InputDigits = 2,
-            Format = numberFormat
-        };
-        slider.ValueChanged += (_, e) => {
-            if (Editing is not { } target)
-                return;
-            commit(target, e.NewValue);
-        };
-
-        return slider;
-    }
-
-    public void Mount(SkiaShaderElement target, InspectorContext context) {
-        FieldHost.Identify(_playing, target, SkiaShaderElement.IsPlayingField.Id);
-        FieldHost.Identify(_pointerReactive, target, SkiaShaderElement.PointerReactiveField.Id);
-        FieldHost.Identify(_customCode, target, SkiaShaderElement.CustomSkslField.Id);
-        _target = target;
-        target.PropertyChanged += OnTargetChanged;
-        target.CompileErrorChanged += OnCompileErrorChanged;
-        Refresh(target);
-    }
-
-    public void Unmount() {
-        if (_target is not null) {
-            _target.PropertyChanged -= OnTargetChanged;
-            _target.CompileErrorChanged -= OnCompileErrorChanged;
         }
-        _target = null;
-    }
 
-    void OnTargetChanged(object? sender, PropertyChangedEventArgs e) => Refresh((SkiaShaderElement)sender!);
+        target.PropertyChanged += OnChanged;
+        target.CompileErrorChanged += RefreshCompileError;
+        context.Lifetime.Register(() => {
+            target.PropertyChanged -= OnChanged;
+            target.CompileErrorChanged -= RefreshCompileError;
+        });
 
-    void OnCompileErrorChanged() {
-        if (_target is not null)
-            RefreshCompileError(_target);
-    }
-
-    void Refresh(SkiaShaderElement target) {
-        _refreshing = true;
-        try {
-            _preset.SelectedIndex = Array.FindIndex(Presets, p => p.Preset == target.Preset);
-            _color1.Color = target.Color1;
-            _color2.Color = target.Color2;
-            _color3.Color = target.Color3;
-            _color4.Color = target.Color4;
-            _resetColors.IsVisible = target.Preset != ShaderPreset.Custom;
-
-            _speedNumber.Value = target.Speed;
-            _scaleNumber.Value = target.Scale;
-            _intensityNumber.Value = Math.Round(target.Intensity * 100.0);
-            _complexityNumber.Value = Math.Round(target.Complexity * 100.0);
-
-            _playing.IsChecked = target.IsPlaying;
-            _pointerReactive.IsChecked = target.PointerReactive;
-
-            bool isCustom = target.Preset == ShaderPreset.Custom;
-            _customSection.IsVisible = isCustom;
-            if (_customCode.Text != target.CustomSksl)
-                _customCode.Text = target.CustomSksl;
-
-            RefreshCompileError(target);
-        } finally {
-            _refreshing = false;
-        }
-    }
-
-    void RefreshCompileError(SkiaShaderElement target) {
-        bool hasError = target.Preset == ShaderPreset.Custom && !string.IsNullOrEmpty(target.CompileError);
-        _compileErrorBar.Message = target.CompileError ?? string.Empty;
-        _compileErrorBar.IsOpen = hasError;
-        _compileErrorBar.IsVisible = hasError;
+        RefreshCompileError();
+        return section;
     }
 }

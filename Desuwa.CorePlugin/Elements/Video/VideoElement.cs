@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -15,12 +13,29 @@ public sealed partial class VideoElement : Element {
     internal const double MinSpeed = 0.1;
     internal const double MaxSpeed = 4.0;
 
-    internal static readonly ModelField<bool> IsMutedField = new("isMuted", "静音", true, ShowInInspector: false);
-    internal static readonly ModelField<double> VolumeField = new("volume", "音量", 0.5, 0, 1, ShowInInspector: false);
-    internal static readonly ModelField<double> PlaybackSpeedField = new("playbackSpeed", "播放速度", 1.0,
-        MinSpeed, MaxSpeed, ShowInInspector: false);
-    internal static readonly ModelField<bool> IsLoopingField = new("isLooping", "循环播放", true, ShowInInspector: false);
-    internal static readonly ModelField<bool> DisableAlphaField = new("disableAlpha", "禁用透明通道", false, ShowInInspector: false);
+    internal static readonly ModelField<FileReference?> SourceField = new(
+        "source", "视频文件", Properties.File(MediaFiles.VideoSlot), null);
+    internal static readonly ModelField<Stretch> StretchField = new(
+        "stretch", "缩放模式", CoreProperties.Stretch, Stretch.UniformToFill);
+    internal static readonly ModelField<BitmapInterpolationMode> InterpolationField = new(
+        "interpolation", "插值算法", CoreProperties.MediaInterpolation, BitmapInterpolationMode.LowQuality);
+    internal static readonly ModelField<AlignmentX> AlignmentXField = new(
+        "alignmentX", "水平对齐", CoreProperties.AlignmentX, AlignmentX.Center);
+    internal static readonly ModelField<AlignmentY> AlignmentYField = new(
+        "alignmentY", "垂直对齐", CoreProperties.AlignmentY, AlignmentY.Center);
+    internal static readonly ModelField<string> SyncGroupField = new(
+        "syncGroup", "同步组", Properties.Text.WithCoerce(static s => (s ?? string.Empty).Trim()), string.Empty,
+        showInInspector: false);
+    internal static readonly ModelField<bool> IsMutedField = new(
+        "isMuted", "静音", Properties.Boolean, true);
+    internal static readonly ModelField<double> VolumeField = new(
+        "volume", "音量", Properties.Ratio, 0.5);
+    internal static readonly ModelField<double> PlaybackSpeedField = new(
+        "playbackSpeed", "播放速度", Properties.Number.WithRange(MinSpeed, MaxSpeed), 1.0);
+    internal static readonly ModelField<bool> IsLoopingField = new(
+        "isLooping", "循环播放", Properties.Boolean, true);
+    internal static readonly ModelField<bool> DisableAlphaField = new(
+        "disableAlpha", "禁用透明通道", Properties.Boolean, false);
 
     public override PresentationActivity Activity => PresentationActivity.Animated;
 
@@ -52,41 +67,5 @@ public sealed partial class VideoElement : Element {
         DurationSeconds = duration;
         StatusError = error;
         MetadataChanged?.Invoke();
-    }
-}
-
-internal static class VideoState {
-    internal static void Write(VideoElement video, JsonObject data) {
-        FileReference.Write(data, video.Source, "path");
-        data["stretch"] = video.Stretch.ToString();
-        data["interpolation"] = MediaInterpolation.Write(video.InterpolationMode);
-        data["alignmentX"] = video.AlignmentX.ToString();
-        data["alignmentY"] = video.AlignmentY.ToString();
-        if (video.SyncGroup.Trim() is { Length: > 0 } group)
-            data["syncGroup"] = group;
-    }
-
-    internal static void Read(VideoElement video, JsonObject data) {
-        var source = FileReference.Read(data, "path");
-        var stretch = Choice<Stretch>(data, "stretch");
-        var interpolation = MediaInterpolation.Read(data, BitmapInterpolationMode.LowQuality);
-        var alignX = Choice<AlignmentX>(data, "alignmentX");
-        var alignY = Choice<AlignmentY>(data, "alignmentY");
-
-        var group = data.ContainsKey("syncGroup") ? CorePlugin.Required<string>(data, "syncGroup").Trim() : string.Empty;
-        data.Remove("alphaMode");
-        data.Remove("syncGroup");
-        video.Source = source;
-        video.Stretch = stretch;
-        video.InterpolationMode = interpolation;
-        video.AlignmentX = alignX;
-        video.AlignmentY = alignY;
-        video.SyncGroup = group;
-    }
-
-    static T Choice<T>(JsonObject data, string key) where T : struct, Enum {
-        var name = CorePlugin.Required<string>(data, key);
-        return Enum.TryParse<T>(name, out var value) && Enum.GetName(value) == name
-            ? value : throw new JsonException($"Invalid video {key}.");
     }
 }

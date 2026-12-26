@@ -45,7 +45,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
     public string Id => "desuwa.core";
 
     public void Register(PluginBuilder builder) {
-        builder.MigrateScene(CoreSceneMigration.Upgrade);
+        builder.ElementPrefab("floating-clock", "悬浮时钟", static _ => FloatingClock(), "带柔和投影和指针视差的时钟");
         BrushModel.Register(builder);
         AppearanceModifiers.Register(builder);
         TypographyModifier.Register(builder);
@@ -55,29 +55,15 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Catalog("容器", "布局", static () => new FluentIcon { Icon = FluentGlyph.Board, FontSize = 16 })
             .View(static (model, context) => new ContainerView(model, context))
             .Preview()
-            .Inspector<ContainerInspector>("容器设置")
-            .State(write: static (container, data) => {
-                if (container.Overflow is { } overflow) {
-                    data["overflow"] = overflow switch {
-                        ContainerOverflow.Clip => "clip",
-                        ContainerOverflow.Scroll => "scroll",
-                        ContainerOverflow.Visible => "visible",
-                        _ => throw new JsonException("Invalid container overflow.")
-                    };
-                } else {
-                    data.Remove("overflow");
-                }
-            }, read: static (container, data) => {
-                if (data["overflow"] == null) {
-                    container.Overflow = null;
-                    return;
-                }
-                container.Overflow = Required<string>(data, "overflow") switch {
-                    "clip" => ContainerOverflow.Clip,
-                    "scroll" => ContainerOverflow.Scroll,
-                    "visible" => ContainerOverflow.Visible,
-                    _ => throw new JsonException("Invalid container overflow.")
-                };
+            .Field(ContainerElement.OverflowField, static m => m.Overflow, static (m, v) => m.Overflow = v)
+            .Inspector("容器设置", static ui => {
+                ui.Field(ContainerElement.OverflowField);
+                ui.CustomMulti(static (_, _) => new Avalonia.Controls.TextBlock {
+                    Text = "裁剪适合壁纸根容器与卡片；自动滚动支持内容超出时滚动；允许溢出可完整显示外发光与阴影。",
+                    FontSize = 12,
+                    Opacity = 0.75,
+                    TextWrapping = TextWrapping.Wrap
+                });
             });
         Layouts.Register(builder);
         builder.Service(ServiceScope.Application, static () => new FileIcons());
@@ -90,11 +76,32 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                         ? null : new FolderViewElement { Path = path };
                 })
             .View<FolderView>()
-            .Field(FolderViewElement.AutoArrangeField, static m => m.AutoArrange, static (m, v) => m.AutoArrange = v)
-            .Field(FolderViewElement.SnapToGridField, static m => m.SnapToGrid, static (m, v) => m.SnapToGrid = v)
-            .Field(FolderViewElement.DescendingField, static m => m.Descending, static (m, v) => m.Descending = v)
-            .State(FolderViewState.Write, FolderViewState.Read)
-            .Inspector<FolderInspector>("文件夹视图设置");
+            .Field(FolderViewElement.PathField, static m => m.Path, static (m, v) => m.Path = v)
+            .Field(FolderViewElement.ModeField.WithEditor(static (binding, ctx) => FolderInspector.BuildModeGrid(binding, ctx.Lifetime)), static m => m.Mode, static (m, v) => m.Mode = v)
+            .Field(FolderViewElement.IconSizeField, static m => m.IconSize, static (m, v) => m.IconSize = v,
+                visible: static m => m.Mode == FolderViewMode.Desktop)
+            .Field(FolderViewElement.AutoArrangeField, static m => m.AutoArrange, static (m, v) => m.AutoArrange = v,
+                visible: static m => m.Mode == FolderViewMode.Desktop)
+            .Field(FolderViewElement.SnapToGridField, static m => m.SnapToGrid, static (m, v) => m.SnapToGrid = v,
+                visible: static m => m.Mode == FolderViewMode.Desktop)
+            .Field(FolderViewElement.SortField, static m => m.Sort, static (m, v) => m.Sort = v)
+            .Field(FolderViewElement.DescendingField, static m => m.Descending, static (m, v) => m.Descending = v,
+                visible: static m => m.Sort != FolderSort.Manual)
+            .Field(FolderViewElement.OrderField, static m => m.Order, static (m, v) => m.Order = v)
+            .Field(FolderViewElement.PositionsField, static m => m.Positions, static (m, v) => m.Positions = v)
+            .Field(FolderViewElement.ColumnWidthsField, static m => m.ColumnWidths, static (m, v) => m.ColumnWidths = v)
+            .Inspector("文件夹视图设置", static ui => {
+                ui.Custom(static (target, context) => FolderInspector.BuildPathRow(target, context.Lifetime));
+                ui.Field(FolderViewElement.ModeField, stacked: true);
+                ui.Row(static r => {
+                    r.Field(FolderViewElement.SortField);
+                    r.Field(FolderViewElement.DescendingField, "降序");
+                });
+                ui.Field(FolderViewElement.IconSizeField);
+                ui.Field(FolderViewElement.AutoArrangeField);
+                ui.Field(FolderViewElement.SnapToGridField);
+                ui.Custom(static (target, context) => FolderInspector.BuildDesktopActions(target, context.Lifetime));
+            });
         builder.Service(ServiceScope.Application, () => new ClockService(timeProvider ?? TimeProvider.System));
         builder.Element<ClockElement>("clock")
             .Catalog("时钟", "时间", static () => new FluentIcon { Icon = FluentGlyph.Clock, FontSize = 16 })
@@ -102,27 +109,29 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Preview()
             .Field(ClockElement.FormatField, static clock => clock.Format, static (clock, value) => clock.Format = value)
             .Field(ClockElement.ZoneField, static clock => clock.TimeZoneId, static (clock, value) => clock.TimeZoneId = value)
-            .State(write: static (clock, data) => {
-                ValidateClock(clock.Format, clock.TimeZoneId);
-                data[ClockElement.FormatField.Id] = clock.Format;
-                data["timeZoneId"] = clock.TimeZoneId;
-            }, read: static (clock, data) => {
-                var format = Required<string>(data, ClockElement.FormatField.Id);
-                var timeZoneId = Required<string>(data, "timeZoneId");
-                ValidateClock(format, timeZoneId);
-                clock.Format = format;
-                clock.TimeZoneId = timeZoneId;
-            })
-            .Inspector<ClockInspector>("时钟设置");
+            .Inspector("时钟设置", static ui => {
+                ui.Field(ClockElement.FormatField);
+                ui.Custom(static (target, context) => ClockInspector.BuildFormatPreview(target, context));
+                ui.Field(ClockElement.ZoneField);
+            });
         builder.Element<NoteElement>("note")
             .Catalog("便签", "文本", static () => new FluentIcon { Icon = FluentGlyph.Note, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<NoteElement?>(NoteElement.CreateDefault()))
             .View<NoteView>()
             .Field(NoteElement.TitleField, static m => m.Title, static (m, v) => m.Title = v)
             .Field(NoteElement.TextField, static m => m.Text, static (m, v) => m.Text = v)
+            .Field(NoteElement.TextAlignmentField, static m => m.TextAlignment, static (m, v) => m.TextAlignment = v)
             .Field(NoteElement.WrapTextField, static m => m.WrapText, static (m, v) => m.WrapText = v)
-            .State(NoteState.Write, NoteState.Read)
-            .Inspector<NoteInspector>("便签设置");
+            .Field(NoteElement.LineHeightField, static m => m.LineHeight, static (m, v) => m.LineHeight = v)
+            .Inspector("便签设置", static ui => {
+                ui.Field(NoteElement.TitleField);
+                ui.Field(NoteElement.TextField);
+                ui.Row(static r => {
+                    r.Field(NoteElement.TextAlignmentField);
+                    r.Field(NoteElement.LineHeightField);
+                });
+                ui.Field(NoteElement.WrapTextField);
+            });
         builder.Service(static () => new PreviewMedia());
         builder.PreparePreview(PreviewMedia.LoadAsync);
         builder.FileAsset("image", MediaFiles.ImageSlot, PreviewFrame.ImageAsync,
@@ -151,51 +160,115 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                     var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.ImageSlot, context.Lifetime);
                     return source == null ? null : new ImageElement { Source = source };
                 })
-            .FileSlot(MediaFiles.ImageSlot, static m => m.Source, static (m, source) => m.Source = source)
-            .Field(MediaSource(MediaFiles.ImageSlot), static m => m.Source, static (m, v) => m.Source = v)
+            .Field(ImageElement.SourceField, static m => m.Source, static (m, v) => m.Source = v)
+            .Field(ImageElement.StretchField, static m => m.Stretch, static (m, v) => m.Stretch = v)
+            .Field(ImageElement.AlignmentXField, static m => m.AlignmentX, static (m, v) => m.AlignmentX = v)
+            .Field(ImageElement.AlignmentYField, static m => m.AlignmentY, static (m, v) => m.AlignmentY = v)
+            .Field(ImageElement.InterpolationField, static m => m.InterpolationMode, static (m, v) => m.InterpolationMode = v)
             .View<ImageView>()
             .Preview(PreviewMedia.Image)
             .Field(ImageElement.IsPlayingField, static image => image.IsPlaying, static (image, value) => image.IsPlaying = value)
             .Field(ImageElement.PlaybackSpeedField, static image => image.PlaybackSpeed, static (image, value) => image.PlaybackSpeed = value)
-            .State(ImageState.Write, ImageState.Read)
-            .Inspector<ImageInspector>("图片设置");
+            .Inspector("图片设置", static ui => {
+                ui.Field(ImageElement.SourceField);
+                ui.Row(static r => {
+                    r.Field(ImageElement.StretchField);
+                    r.Field(ImageElement.InterpolationField);
+                });
+                ui.Row(static r => {
+                    r.Field(ImageElement.AlignmentXField);
+                    r.Field(ImageElement.AlignmentYField);
+                });
+                ui.Custom(static (target, context) => ImageInspector.BuildAnimationSection(target, context));
+            });
         builder.Element<ShortcutElement>("shortcut")
             .Catalog("快捷方式", "文件", static () => new FluentIcon { Icon = FluentGlyph.Link, FontSize = 16 })
             .View<ShortcutView>()
             .Field(ShortcutElement.TargetField, static m => m.Target, static (m, v) => m.Target = v)
             .Field(ShortcutElement.LabelField, static m => m.Label, static (m, v) => m.Label = v)
-            .State(ShortcutState.Write, ShortcutState.Read)
-            .Inspector<ShortcutInspector>("快捷方式设置");
+            .Field(ShortcutElement.IconSizeField, static m => m.IconSize, static (m, v) => m.IconSize = v)
+            .Field(ShortcutElement.LayoutField, static m => m.Layout, static (m, v) => m.Layout = v)
+            .Inspector("快捷方式设置", static ui => {
+                ui.Field(ShortcutElement.TargetField);
+                ui.Custom(static (target, context) => ShortcutInspector.BuildPickButtons(target, context.Lifetime));
+                ui.Field(ShortcutElement.LabelField);
+                ui.Row(static r => {
+                    r.Field(ShortcutElement.IconSizeField);
+                    r.Field(ShortcutElement.LayoutField);
+                });
+            });
         builder.Element<SlideshowElement>("slideshow")
             .Catalog("幻灯片壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.SlidePlay, FontSize = 16 },
                 creator: static async context => {
                     var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.AlbumSlot, context.Lifetime);
                     return source == null ? null : new SlideshowElement { Source = source };
                 })
-            .FileSlot(MediaFiles.AlbumSlot, static m => m.Source, static (m, source) => m.Source = source)
-            .Field(MediaSource(MediaFiles.AlbumSlot), static m => m.Source, static (m, v) => m.Source = v)
+            .Field(SlideshowElement.SourceField, static m => m.Source, static (m, v) => m.Source = v)
+            .Field(SlideshowElement.IntervalSecondsField, static m => m.IntervalSeconds, static (m, v) => m.IntervalSeconds = v)
+            .Field(SlideshowElement.TransitionMsField, static m => m.TransitionMs, static (m, v) => m.TransitionMs = v)
             .View<SlideshowView>()
             .Preview(PreviewMedia.Slideshow)
             .Field(SlideshowElement.ShuffleField, static m => m.Shuffle, static (m, v) => m.Shuffle = v)
-            .State(SlideshowState.Write, SlideshowState.Read)
-            .Inspector<SlideshowInspector>("幻灯片壁纸设置");
+            .Field(SlideshowElement.StretchField, static m => m.Stretch, static (m, v) => m.Stretch = v)
+            .Field(SlideshowElement.AlignmentXField, static m => m.AlignmentX, static (m, v) => m.AlignmentX = v)
+            .Field(SlideshowElement.AlignmentYField, static m => m.AlignmentY, static (m, v) => m.AlignmentY = v)
+            .Inspector("幻灯片壁纸设置", static ui => {
+                ui.Field(SlideshowElement.SourceField);
+                ui.Custom(static (target, context) => SlideshowInspector.BuildStatusBar(target, context));
+                ui.Row(static r => {
+                    r.Field(SlideshowElement.IntervalSecondsField);
+                    r.Field(SlideshowElement.TransitionMsField);
+                });
+                ui.Field(SlideshowElement.ShuffleField);
+                ui.Field(SlideshowElement.StretchField);
+                ui.Row(static r => {
+                    r.Field(SlideshowElement.AlignmentXField);
+                    r.Field(SlideshowElement.AlignmentYField);
+                });
+            });
         builder.Element<VideoElement>("video")
             .Catalog("视频壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.Video, FontSize = 16 },
                 creator: static async context => {
                     var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.VideoSlot, context.Lifetime);
                     return source == null ? null : new VideoElement { Source = source };
                 })
-            .FileSlot(MediaFiles.VideoSlot, static m => m.Source, static (m, source) => m.Source = source)
-            .Field(MediaSource(MediaFiles.VideoSlot), static m => m.Source, static (m, v) => m.Source = v)
+            .Field(VideoElement.SourceField, static m => m.Source, static (m, v) => m.Source = v)
+            .Field(VideoElement.StretchField, static m => m.Stretch, static (m, v) => m.Stretch = v)
+            .Field(VideoElement.InterpolationField, static m => m.InterpolationMode, static (m, v) => m.InterpolationMode = v)
+            .Field(VideoElement.AlignmentXField, static m => m.AlignmentX, static (m, v) => m.AlignmentX = v)
+            .Field(VideoElement.AlignmentYField, static m => m.AlignmentY, static (m, v) => m.AlignmentY = v)
+            .Field(VideoElement.SyncGroupField, static m => m.SyncGroup, static (m, v) => m.SyncGroup = v)
             .View<VideoView>()
             .Preview(PreviewMedia.Video)
             .Field(VideoElement.IsMutedField, static m => m.IsMuted, static (m, v) => m.IsMuted = v)
-            .Field(VideoElement.VolumeField, static m => m.Volume, static (m, v) => m.Volume = v)
-            .Field(VideoElement.PlaybackSpeedField, static m => m.PlaybackSpeed, static (m, v) => m.PlaybackSpeed = v)
+            .Field(VideoElement.VolumeField, static m => m.Volume, static (m, v) => m.Volume = v,
+                visible: static m => !m.IsMuted)
+            .Field(VideoElement.PlaybackSpeedField, static m => m.PlaybackSpeed, static (m, v) => m.PlaybackSpeed = v,
+                visible: static m => string.IsNullOrEmpty(m.SyncGroup))
             .Field(VideoElement.IsLoopingField, static m => m.IsLooping, static (m, v) => m.IsLooping = v)
             .Field(VideoElement.DisableAlphaField, static m => m.DisableAlpha, static (m, v) => m.DisableAlpha = v)
-            .State(VideoState.Write, VideoState.Read)
-            .Inspector<VideoInspector>("视频壁纸设置");
+            .Inspector("视频壁纸设置", static ui => {
+                ui.Field(VideoElement.SourceField);
+                ui.Custom(static (target, context) => VideoInspector.BuildStatus(target, context.Lifetime));
+                ui.Row(static r => {
+                    r.Field(VideoElement.IsMutedField);
+                    r.Field(VideoElement.IsLoopingField);
+                });
+                ui.Field(VideoElement.DisableAlphaField);
+                ui.Row(static r => {
+                    r.Field(VideoElement.VolumeField);
+                    r.Field(VideoElement.PlaybackSpeedField);
+                });
+                ui.Custom(static (target, context) => VideoInspector.BuildSyncGroupEditor(target, context));
+                ui.Row(static r => {
+                    r.Field(VideoElement.StretchField);
+                    r.Field(VideoElement.InterpolationField);
+                });
+                ui.Row(static r => {
+                    r.Field(VideoElement.AlignmentXField);
+                    r.Field(VideoElement.AlignmentYField);
+                });
+            });
         builder.Service(ServiceScope.Application, static () => new SystemStatsService());
         builder.Element<SystemStatsElement>("system-stats")
             .Catalog("系统状态", "信息", static () => new FluentIcon { Icon = FluentGlyph.DataLine, FontSize = 16 },
@@ -221,21 +294,79 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<ShapeView>()
             .Preview()
             .Gizmo<ShapeGizmo>()
-            .Field(ShapeElement.CornerRadiusField, static shape => shape.CornerRadius, static (shape, value) => shape.CornerRadius = value)
-            .Field(ShapeElement.StrokeThicknessField, static shape => shape.StrokeThickness, static (shape, value) => shape.StrokeThickness = value)
-            .State(ShapeState.Write, ShapeState.Read)
-            .Inspector<ShapeInspector>("图形设置");
+            .Field(ShapeElement.KindField, static m => m.Kind, static (m, v) => m.Kind = v)
+            .Field(ShapeElement.CornerRadiusField, static m => m.CornerRadius, static (m, v) => m.CornerRadius = v,
+                visible: static m => m.Kind == ShapeKind.Rectangle)
+            .Field(ShapeElement.StrokeThicknessField, static m => m.StrokeThickness, static (m, v) => m.StrokeThickness = v)
+            .Field(ShapeElement.SidesField, static m => m.Sides, static (m, v) => m.Sides = v,
+                visible: static m => m.Kind is ShapeKind.Polygon or ShapeKind.Star)
+            .Field(ShapeElement.InnerRadiusRatioField, static m => m.InnerRadiusRatio, static (m, v) => m.InnerRadiusRatio = v,
+                visible: static m => m.Kind == ShapeKind.Star)
+            .Field(ShapeElement.StartAngleField, static m => m.StartAngle, static (m, v) => m.StartAngle = v,
+                visible: static m => m.Kind == ShapeKind.Arc)
+            .Field(ShapeElement.SweepAngleField, static m => m.SweepAngle, static (m, v) => m.SweepAngle = v,
+                visible: static m => m.Kind == ShapeKind.Arc)
+            .Field(ShapeElement.LineAngleField, static m => m.LineAngle, static (m, v) => m.LineAngle = v,
+                visible: static m => m.Kind == ShapeKind.Line)
+            .Field(ShapeElement.DashedField, static m => m.Dashed, static (m, v) => m.Dashed = v)
+            .Field(ShapeElement.DashLengthField, static m => m.DashLength, static (m, v) => m.DashLength = v,
+                visible: static m => m.Dashed)
+            .Field(ShapeElement.DashGapField, static m => m.DashGap, static (m, v) => m.DashGap = v,
+                visible: static m => m.Dashed)
+            .Field(ShapeElement.PathDataField, static m => m.PathData, static (m, v) => m.PathData = v,
+                visible: static m => m.Kind == ShapeKind.CustomPath)
+            .Field(ShapeElement.PathStretchField, static m => m.PathStretch, static (m, v) => m.PathStretch = v,
+                visible: static m => m.Kind == ShapeKind.CustomPath)
+            .Inspector("图形设置", static ui => {
+                ui.Field(ShapeElement.KindField);
+                ui.Custom(ShapeInspectorHelpers.CreateGizmoHint);
+                ui.Row(static r => {
+                    r.Owned(static m => m.FillModel, "填充");
+                    r.Owned(static m => m.StrokeModel, "描边");
+                });
+                ui.Field(ShapeElement.StrokeThicknessField, "描边宽度（DIP）");
+                ui.Field(ShapeElement.DashedField);
+                ui.Row(static r => {
+                    r.Field(ShapeElement.DashLengthField, "长度");
+                    r.Field(ShapeElement.DashGapField, "间隔");
+                });
+                ui.Field(ShapeElement.CornerRadiusField, "圆角（DIP）");
+                ui.Field(ShapeElement.SidesField);
+                ui.Field(ShapeElement.InnerRadiusRatioField);
+                ui.Row(static r => {
+                    r.Field(ShapeElement.StartAngleField, "起始角°");
+                    r.Field(ShapeElement.SweepAngleField, "扫掠角°");
+                });
+                ui.Field(ShapeElement.LineAngleField, "角度（°）");
+                ui.Custom(ShapeInspectorHelpers.CreatePathDataEditor);
+                ui.Field(ShapeElement.PathStretchField);
+            });
         builder.Element<PatternElement>("pattern")
             .Catalog("平铺图案", "图形", static () => new FluentIcon { Icon = FluentGlyph.GridDots, FontSize = 16 })
             .View<PatternView>()
             .Preview()
             .Gizmo<PatternGizmo>()
+            .Field(PatternElement.KindField, static m => m.Kind, static (m, v) => m.Kind = v)
             .Field(PatternElement.PitchField, static m => m.Pitch, static (m, v) => m.Pitch = v)
             .Field(PatternElement.WeightPercentField, static m => m.WeightPercent, static (m, v) => m.WeightPercent = v)
-            .Field(PatternElement.MotifAngleField, static m => m.MotifAngle, static (m, v) => m.MotifAngle = v)
+            .Field(PatternElement.MotifAngleField, static m => m.MotifAngle, static (m, v) => m.MotifAngle = v,
+                visible: static m => m.Kind != PatternKind.Dots)
             .Field(PatternElement.ColorField, static m => m.Color, static (m, v) => m.Color = v)
-            .State(PatternState.Write, PatternState.Read)
-            .Inspector<PatternInspector>("平铺图案设置");
+            .Inspector("平铺图案设置", static ui => {
+                ui.Row(static r => {
+                    r.Field(PatternElement.KindField);
+                    r.Field(PatternElement.ColorField);
+                });
+                ui.Field(PatternElement.PitchField, "间距（DIP）");
+                ui.Field(PatternElement.WeightPercentField, "粗细（间距的 %）");
+                ui.Field(PatternElement.MotifAngleField, "单元角度（°）");
+                ui.Custom(static (_, _) => new Avalonia.Controls.TextBlock {
+                    FontSize = 12,
+                    Opacity = 0.75,
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = "水平拖动画布内的圆点调间距，按 Shift 每 4 DIP 吸附。搭配「渐隐蒙版」可让纹理在边缘消失。"
+                });
+            });
         builder.Element<TypographyElement>("art-text")
             .Catalog("艺术字", "文本", static () => new FluentIcon { Icon = FluentGlyph.DrawText, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<TypographyElement?>(TypographyElement.CreateDefault()))
@@ -243,13 +374,40 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Owned("stroke", static m => m.StrokeModel)
             .View<TypographyView>()
             .Preview()
-            .State(TypographyState.Write, TypographyState.Read)
-            .Inspector<Elements.Typography.TypographyInspector>("艺术字设置");
+            .Field(TypographyElement.TextField, static m => m.Text, static (m, v) => m.Text = v)
+            .Field(TypographyElement.TextAlignmentField, static m => m.TextAlignment, static (m, v) => m.TextAlignment = v)
+            .Field(TypographyElement.LetterSpacingField, static m => m.LetterSpacing, static (m, v) => m.LetterSpacing = v)
+            .Field(TypographyElement.LineHeightField, static m => m.LineHeight, static (m, v) => m.LineHeight = v)
+            .Field(TypographyElement.VerticalField, static m => m.Vertical, static (m, v) => m.Vertical = v)
+            .Field(TypographyElement.UppercaseField, static m => m.Uppercase, static (m, v) => m.Uppercase = v)
+            .Field(TypographyElement.WrapTextField, static m => m.WrapText, static (m, v) => m.WrapText = v)
+            .Field(TypographyElement.StrokeThicknessField, static m => m.StrokeThickness, static (m, v) => m.StrokeThickness = v)
+            .Inspector("艺术字设置", static ui => {
+                ui.Field(TypographyElement.TextField);
+                ui.Custom(TypographyInspectorHelpers.CreateTokenChips);
+                ui.Field(TypographyElement.TextAlignmentField);
+                ui.Row(static r => {
+                    r.Field(TypographyElement.LetterSpacingField, "字距（DIP）");
+                    r.Field(TypographyElement.LineHeightField, "行距（0=自动）");
+                });
+                ui.Row(static r => {
+                    r.Field(TypographyElement.VerticalField);
+                    r.Field(TypographyElement.UppercaseField);
+                });
+                ui.Field(TypographyElement.WrapTextField);
+                ui.Row(static r => {
+                    r.Owned(static m => m.FillModel, "填充覆盖");
+                    r.Owned(static m => m.StrokeModel, "描边");
+                });
+                ui.Field(TypographyElement.StrokeThicknessField, "描边宽度（DIP）");
+            });
         builder.Element<CalendarElement>("calendar")
             .Catalog("日历", "时间", static () => new FluentIcon { Icon = FluentGlyph.CalendarMonth, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<CalendarElement?>(CalendarElement.CreateDefault()))
             .View<CalendarView>()
             .Preview()
+            .Field(CalendarElement.LayoutField, static m => m.Layout, static (m, v) => m.Layout = v)
+            .Field(CalendarElement.FirstDayOfWeekField, static m => m.FirstDayOfWeek, static (m, v) => m.FirstDayOfWeek = v)
             .Field(CalendarElement.ShowHeaderField, static m => m.ShowHeader, static (m, v) => m.ShowHeader = v)
             .Field(CalendarElement.ShowWeekdayNamesField, static m => m.ShowWeekdayNames, static (m, v) => m.ShowWeekdayNames = v)
             .Field(CalendarElement.ShowAdjacentMonthDaysField, static m => m.ShowAdjacentMonthDays, static (m, v) => m.ShowAdjacentMonthDays = v,
@@ -257,23 +415,52 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(CalendarElement.ShowLunarField, static m => m.ShowLunar, static (m, v) => m.ShowLunar = v)
             .Field(CalendarElement.HighlightWeekendsField, static m => m.HighlightWeekends, static (m, v) => m.HighlightWeekends = v)
             .Field(CalendarElement.AccentColorField, static m => m.AccentColor, static (m, v) => m.AccentColor = v)
-            .State(CalendarState.Write, CalendarState.Read)
-            .Inspector<CalendarInspector>("日历设置");
+            .Field(CalendarElement.TimeZoneIdField, static m => m.TimeZoneId, static (m, v) => m.TimeZoneId = v)
+            .Inspector("日历设置", static ui => {
+                ui.Field(CalendarElement.LayoutField);
+                ui.Field(CalendarElement.FirstDayOfWeekField);
+                ui.Field(CalendarElement.ShowHeaderField);
+                ui.Field(CalendarElement.ShowWeekdayNamesField);
+                ui.Field(CalendarElement.ShowAdjacentMonthDaysField);
+                ui.Field(CalendarElement.ShowLunarField);
+                ui.Field(CalendarElement.HighlightWeekendsField);
+                ui.Field(CalendarElement.AccentColorField);
+                ui.Field(CalendarElement.TimeZoneIdField);
+            });
         builder.Element<CountdownElement>("countdown")
             .Catalog("倒计时", "时间", static () => new FluentIcon { Icon = FluentGlyph.Timer, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<CountdownElement?>(CountdownElement.CreateDefault()))
             .View<CountdownView>()
             .Preview()
             .Field(CountdownElement.TitleField, static m => m.Title, static (m, v) => m.Title = v)
+            .Field(CountdownElement.ModeField, static m => m.Mode, static (m, v) => m.Mode = v)
+            .Field(CountdownElement.DisplayStyleField, static m => m.DisplayStyle, static (m, v) => m.DisplayStyle = v)
+            .Field(CountdownElement.TargetDateIsoField, static m => m.TargetDateIso, static (m, v) => m.TargetDateIso = v)
+            .Field(CountdownElement.TargetTimeOfDayField, static m => m.TargetTimeOfDay, static (m, v) => m.TargetTimeOfDay = v)
             .Field(CountdownElement.RepeatAnnuallyField, static m => m.RepeatAnnually, static (m, v) => m.RepeatAnnually = v,
                 visible: static m => m.Mode == CountdownMode.TargetDate)
             .Field(CountdownElement.ShowSecondsField, static m => m.ShowSeconds, static (m, v) => m.ShowSeconds = v,
                 visible: static m => m.Mode is CountdownMode.TargetDate or CountdownMode.DailyTime || !m.ShowPercent)
             .Field(CountdownElement.ShowPercentField, static m => m.ShowPercent, static (m, v) => m.ShowPercent = v)
-            .Field(CountdownElement.AccentColorField, static m => m.AccentColor, static (m, v) => m.AccentColor = v)
-            .Field(CountdownElement.StrokeThicknessField, static m => m.StrokeThickness, static (m, v) => m.StrokeThickness = v)
-            .State(CountdownState.Write, CountdownState.Read)
-            .Inspector<CountdownInspector>("倒计时设置");
+            .Field(CountdownElement.StrokeThicknessField, static m => m.StrokeThickness, static (m, v) => m.StrokeThickness = v,
+                visible: static m => m.DisplayStyle != CountdownDisplayStyle.Digital)
+            .Field(CountdownElement.AccentColorField, static m => m.AccentColor, static (m, v) => m.AccentColor = v,
+                visible: static m => m.DisplayStyle != CountdownDisplayStyle.Digital)
+            .Field(CountdownElement.TimeZoneIdField, static m => m.TimeZoneId, static (m, v) => m.TimeZoneId = v)
+            .Inspector("倒计时设置", static ui => {
+                ui.Field(CountdownElement.TitleField);
+                ui.Field(CountdownElement.ModeField);
+                ui.Field(CountdownElement.DisplayStyleField);
+                ui.Custom(CountdownInspectorHelpers.CreateDateTimePickers);
+                ui.Field(CountdownElement.RepeatAnnuallyField);
+                ui.Field(CountdownElement.ShowSecondsField);
+                ui.Field(CountdownElement.ShowPercentField);
+                ui.Row(static r => {
+                    r.Field(CountdownElement.StrokeThicknessField, "线条粗细（DIP）");
+                    r.Field(CountdownElement.AccentColorField);
+                });
+                ui.Field(CountdownElement.TimeZoneIdField);
+            });
         builder.Service(ServiceScope.Application, static () => new AudioCaptureService());
         Sources.ValueOperations.Register(builder);
         Sources.ConversionOperations.Register(builder);
@@ -285,12 +472,66 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Owned("peakFill", static m => m.PeakFillModel)
             .View<AudioVisualizerView>()
             .Preview()
-            .State(AudioVisualizerState.Write, AudioVisualizerState.Read)
-            .Inspector<AudioVisualizerInspector>("音频频谱设置");
+            .Field(AudioVisualizerElement.StyleField.WithEditor(static (binding, ctx) => AudioVisualizerInspectorHelpers.EditStyle(binding, ctx.Lifetime)), static m => m.Style, static (m, v) => m.Style = v)
+            .Field(AudioVisualizerElement.BarCountField, static m => m.BarCount, static (m, v) => m.BarCount = v)
+            .Field(AudioVisualizerElement.SensitivityField, static m => m.Sensitivity, static (m, v) => m.Sensitivity = v)
+            .Field(AudioVisualizerElement.SmoothingField, static m => m.Smoothing, static (m, v) => m.Smoothing = v)
+            .Field(AudioVisualizerElement.BarSpacingField, static m => m.BarSpacing, static (m, v) => m.BarSpacing = v,
+                visible: static m => m.Style != VisualizerStyle.MirrorWave)
+            .Field(AudioVisualizerElement.CornerRadiusField, static m => m.CornerRadius, static (m, v) => m.CornerRadius = v,
+                visible: static m => m.Style != VisualizerStyle.MirrorWave)
+            .Field(AudioVisualizerElement.RingInnerRadiusField, static m => m.RingInnerRadius, static (m, v) => m.RingInnerRadius = v,
+                visible: static m => m.Style == VisualizerStyle.Ring)
+            .Field(AudioVisualizerElement.ShowPeaksField, static m => m.ShowPeaks, static (m, v) => m.ShowPeaks = v,
+                visible: static m => m.Style is VisualizerStyle.Bars or VisualizerStyle.Dots)
+            .Field(AudioVisualizerElement.MirrorField, static m => m.Mirror, static (m, v) => m.Mirror = v,
+                visible: static m => m.Style != VisualizerStyle.Ring)
+            .Field(AudioVisualizerElement.HideWhenSilentField, static m => m.HideWhenSilent, static (m, v) => m.HideWhenSilent = v)
+            .Inspector("音频频谱设置", static ui => {
+                ui.Field(AudioVisualizerElement.StyleField, stacked: true);
+                ui.Row(static r => {
+                    r.Owned(static m => m.FillModel, "主色画刷");
+                    r.CustomMulti(static (targets, context) => {
+                        var children = targets.Select(static t => t.PeakFillModel).ToArray();
+                        var editor = targets.Count == 1
+                            ? context.EditOwned(children[0])
+                            : context.TryEditOwnedMulti(children);
+                        if (editor == null) return null;
+                        var wrapper = new Avalonia.Controls.StackPanel {
+                            Spacing = 4,
+                            Children = {
+                                new Avalonia.Controls.TextBlock { Text = "峰值 / 描边画刷", FontSize = 12, FontWeight = Avalonia.Media.FontWeight.Medium },
+                                editor
+                            }
+                        };
+                        void SyncVisibility() => wrapper.IsVisible = targets.All(static t => t.Style != VisualizerStyle.Ring);
+                        void OnChanged(object? _, System.ComponentModel.PropertyChangedEventArgs e) {
+                            if (e.PropertyName == nameof(AudioVisualizerElement.Style))
+                                SyncVisibility();
+                        }
+                        foreach (var t in targets) t.PropertyChanged += OnChanged;
+                        context.Lifetime.Register(() => {
+                            foreach (var t in targets) t.PropertyChanged -= OnChanged;
+                        });
+                        SyncVisibility();
+                        return wrapper;
+                    });
+                });
+                ui.Field(AudioVisualizerElement.BarCountField);
+                ui.Field(AudioVisualizerElement.SensitivityField);
+                ui.Field(AudioVisualizerElement.SmoothingField);
+                ui.Field(AudioVisualizerElement.BarSpacingField, "条柱间距（DIP）");
+                ui.Field(AudioVisualizerElement.CornerRadiusField, "圆角半径（DIP）");
+                ui.Field(AudioVisualizerElement.RingInnerRadiusField);
+                ui.Field(AudioVisualizerElement.ShowPeaksField);
+                ui.Field(AudioVisualizerElement.MirrorField);
+                ui.Field(AudioVisualizerElement.HideWhenSilentField);
+            });
         builder.Element<SkiaShaderElement>("skia-shader")
             .Catalog("着色器底纹", "视觉", static () => new FluentIcon { Icon = FluentGlyph.ImageSparkle, FontSize = 16 })
             .View<SkiaShaderView>()
             .Preview()
+            .Field(SkiaShaderElement.PresetField, static m => m.Preset, static (m, v) => m.Preset = v)
             .Field(SkiaShaderElement.Color1Field, static m => m.Color1, static (m, v) => m.Color1 = v)
             .Field(SkiaShaderElement.Color2Field, static m => m.Color2, static (m, v) => m.Color2 = v)
             .Field(SkiaShaderElement.Color3Field, static m => m.Color3, static (m, v) => m.Color3 = v)
@@ -302,14 +543,33 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(SkiaShaderElement.IsPlayingField, static m => m.IsPlaying, static (m, v) => m.IsPlaying = v)
             .Field(SkiaShaderElement.PointerReactiveField, static m => m.PointerReactive, static (m, v) => m.PointerReactive = v)
             .Field(SkiaShaderElement.CustomSkslField, static m => m.CustomSksl, static (m, v) => m.CustomSksl = v)
-            .State(SkiaShaderState.Write, SkiaShaderState.Read)
-            .Inspector<SkiaShaderInspector>("着色器底纹设置");
+            .Inspector("着色器底纹设置", static ui => {
+                ui.CustomMulti(SkiaShaderInspectorHelpers.CreatePresetSelector);
+                ui.Row(static r => {
+                    r.Field(SkiaShaderElement.Color1Field);
+                    r.Field(SkiaShaderElement.Color2Field);
+                });
+                ui.Row(static r => {
+                    r.Field(SkiaShaderElement.Color3Field);
+                    r.Field(SkiaShaderElement.Color4Field);
+                });
+                ui.Field(SkiaShaderElement.SpeedField);
+                ui.Field(SkiaShaderElement.ScaleField);
+                ui.Field(SkiaShaderElement.IntensityField, "强度（%）");
+                ui.Field(SkiaShaderElement.ComplexityField, "复杂度（%）");
+                ui.Row(static r => {
+                    r.Field(SkiaShaderElement.IsPlayingField);
+                    r.Field(SkiaShaderElement.PointerReactiveField);
+                });
+                ui.Custom(SkiaShaderInspectorHelpers.CreateCustomSkslEditor);
+            });
         builder.Service(ServiceScope.Application, static () => new MediaSessionService());
         builder.Element<NowPlayingElement>("now-playing")
             .Catalog("正在播放", "信息", static () => new FluentIcon { Icon = FluentGlyph.MusicNote2Play, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<NowPlayingElement?>(NowPlayingElement.CreateDefault()))
             .View<NowPlayingView>()
             .Preview()
+            .Field(NowPlayingElement.LayoutField.WithEditor(static (binding, ctx) => NowPlayingInspector.EditLayout(binding, ctx.Lifetime)), static m => m.Layout, static (m, v) => m.Layout = v)
             .Field(NowPlayingElement.ShowCoverField, static m => m.ShowCover, static (m, v) => m.ShowCover = v)
             .Field(NowPlayingElement.ShowArtistField, static m => m.ShowArtist, static (m, v) => m.ShowArtist = v)
             .Field(NowPlayingElement.ShowAlbumField, static m => m.ShowAlbum, static (m, v) => m.ShowAlbum = v,
@@ -320,9 +580,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(NowPlayingElement.UseCoverAccentField, static m => m.UseCoverAccent, static (m, v) => m.UseCoverAccent = v)
             .Field(NowPlayingElement.CoverCornerRadiusField, static m => m.CoverCornerRadius, static (m, v) => m.CoverCornerRadius = v,
                 visible: static m => m.ShowCover && m.Layout != NowPlayingLayout.Vinyl)
-            .State(NowPlayingState.Write, NowPlayingState.Read)
             .Inspector("正在播放设置", static ui => {
-                ui.Custom(NowPlayingInspector.EditLayout);
+                ui.Field(NowPlayingElement.LayoutField, stacked: true);
                 ui.Field(NowPlayingElement.ShowCoverField);
                 ui.Field(NowPlayingElement.CoverCornerRadiusField, "封面圆角（DIP）");
                 ui.Field(NowPlayingElement.ShowArtistField, "显示艺人");
@@ -334,18 +593,23 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             });
     }
 
-    static ModelField<FileReference?> MediaSource(FileSlotType slot) => new("source", slot.Name, null,
-        new PropertyCodec<FileReference?>(static source => {
-            var data = new JsonObject();
-            FileReference.Write(data, source);
-            return data;
-        }, static data => FileReference.Read(data), (initial, commit, services) => {
-            var picker = new FilePicker();
-            if (services != null) picker.Bind(services, slot, CancellationToken.None);
-            picker.Value = initial;
-            picker.ValueChanged += commit;
-            return (picker, value => picker.Value = value);
-        }), transient: true, showInInspector: false);
+    static SceneDocument FloatingClock() {
+        var root = new ContainerElement { Name = "悬浮时钟" };
+        var clock = new ClockElement { Name = "时间", Format = "HH:mm" };
+        clock.Modifiers.Add(new TypographyModifier {
+            FontSize = 48, FontWeight = FontWeight.SemiBold, Foreground = new SolidSpec(Colors.White)
+        });
+        clock.Modifiers.Add(new ShadowModifier { Color = Color.FromArgb(155, 0, 12, 36), BlurRadius = 16, OffsetY = 4 });
+        clock.Modifiers.Add(new ParallaxModifier { StrengthX = 10, StrengthY = 6, Smoothness = 0.14 });
+        root.Children.Add(clock);
+        var placement = ((FreeArrangement)root.Arrangement).GetPlacement(clock);
+        placement.HorizontalPin = HorizontalPin.Center;
+        placement.VerticalPin = VerticalPin.Center;
+        return new SceneDocument(root) {
+            Parameters = [new ParameterDefinition(new Guid("480b6942-9aae-410b-9342-3f16ae4f8463"), "时间格式", "",
+                $"element:{clock.Id:D}/field:{ClockElement.FormatField.Id}")]
+        };
+    }
 
     static SceneDocument Wallpaper(Element media, string name) {
         var root = new ContainerElement { Name = "Desktop", Overflow = ContainerOverflow.Clip };
@@ -353,17 +617,5 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         root.Children.Add(media);
         ((FreeArrangement)root.Arrangement).GetPlacement(media).SetFill();
         return new SceneDocument(root);
-    }
-
-    internal static T Required<T>(JsonObject data, string key) =>
-        data[key] is JsonValue value && value.TryGetValue<T>(out var result)
-            ? result
-            : throw new JsonException($"Missing or invalid '{key}'.");
-
-    static void ValidateClock(string format, string timeZoneId) {
-        if (ClockElement.FormatTime(DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc, format) is null)
-            throw new JsonException("Invalid clock format.");
-        if (string.IsNullOrWhiteSpace(timeZoneId))
-            throw new JsonException("A clock requires a time zone ID.");
     }
 }

@@ -53,14 +53,17 @@ internal sealed class PrefabActions {
         selection.Count == 1 &&
         selection[0] is PrefabElement pe &&
         pe.PrefabId != Guid.Empty &&
-        _scoped!.Describe(pe.PrefabId) != null;
+        _scoped!.Describe(pe.PrefabId) is { IsReadOnly: false, Kind: PrefabKind.Element };
 
     internal bool CanUnpack(IReadOnlyList<Element> selection) =>
         selection.Count == 1 &&
         selection[0] is PrefabElement pe &&
         pe.Parent != null &&
         pe.PrefabId != Guid.Empty &&
-        _scoped?.Resolve(pe.PrefabId) != null;
+        _scoped?.Describe(pe.PrefabId)?.Kind == PrefabKind.Element;
+
+    internal bool CanCopyAndSwitch(IReadOnlyList<Element> selection) =>
+        selection is [PrefabElement { Parent: not null } pe] && _scoped?.Describe(pe.PrefabId)?.Source == PrefabSource.Plugin;
 
     internal bool CanPromoteToGlobal(IReadOnlyList<Element> selection) =>
         selection.Count == 1 &&
@@ -69,13 +72,55 @@ internal sealed class PrefabActions {
         _scoped?.Describe(pe.PrefabId)?.Source == PrefabSource.SceneBundle;
 
     internal void EditPrefab(PrefabElement element) {
-        if (CanEditPrefabs && element.PrefabId != Guid.Empty)
+        if (CanEditPrefab([element]))
             _openPrefabEditor!(element.PrefabId, element.Id);
     }
 
     internal void EditPrefabById(Guid prefabId) {
-        if (CanEditPrefabs && prefabId != Guid.Empty)
+        if (CanEditPrefabs && _scoped!.Describe(prefabId) is { IsReadOnly: false, Kind: PrefabKind.Element })
             _openPrefabEditor!(prefabId, null);
+    }
+
+    internal async Task CopyAndSwitchAsync(PrefabElement element, Window owner) {
+        if (_scoped == null || element.Parent is not { } parent)
+            return;
+        var sourceId = element.PrefabId;
+        if (await CopyPluginPrefabAsync(_scoped, sourceId, owner, switchInstance: true) is { } copyId &&
+            element.Parent == parent && element.PrefabId == sourceId)
+            _workspace.EditStructure(() => element.PrefabId = copyId, [element]);
+    }
+
+    internal static async Task<Guid?> CopyPluginPrefabAsync(ScopedAssetServices scoped, Guid id, Window owner,
+        bool switchInstance = false) {
+        if (scoped.Describe(id) is not { Source: PrefabSource.Plugin } info)
+            return null;
+        var input = new TextBox { Text = $"{info.Name} 副本", MaxLength = 128 };
+        var dialog = new FAContentDialog {
+            Title = "另存到我的预置库",
+            Content = new StackPanel {
+                Spacing = 10,
+                Children = {
+                    new TextBlock {
+                        TextWrapping = TextWrapping.Wrap,
+                        Text = switchInstance ? "仅当前实例改用可编辑副本，保留参数覆盖和驱动。" : "创建可编辑副本，已有实例仍引用插件预置。"
+                    },
+                    input
+                }
+            },
+            PrimaryButtonText = switchInstance ? "另存并切换" : "另存副本",
+            CloseButtonText = "取消",
+            DefaultButton = FAContentDialogButton.Primary
+        };
+        input.TextChanging += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text);
+        if (await dialog.ShowAsync(owner) != FAContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text))
+            return null;
+        try {
+            return scoped.SavePluginCopy(id, input.Text);
+        } catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException
+            or System.Text.Json.JsonException or System.IO.InvalidDataException) {
+            await new FAContentDialog { Title = "另存预置失败", Content = ex.Message, CloseButtonText = "确定" }.ShowAsync(owner);
+            return null;
+        }
     }
 
     internal async Task SaveAsPrefabAsync(Element sourceElement, Window owner) {
@@ -133,7 +178,7 @@ internal sealed class PrefabActions {
             var serializer = new PrefabSerializer(_session.Registry);
             var extracted = serializer.ExtractContainerDocument(_session.Document, container);
             var prefabId = Guid.NewGuid();
-            var prefabDoc = new PrefabDocument(prefabId, prefabName, PrefabKind.Element, extracted);
+            var prefabDoc = new ElementPrefabDocument(prefabId, prefabName, extracted);
 
             if (saveGlobal) {
                 prefabDoc = await ScopedAssetServices.PromotePrivateAssetsToGlobalAsync(
@@ -165,26 +210,27 @@ internal sealed class PrefabActions {
         }
     }
 
-    internal async Task PromoteToGlobalAsync(PrefabElement element, Window owner) {
+    internal async Task<bool> PromoteToGlobalAsync(PrefabElement element, Window owner) {
         if (_scoped == null || _scoped.Bundle == null)
-            return;
+            return false;
         try {
             await ScopedAssetServices.PromotePrefabClosureToGlobalAsync(
                 element.PrefabId, _scoped.Bundle, _scoped.GlobalAssets, _scoped.GlobalPrefabs, CancellationToken.None);
+            return true;
         } catch (Exception ex) {
             await new FAContentDialog {
                 Title = "保存到全局预置库失败",
                 Content = ex.Message,
                 CloseButtonText = "确定"
             }.ShowAsync(owner);
+            return false;
         }
     }
 
     internal async Task UnpackAsync(PrefabElement element, Window owner) {
         if (_scoped == null || element.Parent is not { } parent)
             return;
-        var prefab = _scoped.Resolve(element.PrefabId);
-        if (prefab == null)
+        if (_scoped.Resolve(element.PrefabId) is not ElementPrefabDocument prefab)
             return;
 
         var serializer = new PrefabSerializer(_session.Registry);

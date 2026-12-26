@@ -1,14 +1,8 @@
-using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
-using System.Text.Json;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -21,21 +15,34 @@ public sealed partial class ShadowModifier : Modifier {
     internal const double MaxBlur = 256;
     internal const double MaxOffset = 512;
 
-    internal static readonly ModelField<Color> ColorField = new("color", "阴影颜色", Color.FromArgb(140, 0, 0, 0),
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Color("color", "阴影颜色"));
-    internal static readonly ModelField<double> BlurRadiusField = new("blurRadius", "模糊半径", 18, 0, MaxBlur,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("blurRadius", "模糊半径", 0, MaxBlur, "DIP",
+    static readonly PropertyType<double> BlurType =
+        CoreProperties.Dip.WithRange(0, MaxBlur).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#");
+    static readonly PropertyType<double> OffsetType =
+        Properties.Number.WithRange(-MaxOffset, MaxOffset).WithStep(1, largeStep: 5, dragStep: 0.25).WithUnit("DIP").WithFormat("0.#");
+
+    internal static readonly ModelField<Color> ColorField = new("color", "阴影颜色",
+        Properties.Color, Color.FromArgb(140, 0, 0, 0),
+        drivable: true, showInInspector: false,
+        slot: DriverSlot.Color("color", "阴影颜色"));
+    internal static readonly ModelField<double> BlurRadiusField = new("blurRadius", "模糊半径",
+        BlurType, 18.0,
+        drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("blurRadius", "模糊半径", 0, MaxBlur, "DIP",
             minAmount: -MaxBlur, maxAmount: MaxBlur, defaultAmount: 12, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> OffsetXField = new("offsetX", "水平偏移", 0, -MaxOffset, MaxOffset,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("offsetX", "水平偏移", -MaxOffset, MaxOffset, "DIP",
+    internal static readonly ModelField<double> OffsetXField = new("offsetX", "水平偏移",
+        OffsetType, 0.0,
+        drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("offsetX", "水平偏移", -MaxOffset, MaxOffset, "DIP",
             minAmount: -MaxOffset, maxAmount: MaxOffset, defaultAmount: 8, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> OffsetYField = new("offsetY", "垂直偏移", 6, -MaxOffset, MaxOffset,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("offsetY", "垂直偏移", -MaxOffset, MaxOffset, "DIP",
+    internal static readonly ModelField<double> OffsetYField = new("offsetY", "垂直偏移",
+        OffsetType, 6.0,
+        drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("offsetY", "垂直偏移", -MaxOffset, MaxOffset, "DIP",
             minAmount: -MaxOffset, maxAmount: MaxOffset, defaultAmount: 8, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
+    internal static readonly ModelField<bool> BoxShadowField = new("boxShadow", "盒阴影",
+        Properties.Boolean, false, showInInspector: false);
+    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角",
+        CoreProperties.CornerRadius, 12.0, showInInspector: false);
 
     [ObservableProperty] public partial Color Color { get; set; } = Color.FromArgb(140, 0, 0, 0);
     [ObservableProperty] public partial double BlurRadius { get; set; } = 18;
@@ -48,31 +55,34 @@ public sealed partial class ShadowModifier : Modifier {
         builder.Modifier<ShadowModifier>("shadow")
             .Catalog("阴影", "外观", static () => new FluentIcon { Icon = FluentGlyph.SquareShadow, FontSize = 16 })
             .Runtime<ShadowRuntime>()
-            .Inspector<ShadowInspector>("阴影")
+            .Inspector("阴影", static ui => {
+                ui.Row(static row => {
+                    row.Field(ColorField, "颜色");
+                    row.Field(BlurRadiusField, "模糊半径（DIP）");
+                });
+                ui.Row(static row => {
+                    row.Field(OffsetXField, "水平偏移（DIP）");
+                    row.Field(OffsetYField, "垂直偏移（DIP）");
+                });
+                ui.Row(static row => {
+                    row.Field(BoxShadowField, "盒阴影");
+                    row.Field(CornerRadiusField, "圆角");
+                });
+                ui.CustomMulti(static (_, _) => new TextBlock {
+                    Text = "盒阴影按圆角矩形绘制外投影，不开启离屏层，可避免破坏内层亚克力模糊。",
+                    FontSize = 12,
+                    Opacity = 0.75,
+                    TextWrapping = TextWrapping.Wrap
+                });
+            })
             .Field(ColorField, static model => model.Color, static (model, value) => model.Color = value)
             .Field(BlurRadiusField, static model => model.BlurRadius, static (model, value) => model.BlurRadius = value)
             .Field(OffsetXField, static model => model.OffsetX, static (model, value) => model.OffsetX = value)
             .Field(OffsetYField, static model => model.OffsetY, static (model, value) => model.OffsetY = value)
-            .State(write: static (model, data) => {
-                if (model.BoxShadow) {
-                    data["boxShadow"] = true;
-                    data["cornerRadius"] = Validate(model.CornerRadius, "cornerRadius", 0, AppearanceModifiers.MaxDip);
-                } else {
-                    data.Remove("boxShadow");
-                    data.Remove("cornerRadius");
-                }
-            }, read: static (model, data) => {
-                var boxShadow = data["boxShadow"] is not null && CorePlugin.Required<bool>(data, "boxShadow");
-                var cornerRadius = data["cornerRadius"] is not null
-                    ? Validate(CorePlugin.Required<double>(data, "cornerRadius"), "cornerRadius", 0, AppearanceModifiers.MaxDip)
-                    : 12;
-                model.BoxShadow = boxShadow;
-                model.CornerRadius = cornerRadius;
-            });
+            .Field(BoxShadowField, static model => model.BoxShadow, static (model, value) => model.BoxShadow = value)
+            .Field(CornerRadiusField, static model => model.CornerRadius, static (model, value) => model.CornerRadius = value,
+                when: static model => model.BoxShadow);
     }
-
-    static double Validate(double value, string field, double min, double max) =>
-        value >= min && value <= max ? value : throw new JsonException($"Expected '{field}' between {min} and {max}.");
 }
 
 // DropShadowEffect forces an offscreen SaveLayer that isolates inner BackdropEffect (acrylic).
@@ -129,60 +139,5 @@ internal sealed class ShadowRuntime : Border, IModifierRuntime<ShadowModifier> {
         Effect = null;
         BoxShadow = default;
         CornerRadius = default;
-    }
-}
-
-internal sealed class ShadowInspector : AppearanceInspector<ShadowModifier> {
-    readonly ColorPicker _color = new() {
-        IsAlphaEnabled = true, IsAlphaVisible = true, IsHexInputVisible = true,
-        HorizontalAlignment = HorizontalAlignment.Stretch
-    };
-    readonly ToggleSwitch _boxShadow = new() { OnContent = "盒阴影", OffContent = "盒阴影", MinWidth = 0 };
-    readonly ScrubNumber _blur, _offsetX, _offsetY, _cornerRadius;
-
-    public ShadowInspector() {
-        AutomationProperties.SetName(_color, "阴影颜色");
-        AutomationProperties.SetName(_boxShadow, "盒阴影");
-        _color.ColorChanged += (_, e) => {
-            if (Editing is { } target)
-                target.Color = e.NewColor;
-        };
-        _boxShadow.IsCheckedChanged += (_, _) => {
-            if (Editing is { } target)
-                target.BoxShadow = _boxShadow.IsChecked == true;
-        };
-        _blur = Number("模糊半径（DIP）", static (model, value) => model.BlurRadius = value, ShadowModifier.MaxBlur);
-        _offsetX = Number("水平偏移（DIP）", static (model, value) => model.OffsetX = value, ShadowModifier.MaxOffset, -ShadowModifier.MaxOffset);
-        _offsetY = Number("垂直偏移（DIP）", static (model, value) => model.OffsetY = value, ShadowModifier.MaxOffset, -ShadowModifier.MaxOffset);
-        _cornerRadius = Number("圆角", static (model, value) => model.CornerRadius = value);
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                InspectorFieldPair.Create(
-                    new DriverField(ShadowModifier.ColorField.Id, _color),
-                    new DriverField(ShadowModifier.BlurRadiusField.Id, _blur),
-                    firstLabel: "颜色"),
-                InspectorFieldPair.Create(
-                    new DriverField(ShadowModifier.OffsetXField.Id, _offsetX),
-                    new DriverField(ShadowModifier.OffsetYField.Id, _offsetY)),
-                new UniformGrid { Columns = 2, ColumnSpacing = 10, Children = { _boxShadow, _cornerRadius } },
-                new TextBlock {
-                    Text = "盒阴影按圆角矩形绘制外投影，不开启离屏层，可避免破坏内层亚克力模糊。",
-                    FontSize = 12,
-                    Opacity = 0.75,
-                    TextWrapping = TextWrapping.Wrap
-                }
-            }
-        };
-    }
-
-    protected override void ShowValues(ShadowModifier target) {
-        _color.Color = target.Color;
-        _blur.Value = target.BlurRadius;
-        _offsetX.Value = target.OffsetX;
-        _offsetY.Value = target.OffsetY;
-        _boxShadow.IsChecked = target.BoxShadow;
-        _cornerRadius.Value = target.CornerRadius;
-        _cornerRadius.IsVisible = target.BoxShadow;
     }
 }

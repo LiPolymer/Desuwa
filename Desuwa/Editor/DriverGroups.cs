@@ -47,12 +47,12 @@ internal sealed partial class DriverSlotButton {
     static int Depth(Driver d) => 1 + d.Stacks.SelectMany(s => s.Value.Operations).Select(Depth).DefaultIfEmpty().Max();
     DriverValueKind StartKind(DriverSlot slot, Branch branch) {
         if (branch.Key == null) return slot.Kind;
-        if (ParamOf(branch) is { } p) return p.Default.Kind;
+        if (ParamOf(branch) is { } p) return p.SignalKind!.Value;
         if (Descriptor(At(branch.Owner))?.TransparentStack == branch.Key) return _locations[branch.Owner].Input;
         return SlotOf(branch)?.InputKind ?? slot.Kind;
     }
     DriverValueKind EndKind(DriverSlot slot, Branch branch) => branch.Key == null ? slot.Kind :
-        ParamOf(branch)?.Default.Kind ?? (Descriptor(At(branch.Owner))?.TransparentStack == branch.Key
+        ParamOf(branch)?.SignalKind ?? (Descriptor(At(branch.Owner))?.TransparentStack == branch.Key
             ? InputAt(slot, -1, branch) : SlotOf(branch)?.OutputKind ?? slot.Kind);
 
     DriverValueKind Infer(Driver d, DriverValueKind input) {
@@ -244,8 +244,8 @@ internal sealed partial class DriverSlotButton {
                 var signature = desc.Signature(d);
                 if (!signature.Input.Accepts(input)) { invalid = true; continue; }
                 foreach (var p in d.GetFields())
-                    if (p.Drivable && p.Active?.Invoke(d) != false && (d.Stack(p.Id).Count != 0 || to == new Branch(d.Id, p.Id)))
-                        Visit(new(d.Id, p.Id), p.Default.Kind, p.Default.Kind);
+                    if (p.Drivable && p.SignalKind is { } pk && p.Active?.Invoke(d) != false && (d.Stack(p.Id).Count != 0 || to == new Branch(d.Id, p.Id)))
+                        Visit(new(d.Id, p.Id), pk, pk);
                 foreach (var s in desc.Stacks)
                     if (desc.TransparentStack != s.Id) Visit(new(d.Id, s.Id), s.InputKind, s.OutputKind);
                 input = desc.TransparentStack is { } key ? Visit(new(d.Id, key), input, null) : signature.Output;

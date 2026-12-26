@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
@@ -23,7 +24,7 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
     IDisposable? _driverHandle;
     readonly List<(ExposedParameter Parameter, string Slot)> _exposed = [];
     readonly List<(ExposedParameter Parameter, string Slot)> _driven = [];
-    readonly Dictionary<Guid, DriverValue> _resolved = [];
+    readonly Dictionary<Guid, ParameterValue> _resolved = [];
     long _structureVersion;
     bool _pointerSubscribed;
     bool _inPlaceEditing;
@@ -80,6 +81,16 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
     void OnPrefabChanged(Guid prefabId) {
         if (_element == null || _element.PrefabId != prefabId)
             return;
+        if (!Dispatcher.UIThread.CheckAccess()) {
+            Dispatcher.UIThread.Post(() => ApplyPrefabChanged(prefabId));
+            return;
+        }
+        ApplyPrefabChanged(prefabId);
+    }
+
+    void ApplyPrefabChanged(Guid prefabId) {
+        if (_element == null || _element.PrefabId != prefabId)
+            return;
         if (_inPlaceEditing) {
             _dirtyWhileEditing = true;
             return;
@@ -133,8 +144,7 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             return;
         }
 
-        var prefab = _resolver.Resolve(_element.PrefabId);
-        if (prefab == null) {
+        if (_resolver.Resolve(_element.PrefabId) is not ElementPrefabDocument prefab) {
             Child = Placeholder("缺少预置");
             return;
         }
@@ -149,10 +159,10 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
         var session = new SceneSession(prefab.Content, _parentContext.Surface.Registry, subPurpose, subServices);
         try {
             var slots = new Dictionary<string, DriverSlot>(StringComparer.Ordinal);
-            foreach (var parameter in ParameterCatalog.Resolve(prefab.Content, session.Registry)) {
-                var key = PrefabElement.SlotIdFor(parameter.Id);
+            foreach (var parameter in prefab.ResolveParameters(session.Registry)) {
+                var key = PrefabParameters.SlotIdFor(parameter.Id);
                 if (parameter.Drivable)
-                    slots.Add(key, PrefabElement.CreateSlotForVariable(_element, parameter.Descriptor));
+                    slots.Add(key, PrefabParameters.CreateParameterSlot(parameter.Descriptor));
                 _exposed.Add((parameter, key));
             }
             RefreshTargets(_element);
@@ -197,9 +207,9 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             RefreshTargets(_element);
         foreach (var (parameter, slotId) in _driven) {
             var variable = parameter.Descriptor;
-            var baseValue = _element.Overrides.TryGetValue(variable.Id, out var ov) && parameter.Accepts(ov)
-                ? ov : variable.Value;
-            var next = variable.Kind switch {
+            var baseValue = _element.Overrides.TryGetValue(variable.Id, out var ov) && parameter.Accepts(ov) && ov.TryGetSignal(out var sig)
+                ? sig : variable.DefaultValue.Signal;
+            var next = baseValue.Kind switch {
                 DriverValueKind.Vector2 => DriverValue.FromVector(values.GetVector(slotId, baseValue.AsVector())),
                 DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(slotId, baseValue.AsBool())),
                 DriverValueKind.Color => DriverValue.FromColor(values.GetColor(slotId, baseValue.AsColor())),
@@ -208,7 +218,7 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             };
             if (variable.Clamp && next.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                 next = next.Clamp(variable.Min, variable.Max);
-            _resolved[variable.Id] = next;
+            _resolved[variable.Id] = ParameterValue.FromSignal(next);
         }
         _subSession.VariableOverrides.ReplaceAll(_resolved);
     }

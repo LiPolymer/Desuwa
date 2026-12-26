@@ -47,7 +47,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
 
     sealed class PrefabEditSession(
         string returnSceneId,
-        PrefabDocument prefab,
+        ElementPrefabDocument prefab,
         PrefabLibrary ownerLibrary,
         SceneSession session,
         ScenePersistence storage,
@@ -56,7 +56,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         List<(Avalonia.Visual Visual, double Opacity)> dimmedVisuals,
         Action<bool>? setInPlaceEditing) : IDisposable {
         internal string ReturnSceneId => returnSceneId;
-        internal PrefabDocument Prefab => prefab;
+        internal ElementPrefabDocument Prefab => prefab;
         internal PrefabLibrary OwnerLibrary => ownerLibrary;
         internal SceneSession Session => session;
         internal ScenePersistence Storage => storage;
@@ -218,7 +218,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         return flushed;
     }
 
-    internal void SetVariableOverride(string sceneId, Guid variableId, DriverValue value) =>
+    internal void SetVariableOverride(string sceneId, Guid variableId, ParameterValue value) =>
         _pool.SetVariableOverride(sceneId, variableId, value);
 
     internal void RemoveVariableOverride(string sceneId, Guid variableId) =>
@@ -226,9 +226,6 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
 
     internal void ClearVariableOverrides(string sceneId) =>
         _pool.ClearVariableOverrides(sceneId);
-
-    internal void PruneVariableOverrides(string sceneId, IReadOnlyCollection<SceneVariable> variables) =>
-        _pool.PruneVariableOverrides(sceneId, variables);
 
     public bool RetrySave(string sceneId) {
         bool flushed = FlushScene(sceneId, out _);
@@ -555,8 +552,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             _editingMonitors = targets.Select(static t => t.Monitor).ToList();
             var overrides = new EditorOverrideController(
                 id => _pool.RemoveVariableOverride(sceneId, id),
-                () => _pool.PruneVariableOverrides(sceneId, ParameterCatalog.Resolve(instance.Session.Document, instance.Session.Registry)
-                    .Select(p => p.Descriptor).ToArray()));
+                () => _pool.PruneVariableOverrides(sceneId, ParameterCatalog.Resolve(instance.Session.Document, instance.Session.Registry)));
             _editor = new EditorSession(
                 instance.Session,
                 instance.Storage,
@@ -602,14 +598,15 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             return;
         var scoped = instance.Session.Services.Get<ScopedAssetServices>();
         var ownerLibrary = scoped?.OwnerLibraryOf(prefabId);
-        var prefab = ownerLibrary?.Load(prefabId);
+        var prefab = ownerLibrary?.Load(prefabId) as ElementPrefabDocument;
         if (scoped == null || ownerLibrary == null || prefab == null) {
             Notice = "找不到要编辑的预置。";
             return;
         }
 
         // Save and tear down the parent scene editor without popping the main window.
-        CloseEditorInternal(saveAndTouch: true);
+        if (!CloseEditorInternal(saveAndTouch: true))
+            return;
 
         var targets = new List<(MonitorInfo Monitor, DesktopWindow Desktop)>();
         var swaps = new List<(MountedMonitor Entry, SceneSurface Original, SceneSurface Preview)>();
@@ -676,14 +673,14 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 ClearPointerPreview(returnSceneId);
                 var error = _editor.Open(_main, host, targets);
                 if (error != null) {
-                    FinishPrefabEditing();
+                    DiscardPrefabEditing();
                     Notice = $"无法就地编辑预置：{error}";
                     return;
                 }
                 RefreshDisplays();
                 return;
             } catch (Exception ex) {
-                FinishPrefabEditing();
+                DiscardPrefabEditing();
                 Notice = $"无法就地编辑预置：{ex.Message}";
                 return;
             }
@@ -721,13 +718,13 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             ClearPointerPreview(returnSceneId);
             var error = _editor.Open(_main, host, targets);
             if (error != null) {
-                FinishPrefabEditing();
+                DiscardPrefabEditing();
                 Notice = $"无法编辑预置：{error}";
                 return;
             }
             RefreshDisplays();
         } catch (Exception ex) {
-            FinishPrefabEditing();
+            DiscardPrefabEditing();
             Notice = $"无法编辑预置：{ex.Message}";
         }
     }
@@ -762,17 +759,32 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         }
     }
 
+    bool TryCommitPrefab(PrefabEditSession edit) {
+        try {
+            edit.OwnerLibrary.Save(edit.Prefab with { Content = edit.Session.Document });
+            Notice = null;
+            return true;
+        } catch (Exception ex) {
+            Notice = $"保存预置失败：{ex.Message}";
+            return false;
+        }
+    }
+
+    void DiscardPrefabEditing() {
+        var edit = _prefabEdit;
+        _prefabEdit = null;
+        CloseEditorInternal(saveAndTouch: false);
+        edit?.Dispose();
+    }
+
     void FinishPrefabEditing() {
         var edit = _prefabEdit;
         if (edit == null) {
             FinishEditing();
             return;
         }
-        try {
-            edit.OwnerLibrary.Save(edit.Prefab with { Content = edit.Session.Document });
-        } catch (Exception ex) {
-            Notice = $"保存预置失败：{ex.Message}";
-        }
+        if (!TryCommitPrefab(edit))
+            return;
         _prefabEdit = null;
         CloseEditorInternal(saveAndTouch: false);
         edit.Dispose();
@@ -786,16 +798,21 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             EditScene(editable);
     }
 
-    internal void CloseEditor() => CloseEditorInternal(saveAndTouch: true);
+    internal bool CloseEditor() => CloseEditorInternal(saveAndTouch: true);
 
-    void CloseEditorInternal(bool saveAndTouch) {
+    internal void DiscardEditor() => CloseEditorInternal(saveAndTouch: false);
+
+    bool CloseEditorInternal(bool saveAndTouch) {
         if (_editor is not { } editor) {
             if (saveAndTouch) {
                 _pool.FlushAll();
                 RefreshPersistenceState();
             }
-            return;
+            return true;
         }
+
+        if (saveAndTouch && _prefabEdit is { } pendingPrefab && !TryCommitPrefab(pendingPrefab))
+            return false;
 
         var editedSceneId = _editingSceneId;
         _editor = null;
@@ -820,6 +837,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         }
 
         RefreshRuntimeState(notifyActiveChanged: false);
+        return true;
     }
 
     void FinishEditing() {
@@ -827,13 +845,18 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             ShowMainWindow();
     }
 
-    internal void ShowMainWindow() {
-        CloseEditor();
+    internal void RevealMainWindow() {
         if (!_main.IsVisible)
             _main.Show();
         if (_main.WindowState == WindowState.Minimized)
             _main.WindowState = WindowState.Normal;
         _main.Activate();
+    }
+
+    internal void ShowMainWindow() {
+        if (!CloseEditor())
+            return;
+        RevealMainWindow();
     }
 
     public void IdentifyDisplays() {
@@ -1245,7 +1268,9 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 CanEdit: canEdit,
                 RefreshRateHz: refreshRateHz,
                 TargetFpsOverride: targetFpsOverride,
-                EffectiveTargetFps: effectiveTargetFps);
+                EffectiveTargetFps: effectiveTargetFps,
+                X: monitor.MonitorBounds.Left,
+                Y: monitor.MonitorBounds.Top);
         }
 
         Displays = displays;

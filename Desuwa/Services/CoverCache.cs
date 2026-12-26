@@ -145,12 +145,12 @@ internal sealed class CoverCache(string baseDirectory) {
         }
     }
 
-    internal void Write(CoverKey key, Bitmap bitmap, CancellationToken token) {
+    internal bool Write(CoverKey key, Bitmap bitmap, CancellationToken token) {
         token.ThrowIfCancellationRequested();
         string? staging = null;
         try {
             if (!IsCover(bitmap))
-                return;
+                return false;
             Directory.CreateDirectory(_directory);
             using var encoded = new MemoryStream();
             bitmap.Save(encoded, PngBitmapEncoderOptions.Default);
@@ -170,8 +170,10 @@ internal sealed class CoverCache(string baseDirectory) {
             token.ThrowIfCancellationRequested();
             File.Move(temp, path, overwrite: true);
             staging = null;
+            return true;
         } catch (Exception ex) when (IsFileError(ex) || ex is InvalidOperationException or InvalidDataException) {
             // A cache failure must not disturb a usable in-memory cover or the previous entry.
+            return false;
         } finally {
             if (staging != null)
                 TryDelete(staging);

@@ -14,11 +14,10 @@ public sealed partial class AudioDriver : Driver {
 }
 
 internal static class AudioDriverSources {
-    static readonly ModelField<double> Bass = new("bass", "低频占比 (%)", 0, 0, 1, .01,
-        DisplayScale: 100, Drivable: true);
-    static readonly ModelField<double> Threshold = new("threshold", "触发阈值 (%)", 0, 0, 1, .01,
-        DisplayScale: 100, Drivable: true);
-    static readonly ModelField<double> Gain = new("gain", "增益 (倍)", 1, 0, 20, .1, Drivable: true);
+    static readonly ModelField<double> Bass = new("bass", "低频占比 (%)", Properties.Ratio, 0, drivable: true);
+    static readonly ModelField<double> Threshold = new("threshold", "触发阈值 (%)", Properties.Ratio, 0, drivable: true);
+    static readonly ModelField<double> Gain = new("gain", "增益 (倍)",
+        Properties.Number.WithRange(0, 20).WithStep(.1), 1, drivable: true);
 
     internal static void Register(PluginBuilder builder) {
         builder.Driver<AudioDriver>("audio")

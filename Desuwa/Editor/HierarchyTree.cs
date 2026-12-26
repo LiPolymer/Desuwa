@@ -36,8 +36,13 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
     Point _origin;
     bool _dragging;
     Drop? _drop;
+    Point _lastDragPoint;
+    DispatcherTimer? _autoScroll;
     readonly List<HierarchyTreeItem> _draggedRows = [];
     readonly record struct Drop(HierarchyTreeItem Row, IContainer Destination, int Index, DropMode Mode);
+
+    internal void ToggleElementEnabled(Element element) => _commands.SetElementEnabled(element, !element.IsEnabled);
+    internal void ToggleElementLocked(Element element) => _commands.SetElementLocked(element, !element.IsLocked);
 
     protected override Type StyleKeyOverride => typeof(TreeView);
 
@@ -226,6 +231,8 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         var duplicate = Add("创建副本", duplicateSelection);
         var enable = Add("启用", () => _commands.SetEnabled(true));
         var disable = Add("停用", () => _commands.SetEnabled(false));
+        var lockItem = Add("锁定", () => _commands.SetLocked(true));
+        var unlockItem = Add("解锁", () => _commands.SetLocked(false));
         var prefabSep = new FAMenuFlyoutSeparator();
         menu.Items.Add(prefabSep);
         var savePrefab = Add("保存为预置…", () => {
@@ -235,6 +242,11 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         var editPrefab = Add("编辑预置", () => {
             if (_commands.Prefabs is { } pf && _commands.Selection is [Desuwa.Framework.Prefabs.PrefabElement pe])
                 pf.EditPrefab(pe);
+        });
+        var copyPrefab = Add("另存并切换…", () => {
+            if (_commands.Prefabs is { } pf && _commands.Owner is { } owner &&
+                _commands.Selection is [Desuwa.Framework.Prefabs.PrefabElement pe])
+                _ = pf.CopyAndSwitchAsync(pe, owner);
         });
         var unpackPrefab = Add("解包为普通组件", () => {
             if (_commands.Prefabs is { } pf && _commands.Owner is { } owner &&
@@ -253,14 +265,17 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
             add.IsEnabled = _commands.AddTarget != null;
             rename.IsEnabled = _commands.CanRename;
             duplicate.IsEnabled = canDuplicate();
-            enable.IsVisible = _commands.CanEdit && selection.Any(element => !element.IsEnabled);
-            disable.IsVisible = _commands.CanEdit && selection.Any(element => element.IsEnabled);
+            enable.IsVisible = _commands.CanDelete && selection.Any(element => !element.IsEnabled);
+            disable.IsVisible = _commands.CanDelete && selection.Any(element => element.IsEnabled);
+            lockItem.IsVisible = _commands.CanDelete && selection.Any(element => !element.IsLocked);
+            unlockItem.IsVisible = _commands.CanDelete && selection.Any(element => element.IsLocked);
             var pf = _commands.Prefabs;
             bool isPrefabSelected = selection.Count == 1 && selection[0] is Desuwa.Framework.Prefabs.PrefabElement;
             prefabSep.IsVisible = pf != null;
             savePrefab.IsVisible = pf != null && !isPrefabSelected;
             savePrefab.IsEnabled = pf?.CanSaveAsPrefab(selection) == true;
-            editPrefab.IsVisible = pf != null && isPrefabSelected;
+            copyPrefab.IsVisible = pf?.CanCopyAndSwitch(selection) == true;
+            editPrefab.IsVisible = pf != null && isPrefabSelected && !copyPrefab.IsVisible;
             editPrefab.IsEnabled = pf?.CanEditPrefab(selection) == true;
             unpackPrefab.IsVisible = pf != null && isPrefabSelected;
             unpackPrefab.IsEnabled = pf?.CanUnpack(selection) == true;
@@ -425,6 +440,7 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
             return;
         if (!_dragging && Point.Distance(e.GetPosition(this), _origin) < 4)
             return;
+        _lastDragPoint = e.GetPosition(this);
         if (!_dragging) {
             _dragging = true;
             foreach (var model in _commands.Selection) {
@@ -433,6 +449,7 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
                     _draggedRows.Add(selectedRow);
                 }
             }
+            StartAutoScroll();
         }
         var drop = HitDrop(e);
         if (drop != _drop) {
@@ -464,7 +481,36 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
             ClearDrag();
     }
 
+    void StartAutoScroll() {
+        _autoScroll ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(35) };
+        _autoScroll.Tick -= OnAutoScrollTick;
+        _autoScroll.Tick += OnAutoScrollTick;
+        _autoScroll.Start();
+    }
+
+    void StopAutoScroll() {
+        if (_autoScroll == null) return;
+        _autoScroll.Stop();
+        _autoScroll.Tick -= OnAutoScrollTick;
+    }
+
+    void OnAutoScrollTick(object? sender, EventArgs e) {
+        if (!_dragging || this.FindDescendantOfType<ScrollViewer>() is not { } scroll)
+            return;
+        const double edge = 28;
+        const double step = 14;
+        double delta = _lastDragPoint.Y < edge ? -step
+            : _lastDragPoint.Y > Bounds.Height - edge ? step : 0;
+        if (delta == 0)
+            return;
+        double max = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
+        double next = Math.Clamp(scroll.Offset.Y + delta, 0, max);
+        if (Math.Abs(next - scroll.Offset.Y) > 0.5)
+            scroll.Offset = new Vector(scroll.Offset.X, next);
+    }
+
     void ClearDrag() {
+        StopAutoScroll();
         var pointer = _pointer;
         bool wasPressed = _pressed != null;
         _pointer = null;

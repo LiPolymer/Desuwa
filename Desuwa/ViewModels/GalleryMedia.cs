@@ -26,38 +26,38 @@ internal sealed class GalleryMetadata {
     readonly MediaReference[] _references;
     internal PresetMediaItemViewModel[] Items { get; }
 
-    GalleryMetadata(string path, (FileStamp, FileStamp) stamp, bool live, MediaReference[] references, AssetLibrary assets) {
+    GalleryMetadata(string path, (FileStamp, FileStamp) stamp, bool live, MediaReference[] references, IFileResolver resolver) {
         _path = path;
         _stamp = stamp;
         _live = live;
         _references = references;
-        Items = Array.ConvertAll(references, m => new PresetMediaItemViewModel(m, assets));
+        Items = Array.ConvertAll(references, m => new PresetMediaItemViewModel(m, resolver));
     }
 
     static (FileStamp, FileStamp) ReadStamp(string path) => (FileStamp.Read(path), FileStamp.Read(path + ".bak"));
 
-    internal GalleryMetadata? Recheck(MediaReference[]? live, AssetLibrary assets) {
+    internal GalleryMetadata? Recheck(MediaReference[]? live, IFileResolver resolver) {
         var stamp = ReadStamp(_path);
         if (live == null && (_live || stamp != _stamp))
             return null;
         if (live == null && !Array.TrueForAll(_references, reference =>
-                reference.Path == (assets.Resolve(reference.Source) ?? string.Empty)))
+                reference.Path == (resolver.Resolve(reference.Source) ?? string.Empty)))
             return null;
         if (_live == (live != null) && stamp == _stamp && (live == null || live.AsSpan().SequenceEqual(_references))
             && Array.TrueForAll(Items, item => item.Reference.Missing == item.IsMissing &&
-                item.FileName == assets.DisplayName(item.Reference.Source)))
+                item.FileName == resolver.DisplayName(item.Reference.Source)))
             return this;
-        return new GalleryMetadata(_path, stamp, live != null, live ?? _references, assets);
+        return new GalleryMetadata(_path, stamp, live != null, live ?? _references, resolver);
     }
 
     internal bool Matches(MediaReference[] references) => _live && references.AsSpan().SequenceEqual(_references);
 
-    internal static GalleryMetadata Read(string path, SceneFile? file, MediaReference[]? live, AssetLibrary assets, PluginRegistry registry) =>
-        new(path, ReadStamp(path), live != null, live ?? ReadFile(file!, registry, assets), assets);
+    internal static GalleryMetadata Read(string path, SceneFile? file, MediaReference[]? live, IFileResolver resolver, PluginRegistry registry) =>
+        new(path, ReadStamp(path), live != null, live ?? ReadFile(file!, registry, resolver), resolver);
 
-    internal static MediaReference[] ReadFile(SceneFile file, PluginRegistry registry, AssetLibrary assets) {
+    internal static MediaReference[] ReadFile(SceneFile file, PluginRegistry registry, IFileResolver resolver) {
         var document = file.Load(out _) ?? throw new IOException(file.Notice ?? "找不到场景文件。");
-        return MediaReference.Collect(registry, document, assets);
+        return MediaReference.Collect(registry, document, resolver);
     }
 
     // Only visible covers need a complete album fingerprint, not a library-wide missing-file check.
@@ -207,10 +207,7 @@ public sealed partial class GalleryViewModel {
             }
 
             if (plan.HasIssues) {
-                var warnings = new List<string>(plan.MissingIssues.Length + 1);
-                if (plan.HasLegacyAssets)
-                    warnings.Add("包含旧版未标记的插件状态，可能遗漏部分素材引用");
-                warnings.AddRange(plan.MissingIssues);
+                IReadOnlyList<string> warnings = plan.MissingIssues;
                 var shown = string.Join("\n", warnings.Take(6).Select(w => $"• {w}"));
                 if (warnings.Count > 6)
                     shown += $"\n……以及其他 {warnings.Count - 6} 项";
@@ -247,113 +244,119 @@ public sealed partial class GalleryViewModel {
                 Refresh();
                 NotifyLibraryChanged();
             }
+            SetSuccessNotice($"已导出壁纸包：{Path.GetFileName(destinationPath)}");
         });
 
     async Task ConfirmImportPackageAsync(string packagePath, CancellationToken token) {
         Progress = "正在检查壁纸包…";
-        using var inspection = await _packages.InspectAsync(packagePath, token);
-        Progress = string.Empty;
+        var inspection = await _packages.InspectAsync(packagePath, token);
+        Image? coverImage = null;
+        try {
+            Progress = string.Empty;
 
-        var manifest = inspection.Manifest;
-        var title = new TextBox { Text = manifest.Name, PlaceholderText = "壁纸名称", MaxLength = 128 };
+            var manifest = inspection.Manifest;
+            var title = new TextBox { Text = manifest.Name, PlaceholderText = "壁纸名称", MaxLength = 128 };
 
-        var content = new StackPanel { Spacing = 10, MinWidth = 360, MaxWidth = 460 };
-        if (inspection.Cover != null) {
-            content.Children.Add(new Border {
-                Height = 160, CornerRadius = new Avalonia.CornerRadius(6), ClipToBounds = true,
-                Background = new SolidColorBrush(Color.FromArgb(24, 128, 128, 128)),
-                Child = new Image { Source = inspection.Cover, Stretch = Stretch.Uniform }
-            });
-        }
-        content.Children.Add(new TextBlock { Text = "壁纸名称" });
-        content.Children.Add(title);
+            var content = new StackPanel { Spacing = 10, MinWidth = 360, MaxWidth = 460 };
+            if (inspection.Cover != null) {
+                coverImage = new Image { Source = inspection.Cover, Stretch = Stretch.Uniform };
+                content.Children.Add(new Border {
+                    Height = 160, CornerRadius = new Avalonia.CornerRadius(6), ClipToBounds = true,
+                    Background = new SolidColorBrush(Color.FromArgb(24, 128, 128, 128)),
+                    Child = coverImage
+                });
+            }
+            content.Children.Add(new TextBlock { Text = "壁纸名称" });
+            content.Children.Add(title);
 
-        var statsParts = new List<string>(4);
-        if (manifest.Prefabs is { Length: > 0 } prefabs)
-            statsParts.Add($"{prefabs.Length} 个预置");
-        if (inspection.FileAssetCount > 0)
-            statsParts.Add($"{inspection.FileAssetCount} 个素材");
-        if (inspection.AlbumAssetCount > 0)
-            statsParts.Add($"{inspection.AlbumAssetCount} 个合集");
-        statsParts.Add(WallpaperPackage.FormatBytes(inspection.TotalAssetBytes));
-        var metaText = string.Join(" · ", statsParts);
-        if (!string.IsNullOrWhiteSpace(manifest.Author))
-            metaText = $"作者：{manifest.Author} · {metaText}";
-        content.Children.Add(new TextBlock { Text = metaText, FontSize = 12, Opacity = 0.8, TextWrapping = TextWrapping.Wrap });
+            var statsParts = new List<string>(4);
+            if (manifest.Prefabs is { Length: > 0 } prefabs)
+                statsParts.Add($"{prefabs.Length} 个预置");
+            if (inspection.FileAssetCount > 0)
+                statsParts.Add($"{inspection.FileAssetCount} 个素材");
+            if (inspection.AlbumAssetCount > 0)
+                statsParts.Add($"{inspection.AlbumAssetCount} 个合集");
+            statsParts.Add(WallpaperPackage.FormatBytes(inspection.TotalAssetBytes));
+            var metaText = string.Join(" · ", statsParts);
+            if (!string.IsNullOrWhiteSpace(manifest.Author))
+                metaText = $"作者：{manifest.Author} · {metaText}";
+            content.Children.Add(new TextBlock { Text = metaText, FontSize = 12, Opacity = 0.8, TextWrapping = TextWrapping.Wrap });
 
-        if (!string.IsNullOrWhiteSpace(manifest.Description)) {
-            content.Children.Add(new TextBlock {
-                Text = manifest.Description, FontSize = 13, TextWrapping = TextWrapping.Wrap, Opacity = 0.9
-            });
-        }
+            if (!string.IsNullOrWhiteSpace(manifest.Description)) {
+                content.Children.Add(new TextBlock {
+                    Text = manifest.Description, FontSize = 13, TextWrapping = TextWrapping.Wrap, Opacity = 0.9
+                });
+            }
 
-        if (inspection.MissingPlugins.Length > 0) {
-            var pluginList = string.Join("、", inspection.MissingPlugins.Take(5));
-            if (inspection.MissingPlugins.Length > 5)
-                pluginList += $" 等 {inspection.MissingPlugins.Length} 项";
+            if (inspection.MissingPlugins.Length > 0) {
+                var pluginList = string.Join("、", inspection.MissingPlugins.Take(5));
+                if (inspection.MissingPlugins.Length > 5)
+                    pluginList += $" 等 {inspection.MissingPlugins.Length} 项";
+                content.Children.Add(new Border {
+                    CornerRadius = new Avalonia.CornerRadius(6),
+                    Padding = new Avalonia.Thickness(10, 8),
+                    Background = new SolidColorBrush(Color.FromArgb(28, 220, 120, 0)),
+                    Child = new TextBlock {
+                        Text = $"缺少插件：{pluginList}\n导入后相关组件将以占位状态保留，安装插件后可恢复。",
+                        FontSize = 12, TextWrapping = TextWrapping.Wrap
+                    }
+                });
+            }
+
+            if (manifest.MissingAssets is { Length: > 0 } missing) {
+                var msg = $"此壁纸包导出时有 {missing.Length} 项素材缺失，导入后可能需要重新定位。";
+                content.Children.Add(new Border {
+                    CornerRadius = new Avalonia.CornerRadius(6),
+                    Padding = new Avalonia.Thickness(10, 8),
+                    Background = new SolidColorBrush(Color.FromArgb(28, 220, 80, 60)),
+                    Child = new TextBlock { Text = msg, FontSize = 12, TextWrapping = TextWrapping.Wrap }
+                });
+            }
+
             content.Children.Add(new Border {
                 CornerRadius = new Avalonia.CornerRadius(6),
                 Padding = new Avalonia.Thickness(10, 8),
-                Background = new SolidColorBrush(Color.FromArgb(28, 220, 120, 0)),
+                Background = new SolidColorBrush(Color.FromArgb(20, 0, 120, 212)),
                 Child = new TextBlock {
-                    Text = $"缺少插件：{pluginList}\n导入后相关组件将以占位状态保留，安装插件后可恢复。",
-                    FontSize = 12, TextWrapping = TextWrapping.Wrap
+                    Text = "包内素材与预置将保存在此壁纸的独立素材集中，不会污染你的全局素材库。",
+                    FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = 0.9
                 }
             });
-        }
 
-        if (manifest.HasLegacyAssets || manifest.MissingAssets is { Length: > 0 }) {
-            var missingCount = manifest.MissingAssets?.Length ?? 0;
-            var msg = missingCount > 0
-                ? $"此壁纸包导出时有 {missingCount} 项素材缺失，导入后可能需要重新定位。"
-                : "此壁纸包包含旧版未标记的插件状态，导入后可能缺少部分素材。";
-            content.Children.Add(new Border {
-                CornerRadius = new Avalonia.CornerRadius(6),
-                Padding = new Avalonia.Thickness(10, 8),
-                Background = new SolidColorBrush(Color.FromArgb(28, 220, 80, 60)),
-                Child = new TextBlock { Text = msg, FontSize = 12, TextWrapping = TextWrapping.Wrap }
-            });
-        }
+            var choice = await new FAContentDialog {
+                Title = "导入壁纸包",
+                Content = new ScrollViewer { Content = content, MaxHeight = Math.Clamp(_owner.Bounds.Height - 240, 200, 520) },
+                PrimaryButtonText = "添加并应用",
+                SecondaryButtonText = "仅添加到库",
+                CloseButtonText = "取消",
+                DefaultButton = FAContentDialogButton.Secondary
+            }.ShowAsync(_owner);
+            if (choice is not (FAContentDialogResult.Primary or FAContentDialogResult.Secondary))
+                return;
 
-        content.Children.Add(new Border {
-            CornerRadius = new Avalonia.CornerRadius(6),
-            Padding = new Avalonia.Thickness(10, 8),
-            Background = new SolidColorBrush(Color.FromArgb(20, 0, 120, 212)),
-            Child = new TextBlock {
-                Text = "包内素材与预置将保存在此壁纸的独立素材集中，不会污染你的全局素材库。",
-                FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = 0.9
+            Progress = "正在导入壁纸包…";
+            var name = string.IsNullOrWhiteSpace(title.Text) ? manifest.Name : title.Text.Trim();
+            var added = await _packages.ImportAsync(packagePath, new PackageImportOptions(name), token);
+            Refresh();
+            NotifyLibraryChanged();
+            SelectedPreset = _allPresets.FirstOrDefault(p => p.Id == added.Id) ?? SelectedPreset;
+            if (choice == FAContentDialogResult.Primary) {
+                string[]? targets;
+                if (_desktop.Displays.Count >= 2) {
+                    Progress = string.Empty;
+                    targets = await PickTargetDisplaysAsync(added.Id, added.Name);
+                    if (targets == null)
+                        return;
+                    Progress = "正在应用壁纸…";
+                } else {
+                    targets = _desktop.Displays.Count == 1 ? [_desktop.Displays[0].PersistentId] : [];
+                }
+                await ApplyToTargetsAsync(added.Id, targets, validated: false, enable: true, token);
             }
-        });
-
-        var choice = await new FAContentDialog {
-            Title = "导入壁纸包",
-            Content = new ScrollViewer { Content = content, MaxHeight = Math.Clamp(_owner.Bounds.Height - 240, 200, 520) },
-            PrimaryButtonText = "添加并应用",
-            SecondaryButtonText = "仅添加到库",
-            CloseButtonText = "取消",
-            DefaultButton = FAContentDialogButton.Secondary
-        }.ShowAsync(_owner);
-        if (choice is not (FAContentDialogResult.Primary or FAContentDialogResult.Secondary))
-            return;
-
-        Progress = "正在导入壁纸包…";
-        var name = string.IsNullOrWhiteSpace(title.Text) ? manifest.Name : title.Text.Trim();
-        var added = await _packages.ImportAsync(packagePath, new PackageImportOptions(name), token);
-        Refresh();
-        NotifyLibraryChanged();
-        SelectedPreset = _allPresets.FirstOrDefault(p => p.Id == added.Id) ?? SelectedPreset;
-        if (choice == FAContentDialogResult.Primary) {
-            string[]? targets;
-            if (_desktop.Displays.Count >= 2) {
-                Progress = string.Empty;
-                targets = await PickTargetDisplaysAsync(added.Id, added.Name);
-                if (targets == null)
-                    return;
-                Progress = "正在应用壁纸…";
-            } else {
-                targets = _desktop.Displays.Count == 1 ? [_desktop.Displays[0].PersistentId] : [];
-            }
-            await ApplyToTargetsAsync(added.Id, targets, validated: false, enable: true, token);
+        } finally {
+            if (coverImage != null)
+                coverImage.Source = null;
+            inspection.Dispose();
         }
     }
 
@@ -402,15 +405,16 @@ public sealed partial class GalleryViewModel {
     }
 
     async Task ValidateMediaAsync(string id, CancellationToken token) {
-        var references = LiveReferences(ActiveDocument(id));
+        using var scoped = CreateScopedServices(id);
+        var references = LiveReferences(ActiveDocument(id), scoped);
         if (references == null) {
             var file = _library.OpenScene(id);
-            references = await Task.Run(() => GalleryMetadata.ReadFile(file, _library.Registry, _assets), token);
+            references = await Task.Run(() => GalleryMetadata.ReadFile(file, _library.Registry, scoped), token);
         }
         foreach (var reference in references) {
             token.ThrowIfCancellationRequested();
             if (await Task.Run(() => reference.Missing, token))
-                throw new IOException($"找不到素材，请先重新定位：{_assets.DisplayName(reference.Source)}");
+                throw new IOException($"找不到素材，请先重新定位：{scoped.DisplayName(reference.Source)}");
             await reference.Type.ValidateAsync(reference.Path, token);
         }
     }
@@ -497,9 +501,11 @@ public sealed partial class GalleryViewModel {
         try {
             await action(operation.Token);
         } catch (OperationCanceledException) when (operation.IsCancellationRequested) {
+            IsNoticeError = true;
             Notice = "操作已取消。";
         } catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException
                                      or InvalidOperationException or NotSupportedException or ArgumentException) {
+            IsNoticeError = true;
             Notice = ex.Message;
         } finally {
             _operation = null;
@@ -542,8 +548,8 @@ public sealed partial class GalleryViewModel {
     SceneDocument? ActiveDocument(string id) =>
         _desktop.GetActiveStorage(id) is { IsUnavailable: false } storage ? storage.Document : null;
 
-    MediaReference[]? LiveReferences(SceneDocument? document) =>
-        document == null ? null : MediaReference.Collect(_library.Registry, document, _assets);
+    MediaReference[]? LiveReferences(SceneDocument? document, IFileResolver resolver) =>
+        document == null ? null : MediaReference.Collect(_library.Registry, document, resolver);
 
     void StopObservingMedia() {
         foreach (var observer in _observers.Values)
@@ -608,7 +614,8 @@ public sealed partial class GalleryViewModel {
         if (!_observers.TryGetValue(item, out var observer)) {
             observer = new SceneObserver(document, () => {
                 // Moving a layer does not change its media. Wait for the save to refresh its cover.
-                if (item.MediaCheck is { IsCompletedSuccessfully: true } && item.Metadata?.Matches(LiveReferences(document)!) == true)
+                using var scoped = CreateScopedServices(item.Id);
+                if (item.MediaCheck is { IsCompletedSuccessfully: true } && item.Metadata?.Matches(LiveReferences(document, scoped)!) == true)
                     _observers[item].Arm();
                 else
                     InvalidateMedia(item);
@@ -623,16 +630,17 @@ public sealed partial class GalleryViewModel {
         GalleryMetadata? metadata = null;
         string? error = null;
         try {
+            using var scoped = CreateScopedServices(item.Id);
             var document = ActiveDocument(item.Id);
             if (document != null)
                 ObserveMedia(item, document);
-            var live = LiveReferences(document);
+            var live = LiveReferences(document, scoped);
             if (item.Metadata is { } cached)
-                metadata = await Task.Run(() => cached.Recheck(live, _assets));
+                metadata = await Task.Run(() => cached.Recheck(live, scoped));
             if (metadata == null && Current()) {
                 var path = _library.GetScenePath(item.Id);
                 var file = live == null ? _library.OpenScene(item.Id) : null;
-                metadata = await Task.Run(() => GalleryMetadata.Read(path, file, live, _assets, _library.Registry));
+                metadata = await Task.Run(() => GalleryMetadata.Read(path, file, live, scoped, _library.Registry));
             }
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or JsonException
                                      or InvalidDataException or NotSupportedException) {

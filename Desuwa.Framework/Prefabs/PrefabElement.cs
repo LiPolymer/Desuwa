@@ -3,23 +3,31 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Prefabs;
 
 /// <summary>
 /// Reference instance pointing to an Element Prefab by ID, with per-instance overrides
-/// for the prefab's exposed variables.
+/// for the prefab's exposed parameters (signals, non-signal properties, and owned models).
 /// </summary>
-public sealed partial class PrefabElement : Element {
-    public const string VariableSlotPrefix = "var:";
-
+public sealed partial class PrefabElement : Element, IPrefabInstance {
     [ObservableProperty] public partial Guid PrefabId { get; set; }
 
     [ObservableProperty]
-    public partial ImmutableDictionary<Guid, DriverValue> Overrides { get; set; }
-        = ImmutableDictionary<Guid, DriverValue>.Empty;
+    public partial ImmutableDictionary<Guid, ParameterValue> Overrides { get; set; }
+        = ImmutableDictionary<Guid, ParameterValue>.Empty;
 
     public override PresentationActivity Activity => PresentationActivity.Animated | PresentationActivity.Pointer;
+}
+
+public interface IPrefabInstance : IDrivable {
+    Guid PrefabId { get; set; }
+    ImmutableDictionary<Guid, ParameterValue> Overrides { get; set; }
+}
+
+public static class PrefabParameters {
+    const string VariableSlotPrefix = "var:";
 
     public static string SlotIdFor(Guid variableId) => $"{VariableSlotPrefix}{variableId:D}";
 
@@ -29,10 +37,11 @@ public sealed partial class PrefabElement : Element {
                Guid.TryParse(slotId.AsSpan(VariableSlotPrefix.Length), out variableId);
     }
 
-    public static DriverSlot CreateSlotForVariable(PrefabElement element, SceneVariable variable) {
+    public static DriverSlot CreateParameterSlot(ParameterDescriptor variable) {
+        var defaultSignal = variable.DefaultValue.Signal;
         var slotId = SlotIdFor(variable.Id);
         var label = string.IsNullOrWhiteSpace(variable.Name) ? "变量" : variable.Name;
-        var slot = variable.Kind switch {
+        var slot = defaultSignal.Kind switch {
             DriverValueKind.Vector2 => DriverSlot.Vector2(slotId, label, variable.Min, variable.Max, variable.Unit, variable.DisplayScale, .1)
                 with { Clamp = variable.Clamp },
             DriverValueKind.Bool => DriverSlot.Bool(slotId, label),
@@ -50,23 +59,16 @@ public sealed partial class PrefabElement : Element {
         };
         return slot with {
             ReadBase = model => {
-                var target = (PrefabElement)model;
-                return target.Overrides.TryGetValue(variable.Id, out var ov) && !ov.IsSnapshot && ov.Kind == variable.Kind
-                    ? ov : variable.Value;
+                var target = (IPrefabInstance)model;
+                return target.Overrides.TryGetValue(variable.Id, out var ov) && ov.TryGetSignal(out var sig) && sig.Kind == defaultSignal.Kind
+                    ? sig : defaultSignal;
             }
         };
     }
 
-    public void SetOverride(Guid variableId, DriverValue value) =>
-        Overrides = Overrides.SetItem(variableId, value);
+    public static void SetOverride(this IPrefabInstance instance, Guid id, ParameterValue value) =>
+        instance.Overrides = instance.Overrides.SetItem(id, value);
 
-    public void RemoveOverride(Guid variableId) {
-        if (Overrides.ContainsKey(variableId))
-            Overrides = Overrides.Remove(variableId);
-    }
-
-    public void ClearOverrides() {
-        if (!Overrides.IsEmpty)
-            Overrides = ImmutableDictionary<Guid, DriverValue>.Empty;
-    }
+    public static void RemoveOverride(this IPrefabInstance instance, Guid id) =>
+        instance.Overrides = instance.Overrides.Remove(id);
 }

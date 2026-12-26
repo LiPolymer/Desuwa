@@ -10,6 +10,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
@@ -45,6 +46,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     SceneVariable? _drop;
     bool _disposed;
     bool _editingParameter;
+    long _flyoutClosedTick;
 
     internal DriverSlotButton(IDrivable model, IReadOnlyList<DriverSlot> slots, SceneSurface surface, EditorWorkspace workspace,
         InspectorSection? section = null, bool allowHostSources = true, bool showBadgeCount = false, bool isInline = false) {
@@ -78,10 +80,15 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _flyout.Closed += (_, _) => {
             _drop = null;
             _panel.Children.Clear();
+            _flyoutClosedTick = Environment.TickCount64;
         };
         Click += (_, _) => {
             if (_slots.Count == 1 && HasLayers(_slots[0])) OpenStack(_slots[0]);
-            else {
+            else if (_flyout.IsOpen) {
+                _flyout.Hide();
+            } else if (Environment.TickCount64 - _flyoutClosedTick < 250) {
+                _flyoutClosedTick = 0;
+            } else {
                 ShowHome();
                 _flyout.ShowAt(this);
             }
@@ -409,6 +416,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         var target = next == null ? EndKind(slot, branch) : Descriptor(next)?.Signature(next).Input.Kind ?? input;
         var search = new TextBox { PlaceholderText = "搜索变量或操作…", Margin = new Thickness(4) };
         panel.Children.Add(search);
+        TextBlock? limitWarning = null;
         var choices = new List<(Button Button, string Name, TextBlock Group)>();
         var sections = new Dictionary<string, TextBlock>();
         void Offer(string source, string name, DriverValueKind kind, string category, Guid? variable = null) {
@@ -423,8 +431,12 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
                 ? $"{DriverMath.KindLabel(kind)} · 类型不匹配" : $"{DriverMath.KindLabel(kind)} → {DriverMath.KindLabel(target)}";
             var button = ActionRow(CreateSourceIcon(source, 15), name, () => {
                 void Apply(DriverRegistration? conversion) {
-                    if (!Choose(slot, source, replace, variable, false, inStack, branch, insert, conversion))
-                        panel.Children.Add(Label("已达上限", secondary: true));
+                    if (!Choose(slot, source, replace, variable, false, inStack, branch, insert, conversion)) {
+                        if (limitWarning == null) {
+                            limitWarning = Label("已达上限", secondary: true);
+                            panel.Children.Add(limitWarning);
+                        }
+                    }
                 }
                 if (conversions.Length == 0) { Apply(null); return; }
                 panel.Children.Clear();
@@ -475,7 +487,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         if (variable is { } id && (!_document.Variables.Any(v => v.Id == id) ||
             _model is SceneVariable self && _surface.WouldCreateVariableCycle(self.Id, id))) return false;
         var context = ParamOf(branch) is { } p
-            ? new DriverSlot(slot.Id, p.Label, p.Default.Kind, Min: p.Min, Max: p.Max, DefaultAmount: 1)
+            ? new DriverSlot(slot.Id, p.Label, p.SignalKind!.Value, Min: p.Min, Max: p.Max, DefaultAmount: 1)
             : SlotOf(branch) is { } s && s.OutputKind != slot.Kind && Descriptor(At(branch.Owner))?.TransparentStack != s.Id
                 ? new DriverSlot(slot.Id, s.Label, s.OutputKind) : slot;
         var operation = variable is { } reference ? new VariableDriver(reference) : _surface.Registry.FindDriver(source)!.Create(context);
@@ -545,7 +557,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             _field.PointerEntered -= OnFieldHover;
             _field.PointerExited -= OnFieldHover;
             _field.ContextRequested -= OnFieldContext;
-            if (_slots[0].Kind != DriverValueKind.Vector2) StopListening(_field);
+            StopListening(_field);
         }
     }
 }

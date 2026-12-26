@@ -1,171 +1,379 @@
 using System.Collections.Immutable;
-using System.Text.Json;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
-using Avalonia.Controls;
 using Avalonia;
 using Avalonia.Media;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 
 namespace Desuwa.Framework.Plugins;
 
-public sealed record FieldChoice(string Id, string Label);
-
-public delegate (Control Editor, Action<T> Sync) PropertyEditor<T>(T value, Action<T> commit, IServiceProvider? services);
-
-/// <summary>Non-signal properties provide their own structured storage and native editor.</summary>
-public sealed record PropertyCodec<T>(Func<T, JsonObject> Encode, Func<JsonObject, T> Decode, PropertyEditor<T> Editor);
-
-/// <summary>Stable field metadata. The registered copy also carries the model accessors.</summary>
-public record ModelField {
-    internal ModelField(string id, string label, DriverValue initial, double min = -DriverMath.MaxAmount,
-        double max = DriverMath.MaxAmount, double step = .1, double DisplayScale = 1, bool Drivable = false) {
+/// <summary>Stable field metadata backed by a <see cref="PropertyType"/>. The registered copy also carries model accessors.</summary>
+public abstract record ModelField {
+    private protected ModelField(string id, string label, PropertyType type) {
         Id = id;
         Label = label;
-        Default = initial;
-        Min = min;
-        Max = max;
-        Step = step;
-        this.DisplayScale = DisplayScale;
-        this.Drivable = Drivable;
+        Type = type;
     }
 
     public string Id { get; internal init; }
     public string Label { get; }
-    public DriverValue Default { get; }
-    public double Min { get; }
-    public double Max { get; }
-    public double Step { get; }
-    public double DisplayScale { get; }
-    public bool Drivable { get; }
+    public PropertyType Type { get; internal init; }
+    public bool Drivable { get; init; }
     public bool Transient { get; init; }
     public bool ShowInInspector { get; init; } = true;
-    public ImmutableArray<FieldChoice> Choices { get; internal init; } = [];
+    public bool Exposable { get; init; } = true;
     public Func<IDrivable, bool>? Visible { get; internal init; }
     public Func<IDrivable, bool>? Active { get; internal init; }
+    public Func<IDrivable, bool>? Persist { get; internal init; }
     public Func<IDrivable, bool>? UseSlotUnits { get; internal init; }
     public DriverSlot? Slot { get; internal init; }
-    internal PropertyEditor<DriverValue>? Editor { get; init; }
-    internal Func<DriverValue, bool>? ValidateValue { get; init; }
-    internal Func<IDrivable, DriverValue>? Getter { get; init; }
-    internal Action<IDrivable, DriverValue>? Setter { get; init; }
-    public DriverValue Read(IDrivable model) => (Getter ?? throw new InvalidOperationException($"Unbound field '{Id}'."))(model);
-    public void Write(IDrivable model, DriverValue value) {
-        if (!Accepts(value)) throw new ArgumentOutOfRangeException(nameof(value));
-        (Setter ?? throw new InvalidOperationException($"No editor for '{Id}'."))(model, value);
-    }
+
+    public PropertyHints Hints => Type.Hints;
+    public DriverValueKind? SignalKind => Type.SignalKind;
+    public double Min => Type.Hints.Number?.Min ?? -DriverMath.MaxAmount;
+    public double Max => Type.Hints.Number?.Max ?? DriverMath.MaxAmount;
+    public double Step => Type.Hints.Number?.Step ?? 0.1;
+    public double DisplayScale => Type.Hints.Number?.DisplayScale ?? 1;
+    public ImmutableArray<FieldChoice> Choices => Type.Hints.Choice?.Choices ?? [];
+
+    public bool IsBound => HasGetter;
+    public bool IsWritable => HasSetter;
+    internal abstract bool HasGetter { get; }
+    internal abstract bool HasSetter { get; }
+
+    public abstract object? DefaultObject { get; }
+    public abstract object? ReadObject(IDrivable model);
+    public abstract void WriteObject(IDrivable model, object? value);
+    public abstract bool AcceptsObject(object? value);
+    public abstract JsonNode? EncodeValue(IDrivable model);
+    public abstract void DecodeValue(IDrivable model, JsonNode? node);
+
+    public bool ShouldPersist(IDrivable model) => !Transient && (Persist == null || Persist(model));
+
+    // Signal bridge (valid only when Type.SupportsSignal is true)
+    public abstract DriverValue DefaultSignal { get; }
+    public abstract DriverValue ReadSignal(IDrivable model);
+    public abstract void WriteSignal(IDrivable model, DriverValue value);
+    public abstract bool AcceptsSignal(DriverValue value);
+
+    // Reference bridge (active when Type.HasReferences is true)
+    public abstract void CollectReferences(IDrivable model, Action<ContentReference> visit);
+    public abstract void RemapIds(IDrivable model, Func<Guid, Guid?> remap);
+    public abstract void RemapFiles(IDrivable model, Func<FileReference?, FileReference?> remap);
+
+    // Zero-reflection typed binding factories
+    public abstract IPropertyBinding CreateModelBinding(IDrivable model, IPropertyEditSession? editSession = null);
+    public abstract IPropertyBinding CreateMultiBinding(IReadOnlyList<IDrivable> targets, IPropertyEditSession? editSession = null);
+    public abstract IPropertyBinding CreatePreviewBinding(object? initial, Action<object?>? onChanged = null, bool isReadOnly = false);
+    public abstract IPropertyBinding CreateOverrideBinding(
+        object? defaultValue,
+        Func<(bool HasOverride, object? Value)> read,
+        Action<object?> write,
+        Action clear,
+        Action<Action>? subscribe = null,
+        Action<Action>? unsubscribe = null,
+        IPropertyEditSession? editSession = null,
+        bool isReadOnly = false);
 
     internal static void ValidateKey(string key) {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        if (key.Contains('/') || key.StartsWith('$')) throw new ArgumentException($"Invalid field key '{key}'.");
+        if (key.Contains('/') || key.StartsWith('$'))
+            throw new ArgumentException($"Invalid field key '{key}'.");
     }
 
-    internal void Validate() {
+    internal virtual void Validate() {
         ValidateKey(Id);
         ArgumentException.ThrowIfNullOrWhiteSpace(Label);
-        if (!Accepts(Default) || !double.IsFinite(Min) || !double.IsFinite(Max) || Min > Max ||
-            !double.IsFinite(Step) || Step <= 0 || !double.IsFinite(DisplayScale) || DisplayScale <= 0 ||
-            Choices.Length > 0 && Default.Kind != DriverValueKind.String ||
-            Choices.Any(c => string.IsNullOrWhiteSpace(c.Id)) || Choices.DistinctBy(c => c.Id).Count() != Choices.Length ||
-            !Drivable && (Slot != null || Active != null) ||
-            Slot != null && (Slot.Id != Id || Slot.Kind != Default.Kind || Slot.Active != null || Slot.ReadBase != null))
-            throw new ArgumentException($"Invalid model field '{Id}'.");
+        Type.Validate();
+        if (!AcceptsObject(DefaultObject))
+            throw new ArgumentException($"Default value for field '{Id}' is invalid.");
+        if (Drivable && !Type.SupportsSignal)
+            throw new ArgumentException($"Field '{Id}' cannot be drivable because '{Type.ValueType.Name}' has no signal adapter.");
+        if (!Drivable && Slot != null)
+            throw new ArgumentException($"Non-drivable field '{Id}' cannot declare a DriverSlot.");
+        if (Slot != null && (Slot.Id != Id || Slot.Kind != Type.SignalKind || Slot.Active != null || Slot.ReadBase != null))
+            throw new ArgumentException($"Invalid driver slot on field '{Id}'.");
     }
 
-    public bool Accepts(DriverValue value) {
-        if (value.Kind != Default.Kind || value.IsSnapshot != Default.IsSnapshot) return false;
-        if (ValidateValue != null && !ValidateValue(value)) return false;
-        if (value.Kind == DriverValueKind.Vector2) {
-            var v = value.AsVector();
-            return DriverMath.IsFiniteInRange(v.X, Min, Max) && DriverMath.IsFiniteInRange(v.Y, Min, Max);
-        }
-        if (Choices.Length == 0)
-            return value.Kind != DriverValueKind.Number || DriverMath.IsFiniteInRange(value.AsNumber(), Min, Max);
-        foreach (var choice in Choices)
-            if (value.Kind == DriverValueKind.String && value.AsString() == choice.Id) return true;
-        return false;
+    internal static ModelField FromDriverSlot(DriverSlot slot) {
+        var step = slot.DisplayScale > 0 ? slot.SmallChange / slot.DisplayScale : slot.SmallChange;
+        if (!double.IsFinite(step) || step <= 0) step = 0.1;
+        return slot.Kind switch {
+            DriverValueKind.Number => new ModelField<double>(slot.Id, slot.Label,
+                Properties.Number.WithRange(slot.Min, slot.Max, slot.Clamp).WithStep(step).WithDisplayScale(slot.DisplayScale).WithUnit(slot.Unit).WithFormat(slot.Format),
+                0, drivable: true, transient: true, showInInspector: false, active: slot.Active) {
+                TypedGetter = model => slot.ReadBase!(model).AsNumber()
+            },
+            DriverValueKind.Vector2 => new ModelField<Vector>(slot.Id, slot.Label,
+                Properties.Vector2.WithRange(slot.Min, slot.Max).WithStep(step).WithDisplayScale(slot.DisplayScale).WithUnit(slot.Unit).WithFormat(slot.Format),
+                default, drivable: true, transient: true, showInInspector: false, active: slot.Active) {
+                TypedGetter = model => slot.ReadBase!(model).AsVector()
+            },
+            DriverValueKind.Bool => new ModelField<bool>(slot.Id, slot.Label, Properties.Boolean, false,
+                drivable: true, transient: true, showInInspector: false, active: slot.Active) {
+                TypedGetter = model => slot.ReadBase!(model).AsBool()
+            },
+            DriverValueKind.Color => new ModelField<Color>(slot.Id, slot.Label, Properties.Color, Colors.White,
+                drivable: true, transient: true, showInInspector: false, active: slot.Active) {
+                TypedGetter = model => slot.ReadBase!(model).AsColor()
+            },
+            DriverValueKind.String => new ModelField<string>(slot.Id, slot.Label, Properties.Text, string.Empty,
+                drivable: true, transient: true, showInInspector: false, active: slot.Active) {
+                TypedGetter = model => slot.ReadBase!(model).AsString()
+            },
+            _ => throw new NotSupportedException($"Unsupported driver slot kind '{slot.Kind}'.")
+        };
     }
 }
 
-/// <summary>Declare once and reuse for registration, inspectors and runtime reads. Missing keys leave model initializers intact.</summary>
+/// <summary>Declare once and reuse for registration, inspectors, bindings, and zero-boxing runtime reads.</summary>
 public sealed record ModelField<T> : ModelField {
-    public ModelField(string Id, string Label, T Default,
-        double Min = -DriverMath.MaxAmount, double Max = DriverMath.MaxAmount, double Step = .1,
-        ImmutableArray<FieldChoice> Choices = default, Func<IDrivable, bool>? Visible = null,
-        Func<IDrivable, bool>? UseSlotUnits = null, double DisplayScale = 1, bool Drivable = false,
-        bool Transient = false, bool ShowInInspector = true, Func<IDrivable, bool>? Active = null, DriverSlot? Slot = null)
-        : base(Id, Label, Pack(Default), Min, Max, Step, DisplayScale, Drivable) {
-        this.Choices = Choices.IsDefault ? [] : Choices;
-        this.Visible = Visible;
-        this.UseSlotUnits = UseSlotUnits;
-        this.Transient = Transient;
-        this.ShowInInspector = ShowInInspector;
-        this.Active = Active;
-        this.Slot = Slot;
-    }
+    public PropertyType<T> TypedType { get; internal init; }
+    internal ModelField<T> WithType(PropertyType<T> type) => this with { Type = type, TypedType = type };
+    public T DefaultValue { get; }
+    internal Func<IDrivable, T>? TypedGetter { get; init; }
+    internal Action<IDrivable, T>? TypedSetter { get; init; }
 
-    readonly PropertyCodec<T>? _codec;
-
-    public ModelField(string id, string label, T initial, PropertyCodec<T> codec,
-        bool transient = false, bool showInInspector = true)
-        : base(id, label, DriverValue.Snapshot(codec.Encode(initial))) {
-        _codec = codec;
+    public ModelField(
+        string id,
+        string label,
+        PropertyType<T> type,
+        T defaultValue,
+        bool drivable = false,
+        bool transient = false,
+        bool showInInspector = true,
+        bool exposable = true,
+        Func<IDrivable, bool>? visible = null,
+        Func<IDrivable, bool>? active = null,
+        Func<IDrivable, bool>? persist = null,
+        Func<IDrivable, bool>? useSlotUnits = null,
+        DriverSlot? slot = null)
+        : base(id, label, type) {
+        TypedType = type;
+        DefaultValue = defaultValue;
+        Drivable = drivable;
         Transient = transient;
         ShowInInspector = showInInspector;
-        ValidateValue = value => {
-            try { Decode(value); return true; }
-            catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or FormatException) {
-                return false;
-            }
-        };
-        Editor = (value, commit, services) => {
-            var (editor, sync) = codec.Editor(Decode(value), v => commit(Encode(v)), services);
-            return (editor, v => sync(Decode(v)));
-        };
+        Exposable = exposable;
+        Visible = visible;
+        Active = active;
+        Persist = persist;
+        UseSlotUnits = useSlotUnits;
+        Slot = slot;
     }
 
-    public ModelField<T> WithEditor(PropertyEditor<T> editor) => this with {
-        Editor = (value, commit, services) => {
-            var (control, sync) = editor(Decode(value), v => commit(Encode(v)), services);
-            return (control, v => sync(Decode(v)));
-        }
-    };
+    internal override bool HasGetter => TypedGetter != null;
+    internal override bool HasSetter => TypedSetter != null;
 
-    public T DefaultValue => Decode(Default);
-    internal DriverValue Encode(T value) => _codec == null ? Pack(value) : DriverValue.Snapshot(_codec.Encode(value));
-    internal T Decode(DriverValue value) => _codec == null ? Unpack(value) : _codec.Decode(value.ReadSnapshot());
+    public T Read(IDrivable model) =>
+        (TypedGetter ?? throw new InvalidOperationException($"Unbound field '{Id}'."))(model);
 
+    public void Write(IDrivable model, T value) {
+        if (!Accepts(value)) throw new ArgumentOutOfRangeException(nameof(value));
+        (TypedSetter ?? throw new InvalidOperationException($"Field '{Id}' is read-only."))(model, value);
+    }
+
+    public bool Accepts(T value) => TypedType.IsValid(value);
+    public T Normalize(T value) => TypedType.Normalize(value);
+
+    public DriverValue ToSignal(T value) =>
+        TypedType.Signal is { } signal
+            ? signal.ToSignal(value)
+            : throw new NotSupportedException($"Field '{Id}' does not support signals.");
+
+    public T FromSignal(DriverValue value) =>
+        TypedType.Signal is { } signal
+            ? signal.FromSignal(value)
+            : throw new NotSupportedException($"Field '{Id}' does not support signals.");
+
+    public override object? DefaultObject => DefaultValue;
+    public override object? ReadObject(IDrivable model) => Read(model);
+
+    public override void WriteObject(IDrivable model, object? value) {
+        if (value is T typed) Write(model, typed);
+        else if (value is null && default(T) is null) Write(model, default!);
+        else throw new ArgumentException($"Invalid value type for '{Id}'.", nameof(value));
+    }
+
+    public override bool AcceptsObject(object? value) => TypedType.ValidateBoxed(value);
+    public override JsonNode? EncodeValue(IDrivable model) => TypedType.Encode(Read(model));
+    public override void DecodeValue(IDrivable model, JsonNode? node) => Write(model, TypedType.Decode(node));
+
+    public override DriverValue DefaultSignal => ToSignal(DefaultValue);
+    public override DriverValue ReadSignal(IDrivable model) => ToSignal(Read(model));
+
+    public override void WriteSignal(IDrivable model, DriverValue value) {
+        if (!AcceptsSignal(value)) throw new ArgumentOutOfRangeException(nameof(value));
+        Write(model, FromSignal(value));
+    }
+
+    public override bool AcceptsSignal(DriverValue value) {
+        if (TypedType.Signal is not { } signal || value.Kind != signal.Kind) return false;
+        return TypedType.IsValid(signal.FromSignal(value));
+    }
+
+    public override void CollectReferences(IDrivable model, Action<ContentReference> visit) {
+        if (TypedType.References is { } refs && HasGetter)
+            refs.Collect(Read(model), visit);
+    }
+
+    public override void RemapIds(IDrivable model, Func<Guid, Guid?> remap) {
+        if (TypedType.References?.RemapIds is not { } fn || !HasGetter || !HasSetter) return;
+        var current = Read(model);
+        var next = fn(current, remap);
+        if (!TypedType.ValuesEqual(current, next) && Accepts(next))
+            Write(model, next);
+    }
+
+    public override void RemapFiles(IDrivable model, Func<FileReference?, FileReference?> remap) {
+        if (TypedType.References?.RemapFiles is not { } fn || !HasGetter || !HasSetter) return;
+        var current = Read(model);
+        var next = fn(current, remap);
+        if (!TypedType.ValuesEqual(current, next) && Accepts(next))
+            Write(model, next);
+    }
+
+    public override IPropertyBinding CreateModelBinding(IDrivable model, IPropertyEditSession? editSession = null) =>
+        new ModelBinding<T>(model, this, editSession);
+
+    public override IPropertyBinding CreateMultiBinding(IReadOnlyList<IDrivable> targets, IPropertyEditSession? editSession = null) =>
+        new MultiBinding<T>(targets, this, editSession);
+
+    public override IPropertyBinding CreatePreviewBinding(object? initial, Action<object?>? onChanged = null, bool isReadOnly = false) {
+        var init = initial is T t ? t : DefaultValue;
+        return new PreviewBinding<T>(this, init, DefaultValue,
+            onChanged == null ? null : v => onChanged(v), isReadOnly);
+    }
+
+    public override IPropertyBinding CreateOverrideBinding(
+        object? defaultValue,
+        Func<(bool HasOverride, object? Value)> read,
+        Action<object?> write,
+        Action clear,
+        Action<Action>? subscribe = null,
+        Action<Action>? unsubscribe = null,
+        IPropertyEditSession? editSession = null,
+        bool isReadOnly = false) {
+        var def = defaultValue is T d ? d : DefaultValue;
+        return new OverrideBinding<T>(this, def,
+            () => {
+                var (has, obj) = read();
+                return (has, has && obj is T t ? t : def);
+            },
+            v => write(v),
+            clear,
+            subscribe,
+            unsubscribe,
+            editSession,
+            isReadOnly);
+    }
+
+    /// <summary>Packs a scalar signal value into a <see cref="DriverValue"/> without snapshot boxing.</summary>
     public static DriverValue Pack(T value) {
         if (typeof(T) == typeof(double)) {
-            double n = (double)(object)value!;
+            double n = Unsafe.As<T, double>(ref value);
             if (!double.IsFinite(n)) throw new ArgumentOutOfRangeException(nameof(value));
             return DriverValue.FromNumber(n);
         }
         if (typeof(T) == typeof(Vector)) {
-            var v = (Vector)(object)value!;
+            var v = Unsafe.As<T, Vector>(ref value);
             if (!double.IsFinite(v.X) || !double.IsFinite(v.Y)) throw new ArgumentOutOfRangeException(nameof(value));
             return DriverValue.FromVector(v);
         }
-        if (typeof(T) == typeof(bool)) return DriverValue.FromBool((bool)(object)value!);
-        if (typeof(T) == typeof(Color)) return DriverValue.FromColor((Color)(object)value!);
-        if (typeof(T) == typeof(string)) return DriverValue.FromString((string)(object)value!);
-        throw new NotSupportedException($"No scalar field codec for '{typeof(T)}'.");
+        if (typeof(T) == typeof(bool)) return DriverValue.FromBool(Unsafe.As<T, bool>(ref value));
+        if (typeof(T) == typeof(Color)) return DriverValue.FromColor(Unsafe.As<T, Color>(ref value));
+        if (typeof(T) == typeof(string)) return DriverValue.FromString(Unsafe.As<T, string>(ref value));
+        if (typeof(T) == typeof(int)) return DriverValue.FromNumber(Unsafe.As<T, int>(ref value));
+        if (typeof(T) == typeof(Point)) {
+            var p = Unsafe.As<T, Point>(ref value);
+            if (!double.IsFinite(p.X) || !double.IsFinite(p.Y)) throw new ArgumentOutOfRangeException(nameof(value));
+            return DriverValue.FromVector(new Vector(p.X, p.Y));
+        }
+        throw new NotSupportedException($"No scalar signal packing for '{typeof(T)}'.");
     }
 
     internal static T Unpack(DriverValue value) {
-        if (typeof(T) == typeof(double)) return (T)(object)value.AsNumber();
-        if (typeof(T) == typeof(Vector)) return (T)(object)value.AsVector();
-        if (typeof(T) == typeof(bool)) return (T)(object)value.AsBool();
-        if (typeof(T) == typeof(Color)) return (T)(object)value.AsColor();
-        return (T)(object)value.AsString();
+        if (typeof(T) == typeof(double)) {
+            double n = value.AsNumber();
+            return Unsafe.As<double, T>(ref n);
+        }
+        if (typeof(T) == typeof(Vector)) {
+            var v = value.AsVector();
+            return Unsafe.As<Vector, T>(ref v);
+        }
+        if (typeof(T) == typeof(bool)) {
+            bool b = value.AsBool();
+            return Unsafe.As<bool, T>(ref b);
+        }
+        if (typeof(T) == typeof(Color)) {
+            var c = value.AsColor();
+            return Unsafe.As<Color, T>(ref c);
+        }
+        if (typeof(T) == typeof(string)) {
+            var s = value.AsString();
+            return Unsafe.As<string, T>(ref s);
+        }
+        if (typeof(T) == typeof(int)) {
+            int i = (int)Math.Round(value.AsNumber());
+            return Unsafe.As<int, T>(ref i);
+        }
+        if (typeof(T) == typeof(Point)) {
+            var v = value.AsVector();
+            var p = new Point(v.X, v.Y);
+            return Unsafe.As<Point, T>(ref p);
+        }
+        throw new NotSupportedException($"No scalar signal unpacking for '{typeof(T)}'.");
     }
 }
 
+/// <summary>Zero-reflection, zero-boxing hot-path driver value accessors.</summary>
 public static class ModelFieldValues {
     public static T Get<T>(this IDriverValues values, ModelField<T> field, T baseValue) {
-        if (typeof(T) == typeof(double)) return (T)(object)values.GetNumber(field.Id, (double)(object)baseValue!);
-        if (typeof(T) == typeof(Vector)) return (T)(object)values.GetVector(field.Id, (Vector)(object)baseValue!);
-        if (typeof(T) == typeof(bool)) return (T)(object)values.GetBool(field.Id, (bool)(object)baseValue!);
-        if (typeof(T) == typeof(Color)) return (T)(object)values.GetColor(field.Id, (Color)(object)baseValue!);
-        return (T)(object)values.GetString(field.Id, (string)(object)baseValue!);
+        if (!field.Drivable || !values.HasDrivers)
+            return baseValue;
+        if (typeof(T) == typeof(double)) {
+            double r = values.GetNumber(field.Id, Unsafe.As<T, double>(ref baseValue));
+            return Unsafe.As<double, T>(ref r);
+        }
+        if (typeof(T) == typeof(Vector)) {
+            var r = values.GetVector(field.Id, Unsafe.As<T, Vector>(ref baseValue));
+            return Unsafe.As<Vector, T>(ref r);
+        }
+        if (typeof(T) == typeof(bool)) {
+            bool r = values.GetBool(field.Id, Unsafe.As<T, bool>(ref baseValue));
+            return Unsafe.As<bool, T>(ref r);
+        }
+        if (typeof(T) == typeof(Color)) {
+            var r = values.GetColor(field.Id, Unsafe.As<T, Color>(ref baseValue));
+            return Unsafe.As<Color, T>(ref r);
+        }
+        if (typeof(T) == typeof(string)) {
+            var r = values.GetString(field.Id, Unsafe.As<T, string>(ref baseValue));
+            return Unsafe.As<string, T>(ref r);
+        }
+        if (typeof(T) == typeof(int)) {
+            double r = values.GetNumber(field.Id, Unsafe.As<T, int>(ref baseValue));
+            int i = (int)Math.Round(r);
+            return Unsafe.As<int, T>(ref i);
+        }
+        if (typeof(T) == typeof(Point)) {
+            var p = Unsafe.As<T, Point>(ref baseValue);
+            var v = values.GetVector(field.Id, new Vector(p.X, p.Y));
+            var r = new Point(v.X, v.Y);
+            return Unsafe.As<Point, T>(ref r);
+        }
+        if (field.TypedType.Signal is { } signal) {
+            var basis = signal.ToSignal(baseValue);
+            var driven = signal.Kind switch {
+                DriverValueKind.Number => DriverValue.FromNumber(values.GetNumber(field.Id, basis.AsNumber())),
+                DriverValueKind.Vector2 => DriverValue.FromVector(values.GetVector(field.Id, basis.AsVector())),
+                DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(field.Id, basis.AsBool())),
+                DriverValueKind.Color => DriverValue.FromColor(values.GetColor(field.Id, basis.AsColor())),
+                _ => DriverValue.FromString(values.GetString(field.Id, basis.AsString()))
+            };
+            return signal.FromSignal(driven);
+        }
+        return baseValue;
     }
 }

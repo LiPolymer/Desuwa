@@ -4,6 +4,8 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Scene;
+using System.Linq;
 
 namespace Desuwa.Services;
 
@@ -33,8 +35,8 @@ internal sealed class VariableOverrideStore {
         }
     }
 
-    internal Dictionary<Guid, DriverValue> Load(string sceneId) {
-        var result = new Dictionary<Guid, DriverValue>();
+    internal Dictionary<Guid, ParameterValue> Load(string sceneId) {
+        var result = new Dictionary<Guid, ParameterValue>();
         var bytes = ReadRawBytes(sceneId);
         if (bytes == null || bytes.Length == 0)
             return result;
@@ -66,7 +68,7 @@ internal sealed class VariableOverrideStore {
         return result;
     }
 
-    internal void Save(string sceneId, IReadOnlyDictionary<Guid, DriverValue> values) {
+    internal void Save(string sceneId, IReadOnlyDictionary<Guid, ParameterValue> values) {
         var path = GetPath(sceneId);
         if (values.Count == 0) {
             if (TryDeleteFile(path))
@@ -90,7 +92,7 @@ internal sealed class VariableOverrideStore {
         Changed?.Invoke(sceneId);
     }
 
-    internal bool SetValue(string sceneId, Guid variableId, DriverValue value) {
+    internal bool SetValue(string sceneId, Guid variableId, ParameterValue value) {
         var values = Load(sceneId);
         if (values.TryGetValue(variableId, out var existing) && existing == value)
             return false;
@@ -112,20 +114,15 @@ internal sealed class VariableOverrideStore {
             Changed?.Invoke(sceneId);
     }
 
-    internal bool Prune(string sceneId, IReadOnlyCollection<SceneVariable> variables) {
+    internal bool Prune(string sceneId, IReadOnlyCollection<ExposedParameter> parameters) {
         var values = Load(sceneId);
         if (values.Count == 0)
             return false;
 
-        var valid = new Dictionary<Guid, DriverValueKind>(variables.Count);
-        foreach (var variable in variables) {
-            if (variable.IsExposed)
-                valid[variable.Id] = variable.Kind;
-        }
-
+        var valid = parameters.ToDictionary(parameter => parameter.Id);
         var stale = new List<Guid>();
         foreach (var (id, value) in values) {
-            if (!valid.TryGetValue(id, out var kind) || kind != value.Kind)
+            if (!valid.TryGetValue(id, out var parameter) || !parameter.Accepts(value))
                 stale.Add(id);
         }
         if (stale.Count == 0)

@@ -41,32 +41,35 @@ internal sealed class SceneDependencies {
     };
 
     void ReadSlots(PluginRegistry registry, SceneDocument document, bool includeManaged) {
-        registry.VisitReferences(document, slot => {
-            var site = new Site(slot.ElementId, slot.ElementName, Label(slot.Registration, slot.Type.Name));
-            switch (slot.Value) {
-                case FileReference.Managed asset when includeManaged:
-                    Managed.Add((asset.AssetId, site));
-                    break;
-                case FileReference.External file:
-                    External.Add((slot.Type, file.Path, site));
-                    break;
+        ContentGraph.VisitReferences(document, registry, hit => {
+            var site = new Site(
+                hit.OwningElement?.Id ?? document.Root.Id,
+                hit.OwningElement?.Name ?? document.Root.Name,
+                Label(hit.Registration, hit.SlotName));
+            if (hit.Reference.Kind == ReferenceKind.File && hit.Reference.FileSlotType is { } slotType) {
+                switch (hit.Reference.File) {
+                    case FileReference.Managed asset when includeManaged:
+                        Managed.Add((asset.AssetId, site));
+                        break;
+                    case FileReference.External file:
+                        External.Add((slotType, file.Path, site));
+                        break;
+                }
+            } else if (includeManaged && hit.Reference.AssetId is { } assetId) {
+                Managed.Add((assetId, site));
+            } else if (hit.Reference.File is FileReference.External) {
+                Incomplete = true;
             }
-        }, includeManaged ? dependency => Managed.Add((dependency.Id,
-            new Site(dependency.ElementId, dependency.ElementName, dependency.SlotName))) : null);
+        });
     }
 
     // Tagged references remain discoverable without constructing plugin models.
-    // Resolve real slots only for legacy documents or editable external references.
+    // Resolve real slots only for editable external references.
     internal static SceneDependencies Read(PluginRegistry registry, byte[] bytes, SceneDocument? live = null) {
         using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 256, AllowDuplicateProperties = false });
         var data = json.RootElement;
         int version = data.GetProperty("schemaVersion").GetInt32();
-        if (version < SceneSerializer.CurrentVersion) {
-            var serializer = new SceneSerializer(registry);
-            var legacy = serializer.Deserialize(bytes);
-            return Live(registry, legacy);
-        }
-        if (version > SceneSerializer.CurrentVersion || data.GetProperty("id").GetGuid() == Guid.Empty)
+        if (version != SceneSerializer.CurrentVersion || data.GetProperty("id").GetGuid() == Guid.Empty)
             throw new JsonException("无法识别场景版本或标识。");
         var root = data.GetProperty("root");
         if (root.GetProperty("children").ValueKind != JsonValueKind.Array)
@@ -110,8 +113,6 @@ internal sealed class SceneDependencies {
         Site ReadRecord(JsonElement record, Guid id, string name) {
             var type = record.GetProperty("type").GetString() ?? throw new JsonException();
             var site = new Site(id, name, Label(registry.Find(type), type));
-            if (record.TryGetProperty("$legacyAssets", out var legacy))
-                result.Incomplete |= legacy.GetBoolean();
             ScanRecord(record, site);
             return site;
         }

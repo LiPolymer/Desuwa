@@ -38,6 +38,19 @@ internal sealed partial class AssetBrowser : UserControl {
 
     internal IReadOnlyList<AssetEntry> Selection { get; private set; } = [];
     internal IReadOnlyList<AssetEntry> VisibleEntries => Array.ConvertAll(_items, static tile => tile.Entry);
+
+    internal AssetLibrary? ResolveOwnerLibrary(AssetEntry entry) {
+        if (_known.TryGetValue(entry.Reference.AssetId, out var tile)) {
+            if (tile.IsPrefab)
+                return null;
+            return tile.BundleAssetLibrary ?? _library;
+        }
+        return _library.Find(entry.Reference.AssetId) != null ? _library : _prefabs?.Bundle?.Assets.Find(entry.Reference.AssetId) != null ? _prefabs.Bundle.Assets : null;
+    }
+
+    internal bool IsGlobalAsset(AssetEntry entry) =>
+        entry.KindId != PrefabPlugin.ElementTypeId &&
+        (!_known.TryGetValue(entry.Reference.AssetId, out var tile) || (!tile.IsPrefab && !tile.IsSceneBundle));
     internal event Action? SelectionChanged;
     internal event Action<AssetEntry>? Invoked;
     internal new event Action? ContextRequested;
@@ -144,9 +157,9 @@ internal sealed partial class AssetBrowser : UserControl {
                 bytes = new FileInfo(path).Length;
             }
             return bytes switch {
-                >= 1073741824 => $"{bytes / 1073741824d:0.#} GB",
-                >= 1048576 => $"{bytes / 1048576d:0.#} MB",
-                >= 1024 => $"{bytes / 1024d:0.#} KB",
+                >= 1073741824 => $"{bytes / 1073741824d:0.#} GiB",
+                >= 1048576 => $"{bytes / 1048576d:0.#} MiB",
+                >= 1024 => $"{bytes / 1024d:0.#} KiB",
                 _ => $"{bytes} B"
             };
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
@@ -213,36 +226,29 @@ internal sealed partial class AssetBrowser : UserControl {
                         }
                     }
 
-                    void AddPrefabs(PrefabLibrary lib, PrefabSource source) {
-                        var isBundle = source == PrefabSource.SceneBundle;
-                        var groupName = isBundle ? "当前壁纸" : "我的预置库";
-                        foreach (var row in lib.List()) {
-                            request.Token.ThrowIfCancellationRequested();
-                            var assetId = new AssetId(row.Id);
-                            if (result.ContainsKey(assetId))
-                                continue;
-                            var synth = new AssetEntry(
-                                new FileReference.Managed(assetId, PrefabSerializer.FileExtension),
-                                row.Name,
-                                IsDirectory: false,
-                                KindId: PrefabPlugin.ElementTypeId,
-                                IsFavorite: false,
-                                Tags: ["预置"],
-                                GroupId: null,
-                                Group: groupName,
-                                AddedAt: row.UpdatedAt,
-                                LastUsedAt: null);
-                            result.Add(assetId, new AssetTile(synth, "预置", false, thumbnails, "预置", false) {
-                                PrefabId = row.Id,
-                                PrefabSource = source,
-                                PrefabOwner = lib,
-                                IsSceneBundle = isBundle
-                            });
-                        }
+                    foreach (var row in _prefabs.ListPrefabs()) {
+                        request.Token.ThrowIfCancellationRequested();
+                        var assetId = new AssetId(row.Id);
+                        if (row.Kind != PrefabKind.Element || result.ContainsKey(assetId))
+                            continue;
+                        var groupName = row.Source switch {
+                            PrefabSource.SceneBundle => "当前壁纸",
+                            PrefabSource.Plugin => "插件预置 · 只读",
+                            _ => "我的预置库"
+                        };
+                        var synth = new AssetEntry(
+                            new FileReference.Managed(assetId, PrefabSerializer.FileExtension),
+                            row.Name, IsDirectory: false, KindId: PrefabPlugin.ElementTypeId, IsFavorite: false,
+                            Tags: ["预置"], GroupId: null, Group: groupName,
+                            AddedAt: row.UpdatedAt ?? DateTimeOffset.UnixEpoch, LastUsedAt: null);
+                        result.Add(assetId, new AssetTile(synth, "预置", false, thumbnails, "预置", false) {
+                            PrefabId = row.Id,
+                            PrefabSource = row.Source,
+                            PrefabOwner = row.IsReadOnly ? null : row.Source == PrefabSource.SceneBundle
+                                ? _prefabs.Bundle?.Prefabs : _prefabs.GlobalPrefabs,
+                            IsSceneBundle = row.Source == PrefabSource.SceneBundle
+                        });
                     }
-                    if (_prefabs.Bundle != null)
-                        AddPrefabs(_prefabs.Bundle.Prefabs, PrefabSource.SceneBundle);
-                    AddPrefabs(_prefabs.GlobalPrefabs, PrefabSource.GlobalLibrary);
                 }
 
                 return result;

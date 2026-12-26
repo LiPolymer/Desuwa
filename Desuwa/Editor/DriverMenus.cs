@@ -77,7 +77,7 @@ internal sealed partial class DriverSlotButton {
         menu.ShowAt(this, pointer);
     }
 
-    void TreeMenu(Guid id, bool pointer) {
+    void TreeMenu(Guid id, bool pointer, Control? anchor = null) {
         var window = _stack!;
         if (!_selection.Contains(id)) {
             SelectOnly(id);
@@ -108,7 +108,7 @@ internal sealed partial class DriverSlotButton {
         AddCommand(menu, "复制", CopySelection);
         AddCommand(menu, "粘贴到本层末尾", () => Paste(loc.Parent), CanPaste(loc.Parent));
         AddCommand(menu, "删除", () => Batch(null));
-        menu.ShowAt(window.Layers, pointer);
+        menu.ShowAt(anchor ?? window.Layers, pointer && anchor == null);
     }
 
     static string WrapLabel(DriverRegistration parent, DriverStackSlot s) =>

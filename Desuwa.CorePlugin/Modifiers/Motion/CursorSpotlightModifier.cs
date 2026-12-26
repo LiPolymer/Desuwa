@@ -16,20 +16,23 @@ public sealed partial class CursorSpotlightModifier : Modifier {
     internal const double MinRadius = 20;
     internal const double MaxRadius = 1200;
 
-    internal static readonly ModelField<Color> ColorField = new("color", "光晕颜色", Color.FromArgb(102, 255, 255, 255),
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Color("color", "光晕颜色"));
-    internal static readonly ModelField<double> RadiusField = new("radius", "光晕半径", 220, MinRadius, MaxRadius,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("radius", "光晕半径", MinRadius, MaxRadius, "DIP",
+    static readonly PropertyType<double> RadiusType =
+        CoreProperties.Dip.WithRange(MinRadius, MaxRadius).WithStep(10, largeStep: 40, dragStep: 1).WithFormat("0.#");
+
+    internal static readonly ModelField<Color> ColorField = new("color", "光晕颜色",
+        Properties.Color, Color.FromArgb(102, 255, 255, 255), drivable: true, showInInspector: false,
+        slot: DriverSlot.Color("color", "光晕颜色"));
+    internal static readonly ModelField<double> RadiusField = new("radius", "光晕半径",
+        RadiusType, 220.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("radius", "光晕半径", MinRadius, MaxRadius, "DIP",
             minAmount: -600, maxAmount: 600, defaultAmount: 60, smallChange: 10, largeChange: 40, dragStep: 1, format: "0.#"));
-    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "裁切圆角", 12, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("cornerRadius", "裁切圆角", 0, AppearanceModifiers.MaxDip, "DIP",
+    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "裁切圆角",
+        CoreProperties.CornerRadius, 12.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("cornerRadius", "裁切圆角", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -256, maxAmount: 256, defaultAmount: 12, smallChange: 2, largeChange: 8, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> OpacityField = new("opacity", "不透明度", 0.7, 0, 1,
-        DisplayScale: 100, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("opacity", "不透明度", 0, 1, "%", displayScale: 100,
+    internal static readonly ModelField<double> OpacityField = new("opacity", "不透明度",
+        Properties.Ratio, 0.7, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("opacity", "不透明度", 0, 1, "%", displayScale: 100,
             minAmount: -100, maxAmount: 100, defaultAmount: -0.3, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
 
     public override PresentationActivity Activity => Opacity > 0 && Color.A > 0

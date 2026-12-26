@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Assets;
@@ -15,13 +14,16 @@ public abstract record FileReference {
     public string FileExtension => this is External external
         ? Path.GetExtension(external.Path) : ((Managed)this).Extension;
 
-    public static FileReference? Read(JsonObject data, string? legacyKey = null, string key = "source") {
-        if (!data.TryGetPropertyValue(key, out var node)) {
-            if (legacyKey == null)
-                return null;
-            var path = RequiredString(data, legacyKey);
-            return string.IsNullOrWhiteSpace(path) ? null : new External(path);
-        }
+    /// <summary>Clean node codec used by <see cref="Plugins.Properties.File(FileSlotType)"/>.</summary>
+    public static JsonNode? Encode(FileReference? source) => source switch {
+        null => null,
+        External file => new JsonObject { ["$file"] = file.Path },
+        Managed asset => WriteManaged(asset),
+        _ => throw new JsonException("Unknown file reference.")
+    };
+
+    /// <summary>Clean node codec used by <see cref="Plugins.Properties.File(FileSlotType)"/>.</summary>
+    public static FileReference? Decode(JsonNode? node) {
         if (node is null)
             return null;
         if (node is not JsonObject source)
@@ -30,13 +32,7 @@ public abstract record FileReference {
             return new Managed(AssetId.Read(source)!.Value, RequiredString(source, "extension"));
         if (source.ContainsKey("$file"))
             return ReadExternal(source, "$file");
-
-        // Schema 6 stored a discriminator instead of a discoverable tag.
-        return RequiredString(source, "type") switch {
-            "external" => ReadExternal(source, "path"),
-            "managed" => new Managed(AssetId.ReadId(source["assetId"]), RequiredString(source, "extension")),
-            _ => throw new JsonException("Invalid file reference.")
-        };
+        throw new JsonException("Invalid file reference.");
     }
 
     static External ReadExternal(JsonObject source, string key) {
@@ -47,17 +43,6 @@ public abstract record FileReference {
     static string RequiredString(JsonObject data, string key) =>
         data[key] is JsonValue value && value.TryGetValue<string>(out var text)
             ? text : throw new JsonException($"Invalid file reference field '{key}'.");
-
-    public static void Write(JsonObject data, FileReference? source, string? legacyKey = null, string key = "source") {
-        if (legacyKey != null)
-            data.Remove(legacyKey);
-        data[key] = source switch {
-            null => null,
-            External file => new JsonObject { ["$file"] = file.Path },
-            Managed asset => WriteManaged(asset),
-            _ => throw new JsonException("Unknown file reference.")
-        };
-    }
 
     static JsonObject WriteManaged(Managed asset) {
         var data = asset.AssetId.Write();

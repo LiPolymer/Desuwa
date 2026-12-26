@@ -8,6 +8,7 @@ using Avalonia.LogicalTree;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
+using FluentAvalonia.UI.Controls;
 using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
@@ -85,13 +86,14 @@ internal sealed partial class DriverSlotButton {
                 if (p.Drivable) panel.Children.Add(BindingRow(driver, p));
                 continue;
             }
-            var value = p.Read(driver);
-            void Set(DriverValue v, bool structural) {
+            var valueObj = p.ReadObject(driver);
+            bool structural = p.Hints.Choice != null || p.SignalKind == DriverValueKind.Bool;
+            void SetObject(object? v) {
                 if (_disposed || !_locations.TryGetValue(driver.Id, out var loc) || loc.Operation != driver ||
-                    v == p.Read(driver) || !p.Accepts(v)) return;
+                    p.Type.EqualsBoxed(v, p.ReadObject(driver)) || !p.AcceptsObject(v)) return;
                 var version = _model.Drivers.StructureVersion;
                 _editingParameter = !structural;
-                try { p.Write(driver, v); }
+                try { p.WriteObject(driver, v); }
                 finally { _editingParameter = false; }
                 if (structural) return;
                 // Numeric and text edits keep focus unless they actually change the inspector layout.
@@ -105,13 +107,14 @@ internal sealed partial class DriverSlotButton {
                 else UpdateRowSummary(driver);
             }
 
-            var native = value.Kind is DriverValueKind.Number or DriverValueKind.Vector2 &&
+            var native = p.SignalKind is DriverValueKind.Number or DriverValueKind.Vector2 &&
                 slot.Kind == source.Signature(driver).Output && p.UseSlotUnits?.Invoke(driver) == true;
             for (var path = branch; native && path.Key != null; path = _locations[path.Owner].Parent)
                 if (ParamOf(path) is { } operand && operand.UseSlotUnits?.Invoke(At(path.Owner)) != true)
                     native = false;
             var label = native && slot.Unit != "" ? $"{p.Label} ({slot.Unit})" : p.Label;
-            Control editor = FieldEditor.Create(p, value, Set, native ? slot : p.Slot, _surface.Services);
+            var binding = p.CreatePreviewBinding(valueObj, SetObject);
+            Control editor = FieldEditor.Create(binding, new EditorBuildContext(_surface.Services, native ? slot : p.Slot));
             if (p.Drivable && only == null) editor = Row(editor, BindingButton(driver, p));
             panel.Children.Add(new FieldHost(driver, p, editor, label));
         }
@@ -121,10 +124,10 @@ internal sealed partial class DriverSlotButton {
     Control BindingRow(Driver driver, ModelField parameter) =>
         new FieldHost(driver, parameter, BindingButton(driver, parameter));
 
-    MenuFlyout ParameterMenu(Driver driver, ModelField parameter) {
-        var item = new MenuItem { Header = "公开参数或定位" };
+    FAMenuFlyout ParameterMenu(Driver driver, ModelField parameter) {
+        var item = new FAMenuFlyoutItem { Text = "公开参数或定位" };
         item.Click += (_, _) => _workspace.ShowParameters(driver, parameter.Id);
-        return new MenuFlyout { Items = { item } };
+        return new FAMenuFlyout { Items = { item } };
     }
 
     Button BindingButton(Driver driver, ModelField parameter) {

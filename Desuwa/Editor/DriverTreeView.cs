@@ -175,16 +175,18 @@ internal sealed partial class DriverSlotButton {
                 }
                 Cell(summary ?? new Border());
                 var buttons = new StackPanel { Orientation = Orientation.Horizontal, Opacity = 0 };
-                void Tool(FluentGlyph glyph, Action command, string title) {
+                Button Tool(FluentGlyph glyph, Action command, string title) {
                     var tool = ToolIcon(glyph, command, title);
                     tool.Width = 26;
                     buttons.Children.Add(tool);
+                    return tool;
                 }
                 if (into is { } childBranch) {
                     Tool(FluentGlyph.Add, () => ShowStackPicker(childBranch), "添加子操作");
                     Tool(FluentGlyph.Open, () => FocusBranch(childBranch), "聚焦子树");
                 }
-                Tool(FluentGlyph.MoreHorizontal, () => TreeMenu(d.Id, false), "更多操作");
+                Button? moreBtn = null;
+                moreBtn = Tool(FluentGlyph.MoreHorizontal, () => TreeMenu(d.Id, false, moreBtn), "更多操作");
                 var right = new Grid { Width = unitsKind == DriverValueKind.Vector2 ? 110 : 82, Children = { output, buttons } };
                 output.HorizontalAlignment = HorizontalAlignment.Right;
                 buttons.HorizontalAlignment = HorizontalAlignment.Right;
@@ -283,7 +285,9 @@ internal sealed partial class DriverSlotButton {
                 Describe(d), () => Rename(id), tip: "重命名 (F2)");
             title.FontWeight = FontWeight.SemiBold;
             int header = 0;
-            panel.Insert(header++, Row(title, Pill(TypeBadge(d, loc)), ToolIcon(FluentGlyph.MoreHorizontal, () => TreeMenu(id, false), "操作菜单")));
+            Button? headerMore = null;
+            headerMore = ToolIcon(FluentGlyph.MoreHorizontal, () => TreeMenu(id, false, headerMore), "操作菜单");
+            panel.Insert(header++, Row(title, Pill(TypeBadge(d, loc)), headerMore));
             if (d.Name != null) panel.Insert(header++, Label(OperationLabel(d), secondary: true));
             if (Missing(d)) panel.Insert(header++, Label("找不到对应操作或变量", secondary: true));
             if (_overridden.TryGetValue(id, out var by))

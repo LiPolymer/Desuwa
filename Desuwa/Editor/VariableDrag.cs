@@ -42,14 +42,15 @@ internal sealed partial class DriverSlotButton {
             _field.PointerEntered -= OnFieldHover;
             _field.PointerExited -= OnFieldHover;
             _field.ContextRequested -= OnFieldContext;
-            if (_slots[0].Kind != DriverValueKind.Vector2) StopListening(_field);
+            StopListening(_field);
         }
         _field = field;
         field.PointerEntered += OnFieldHover;
         field.PointerExited += OnFieldHover;
         field.ContextRequested += OnFieldContext;
-        // A scalar dropped on an axis must not silently replace both components.
-        if (_slots[0].Kind != DriverValueKind.Vector2) ListenForDrop(field);
+        // Listen for Vector2-to-Vector2 drops on the whole VectorField while
+        // still rejecting scalar drops on whole Vector2 fields in OnVariableDrag.
+        ListenForDrop(field);
     }
 
     void OnFieldHover(object? sender, PointerEventArgs e) => UpdateAppearance();
@@ -120,6 +121,12 @@ internal sealed partial class DriverSlotButton {
     void OnVariableDrag(object? sender, DragEventArgs e) {
         if (_disposed || VariableDrag.Read(e.DataTransfer, _document) is not { } variable)
             return;
+        if (ReferenceEquals(sender, _field) && _slots.Count == 1 &&
+            _slots[0].Kind == DriverValueKind.Vector2 && variable.Kind != DriverValueKind.Vector2) {
+            e.DragEffects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
         e.Handled = true;
         var compatible = _slots.Where(s => Compatible(s, variable)).ToList();
         e.DragEffects &= compatible.Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;

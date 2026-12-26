@@ -1,7 +1,9 @@
 using System;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using Desuwa.Views;
 
@@ -30,6 +32,8 @@ public partial class EditorAssetsWindow : Window {
     }
 
     void Preview(AssetLibrary library, AssetBrowser browser, AssetEntry entry) {
+        if (entry.KindId == PrefabPlugin.ElementTypeId)
+            return;
         if (_preview == null) {
             var preview = new AssetPreviewWindow();
             _preview = preview;
@@ -38,7 +42,12 @@ public partial class EditorAssetsWindow : Window {
                     _preview = null;
             };
         }
-        _preview.ShowFor(this, library, entry, browser.VisibleEntries);
+        var ownerLibrary = browser.ResolveOwnerLibrary(entry) ?? library;
+        var items = browser.VisibleEntries
+            .Where(e => e.KindId != PrefabPlugin.ElementTypeId &&
+                        ReferenceEquals(browser.ResolveOwnerLibrary(e) ?? library, ownerLibrary))
+            .ToArray();
+        _preview.ShowFor(this, ownerLibrary, entry, items);
     }
 
     void OnDrag(object? sender, PointerPressedEventArgs e) {

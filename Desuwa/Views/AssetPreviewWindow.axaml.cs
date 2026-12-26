@@ -14,6 +14,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using FluentIcons.Common;
 
@@ -39,6 +40,8 @@ public partial class AssetPreviewWindow : Window {
         IReadOnlyList<AssetEntry>? items = null,
         Func<AssetEntry, bool>? canCreate = null,
         Func<AssetEntry, Task>? create = null) {
+        if (current.KindId == PrefabPlugin.ElementTypeId)
+            return;
         if (_library != library) {
             if (_library != null)
                 _library.Changed -= OnLibraryChanged;
@@ -47,7 +50,11 @@ public partial class AssetPreviewWindow : Window {
         }
         _canCreate = canCreate;
         _create = create;
-        var list = items is { Count: > 0 } ? items.ToList() : [current];
+        var list = items is { Count: > 0 }
+            ? items.Where(static e => e.KindId != PrefabPlugin.ElementTypeId).ToList()
+            : [current];
+        if (list.Count == 0)
+            list.Add(current);
         var index = list.FindIndex(entry => entry.Reference.AssetId == current.Reference.AssetId);
         if (index < 0) {
             list.Insert(0, current);
@@ -155,9 +162,9 @@ public partial class AssetPreviewWindow : Window {
                 return null;
             var bytes = new FileInfo(path).Length;
             return bytes switch {
-                >= 1073741824 => $"{bytes / 1073741824d:0.#} GB",
-                >= 1048576 => $"{bytes / 1048576d:0.#} MB",
-                >= 1024 => $"{bytes / 1024d:0.#} KB",
+                >= 1073741824 => $"{bytes / 1073741824d:0.#} GiB",
+                >= 1048576 => $"{bytes / 1048576d:0.#} MiB",
+                >= 1024 => $"{bytes / 1024d:0.#} KiB",
                 _ => $"{bytes} B"
             };
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {

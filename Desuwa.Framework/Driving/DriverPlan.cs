@@ -61,7 +61,7 @@ internal sealed partial class DriverEngine {
                     return stack.Output;
                 for (int i = 0; i < Fields.Count; i++) {
                     var field = Fields[i];
-                    if (field.Id == id) return field.Read(Driver);
+                    if (field.Id == id) return field.ReadSignal(Driver);
                 }
                 throw new ArgumentException($"Unknown driver field '{id}' on '{Driver.SourceId}'.", nameof(id));
             }
@@ -70,11 +70,11 @@ internal sealed partial class DriverEngine {
             internal void ResolveParameters() {
                 foreach (var stack in Stacks!.Values) {
                     if (stack.Parameter is not { } definition) continue;
-                    var value = Evaluate(stack, definition.Read(Driver));
+                    var value = Evaluate(stack, definition.ReadSignal(Driver));
                     if (plan.Pending || Issue != null) return;
                     if (value.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                         stack.Output = value.Clamp(definition.Min, definition.Max);
-                    else if (!definition.Accepts(value)) {
+                    else if (!definition.AcceptsSignal(value)) {
                         Issue = "参数值无效";
                         return;
                     }
@@ -188,12 +188,12 @@ internal sealed partial class DriverEngine {
                         if (node.Error != null) continue;
                         node.Fields = d.GetFields();
                         foreach (var parameter in node.Fields) {
-                            if (!parameter.Drivable) continue;
+                            if (!parameter.Drivable || parameter.SignalKind is not { } paramKind) continue;
                             var list = d.Stack(parameter.Id);
                             if (list.Count == 0) continue;
                             _hasDynamicShape |= parameter.Active != null;
                             if (parameter.Active?.Invoke(d) == false) continue;
-                            var stack = Compile(list, parameter.Default.Kind, parameter.Default.Kind);
+                            var stack = Compile(list, paramKind, paramKind);
                             stack.Always = stack.Active = true;
                             stack.Parameter = parameter;
                             (node.Stacks ??= new(StringComparer.Ordinal)).Add(parameter.Id, stack);

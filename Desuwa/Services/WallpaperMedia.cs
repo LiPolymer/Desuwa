@@ -16,11 +16,11 @@ internal sealed record WallpaperSource(FileSceneFactory? Factory, string Name, s
 internal sealed record MediaReference(FileSlotType Type, FileReference Source, string Path) {
     internal bool Missing => Path.Length == 0 || !Type.Exists(Path);
 
-    internal static MediaReference[] Collect(PluginRegistry registry, SceneDocument document, AssetLibrary assets) {
+    internal static MediaReference[] Collect(PluginRegistry registry, SceneDocument document, IFileResolver resolver) {
         var references = new HashSet<MediaReference>();
         registry.VisitFiles(document, slot => {
             if (slot.Value is { } source)
-                references.Add(new MediaReference(slot.Type, source, assets.Resolve(source) ?? string.Empty));
+                references.Add(new MediaReference(slot.Type, source, resolver.Resolve(source) ?? string.Empty));
         });
         return [.. references];
     }

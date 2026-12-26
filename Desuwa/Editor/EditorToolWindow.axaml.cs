@@ -5,13 +5,16 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform;
+using Avalonia.VisualTree;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 
 namespace Desuwa.Editor;
 
@@ -32,9 +35,21 @@ public partial class EditorToolWindow : Window {
     internal void SetPicking(bool active) => PickingBanner.IsVisible = active;
     void OnExitPickingClick(object? sender, RoutedEventArgs e) => ExitPickingRequested?.Invoke();
     readonly HierarchyTree _tree = new();
-    readonly List<Window> _hiddenChildren = [];
+    readonly List<(Window Child, Window Owner)> _hiddenChildren = [];
     HierarchyCommands _commands = null!;
     CancellationTokenSource? _creation;
+
+    internal bool IsInspectorFocused =>
+        FocusManager?.GetFocusedElement() is Visual visual &&
+        (InspectorNav.IsVisualAncestorOf(visual) || visual == InspectorNav ||
+         InspectorHeaderHost.IsVisualAncestorOf(visual) || visual == InspectorHeaderHost);
+
+    internal void SetSaveStatusOverride(string text) {
+        SaveStatusText.ClearValue(TextBlock.TextProperty);
+        CollapsedSaveStatusText.ClearValue(TextBlock.TextProperty);
+        SaveStatusText.Text = text;
+        CollapsedSaveStatusText.Text = text;
+    }
 
     public EditorToolWindow() => InitializeComponent();
 
@@ -43,6 +58,12 @@ public partial class EditorToolWindow : Window {
         if (!string.IsNullOrWhiteSpace(prefabBreadcrumb)) {
             PrefabBreadcrumb.Text = prefabBreadcrumb;
             PrefabBanner.IsVisible = true;
+            FinishButton.IsVisible = false;
+            CollapsedFinishButton.Content = "保存并返回";
+            ToolTip.SetTip(SaveButton, "保存预置 (Ctrl+S)");
+            ToolTip.SetTip(CollapsedSaveButton, "保存预置 (Ctrl+S)");
+            AutomationProperties.SetName(SaveButton, "保存预置");
+            AutomationProperties.SetName(CollapsedSaveButton, "保存预置");
             if (onDimBackgroundChanged != null) {
                 DimBackgroundToggle.IsVisible = true;
                 DimBackgroundToggle.IsChecked = false;
@@ -54,6 +75,8 @@ public partial class EditorToolWindow : Window {
         } else {
             PrefabBanner.IsVisible = false;
             DimBackgroundToggle.IsVisible = false;
+            FinishButton.IsVisible = true;
+            CollapsedFinishButton.Content = "完成";
         }
         var theme = Bind(RequestedThemeVariantProperty, main.GetObservable(ActualThemeVariantProperty));
         Closed += (_, _) => theme.Dispose();
@@ -66,7 +89,7 @@ public partial class EditorToolWindow : Window {
             ClearSearch.IsVisible = !string.IsNullOrEmpty(Search.Text);
             _tree.Filter(Search.Text ?? string.Empty);
         };
-        Search.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Tunnel);
+        Search.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Bubble);
         if (targetDisplayCount > 1) {
             SyncHint.Text = $"已同步 {targetDisplayCount} 台显示器";
             SyncHint.IsVisible = true;
@@ -186,21 +209,26 @@ public partial class EditorToolWindow : Window {
 
     void HideOwnedWindows() {
         ClearHiddenChildren();
-        foreach (var child in OwnedWindows.ToArray()) {
-            if (!child.IsVisible)
-                continue;
-            _hiddenChildren.Add(child);
-            child.Closed += OnHiddenChildClosed;
-            child.Hide();
+        void Collect(Window parent) {
+            foreach (var child in parent.OwnedWindows.ToArray()) {
+                if (!child.IsVisible)
+                    continue;
+                _hiddenChildren.Add((child, parent));
+                child.Closed += OnHiddenChildClosed;
+                Collect(child);
+            }
         }
+        Collect(this);
+        for (int i = _hiddenChildren.Count - 1; i >= 0; i--)
+            _hiddenChildren[i].Child.Hide();
     }
 
     void RestoreOwnedWindows() {
         var toRestore = _hiddenChildren.ToArray();
         ClearHiddenChildren();
-        foreach (var child in toRestore) {
+        foreach (var (child, owner) in toRestore) {
             if (!child.IsVisible)
-                child.Show(this);
+                child.Show(owner);
         }
         if (toRestore.Length > 0)
             Activate();
@@ -209,12 +237,12 @@ public partial class EditorToolWindow : Window {
     void OnHiddenChildClosed(object? sender, EventArgs e) {
         if (sender is Window child) {
             child.Closed -= OnHiddenChildClosed;
-            _hiddenChildren.Remove(child);
+            _hiddenChildren.RemoveAll(entry => entry.Child == child);
         }
     }
 
     void ClearHiddenChildren() {
-        foreach (var child in _hiddenChildren)
+        foreach (var (child, _) in _hiddenChildren)
             child.Closed -= OnHiddenChildClosed;
         _hiddenChildren.Clear();
     }
@@ -325,12 +353,18 @@ public partial class EditorToolWindow : Window {
     void OnCatalogOpening(object? sender, EventArgs e) {
         if (_commands.AddTarget is not Element parent)
             return;
-        var name = string.IsNullOrWhiteSpace(parent.Name) ? _commands.Registry[parent.GetType()].Id : parent.Name;
+        var entryReg = _commands.Registry[parent];
+        var fallbackName = parent.Parent == null
+            ? "场景"
+            : parent is PrefabElement
+                ? "预置"
+                : entryReg.Catalog?.Name ?? entryReg.Id;
+        var name = string.IsNullOrWhiteSpace(parent.Name) ? fallbackName : parent.Name;
         Destination.Text = $"添加到 {name}";
         Notice.IsVisible = false;
         if (CatalogList.Children.Count != 0)
             return;
-        var entries = _commands.Registry.Registrations.OfType<ElementRegistration>().Select(r => r.Catalog).OfType<ElementCatalogEntry>();
+        var entries = _commands.Registry.ElementCatalog;
         foreach (var category in entries.GroupBy(entry => entry.Category)) {
             CatalogList.Children.Add(new TextBlock { Text = category.Key, FontSize = 12, Opacity = 0.7 });
             foreach (var entry in category) {

@@ -21,6 +21,19 @@
             <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="2" />
         </Style>
+        <Style Selector="Border.galleryCard:focus-visible">
+            <Setter Property="BorderBrush" Value="{DynamicResource FocusStrokeColorOuterBrush}" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+        <Style Selector="TextBlock.noticeText">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+        </Style>
+        <Style Selector="TextBlock.noticeText.error">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+        </Style>
+        <Style Selector="TextBlock.noticeText.success">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+        </Style>
         <Style Selector="Button.favBadge">
             <Setter Property="Background" Value="#88000000" />
             <Setter Property="Foreground" Value="White" />
@@ -38,7 +51,7 @@
     <Grid>
         <Grid ColumnDefinitions="*,Auto">
             <!-- 左侧：工具栏 + 虚拟化响应式卡片网格 -->
-            <Grid RowDefinitions="Auto,*">
+            <Grid x:Name="MainColumn" RowDefinitions="Auto,*">
                 <StackPanel Margin="24,20,24,12" Spacing="10">
                     <!-- 标题与顶部操作 -->
                     <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8" IsEnabled="{Binding !IsBusy}">
@@ -118,11 +131,13 @@
                         <Button Grid.Column="1" Content="取消" Command="{Binding CancelImportCommand}" />
                     </Grid>
 
-                    <!-- 错误/恢复提示 -->
+                    <!-- 错误/恢复/完成提示 -->
                     <TextBlock TextWrapping="Wrap"
+                               Classes="noticeText"
+                               Classes.error="{Binding IsNoticeError}"
+                               Classes.success="{Binding !IsNoticeError}"
                                Text="{Binding Notice}"
-                               IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                               Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                               IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     <ScrollViewer MaxHeight="112" HorizontalScrollBarVisibility="Disabled"
                                   IsVisible="{Binding HasDesktopAlerts}">
                         <StackPanel Spacing="6">
@@ -170,7 +185,10 @@
                             <ui:FAItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ScenePresetItemViewModel">
                                     <Border Classes="galleryCard" Classes.selected="{Binding IsSelected}"
-                                            ClipToBounds="True" PointerPressed="OnCardPointerPressed">
+                                            Focusable="True"
+                                            ClipToBounds="True"
+                                            PointerPressed="OnCardPointerPressed"
+                                            KeyDown="OnCardKeyDown">
                                         <Border.ContextFlyout>
                                             <MenuFlyout>
                                                 <MenuItem Header="查看详情"
@@ -216,11 +234,13 @@
                                                             IsHitTestVisible="False">
                                                     <Border IsVisible="{Binding IsActive}" CornerRadius="4" Padding="6,2"
                                                             Background="{DynamicResource AccentFillColorDefaultBrush}">
-                                                        <TextBlock Text="{Binding ActiveBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                                        <TextBlock Text="{Binding ActiveBadgeText}" FontSize="11" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                                                     </Border>
                                                     <Border IsVisible="{Binding HasMediaIssue}" CornerRadius="4" Padding="6,2"
                                                             Background="{DynamicResource SystemFillColorCriticalBrush}">
-                                                        <TextBlock Text="缺素材" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                                        <TextBlock Text="缺素材" FontSize="11" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                                                     </Border>
                                                 </StackPanel>
 
@@ -244,6 +264,7 @@
                                                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                                     <Button Classes="accent" Content="{Binding ApplyLabel}"
+                                                            IsEnabled="{Binding CanApplyOrEdit}"
                                                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                                             Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyOrEditCommand}"
                                                             CommandParameter="{Binding}" />
@@ -310,7 +331,7 @@
             </Grid>
 
             <!-- 右侧：常驻/可收起详情面板 -->
-            <Border Grid.Column="1" Width="320" IsVisible="{Binding ShowDetailPane}"
+            <Border x:Name="DetailDrawer" Grid.Column="1" Width="320" IsVisible="{Binding ShowDetailPane}"
                     BorderThickness="1,0,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                     Background="{DynamicResource LayerFillColorDefaultBrush}">
                 <ScrollViewer Padding="20,20,20,24" HorizontalScrollBarVisibility="Disabled"
@@ -346,7 +367,8 @@
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Border IsVisible="{Binding IsActive}" CornerRadius="4" Padding="7,2"
                                         Background="{DynamicResource AccentFillColorDefaultBrush}">
-                                    <TextBlock Text="{Binding ActiveBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                    <TextBlock Text="{Binding ActiveBadgeText}" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                                 </Border>
                                 <TextBlock Text="{Binding UpdatedText}" FontSize="12" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -374,6 +396,7 @@
                                 </Style>
                             </UniformGrid.Styles>
                             <Button Classes="accent" ToolTip.Tip="{Binding ApplyLabel}" AutomationProperties.Name="{Binding ApplyLabel}"
+                                    IsEnabled="{Binding CanApplyOrEdit}"
                                     Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ApplyOrEditCommand}"
                                     CommandParameter="{Binding}">
                                 <fluenticons:FluentIcon Icon="{Binding ApplyIcon}" FontSize="16" />
@@ -410,7 +433,14 @@
                         <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Padding="0,12,0,0"
                                 IsVisible="{Binding HasExposedParameters}">
                             <StackPanel Spacing="10">
-                                <TextBlock Text="参数" FontWeight="SemiBold" />
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <TextBlock Text="参数" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" Content="全部重置" Padding="8,2" MinHeight="24" FontSize="12"
+                                            IsVisible="{Binding HasOverriddenParameters}"
+                                            Command="{Binding #Root.((vm:GalleryViewModel)DataContext).ResetAllParametersCommand}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip.Tip="将此壁纸的所有参数恢复为默认值" />
+                                </Grid>
                                 <views:GalleryParameterEditor x:Name="ParameterEditor" />
                             </StackPanel>
                         </Border>
@@ -483,23 +513,26 @@
                 </ExperimentalAcrylicBorder.Material>
             </ExperimentalAcrylicBorder>
             <Border CornerRadius="10"
-                    Background="#140078D4"
                     BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
                     BorderThickness="2">
-                <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Padding="28,22" CornerRadius="12"
-                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1">
-                    <StackPanel Spacing="8" MaxWidth="420">
-                        <fluenticons:FluentIcon Icon="ImageMultiple" FontSize="32" HorizontalAlignment="Center"
-                                                Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                        <TextBlock Text="松开以添加壁纸" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                        <TextBlock Text="支持壁纸包（.desu.zip）、图片、GIF、视频、图片文件夹或场景 JSON（多张图片将制作为幻灯片）"
-                                   FontSize="13" TextAlignment="Center" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </Border>
+                <Panel>
+                    <Border CornerRadius="8" Opacity="0.10"
+                            Background="{DynamicResource AccentFillColorDefaultBrush}" />
+                    <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Padding="28,22" CornerRadius="12"
+                            Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1">
+                        <StackPanel Spacing="8" MaxWidth="420">
+                            <fluenticons:FluentIcon Icon="ImageMultiple" FontSize="32" HorizontalAlignment="Center"
+                                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock Text="松开以添加壁纸" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            <TextBlock Text="支持壁纸包（.desu.zip）、图片、GIF、视频、图片文件夹或场景 JSON（多张图片将制作为幻灯片）"
+                                       FontSize="13" TextAlignment="Center" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Border>
+                </Panel>
             </Border>
         </Panel>
     </Grid>

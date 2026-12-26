@@ -1,9 +1,8 @@
-using Desuwa.Framework.Driving;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -15,17 +14,18 @@ namespace Desuwa.CorePlugin.Modifiers.Appearance;
 public enum ClipShape { RoundedRect, Ellipse, Capsule }
 
 public sealed partial class ClipModifier : Modifier {
-    static readonly ModelField<string> ShapeField = new("shape", "裁切形状", "rounded-rect",
-        Choices: [
-            new("rounded-rect", "圆角矩形"),
-            new("ellipse", "椭圆"),
-            new("capsule", "胶囊")
-        ],
-        ShowInInspector: false);
-    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角", 12, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Active: static model => ((ClipModifier)model).Shape == ClipShape.RoundedRect,
-        Slot: DriverSlot.Number("cornerRadius", "圆角", 0, AppearanceModifiers.MaxDip, "DIP",
+    static readonly PropertyType<ClipShape> ShapeType = Properties.Enum<ClipShape>(
+        (ClipShape.RoundedRect, "圆角矩形"),
+        (ClipShape.Ellipse, "椭圆"),
+        (ClipShape.Capsule, "胶囊"));
+
+    static readonly ModelField<ClipShape> ShapeField = new("shape", "裁切形状",
+        ShapeType, ClipShape.RoundedRect, showInInspector: false);
+    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角",
+        CoreProperties.CornerRadius, 12.0,
+        drivable: true, showInInspector: false,
+        active: static model => ((ClipModifier)model).Shape == ClipShape.RoundedRect,
+        slot: DriverSlot.Number("cornerRadius", "圆角", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -256, maxAmount: 256, defaultAmount: 12, smallChange: 2, largeChange: 8, dragStep: 0.5, format: "0.#"));
 
     [ObservableProperty] public partial ClipShape Shape { get; set; } = ClipShape.RoundedRect;
@@ -39,19 +39,7 @@ public sealed partial class ClipModifier : Modifier {
                 row.Field(ShapeField, "形状");
                 row.Field(CornerRadiusField, "圆角（DIP）");
             }))
-            .Field(ShapeField,
-                static model => model.Shape switch {
-                    ClipShape.RoundedRect => "rounded-rect",
-                    ClipShape.Ellipse => "ellipse",
-                    ClipShape.Capsule => "capsule",
-                    _ => throw new JsonException("Invalid clip shape.")
-                },
-                static (model, value) => model.Shape = value switch {
-                    "rounded-rect" => ClipShape.RoundedRect,
-                    "ellipse" => ClipShape.Ellipse,
-                    "capsule" => ClipShape.Capsule,
-                    _ => throw new JsonException("Invalid clip shape.")
-                })
+            .Field(ShapeField, static model => model.Shape, static (model, value) => model.Shape = value)
             .Field(CornerRadiusField, static model => model.CornerRadius, static (model, value) => model.CornerRadius = value,
                 visible: static model => model.Shape == ClipShape.RoundedRect);
     }
