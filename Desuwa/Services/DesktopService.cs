@@ -47,7 +47,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
 
     sealed class PrefabEditSession(
         string returnSceneId,
-        PrefabDocument prefab,
+        ElementPrefabDocument prefab,
         PrefabLibrary ownerLibrary,
         SceneSession session,
         ScenePersistence storage,
@@ -56,7 +56,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         List<(Avalonia.Visual Visual, double Opacity)> dimmedVisuals,
         Action<bool>? setInPlaceEditing) : IDisposable {
         internal string ReturnSceneId => returnSceneId;
-        internal PrefabDocument Prefab => prefab;
+        internal ElementPrefabDocument Prefab => prefab;
         internal PrefabLibrary OwnerLibrary => ownerLibrary;
         internal SceneSession Session => session;
         internal ScenePersistence Storage => storage;
@@ -598,7 +598,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             return;
         var scoped = instance.Session.Services.Get<ScopedAssetServices>();
         var ownerLibrary = scoped?.OwnerLibraryOf(prefabId);
-        var prefab = ownerLibrary?.Load(prefabId);
+        var prefab = ownerLibrary?.Load(prefabId) as ElementPrefabDocument;
         if (scoped == null || ownerLibrary == null || prefab == null) {
             Notice = "找不到要编辑的预置。";
             return;

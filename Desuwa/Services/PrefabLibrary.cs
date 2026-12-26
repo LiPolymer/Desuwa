@@ -25,6 +25,7 @@ internal sealed class PrefabLibrary {
     readonly object _gate = new();
     List<PrefabIndexRow> _rows = [];
 
+    internal PluginRegistry Registry { get; }
     internal string Root => _directory;
     internal PrefabSerializer Serializer => _serializer;
 
@@ -34,6 +35,7 @@ internal sealed class PrefabLibrary {
     internal PrefabLibrary(string baseDirectory, PluginRegistry registry) {
         _directory = Path.Combine(Path.GetFullPath(baseDirectory), "prefabs");
         _indexPath = Path.Combine(_directory, "index.json");
+        Registry = registry;
         _serializer = new PrefabSerializer(registry);
         LoadIndex();
     }
@@ -61,12 +63,13 @@ internal sealed class PrefabLibrary {
         }
     }
 
-    internal PrefabDocument? Load(Guid id) {
+    internal PrefabDocument? Load(Guid id, PrefabSerializer? reader = null) {
         var bytes = ReadRawBytes(id);
         if (bytes == null)
             return null;
         try {
-            return _serializer.Deserialize(bytes);
+            var doc = (reader ?? _serializer).Deserialize(bytes);
+            return doc.Id == id ? doc : null;
         } catch (JsonException) {
             return null;
         }
@@ -79,6 +82,8 @@ internal sealed class PrefabLibrary {
     }
 
     internal void SaveRaw(Guid id, string name, PrefabKind kind, byte[] bytes, string? description = null, DateTimeOffset? updatedAt = null) {
+        if (Registry.FindPrefab(id) != null)
+            throw new InvalidDataException("插件预置只读，请另存为新预置。");
         Directory.CreateDirectory(_directory);
         WriteAtomic(GetPath(id), bytes);
         var row = new PrefabIndexRow(id, name.Trim(), PrefabSerializer.KindName(kind),
@@ -103,6 +108,8 @@ internal sealed class PrefabLibrary {
     }
 
     internal bool Delete(Guid id) {
+        if (Registry.FindPrefab(id) != null)
+            return false;
         bool removed;
         lock (_gate) {
             var index = _rows.FindIndex(r => r.Id == id);
@@ -145,7 +152,7 @@ internal sealed class PrefabLibrary {
                 foreach (var item in items) {
                     if (item == null || item.Id == Guid.Empty || string.IsNullOrWhiteSpace(item.Name) || !seen.Add(item.Id))
                         continue;
-                    if (File.Exists(GetPath(item.Id)))
+                    if (Registry.FindPrefab(item.Id) == null && File.Exists(GetPath(item.Id)))
                         _rows.Add(item);
                 }
             } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {

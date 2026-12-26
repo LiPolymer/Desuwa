@@ -9,7 +9,7 @@ namespace Desuwa.Framework.Scene;
 // The template may be unavailable. Use the same reserved tags as the on-disk asset index,
 // never arbitrary GUIDs in plugin JSON. A snapshot can contain multiple nested file slots.
 internal static class SnapshotReferences {
-    internal static void Visit(PrefabElement prefab, PluginRegistry registry, Action<ContentReference> visit,
+    internal static void Visit(IPrefabInstance prefab, PluginRegistry registry, Action<ContentReference> visit,
         Action<FileSlotType, Func<FileReference?>, Action<FileReference?>>? edit = null) {
         foreach (var (key, value) in prefab.Overrides) {
             if (!value.IsProperty) continue;

@@ -93,7 +93,7 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
                 var overrideBytes = library.Overrides.ReadRawBytes(id);
                 var overrideMap = library.Overrides.Load(id);
                 var bundle = library.Bundles.GetBundle(id);
-                var scoped = new ScopedAssetServices(bundle, assets.Library, assets.Prefabs);
+                var scoped = new ScopedAssetServices(bundle, assets.Library, assets.Prefabs, Registry);
                 try {
                     var prefabPayloads = CollectPrefabBytesForCover(scene, scoped);
                     var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, scoped), token, overrideBytes, prefabPayloads);
@@ -131,7 +131,7 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
         var (scene, overrides, scoped) = await Task.Run(() => (
             file.Load(out _) ?? throw new IOException(file.Notice),
             library.Overrides.Load(id),
-            new ScopedAssetServices(library.Bundles.GetBundle(id), assets.Library, assets.Prefabs)), token);
+            new ScopedAssetServices(library.Bundles.GetBundle(id), assets.Library, assets.Prefabs, Registry)), token);
         return await GalleryPreview.CreateAsync(scene, Registry, scoped, ScenePurpose.Preview, token, overrides, scoped);
     }
 
@@ -154,7 +154,7 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
             if (bytes == null)
                 continue;
             result.Add(bytes);
-            if (scoped.Resolve(id) is { } doc)
+            if (scoped.Resolve(id) is Desuwa.Framework.Prefabs.ElementPrefabDocument doc)
                 Scan(doc.Content.Root);
         }
         return result;

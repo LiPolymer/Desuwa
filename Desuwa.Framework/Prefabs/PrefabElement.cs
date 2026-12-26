@@ -11,9 +11,7 @@ namespace Desuwa.Framework.Prefabs;
 /// Reference instance pointing to an Element Prefab by ID, with per-instance overrides
 /// for the prefab's exposed parameters (signals, non-signal properties, and owned models).
 /// </summary>
-public sealed partial class PrefabElement : Element {
-    public const string VariableSlotPrefix = "var:";
-
+public sealed partial class PrefabElement : Element, IPrefabInstance {
     [ObservableProperty] public partial Guid PrefabId { get; set; }
 
     [ObservableProperty]
@@ -21,6 +19,15 @@ public sealed partial class PrefabElement : Element {
         = ImmutableDictionary<Guid, ParameterValue>.Empty;
 
     public override PresentationActivity Activity => PresentationActivity.Animated | PresentationActivity.Pointer;
+}
+
+public interface IPrefabInstance : IDrivable {
+    Guid PrefabId { get; set; }
+    ImmutableDictionary<Guid, ParameterValue> Overrides { get; set; }
+}
+
+public static class PrefabParameters {
+    const string VariableSlotPrefix = "var:";
 
     public static string SlotIdFor(Guid variableId) => $"{VariableSlotPrefix}{variableId:D}";
 
@@ -52,23 +59,16 @@ public sealed partial class PrefabElement : Element {
         };
         return slot with {
             ReadBase = model => {
-                var target = (PrefabElement)model;
+                var target = (IPrefabInstance)model;
                 return target.Overrides.TryGetValue(variable.Id, out var ov) && ov.TryGetSignal(out var sig) && sig.Kind == defaultSignal.Kind
                     ? sig : defaultSignal;
             }
         };
     }
 
-    public void SetOverride(Guid variableId, ParameterValue value) =>
-        Overrides = Overrides.SetItem(variableId, value);
+    public static void SetOverride(this IPrefabInstance instance, Guid id, ParameterValue value) =>
+        instance.Overrides = instance.Overrides.SetItem(id, value);
 
-    public void RemoveOverride(Guid variableId) {
-        if (Overrides.ContainsKey(variableId))
-            Overrides = Overrides.Remove(variableId);
-    }
-
-    public void ClearOverrides() {
-        if (!Overrides.IsEmpty)
-            Overrides = ImmutableDictionary<Guid, ParameterValue>.Empty;
-    }
+    public static void RemoveOverride(this IPrefabInstance instance, Guid id) =>
+        instance.Overrides = instance.Overrides.Remove(id);
 }

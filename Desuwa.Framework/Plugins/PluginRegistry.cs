@@ -5,6 +5,7 @@ using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Plugins;
@@ -18,6 +19,21 @@ public sealed class PluginRegistry {
     readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
     readonly List<Func<IDiagnosticsProbe>> _diagnosticsProbes = [];
     readonly Dictionary<string, DriverRegistration> _drivers = new(StringComparer.Ordinal);
+
+    readonly Dictionary<Guid, PluginPrefab> _prefabs = [];
+    public IReadOnlyCollection<PluginPrefab> Prefabs => _prefabs.Values;
+    public PluginPrefab? FindPrefab(Guid id) => _prefabs.GetValueOrDefault(id);
+
+    public IEnumerable<ElementCatalogEntry> ElementCatalog {
+        get {
+            foreach (var entry in _byId.Values)
+                if (entry is ElementRegistration { Catalog: { } item })
+                    yield return item;
+            foreach (var prefab in Prefabs)
+                if (prefab.Info.Kind == PrefabKind.Element)
+                    yield return new PrefabCatalogEntry(prefab.Info);
+        }
+    }
 
     public IReadOnlyList<FileAssetKind> FileAssets => _fileAssets;
     public IReadOnlyList<FileSceneFactory> FileScenes => _fileScenes;
@@ -148,6 +164,11 @@ public sealed class PluginRegistry {
                 throw new InvalidOperationException($"Model type '{entry.ModelType}' is already registered.");
         }
 
+        foreach (var prefab in builder.Prefabs) {
+            if (!ids.Add(prefab.Info.PluginKey!) || _prefabs.ContainsKey(prefab.Info.Id))
+                throw new InvalidOperationException($"Duplicate prefab '{prefab.Info.PluginKey}'.");
+        }
+
         ids.Clear();
         foreach (var kind in builder.FileAssets) {
             if (!ids.Add(kind.Id) || _fileAssets.Any(existing => existing.Id == kind.Id))
@@ -163,6 +184,8 @@ public sealed class PluginRegistry {
         }
         foreach (var (type, registration) in builder.Services)
             _services.Add(type, registration);
+        foreach (var (info, create) in builder.Prefabs)
+            _prefabs.Add(info.Id, new PluginPrefab(info, this, create));
         _fileAssets.AddRange(builder.FileAssets);
         _fileScenes.AddRange(builder.FileScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);

@@ -243,6 +243,11 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
             if (_commands.Prefabs is { } pf && _commands.Selection is [Desuwa.Framework.Prefabs.PrefabElement pe])
                 pf.EditPrefab(pe);
         });
+        var copyPrefab = Add("另存并切换…", () => {
+            if (_commands.Prefabs is { } pf && _commands.Owner is { } owner &&
+                _commands.Selection is [Desuwa.Framework.Prefabs.PrefabElement pe])
+                _ = pf.CopyAndSwitchAsync(pe, owner);
+        });
         var unpackPrefab = Add("解包为普通组件", () => {
             if (_commands.Prefabs is { } pf && _commands.Owner is { } owner &&
                 _commands.Selection is [Desuwa.Framework.Prefabs.PrefabElement pe])
@@ -269,7 +274,8 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
             prefabSep.IsVisible = pf != null;
             savePrefab.IsVisible = pf != null && !isPrefabSelected;
             savePrefab.IsEnabled = pf?.CanSaveAsPrefab(selection) == true;
-            editPrefab.IsVisible = pf != null && isPrefabSelected;
+            copyPrefab.IsVisible = pf?.CanCopyAndSwitch(selection) == true;
+            editPrefab.IsVisible = pf != null && isPrefabSelected && !copyPrefab.IsVisible;
             editPrefab.IsEnabled = pf?.CanEditPrefab(selection) == true;
             unpackPrefab.IsVisible = pf != null && isPrefabSelected;
             unpackPrefab.IsEnabled = pf?.CanUnpack(selection) == true;

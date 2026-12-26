@@ -6,6 +6,7 @@ using Desuwa.Framework.Scene;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Prefabs;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -24,6 +25,19 @@ public sealed class PluginBuilder {
     internal IReadOnlyList<ModelRegistration> Registrations => _registrations;
 
     internal IReadOnlyDictionary<Type, ServiceRegistration> Services => _services;
+
+    internal List<(PrefabEntryInfo Info, Func<PluginRegistry, PrefabDocument> Create)> Prefabs { get; } = [];
+
+    /// <summary>Registers a linked, read-only definition. Keep the local ID and public parameter IDs stable across releases.</summary>
+    public Guid ElementPrefab(string id, string name, Func<PluginRegistry, SceneDocument> create, string? description = null) {
+        var key = Qualify(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(create);
+        var prefabId = PluginPrefab.IdFor(key);
+        var info = new PrefabEntryInfo(prefabId, name, PrefabKind.Element, PrefabSource.Plugin, description, PluginKey: key);
+        Prefabs.Add((info, registry => new ElementPrefabDocument(prefabId, name, create(registry), description)));
+        return prefabId;
+    }
 
     internal List<FileAssetKind> FileAssets { get; } = [];
     internal List<FileSceneFactory> FileScenes { get; } = [];

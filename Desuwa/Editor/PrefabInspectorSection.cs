@@ -113,12 +113,13 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     void Rebuild() {
         ClearBody();
         var info = _resolver?.Describe(_element.PrefabId);
-        var doc = _resolver?.Resolve(_element.PrefabId);
+        var doc = _resolver?.Resolve(_element.PrefabId) as ElementPrefabDocument;
 
         // Info card
         var sourceLabel = info?.Source switch {
             PrefabSource.SceneBundle => "当前壁纸素材集",
             PrefabSource.GlobalLibrary => "我的预置库",
+            PrefabSource.Plugin => $"插件预置 · 只读 · {info.PluginKey}",
             _ => "未找到预置"
         };
         var titleText = info?.Name ?? "缺失预置";
@@ -151,8 +152,12 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         }
 
         if (_actions != null) {
-            actionRow.Children.Add(MakeAction("编辑预置", FluentGlyph.Edit, _actions.CanEditPrefab([_element]),
-                () => _actions.EditPrefab(_element)));
+            if (info?.Source == PrefabSource.Plugin)
+                actionRow.Children.Add(MakeAction("另存并切换…", FluentGlyph.Save, doc != null,
+                    () => _ = _actions.CopyAndSwitchAsync(_element, _owner)));
+            else
+                actionRow.Children.Add(MakeAction("编辑预置", FluentGlyph.Edit, _actions.CanEditPrefab([_element]),
+                    () => _actions.EditPrefab(_element)));
             actionRow.Children.Add(MakeAction("解包", FluentGlyph.BoxArrowUp, _actions.CanUnpack([_element]),
                 () => _ = _actions.UnpackAsync(_element, _owner)));
             if (info?.Source == PrefabSource.SceneBundle) {
@@ -187,7 +192,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         if (doc == null)
             return;
 
-        var exposed = ParameterCatalog.Resolve(doc.Content, _surface.Registry);
+        var exposed = doc.ResolveParameters(_surface.Registry);
         if (exposed.Any(p => p.Source.IsOwned))
             _ownedContext = new InspectorSection(_workspace, [_element], null, [], null, this) { ParameterDocument = doc.Content };
         AddSummary(exposed);
@@ -244,7 +249,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         Children.Add(clean);
 
         var validSlots = exposed.Where(p => p.Drivable)
-            .Select(p => PrefabElement.SlotIdFor(p.Id)).ToHashSet(StringComparer.Ordinal);
+            .Select(p => PrefabParameters.SlotIdFor(p.Id)).ToHashSet(StringComparer.Ordinal);
         bool Matches(ExposedParameter parameter) =>
             _element.Overrides.TryGetValue(parameter.Id, out var value) && parameter.Accepts(value);
         reset.Click += (_, _) => {
@@ -385,7 +390,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         }
 
         if (parameter.Drivable) {
-            var slot = PrefabElement.CreateParameterSlot(variable);
+            var slot = PrefabParameters.CreateParameterSlot(variable);
             var driverButton = new DriverSlotButton(_element, [slot], _surface, _workspace, isInline: true);
             driverButton.AttachField(editor);
             _cleanup.Add(driverButton.Dispose);

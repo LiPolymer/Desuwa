@@ -107,8 +107,8 @@ internal sealed partial class AssetBrowser {
         if (!tile.Selected || Selection.Count == 1 || e.KeyModifiers != KeyModifiers.None || e.ClickCount == 2)
             Choose(index, e.KeyModifiers);
         if (e.ClickCount == 2 && Selection.Count == 1 && tile.Selected) {
-            if (tile.IsPrefab && tile.PrefabId is { } prefabId)
-                _editPrefab?.Invoke(prefabId);
+            if (tile.IsPrefab)
+                InvokePrefab(tile);
             else
                 Invoked?.Invoke(tile.Entry);
         } else if (_filter == null && tile.Selected) {
@@ -168,8 +168,19 @@ internal sealed partial class AssetBrowser {
             lib.Rename(id, input.Text);
     }
 
+    void InvokePrefab(AssetTile tile) {
+        if (tile.PrefabId is not { } id)
+            return;
+        if (tile.PrefabSource == PrefabSource.Plugin) {
+            if (_prefabs != null && TopLevel.GetTopLevel(this) is Window owner)
+                _ = PrefabActions.CopyPluginPrefabAsync(_prefabs, id, owner);
+        } else {
+            _editPrefab?.Invoke(id);
+        }
+    }
+
     void ShowPrefabContextMenu(AssetTile tile, bool atPointer) {
-        if (tile.PrefabId is not { } id || tile.PrefabOwner is not { } lib)
+        if (tile.PrefabId is not { } id)
             return;
         var menu = new FAMenuFlyout();
         FAMenuFlyoutItem Add(string text, FluentGlyph glyph, Action click) {
@@ -178,6 +189,13 @@ internal sealed partial class AssetBrowser {
             menu.Items.Add(item);
             return item;
         }
+        if (tile.PrefabSource == PrefabSource.Plugin) {
+            Add("另存副本…", FluentGlyph.Save, () => InvokePrefab(tile));
+            menu.ShowAt(this, atPointer);
+            return;
+        }
+        if (tile.PrefabOwner is not { } lib)
+            return;
         if (_editPrefab != null)
             Add("编辑预置", FluentGlyph.Edit, () => _editPrefab(id));
         Add("重命名…", FluentGlyph.Rename, () => RenamePrefabAsync(tile));
@@ -374,8 +392,7 @@ internal sealed partial class AssetBrowser {
                 return;
             case Key.Space or Key.Enter when Selection is [var selected]:
                 if (_known.TryGetValue(selected.Reference.AssetId, out var invokeTile) && invokeTile.IsPrefab) {
-                    if (invokeTile.PrefabId is { } pid)
-                        _editPrefab?.Invoke(pid);
+                    InvokePrefab(invokeTile);
                 } else {
                     Invoked?.Invoke(selected);
                 }

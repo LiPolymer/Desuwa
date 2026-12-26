@@ -132,7 +132,7 @@ public static class ContentGraph {
         if (model is VariableDriver { VariableId: { } varId } && varId != Guid.Empty) {
             visit(new ContentReferenceHit(model, entry, node.OwningElement, "variable",
                 new ContentReference(ReferenceKind.Variable, TargetId: varId)));
-        } else if (model is PrefabElement prefab) {
+        } else if (model is IPrefabInstance prefab) {
             if (prefab.PrefabId != Guid.Empty)
                 visit(new ContentReferenceHit(model, entry, node.OwningElement, "prefab",
                     new ContentReference(ReferenceKind.Prefab, TargetId: prefab.PrefabId)));

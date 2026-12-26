@@ -305,7 +305,9 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         ValidatePackageScene(sceneRoot, manifest);
 
         var missingPlugins = manifest.Plugins
-            .Where(type => scenes.Registry.Find(type) == null)
+            .Where(type => type.StartsWith(PrefabDependencyPrefix, StringComparison.Ordinal)
+                ? scenes.Registry.FindPrefab(PluginPrefab.IdFor(type[PrefabDependencyPrefix.Length..])) == null
+                : scenes.Registry.Find(type) == null)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -467,6 +469,9 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                     if (!actualDigest.Equals(p.Sha256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException($"壁纸包中的预置校验失败：{p.Name}");
                     var pRoot = ParseObject(pBytes, $"预置文件无效：{p.Name}");
+                    if (!Guid.TryParse(pRoot["id"]?.GetValue<string>(), out var payloadId) || payloadId != p.Id ||
+                        pRoot["kind"]?.GetValue<string>() != p.Kind || scenes.Registry.FindPrefab(p.Id) != null)
+                        throw new InvalidDataException($"预置标识冲突：{p.Name}");
                     if (pRoot["content"] is not JsonObject content)
                         throw new InvalidDataException($"预置缺少场景：{p.Name}");
                     ValidateSceneVersion(content);
@@ -725,6 +730,9 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         }
     }
 
+    // Model IDs have exactly one colon. Keep prefab dependencies distinct from registered model types.
+    const string PrefabDependencyPrefix = "prefab::";
+
     static List<(Guid Id, PrefabIndexRow Meta, JsonObject Root)> CollectPrefabs(
         JsonObject sceneRoot,
         SceneBundle? bundle,
@@ -740,6 +748,19 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
 
         while (queue.Count > 0) {
             var id = queue.Dequeue();
+            if (globalPrefabs.Registry.FindPrefab(id) is { } plugin) {
+                plugins.Add(PrefabDependencyPrefix + plugin.Info.PluginKey);
+                // A linked definition belongs to its provider, not the wallpaper. Only follow nested links.
+                foreach (var nested in plugin.Dependencies) {
+                    if (!seen.Add(nested))
+                        continue;
+                    if (globalPrefabs.Registry.FindPrefab(nested) == null)
+                        issues.Add($"插件预置「{plugin.Info.Name}」缺少插件依赖：{nested:D}");
+                    else
+                        queue.Enqueue(nested);
+                }
+                continue;
+            }
             var meta = bundle?.Prefabs.FindMeta(id) ?? globalPrefabs.FindMeta(id);
             var raw = bundle?.Prefabs.ReadRawBytes(id) ?? globalPrefabs.ReadRawBytes(id);
             if (meta == null || raw == null) {

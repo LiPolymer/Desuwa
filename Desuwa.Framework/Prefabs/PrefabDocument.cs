@@ -14,16 +14,22 @@ public enum PrefabKind {
 public enum PrefabSource {
     None,
     SceneBundle,
-    GlobalLibrary
+    GlobalLibrary,
+    Plugin
 }
 
-public sealed record PrefabDocument(
-    Guid Id,
-    string Name,
-    PrefabKind Kind,
-    SceneDocument Content,
-    string? Description = null,
-    DateTimeOffset? UpdatedAt = null);
+public abstract record PrefabDocument(Guid Id, string Name, string? Description, DateTimeOffset? UpdatedAt) {
+    public abstract PrefabKind Kind { get; }
+    public abstract IReadOnlyList<ExposedParameter> ResolveParameters(PluginRegistry registry);
+}
+
+public sealed record ElementPrefabDocument(Guid Id, string Name, SceneDocument Content,
+    string? Description = null, DateTimeOffset? UpdatedAt = null)
+    : PrefabDocument(Id, Name, Description, UpdatedAt) {
+    public override PrefabKind Kind => PrefabKind.Element;
+    public override IReadOnlyList<ExposedParameter> ResolveParameters(PluginRegistry registry) =>
+        ParameterCatalog.Resolve(Content, registry);
+}
 
 public sealed record PrefabEntryInfo(
     Guid Id,
@@ -31,7 +37,10 @@ public sealed record PrefabEntryInfo(
     PrefabKind Kind,
     PrefabSource Source,
     string? Description = null,
-    DateTimeOffset? UpdatedAt = null);
+    DateTimeOffset? UpdatedAt = null,
+    string? PluginKey = null) {
+    public bool IsReadOnly => Source is not (PrefabSource.SceneBundle or PrefabSource.GlobalLibrary);
+}
 
 public interface IPrefabResolver {
     PrefabDocument? Resolve(Guid id);
@@ -78,7 +87,10 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
 
     public byte[] Serialize(PrefabDocument document) {
         ArgumentNullException.ThrowIfNull(document);
-        var contentBytes = _sceneSerializer.Serialize(document.Content);
+        var contentBytes = document switch {
+            ElementPrefabDocument element => _sceneSerializer.Serialize(element.Content),
+            _ => throw new JsonException($"Unsupported prefab kind '{document.Kind}'.")
+        };
         var contentNode = JsonNode.Parse(contentBytes) as JsonObject
             ?? throw new JsonException("Failed to serialize prefab content.");
 
@@ -126,8 +138,10 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             throw new JsonException("Prefab is missing content.");
 
         var contentBytes = JsonSerializer.SerializeToUtf8Bytes(contentNode);
-        var content = _sceneSerializer.Deserialize(contentBytes);
-        return new PrefabDocument(id, name, kind, content, description, updatedAt);
+        return kind switch {
+            PrefabKind.Element => new ElementPrefabDocument(id, name, _sceneSerializer.Deserialize(contentBytes), description, updatedAt),
+            _ => throw new JsonException($"Unsupported prefab kind '{kind}'.")
+        };
     }
 
     public static string KindName(PrefabKind kind) => kind switch {
@@ -222,7 +236,7 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
     /// <paramref name="instanceDrivers"/> so they run before internal drivers, and remapping all IDs.
     /// </summary>
     public (Element Element, List<SceneVariable> AddedVariables) UnpackInto(
-        PrefabDocument prefab,
+        ElementPrefabDocument prefab,
         IReadOnlyDictionary<Guid, ParameterValue> overrides,
         SceneDocument targetDocument,
         DriverStackCollection? instanceDrivers = null) {
@@ -241,7 +255,7 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             }
             if (instanceDrivers != null) {
                 foreach (var (slot, stack) in instanceDrivers) {
-                    if (!PrefabElement.TryParseVariableId(slot, out var id) ||
+                    if (!PrefabParameters.TryParseVariableId(slot, out var id) ||
                         !targets.TryGetValue(id, out var parameter) || !parameter.Drivable)
                         throw new InvalidOperationException(stale);
                     foreach (var driver in DriverTree.Walk(stack.Operations))

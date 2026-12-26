@@ -18,12 +18,14 @@ public sealed class PrefabPlugin : IPlugin {
 
     public void Register(PluginBuilder builder) {
         builder.Element<PrefabElement>(ElementLocalId)
-            .State(WriteState, ReadState)
+            .State(PrefabInstanceState.Write, PrefabInstanceState.Read)
             .View(static (_, _) => new PrefabElementView())
             .Preview();
     }
+}
 
-    static void WriteState(PrefabElement element, JsonObject state) {
+internal static class PrefabInstanceState {
+    internal static void Write(IPrefabInstance element, JsonObject state) {
         state["prefabId"] = element.PrefabId == Guid.Empty ? null : element.PrefabId.ToString("D");
         if (element.Overrides.IsEmpty) {
             state.Remove("overrides");
@@ -36,7 +38,7 @@ public sealed class PrefabPlugin : IPlugin {
         state["overrides"] = map;
     }
 
-    static void ReadState(PrefabElement element, JsonObject state) {
+    internal static void Read(IPrefabInstance element, JsonObject state) {
         element.PrefabId = state["prefabId"] is JsonValue idVal &&
                            idVal.TryGetValue<string>(out var idText) &&
                            Guid.TryParse(idText, out var parsed)

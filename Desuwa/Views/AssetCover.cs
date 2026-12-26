@@ -28,7 +28,7 @@ internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, Ass
     public string Kind => kind;
     public string FileSize => size;
     public string GroupName => IsPrefab
-        ? (PrefabSource == PrefabSource.SceneBundle ? "当前壁纸" : "我的预置库")
+        ? entry.Group
         : IsSceneBundle ? "当前壁纸"
         : (entry.Group.Length == 0 ? "未分组" : entry.Group);
     public bool Album => entry.IsDirectory;
@@ -39,7 +39,8 @@ internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, Ass
     public string Name => entry.Name;
     public bool Favorite => entry.IsFavorite;
     public string Caption => IsPrefab ? $"{kind} · {GroupName}" : missing ? $"素材缺失 · {kind}" : IsSceneBundle ? $"{kind} · 当前壁纸" : $"{kind} · {size}";
-    public string Description => $"{Name}\n{Caption}" + (IsPrefab ? "\n拖到桌面创建实例，双击或右键编辑" :
+    public string Description => $"{Name}\n{Caption}" + (PrefabSource == PrefabSource.Plugin
+        ? "\n拖到桌面创建实例，右键另存可编辑副本" : IsPrefab ? "\n拖到桌面创建实例，双击或右键编辑" :
         $" · {GroupName}" + (entry.Tags.Length == 0 ? "" : $"\n#{string.Join("  #", entry.Tags)}"));
 }
 

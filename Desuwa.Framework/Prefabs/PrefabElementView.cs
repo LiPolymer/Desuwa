@@ -144,8 +144,7 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             return;
         }
 
-        var prefab = _resolver.Resolve(_element.PrefabId);
-        if (prefab == null) {
+        if (_resolver.Resolve(_element.PrefabId) is not ElementPrefabDocument prefab) {
             Child = Placeholder("缺少预置");
             return;
         }
@@ -160,10 +159,10 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
         var session = new SceneSession(prefab.Content, _parentContext.Surface.Registry, subPurpose, subServices);
         try {
             var slots = new Dictionary<string, DriverSlot>(StringComparer.Ordinal);
-            foreach (var parameter in ParameterCatalog.Resolve(prefab.Content, session.Registry)) {
-                var key = PrefabElement.SlotIdFor(parameter.Id);
+            foreach (var parameter in prefab.ResolveParameters(session.Registry)) {
+                var key = PrefabParameters.SlotIdFor(parameter.Id);
                 if (parameter.Drivable)
-                    slots.Add(key, PrefabElement.CreateParameterSlot(parameter.Descriptor));
+                    slots.Add(key, PrefabParameters.CreateParameterSlot(parameter.Descriptor));
                 _exposed.Add((parameter, key));
             }
             RefreshTargets(_element);

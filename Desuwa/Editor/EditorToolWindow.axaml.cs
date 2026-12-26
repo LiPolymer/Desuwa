@@ -364,7 +364,7 @@ public partial class EditorToolWindow : Window {
         Notice.IsVisible = false;
         if (CatalogList.Children.Count != 0)
             return;
-        var entries = _commands.Registry.Registrations.OfType<ElementRegistration>().Select(r => r.Catalog).OfType<ElementCatalogEntry>();
+        var entries = _commands.Registry.ElementCatalog;
         foreach (var category in entries.GroupBy(entry => entry.Category)) {
             CatalogList.Children.Add(new TextBlock { Text = category.Key, FontSize = 12, Opacity = 0.7 });
             foreach (var entry in category) {

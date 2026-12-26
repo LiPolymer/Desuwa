@@ -131,7 +131,7 @@ public sealed class CloneContext(PluginRegistry registry) {
                 ResolveId(varId) is { } nextVarId && nextVarId != varId) {
                 if (skipDriverSubtrees == null || !IsInsideSkippedDriver(varDriver, skipDriverSubtrees))
                     varDriver.RemapVariableId(nextVarId);
-            } else if (model is PrefabElement prefab) {
+            } else if (model is IPrefabInstance prefab) {
                 if (ResolveId(prefab.PrefabId) is { } nextPrefabId && nextPrefabId != prefab.PrefabId)
                     prefab.PrefabId = nextPrefabId;
                 if (!prefab.Overrides.IsEmpty) {

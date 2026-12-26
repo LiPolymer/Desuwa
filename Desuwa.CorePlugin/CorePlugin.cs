@@ -45,6 +45,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
     public string Id => "desuwa.core";
 
     public void Register(PluginBuilder builder) {
+        builder.ElementPrefab("floating-clock", "悬浮时钟", static _ => FloatingClock(), "带柔和投影和指针视差的时钟");
         BrushModel.Register(builder);
         AppearanceModifiers.Register(builder);
         TypographyModifier.Register(builder);
@@ -590,6 +591,24 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 ui.Field(NowPlayingElement.UseCoverAccentField, "封面主题色");
                 ui.Field(NowPlayingElement.HideWhenIdleField, "空闲时隐藏");
             });
+    }
+
+    static SceneDocument FloatingClock() {
+        var root = new ContainerElement { Name = "悬浮时钟" };
+        var clock = new ClockElement { Name = "时间", Format = "HH:mm" };
+        clock.Modifiers.Add(new TypographyModifier {
+            FontSize = 48, FontWeight = FontWeight.SemiBold, Foreground = new SolidSpec(Colors.White)
+        });
+        clock.Modifiers.Add(new ShadowModifier { Color = Color.FromArgb(155, 0, 12, 36), BlurRadius = 16, OffsetY = 4 });
+        clock.Modifiers.Add(new ParallaxModifier { StrengthX = 10, StrengthY = 6, Smoothness = 0.14 });
+        root.Children.Add(clock);
+        var placement = ((FreeArrangement)root.Arrangement).GetPlacement(clock);
+        placement.HorizontalPin = HorizontalPin.Center;
+        placement.VerticalPin = VerticalPin.Center;
+        return new SceneDocument(root) {
+            Parameters = [new ParameterDefinition(new Guid("480b6942-9aae-410b-9342-3f16ae4f8463"), "时间格式", "",
+                $"element:{clock.Id:D}/field:{ClockElement.FormatField.Id}")]
+        };
     }
 
     static SceneDocument Wallpaper(Element media, string name) {

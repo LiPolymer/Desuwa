@@ -307,7 +307,9 @@ public partial class AssetPage : UserControl {
         if (entry == null) {
             ClearThumbnail();
             DetailHint.Text = isSinglePrefab
-                ? $"{selected[0].Name}\nElement 预置 · 我的预置库\n可在编辑器的素材库中拖到桌面实例化，或右键重命名/删除。"
+                ? _scoped?.Describe(selected[0].Reference.AssetId.Value) is { IsReadOnly: true } info
+                    ? $"{info.Name}\n插件预置 · 只读 · {info.PluginKey}\n{info.Description}\n右键另存可编辑副本，已有实例仍引用插件。"
+                    : $"{selected[0].Name}\n元素预置 · 我的预置库\n可在编辑器的素材库中拖到桌面实例化，或右键重命名/删除。"
                 : selected.Count > 1 ? "可批量整理、导出或移除素材。" : "选择素材以查看详情和引用位置。";
             return;
         }

@@ -74,7 +74,7 @@ public static class SceneFiles {
             var entry = node.Registration;
             if (entry == null) return;
             var owner = node.OwningElement ?? document.Root;
-            if (model is PrefabElement prefab)
+            if (model is IPrefabInstance prefab)
                 SnapshotReferences.Visit(prefab, registry, reference => {
                     if (reference.AssetId is { } id && reference.FileSlotType == null)
                         asset?.Invoke(new(id, owner.Id, owner.Name, "overrides"));
