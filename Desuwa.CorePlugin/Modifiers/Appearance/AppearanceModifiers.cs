@@ -22,11 +22,7 @@ internal static class AppearanceModifiers {
                     row.Field(PaddingModifier.TopField, "上");
                     row.Field(PaddingModifier.BottomField, "下");
                 });
-            })
-            .Field(PaddingModifier.LeftField, static model => model.Left, static (model, value) => model.Left = value)
-            .Field(PaddingModifier.TopField, static model => model.Top, static (model, value) => model.Top = value)
-            .Field(PaddingModifier.RightField, static model => model.Right, static (model, value) => model.Right = value)
-            .Field(PaddingModifier.BottomField, static model => model.Bottom, static (model, value) => model.Bottom = value);
+            });
         AlignmentModifier.Register(builder);
         SizeModifier.Register(builder);
         BorderModifier.Register(builder);
@@ -36,8 +32,7 @@ internal static class AppearanceModifiers {
         builder.Modifier<OpacityModifier>("opacity")
             .Catalog("不透明度", "外观", static () => Icon(FluentGlyph.TransparencySquare))
             .Runtime<OpacityRuntime>()
-            .Inspector("不透明度", static ui => ui.Field(OpacityModifier.OpacityField, "不透明度（%）"))
-            .Field(OpacityModifier.OpacityField, static model => model.Opacity, static (model, value) => model.Opacity = value);
+            .Inspector("不透明度", static ui => ui.Field(OpacityModifier.OpacityField, "不透明度（%）"));
         FadeMaskModifier.Register(builder);
         BlurModifier.Register(builder);
         TransformModifier.Register(builder);

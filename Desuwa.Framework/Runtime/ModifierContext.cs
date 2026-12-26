@@ -47,7 +47,7 @@ public sealed class ModifierContext : IRuntimeContext, IPreviewPointerTarget, ID
             (_driverHandles ??= []).Add(handle);
             return values;
         }
-        var deferred = new DeferredDriverValues(apply);
+        var deferred = new DeferredDriverValues(Model, apply);
         (_deferredBindings ??= []).Add(deferred);
         return deferred;
     }
@@ -191,7 +191,7 @@ public sealed class ModifierContext : IRuntimeContext, IPreviewPointerTarget, ID
         _lifetime.Dispose();
     }
 
-    sealed class DeferredDriverValues(Action<IDriverValues> apply) : IDriverValues {
+    sealed class DeferredDriverValues(IDrivable model, Action<IDriverValues> apply) : IDriverValues {
         IDriverValues? _inner;
         bool _suspended;
 
@@ -199,6 +199,7 @@ public sealed class ModifierContext : IRuntimeContext, IPreviewPointerTarget, ID
             if (_inner == null) Attach(values);
             apply(this);
         }
+        public IDrivable? Model => _inner?.Model ?? model;
         public bool HasDrivers => _inner?.HasDrivers ?? false;
 
         public bool Suspended {

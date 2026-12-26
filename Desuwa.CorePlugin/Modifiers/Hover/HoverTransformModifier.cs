@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -35,30 +34,26 @@ public sealed partial class HoverTransformModifier : Modifier {
     static readonly PropertyType<double> TiltAngleType = Properties.Angle.WithRange(MinTiltAngle, MaxTiltAngle).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#");
     static readonly PropertyType<double> SmoothnessType = Properties.Number.WithRange(MinSmoothness, MaxSmoothness).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#");
 
-    internal static readonly ModelField<double> ScaleField = new("scale", "缩放",
-        ScaleType, DefaultScale, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("scale", "缩放", MinScale, MaxScale, "%", displayScale: 100,
-            minAmount: -100, maxAmount: 100, defaultAmount: 0.1, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> LiftYField = new("liftY", "上浮位移 Y",
-        LiftYType, DefaultLiftY, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("liftY", "上浮位移 Y", MinLiftY, MaxLiftY, "DIP",
-            minAmount: -100, maxAmount: 100, defaultAmount: -8, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> TiltAngleField = new("tiltAngle", "3D 倾角",
-        TiltAngleType, DefaultTiltAngle, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("tiltAngle", "3D 倾角", MinTiltAngle, MaxTiltAngle, "°",
-            minAmount: -25, maxAmount: 25, defaultAmount: 6, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> SmoothnessField = new("smoothness", "平滑度",
-        SmoothnessType, DefaultSmoothness, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("smoothness", "平滑度", MinSmoothness, MaxSmoothness, "",
-            minAmount: -39, maxAmount: 39, defaultAmount: 4, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
+    static readonly DriverSlot ScaleSlot = DriverSlot.Number("scale", "缩放", MinScale, MaxScale, "%", displayScale: 100,
+        minAmount: -100, maxAmount: 100, defaultAmount: 0.1, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#");
+    static readonly DriverSlot LiftYSlot = DriverSlot.Number("liftY", "上浮位移 Y", MinLiftY, MaxLiftY, "DIP",
+        minAmount: -100, maxAmount: 100, defaultAmount: -8, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#");
+    static readonly DriverSlot TiltAngleSlot = DriverSlot.Number("tiltAngle", "3D 倾角", MinTiltAngle, MaxTiltAngle, "°",
+        minAmount: -25, maxAmount: 25, defaultAmount: 6, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#");
+    static readonly DriverSlot SmoothnessSlot = DriverSlot.Number("smoothness", "平滑度", MinSmoothness, MaxSmoothness, "",
+        minAmount: -39, maxAmount: 39, defaultAmount: 4, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#");
 
     public override PresentationActivity Activity => Scale != 1 || LiftY != 0 || TiltAngle > 0
         ? PresentationActivity.Pointer : PresentationActivity.Static;
 
-    [ObservableProperty] public partial double Scale { get; set; } = DefaultScale;
-    [ObservableProperty] public partial double LiftY { get; set; } = DefaultLiftY;
-    [ObservableProperty] public partial double TiltAngle { get; set; } = DefaultTiltAngle;
-    [ObservableProperty] public partial double Smoothness { get; set; } = DefaultSmoothness;
+    [ModelProperty("scale", "缩放", Type = nameof(ScaleType), Drivable = true, ShowInInspector = false, Slot = nameof(ScaleSlot))]
+    public partial double Scale { get; set; } = DefaultScale;
+    [ModelProperty("liftY", "上浮位移 Y", Type = nameof(LiftYType), Drivable = true, ShowInInspector = false, Slot = nameof(LiftYSlot))]
+    public partial double LiftY { get; set; } = DefaultLiftY;
+    [ModelProperty("tiltAngle", "3D 倾角", Type = nameof(TiltAngleType), Drivable = true, ShowInInspector = false, Slot = nameof(TiltAngleSlot))]
+    public partial double TiltAngle { get; set; } = DefaultTiltAngle;
+    [ModelProperty("smoothness", "平滑度", Type = nameof(SmoothnessType), Drivable = true, ShowInInspector = false, Slot = nameof(SmoothnessSlot))]
+    public partial double Smoothness { get; set; } = DefaultSmoothness;
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<HoverTransformModifier>("hover-transform")
@@ -87,11 +82,7 @@ public sealed partial class HoverTransformModifier : Modifier {
                     };
                     return reset;
                 });
-            })
-            .Field(ScaleField, static model => model.Scale, static (model, value) => model.Scale = value)
-            .Field(LiftYField, static model => model.LiftY, static (model, value) => model.LiftY = value)
-            .Field(TiltAngleField, static model => model.TiltAngle, static (model, value) => model.TiltAngle = value)
-            .Field(SmoothnessField, static model => model.Smoothness, static (model, value) => model.Smoothness = value);
+            });
     }
 }
 
@@ -184,9 +175,9 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
             return;
         }
 
-        var scale = _drivers?.Get(HoverTransformModifier.ScaleField, model.Scale) ?? model.Scale;
-        var liftY = _drivers?.Get(HoverTransformModifier.LiftYField, model.LiftY) ?? model.LiftY;
-        var tiltAngle = _drivers?.Get(HoverTransformModifier.TiltAngleField, model.TiltAngle) ?? model.TiltAngle;
+        var scale = _drivers?.Get(HoverTransformModifier.ScaleField) ?? model.Scale;
+        var liftY = _drivers?.Get(HoverTransformModifier.LiftYField) ?? model.LiftY;
+        var tiltAngle = _drivers?.Get(HoverTransformModifier.TiltAngleField) ?? model.TiltAngle;
 
         _targetScale = scale;
         _targetLiftY = liftY;
@@ -242,7 +233,7 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
         }
 
         var dt = Math.Clamp(delta.TotalSeconds, 0, 0.1);
-        var smoothness = _drivers?.Get(HoverTransformModifier.SmoothnessField, model.Smoothness) ?? model.Smoothness;
+        var smoothness = _drivers?.Get(HoverTransformModifier.SmoothnessField) ?? model.Smoothness;
         var rate = Math.Clamp(smoothness, HoverTransformModifier.MinSmoothness, HoverTransformModifier.MaxSmoothness);
         var factor = 1 - Math.Exp(-rate * dt);
 

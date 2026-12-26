@@ -1,0 +1,319 @@
+using System.Text;
+using Avalonia;
+using Avalonia.Media;
+using Desuwa.CorePlugin.Elements.Calendar;
+using Desuwa.CorePlugin.Elements.Clock;
+using Desuwa.CorePlugin.Elements.NowPlaying;
+using Desuwa.CorePlugin.Elements.Pattern;
+using Desuwa.CorePlugin.Modifiers.Appearance;
+using Desuwa.CorePlugin.Modifiers.Motion;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
+using Desuwa.Framework.Elements;
+using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
+using Desuwa.Framework.Scene;
+
+namespace Desuwa.Tests;
+
+public enum SampleGenMode { Alpha, Beta, Gamma }
+
+public abstract partial class GenBaseModel : Modifier {
+    [ModelProperty("Base Opacity", PropertyKind.Ratio, Drivable = true)]
+    public partial double BaseOpacity { get; set; } = 0.8;
+
+    partial void OnBaseOpacityChanged(double value) => BaseChangeCount++;
+    public int BaseChangeCount { get; private set; }
+}
+
+public sealed partial class GenDerivedModel : GenBaseModel {
+    static readonly PropertyType<double> CustomScaleType =
+        Properties.Number.WithRange(0.1, 4.0).WithStep(0.1).WithUnit("×");
+    static readonly DriverSlot AngleSlot = DriverSlot.Number("angle", "Angle", -180, 180, "°", clamp: false);
+
+    public int AngleChangedCount { get; private set; }
+    public double LastAngleChanging { get; private set; }
+    public bool ShowDetail => Mode != SampleGenMode.Alpha;
+    bool IsBeta() => Mode == SampleGenMode.Beta;
+    static bool IsGamma(GenDerivedModel m) => m.Mode == SampleGenMode.Gamma;
+
+    [ModelProperty("angle", "角度", PropertyKind.Angle, Min = -180, Max = 180, Clamp = false,
+        Step = 1, DragStep = 0.5, Format = "0.#", Drivable = true, Slot = nameof(AngleSlot))]
+    public partial double Angle { get; set; }
+
+    [ModelProperty(Default = 1.5, Type = nameof(CustomScaleType))]
+    public partial double Scale { get; set; }
+
+    [ModelProperty("Offset", PropertyKind.Vector2)]
+    public partial Vector Offset { get; set; } = new(0.5, 0.25);
+
+    [ModelProperty("tint", "Tint", PropertyKind.Color)]
+    public partial Color Tint { get; set; } = Color.FromArgb(255, 10, 20, 30);
+
+    [ModelProperty("mode", "Mode")]
+    public partial SampleGenMode Mode { get; set; } = SampleGenMode.Alpha;
+
+    [ModelProperty("title", "Title", NonEmpty = true, Placeholder = "Enter title")]
+    public partial string Title { get; set; } = "Hello";
+
+    [ModelProperty("notes", "Notes", Multiline = true)]
+    public partial string Notes { get; set; } = string.Empty;
+
+    [ModelProperty("count", "Count", Min = 0, Max = 10, Step = 1)]
+    public partial int Count { get; set; } = 3;
+
+    [ModelProperty("detail", "Detail", Visible = nameof(ShowDetail))]
+    public partial string Detail { get; set; } = "d";
+
+    [ModelProperty("betaOnly", "Beta Only", Active = nameof(IsBeta))]
+    public partial double BetaOnly { get; set; } = 2.0;
+
+    [ModelProperty("gammaOnly", "Gamma Only", When = nameof(IsGamma))]
+    public partial bool GammaOnly { get; set; }
+
+    [ModelProperty("optionalSize", "Optional Size", Min = 1, Max = 100)]
+    public partial double? OptionalSize { get; set; }
+
+    [ModelProperty("optionalNote", "Optional Note")]
+    public partial string? OptionalNote { get; set; }
+
+    partial void OnAngleChanging(double value) => LastAngleChanging = value;
+    partial void OnAngleChanged(double value) => AngleChangedCount++;
+}
+
+public sealed partial class GenTestElement : Element {
+    [ModelProperty("caption", "Caption")]
+    public partial string Caption { get; set; } = "cap";
+}
+
+public sealed class ModelPropertyGeneratorTests {
+    sealed class GenTestPlugin : IPlugin {
+        public string Id => "test.gen";
+        public void Register(PluginBuilder builder) {
+            builder.Modifier<GenDerivedModel>("derived");
+            builder.Element<GenTestElement>("elem");
+        }
+    }
+
+    sealed class FakeDriverValues(IDrivable model, Dictionary<string, DriverValue>? overrides = null) : IDriverValues {
+        public IDrivable? Model => model;
+        public bool HasDrivers => overrides is { Count: > 0 };
+        public bool Suspended { get; set; }
+        public double GetNumber(string slotId, double baseValue) =>
+            overrides != null && overrides.TryGetValue(slotId, out var v) ? v.AsNumber() : baseValue;
+        public Vector GetVector(string slotId, Vector baseValue) =>
+            overrides != null && overrides.TryGetValue(slotId, out var v) ? v.AsVector() : baseValue;
+        public bool GetBool(string slotId, bool baseValue) =>
+            overrides != null && overrides.TryGetValue(slotId, out var v) ? v.AsBool() : baseValue;
+        public Color GetColor(string slotId, Color baseValue) =>
+            overrides != null && overrides.TryGetValue(slotId, out var v) ? v.AsColor() : baseValue;
+        public string GetString(string slotId, string baseValue) =>
+            overrides != null && overrides.TryGetValue(slotId, out var v) ? v.AsString() : baseValue;
+        public DriverValue GetResource(string slotId, DriverValue baseValue) =>
+            overrides != null && overrides.TryGetValue(slotId, out var v) ? v : baseValue;
+    }
+
+    static PluginRegistry CreateRegistry() {
+        var loader = new PluginLoader();
+        loader.Load(new PrefabPlugin());
+        loader.Load(new MissingContentPlugin());
+        loader.Load(new Desuwa.CorePlugin.CorePlugin(TimeProvider.System));
+        loader.Load(new GenTestPlugin());
+        return loader.Registry;
+    }
+
+    [Fact]
+    public void ZeroFieldCalls_RegistersInheritedAndDerivedFieldsAndSlots() {
+        var registry = CreateRegistry();
+        var reg = registry[typeof(GenDerivedModel)];
+        var fields = reg.GetFields();
+
+        Assert.Equal("baseOpacity", fields[0].Id);
+        Assert.Equal(GenBaseModel.BaseOpacityField.Id, fields[0].Id);
+        Assert.Contains(fields, f => f.Id == "angle");
+        Assert.Contains(fields, f => f.Id == "scale");
+        Assert.Contains(fields, f => f.Id == "offset");
+        Assert.Contains(fields, f => f.Id == "tint");
+        Assert.Contains(fields, f => f.Id == "mode");
+        Assert.Contains(fields, f => f.Id == "title");
+        Assert.Contains(fields, f => f.Id == "notes");
+        Assert.Contains(fields, f => f.Id == "count");
+        Assert.Contains(fields, f => f.Id == "detail");
+        Assert.Contains(fields, f => f.Id == "betaOnly");
+        Assert.Contains(fields, f => f.Id == "gammaOnly");
+        Assert.Contains(fields, f => f.Id == "optionalSize");
+        Assert.Contains(fields, f => f.Id == "optionalNote");
+
+        // Auto single + multi inspectors registered without calling .Inspector(...)
+        Assert.NotNull(reg.GetInspector(multi: false));
+        Assert.NotNull(reg.GetInspector(multi: true));
+
+        // Drivable slots registered automatically (including custom AngleSlot)
+        var slots = reg.GetDriverSlots();
+        Assert.Contains(slots, s => s.Id == "baseOpacity");
+        var angleSlot = Assert.Single(slots, s => s.Id == "angle");
+        Assert.Equal("°", angleSlot.Unit);
+        Assert.False(angleSlot.Clamp);
+    }
+
+    [Fact]
+    public void TypeDerivations_Defaults_AndPredicatesMatchAttributes() {
+        var model = new GenDerivedModel();
+        Assert.Equal(0.8, model.BaseOpacity);
+        Assert.Equal(1.5, model.Scale);
+        Assert.Equal(new Vector(0.5, 0.25), model.Offset);
+        Assert.Equal(Color.FromArgb(255, 10, 20, 30), model.Tint);
+        Assert.Equal(SampleGenMode.Alpha, model.Mode);
+        Assert.Equal("Hello", model.Title);
+        Assert.Equal(3, model.Count);
+        Assert.Null(model.OptionalSize);
+        Assert.Null(model.OptionalNote);
+
+        Assert.Equal("×", GenDerivedModel.ScaleField.Hints.Number?.Unit);
+        Assert.True(GenDerivedModel.NotesField.Hints.Text?.Multiline);
+        Assert.Equal("Enter title", GenDerivedModel.TitleField.Hints.Text?.Placeholder);
+        Assert.False(GenDerivedModel.TitleField.Accepts("   "));
+        Assert.True(GenDerivedModel.OptionalSizeField.Hints.IsOptional);
+        Assert.True(GenDerivedModel.OptionalNoteField.Hints.IsOptional);
+        Assert.False(GenDerivedModel.CountField.Accepts(11));
+        Assert.True(GenDerivedModel.AngleField.Accepts(720));
+
+        // Predicates: instance property, instance method, static method
+        Assert.False(GenDerivedModel.DetailField.Visible!(model));
+        Assert.False(GenDerivedModel.BetaOnlyField.Active!(model));
+        Assert.False(GenDerivedModel.GammaOnlyField.ShouldPersist(model));
+
+        model.Mode = SampleGenMode.Beta;
+        Assert.True(GenDerivedModel.DetailField.Visible!(model));
+        Assert.True(GenDerivedModel.BetaOnlyField.Active!(model));
+        Assert.False(GenDerivedModel.GammaOnlyField.ShouldPersist(model));
+
+        model.Mode = SampleGenMode.Gamma;
+        Assert.True(GenDerivedModel.DetailField.Visible!(model));
+        Assert.False(GenDerivedModel.BetaOnlyField.Active!(model));
+        Assert.True(GenDerivedModel.GammaOnlyField.ShouldPersist(model));
+        Assert.True(GenDerivedModel.GammaOnlyField.Visible!(model));
+        Assert.True(GenDerivedModel.GammaOnlyField.Active!(model));
+    }
+
+    [Fact]
+    public void PartialHooks_ObservableNotifications_AndUndoRedoWork() {
+        var registry = CreateRegistry();
+        var element = new GenTestElement();
+        var mod = new GenDerivedModel();
+        element.Modifiers.Add(mod);
+        var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(element));
+        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        var history = session.History;
+
+        int changing = 0, changed = 0;
+        mod.PropertyChanging += (_, e) => { if (e.PropertyName == nameof(GenDerivedModel.Angle)) changing++; };
+        mod.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(GenDerivedModel.Angle)) changed++; };
+
+        mod.Angle = 45;
+        mod.BaseOpacity = 0.5;
+        history.Checkpoint([element]);
+
+        Assert.Equal(1, changing);
+        Assert.Equal(1, changed);
+        Assert.Equal(45, mod.LastAngleChanging);
+        Assert.Equal(1, mod.AngleChangedCount);
+        Assert.Equal(1, mod.BaseChangeCount);
+        Assert.True(history.CanUndo);
+
+        history.Replay(redo: false);
+        Assert.Equal(0, mod.Angle);
+        Assert.Equal(0.8, mod.BaseOpacity);
+
+        history.Replay(redo: true);
+        Assert.Equal(45, mod.Angle);
+        Assert.Equal(0.5, mod.BaseOpacity);
+    }
+
+    [Fact]
+    public void JsonRoundtrip_RespectsWhenPredicateAndOptionalFields() {
+        var registry = CreateRegistry();
+        var serializer = new SceneSerializer(registry);
+
+        var element = new GenTestElement { Caption = "updated" };
+        var mod = new GenDerivedModel {
+            BaseOpacity = 0.4,
+            Angle = 90,
+            Scale = 2.25,
+            Offset = new(1, 2),
+            Mode = SampleGenMode.Gamma,
+            GammaOnly = true,
+            OptionalSize = 42,
+            OptionalNote = "hi"
+        };
+        element.Modifiers.Add(mod);
+        var doc = TestRegistry.CreateDocument(registry, container => container.Children.Add(element));
+
+        var roundtrip = serializer.Deserialize(serializer.Serialize(doc));
+        var rtRoot = Assert.IsType<GenTestElement>(Assert.Single(((IContainer)roundtrip.Root).Children));
+        Assert.Equal("updated", rtRoot.Caption);
+        var rtMod = Assert.IsType<GenDerivedModel>(Assert.Single(rtRoot.Modifiers));
+        Assert.Equal(0.4, rtMod.BaseOpacity);
+        Assert.Equal(90, rtMod.Angle);
+        Assert.Equal(2.25, rtMod.Scale);
+        Assert.Equal(new Vector(1, 2), rtMod.Offset);
+        Assert.Equal(SampleGenMode.Gamma, rtMod.Mode);
+        Assert.True(rtMod.GammaOnly);
+        Assert.Equal(42, rtMod.OptionalSize);
+        Assert.Equal("hi", rtMod.OptionalNote);
+
+        // When Mode is Alpha, gammaOnly must not be persisted
+        rtMod.Mode = SampleGenMode.Alpha;
+        var json = Encoding.UTF8.GetString(serializer.Serialize(roundtrip));
+        Assert.DoesNotContain("\"gammaOnly\"", json);
+    }
+
+    [Fact]
+    public void SingleArgDriverValuesGet_ReadsAttachedModelBaseOrDrivenValue() {
+        var mod = new GenDerivedModel { Angle = 15, BaseOpacity = 0.6 };
+
+        var undriven = new FakeDriverValues(mod);
+        Assert.Equal(15, undriven.Get(GenDerivedModel.AngleField));
+        Assert.Equal(0.6, undriven.Get(GenBaseModel.BaseOpacityField));
+
+        var driven = new FakeDriverValues(mod, new Dictionary<string, DriverValue> {
+            ["angle"] = DriverValue.FromNumber(120),
+            ["baseOpacity"] = DriverValue.FromNumber(0.25)
+        });
+        Assert.Equal(120, driven.Get(GenDerivedModel.AngleField));
+        Assert.Equal(0.25, driven.Get(GenBaseModel.BaseOpacityField));
+    }
+
+    [Fact]
+    public void CorePluginMigratedModels_PreserveSchemaAndPredicates() {
+        var registry = TestRegistry.CreateCore();
+
+        var opacity = registry[typeof(OpacityModifier)];
+        Assert.Single(opacity.GetFields(), f => f.Id == "opacity" && f.Drivable);
+        Assert.Single(opacity.GetDriverSlots(), s => s.Id == "opacity");
+
+        var rotate = registry[typeof(RotateModifier)];
+        Assert.Equal(["angle", "speedDegPerSec"], rotate.GetFields().Select(f => f.Id));
+
+        var pattern = new PatternElement { Kind = PatternKind.Dots };
+        Assert.False(PatternElement.MotifAngleField.Visible!(pattern));
+        pattern.Kind = PatternKind.Grid;
+        Assert.True(PatternElement.MotifAngleField.Visible!(pattern));
+
+        var nowPlaying = new NowPlayingElement { Layout = NowPlayingLayout.Compact, ShowCover = true };
+        Assert.False(NowPlayingElement.ShowAlbumField.Visible!(nowPlaying));
+        Assert.True(NowPlayingElement.CoverCornerRadiusField.Visible!(nowPlaying));
+        nowPlaying.Layout = NowPlayingLayout.Vinyl;
+        Assert.True(NowPlayingElement.ShowAlbumField.Visible!(nowPlaying));
+        Assert.False(NowPlayingElement.CoverCornerRadiusField.Visible!(nowPlaying));
+
+        var calendar = new CalendarElement { Layout = CalendarLayout.WeekStrip };
+        Assert.False(CalendarElement.ShowAdjacentMonthDaysField.Visible!(calendar));
+        Assert.False(CalendarElement.TimeZoneIdField.Accepts("No/SuchZone"));
+
+        var clock = registry[typeof(ClockElement)];
+        Assert.Equal(["format", "timeZoneId"], clock.GetFields().Select(f => f.Id));
+        Assert.False(ClockElement.TimeZoneIdField.Accepts("Bad/Zone"));
+    }
+}

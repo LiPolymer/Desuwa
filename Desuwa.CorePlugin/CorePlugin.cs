@@ -118,22 +118,15 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Catalog("时钟", "时间", static () => new FluentIcon { Icon = FluentGlyph.Clock, FontSize = 16 })
             .View<ClockView>()
             .Preview()
-            .Field(ClockElement.FormatField, static clock => clock.Format, static (clock, value) => clock.Format = value)
-            .Field(ClockElement.ZoneField, static clock => clock.TimeZoneId, static (clock, value) => clock.TimeZoneId = value)
             .Inspector("时钟设置", static ui => {
                 ui.Field(ClockElement.FormatField);
                 ui.Custom(static (target, context) => ClockInspector.BuildFormatPreview(target, context));
-                ui.Field(ClockElement.ZoneField);
+                ui.Field(ClockElement.TimeZoneIdField);
             });
         builder.Element<NoteElement>("note")
             .Catalog("便签", "文本", static () => new FluentIcon { Icon = FluentGlyph.Note, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<NoteElement?>(NoteElement.CreateDefault()))
             .View<NoteView>()
-            .Field(NoteElement.TitleField, static m => m.Title, static (m, v) => m.Title = v)
-            .Field(NoteElement.TextField, static m => m.Text, static (m, v) => m.Text = v)
-            .Field(NoteElement.TextAlignmentField, static m => m.TextAlignment, static (m, v) => m.TextAlignment = v)
-            .Field(NoteElement.WrapTextField, static m => m.WrapText, static (m, v) => m.WrapText = v)
-            .Field(NoteElement.LineHeightField, static m => m.LineHeight, static (m, v) => m.LineHeight = v)
             .Inspector("便签设置", static ui => {
                 ui.Field(NoteElement.TitleField);
                 ui.Field(NoteElement.TextField);
@@ -242,10 +235,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<ShortcutElement>("shortcut")
             .Catalog("快捷方式", "文件", static () => new FluentIcon { Icon = FluentGlyph.Link, FontSize = 16 })
             .View<ShortcutView>()
-            .Field(ShortcutElement.TargetField, static m => m.Target, static (m, v) => m.Target = v)
-            .Field(ShortcutElement.LabelField, static m => m.Label, static (m, v) => m.Label = v)
-            .Field(ShortcutElement.IconSizeField, static m => m.IconSize, static (m, v) => m.IconSize = v)
-            .Field(ShortcutElement.LayoutField, static m => m.Layout, static (m, v) => m.Layout = v)
             .Inspector("快捷方式设置", static ui => {
                 ui.Field(ShortcutElement.TargetField);
                 ui.Custom(static (target, context) => ShortcutInspector.BuildPickButtons(target, context.Lifetime));
@@ -260,11 +249,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Catalog("系统状态", "信息", static () => new FluentIcon { Icon = FluentGlyph.DataLine, FontSize = 16 },
                 creator: static _ => ValueTask.FromResult<SystemStatsElement?>(SystemStatsElement.CreateDefault()))
             .View<SystemStatsView>()
-            .Field(SystemStatsElement.ShowCpuField, static m => m.ShowCpu, static (m, v) => m.ShowCpu = v)
-            .Field(SystemStatsElement.ShowMemoryField, static m => m.ShowMemory, static (m, v) => m.ShowMemory = v)
-            .Field(SystemStatsElement.ShowBatteryField, static m => m.ShowBattery, static (m, v) => m.ShowBattery = v)
-            .Field(SystemStatsElement.ShowBarsField, static m => m.ShowBars, static (m, v) => m.ShowBars = v)
-            .Field(SystemStatsElement.HorizontalField, static m => m.Horizontal, static (m, v) => m.Horizontal = v)
             .Inspector("系统状态设置", static ui => {
                 ui.Field(SystemStatsElement.ShowCpuField, "显示 CPU 占用");
                 ui.Field(SystemStatsElement.ShowMemoryField, "显示内存占用");
@@ -332,12 +316,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .View<PatternView>()
             .Preview()
             .Gizmo<PatternGizmo>()
-            .Field(PatternElement.KindField, static m => m.Kind, static (m, v) => m.Kind = v)
-            .Field(PatternElement.PitchField, static m => m.Pitch, static (m, v) => m.Pitch = v)
-            .Field(PatternElement.WeightPercentField, static m => m.WeightPercent, static (m, v) => m.WeightPercent = v)
-            .Field(PatternElement.MotifAngleField, static m => m.MotifAngle, static (m, v) => m.MotifAngle = v,
-                visible: static m => m.Kind != PatternKind.Dots)
-            .Field(PatternElement.ColorField, static m => m.Color, static (m, v) => m.Color = v)
             .Inspector("平铺图案设置", static ui => {
                 ui.Row(static r => {
                     r.Field(PatternElement.KindField);
@@ -391,16 +369,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 creator: static _ => ValueTask.FromResult<CalendarElement?>(CalendarElement.CreateDefault()))
             .View<CalendarView>()
             .Preview()
-            .Field(CalendarElement.LayoutField, static m => m.Layout, static (m, v) => m.Layout = v)
-            .Field(CalendarElement.FirstDayOfWeekField, static m => m.FirstDayOfWeek, static (m, v) => m.FirstDayOfWeek = v)
-            .Field(CalendarElement.ShowHeaderField, static m => m.ShowHeader, static (m, v) => m.ShowHeader = v)
-            .Field(CalendarElement.ShowWeekdayNamesField, static m => m.ShowWeekdayNames, static (m, v) => m.ShowWeekdayNames = v)
-            .Field(CalendarElement.ShowAdjacentMonthDaysField, static m => m.ShowAdjacentMonthDays, static (m, v) => m.ShowAdjacentMonthDays = v,
-                visible: static m => m.Layout == CalendarLayout.MonthGrid)
-            .Field(CalendarElement.ShowLunarField, static m => m.ShowLunar, static (m, v) => m.ShowLunar = v)
-            .Field(CalendarElement.HighlightWeekendsField, static m => m.HighlightWeekends, static (m, v) => m.HighlightWeekends = v)
-            .Field(CalendarElement.AccentColorField, static m => m.AccentColor, static (m, v) => m.AccentColor = v)
-            .Field(CalendarElement.TimeZoneIdField, static m => m.TimeZoneId, static (m, v) => m.TimeZoneId = v)
             .Inspector("日历设置", static ui => {
                 ui.Field(CalendarElement.LayoutField);
                 ui.Field(CalendarElement.FirstDayOfWeekField);
@@ -556,17 +524,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 creator: static _ => ValueTask.FromResult<NowPlayingElement?>(NowPlayingElement.CreateDefault()))
             .View<NowPlayingView>()
             .Preview()
-            .Field(NowPlayingElement.LayoutField.WithEditor(static (binding, ctx) => NowPlayingInspector.EditLayout(binding, ctx.Lifetime)), static m => m.Layout, static (m, v) => m.Layout = v)
-            .Field(NowPlayingElement.ShowCoverField, static m => m.ShowCover, static (m, v) => m.ShowCover = v)
-            .Field(NowPlayingElement.ShowArtistField, static m => m.ShowArtist, static (m, v) => m.ShowArtist = v)
-            .Field(NowPlayingElement.ShowAlbumField, static m => m.ShowAlbum, static (m, v) => m.ShowAlbum = v,
-                visible: static m => m.Layout != NowPlayingLayout.Compact)
-            .Field(NowPlayingElement.ShowProgressField, static m => m.ShowProgress, static (m, v) => m.ShowProgress = v)
-            .Field(NowPlayingElement.ShowStatusBadgeField, static m => m.ShowStatusBadge, static (m, v) => m.ShowStatusBadge = v)
-            .Field(NowPlayingElement.HideWhenIdleField, static m => m.HideWhenIdle, static (m, v) => m.HideWhenIdle = v)
-            .Field(NowPlayingElement.UseCoverAccentField, static m => m.UseCoverAccent, static (m, v) => m.UseCoverAccent = v)
-            .Field(NowPlayingElement.CoverCornerRadiusField, static m => m.CoverCornerRadius, static (m, v) => m.CoverCornerRadius = v,
-                visible: static m => m.ShowCover && m.Layout != NowPlayingLayout.Vinyl)
             .Inspector("正在播放设置", static ui => {
                 ui.Field(NowPlayingElement.LayoutField, stacked: true);
                 ui.Field(NowPlayingElement.ShowCoverField);

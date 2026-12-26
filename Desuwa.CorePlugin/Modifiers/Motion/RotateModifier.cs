@@ -2,7 +2,6 @@ using Desuwa.Framework.Driving;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -20,20 +19,18 @@ public sealed partial class RotateModifier : Modifier {
     static readonly PropertyType<double> SpeedType =
         Properties.Number.WithRange(-MaxSpeed, MaxSpeed).WithStep(2, largeStep: 10, dragStep: 0.5).WithUnit("°/秒").WithFormat("0.#");
 
-    internal static readonly ModelField<double> AngleField = new("angle", "初始角度",
-        AngleType, 0.0, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("angle", "初始角度", -MaxAngle, MaxAngle, "°", clamp: false,
-            minAmount: -MaxAngle, maxAmount: MaxAngle, defaultAmount: 30, smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> SpeedDegPerSecField = new("speedDegPerSec", "旋转速度",
-        SpeedType, 12.0, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("speedDegPerSec", "旋转速度", -MaxSpeed, MaxSpeed, "°/秒",
-            minAmount: -MaxSpeed, maxAmount: MaxSpeed, defaultAmount: 30, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
+    static readonly DriverSlot AngleSlot = DriverSlot.Number("angle", "初始角度", -MaxAngle, MaxAngle, "°", clamp: false,
+        minAmount: -MaxAngle, maxAmount: MaxAngle, defaultAmount: 30, smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#");
+    static readonly DriverSlot SpeedDegPerSecSlot = DriverSlot.Number("speedDegPerSec", "旋转速度", -MaxSpeed, MaxSpeed, "°/秒",
+        minAmount: -MaxSpeed, maxAmount: MaxSpeed, defaultAmount: 30, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#");
 
     public override PresentationActivity Activity => SpeedDegPerSec != 0
         ? PresentationActivity.Animated : PresentationActivity.Static;
 
-    [ObservableProperty] public partial double Angle { get; set; }
-    [ObservableProperty] public partial double SpeedDegPerSec { get; set; } = 12;
+    [ModelProperty("angle", "初始角度", Type = nameof(AngleType), Drivable = true, ShowInInspector = false, Slot = nameof(AngleSlot))]
+    public partial double Angle { get; set; }
+    [ModelProperty("speedDegPerSec", "旋转速度", Type = nameof(SpeedType), Drivable = true, ShowInInspector = false, Slot = nameof(SpeedDegPerSecSlot))]
+    public partial double SpeedDegPerSec { get; set; } = 12;
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<RotateModifier>("rotate")
@@ -45,9 +42,7 @@ public sealed partial class RotateModifier : Modifier {
                     row.Field(SpeedDegPerSecField, "旋转速度（°/秒）");
                 });
                 ui.Custom(static (_, _) => new TextBlock { Text = "设为 0 表示静态角度。", FontSize = 12, Opacity = 0.75 });
-            })
-            .Field(AngleField, static model => model.Angle, static (model, value) => model.Angle = value)
-            .Field(SpeedDegPerSecField, static model => model.SpeedDegPerSec, static (model, value) => model.SpeedDegPerSec = value);
+            });
     }
 }
 
@@ -77,7 +72,7 @@ internal sealed class RotateRuntime : Decorator, IModifierRuntime<RotateModifier
     void ApplyState() {
         if (_model is not { } model)
             return;
-        var speed = _drivers?.Get(RotateModifier.SpeedDegPerSecField, model.SpeedDegPerSec) ?? model.SpeedDegPerSec;
+        var speed = _drivers?.Get(RotateModifier.SpeedDegPerSecField) ?? model.SpeedDegPerSec;
         bool shouldTick = speed != 0;
         _phase.SetRate(speed / 360);
         if (shouldTick && !_ticking && _context != null) {
@@ -96,7 +91,7 @@ internal sealed class RotateRuntime : Decorator, IModifierRuntime<RotateModifier
     }
 
     void ApplyAngle(RotateModifier model) {
-        var angle = _drivers?.Get(RotateModifier.AngleField, model.Angle) ?? model.Angle;
+        var angle = _drivers?.Get(RotateModifier.AngleField) ?? model.Angle;
         _transform.Angle = angle + _phase.Cycles * 360;
     }
 

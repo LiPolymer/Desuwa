@@ -27,6 +27,9 @@ public sealed class UiDecouplingGuardTests {
         typeof(CloneContext),
         typeof(DriverValue),
         typeof(ParameterValue),
+        typeof(ModelPropertyAttribute),
+        typeof(PropertyKind),
+        typeof(GeneratedModelSchemas),
     ];
 
     [Fact]

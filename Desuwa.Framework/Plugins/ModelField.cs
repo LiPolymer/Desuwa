@@ -82,6 +82,51 @@ public abstract record ModelField {
             throw new ArgumentException($"Invalid field key '{key}'.");
     }
 
+    /// <summary>Creates a pre-bound <see cref="ModelField{TValue}"/> with typed getter/setter accessors (used by source generators and reusable declarations).</summary>
+    public static ModelField<TValue> Bind<TModel, TValue>(
+        string id,
+        string label,
+        PropertyType<TValue> type,
+        TValue defaultValue,
+        Func<TModel, TValue> getter,
+        Action<TModel, TValue> setter,
+        bool drivable = false,
+        bool transient = false,
+        bool showInInspector = true,
+        bool exposable = true,
+        Func<TModel, bool>? visible = null,
+        Func<TModel, bool>? active = null,
+        Func<TModel, bool>? persist = null,
+        Func<TModel, bool>? when = null,
+        DriverSlot? slot = null) where TModel : class, IDrivable {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(getter);
+        ArgumentNullException.ThrowIfNull(setter);
+        if (when != null) {
+            if (visible != null || active != null || persist != null)
+                throw new ArgumentException($"Cannot combine 'when' with explicit predicates on field '{id}'.");
+            visible = active = persist = when;
+        }
+        return new ModelField<TValue>(id, label, type, defaultValue,
+            drivable: drivable, transient: transient, showInInspector: showInInspector, exposable: exposable,
+            visible: visible == null ? null : model => visible((TModel)model),
+            active: active == null ? null : model => active((TModel)model),
+            persist: persist == null ? null : model => persist((TModel)model),
+            slot: slot) {
+            TypedGetter = model => getter((TModel)model),
+            TypedSetter = (model, value) => setter((TModel)model, value)
+        };
+    }
+
+    internal virtual DriverSlot CreateBoundDriverSlot() {
+        var signal = Type.SignalKind.HasValue ? Type : throw new InvalidOperationException($"Field '{Id}' cannot create a driver slot without a signal adapter.");
+        var slot = Slot ?? signal.CreateDriverSlot(Id, Label)!;
+        return slot with {
+            ReadBase = ReadSignal,
+            Active = Active
+        };
+    }
+
     internal virtual void Validate() {
         ValidateKey(Id);
         ArgumentException.ThrowIfNullOrWhiteSpace(Label);
@@ -206,6 +251,16 @@ public sealed record ModelField<T> : ModelField {
 
     public override DriverValue DefaultSignal => ToSignal(DefaultValue);
     public override DriverValue ReadSignal(IDrivable model) => ToSignal(Read(model));
+
+    internal override DriverSlot CreateBoundDriverSlot() {
+        var signal = TypedType.Signal ?? throw new InvalidOperationException($"Field '{Id}' cannot create a driver slot without a signal adapter.");
+        var slot = Slot ?? TypedType.CreateDriverSlot(Id, Label)!;
+        var getter = TypedGetter ?? throw new InvalidOperationException($"Unbound field '{Id}'.");
+        return slot with {
+            ReadBase = model => signal.ToSignal(getter(model)),
+            Active = Active
+        };
+    }
 
     public override void WriteSignal(IDrivable model, DriverValue value) {
         if (!AcceptsSignal(value)) throw new ArgumentOutOfRangeException(nameof(value));
@@ -337,6 +392,11 @@ public sealed record ModelField<T> : ModelField {
 
 /// <summary>Zero-reflection, zero-boxing hot-path driver value accessors.</summary>
 public static class ModelFieldValues {
+    public static T Get<T>(this IDriverValues values, ModelField<T> field) {
+        var model = values.Model ?? throw new InvalidOperationException($"Driver values have no attached model for '{field.Id}'.");
+        return values.Get(field, field.Read(model));
+    }
+
     public static T Get<T>(this IDriverValues values, ModelField<T> field, T baseValue) {
         if (!field.Drivable || !values.HasDrivers)
             return baseValue;

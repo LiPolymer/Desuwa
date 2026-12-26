@@ -23,5 +23,6 @@
         <ProjectReference Include="..\Desuwa\Desuwa.csproj" />
         <ProjectReference Include="..\Desuwa.Framework\Desuwa.Framework.csproj" />
         <ProjectReference Include="..\Desuwa.CorePlugin\Desuwa.CorePlugin.csproj" />
+        <ProjectReference Include="..\Desuwa.SourceGenerators\Desuwa.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     </ItemGroup>
 </Project>

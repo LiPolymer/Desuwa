@@ -1,4 +1,3 @@
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -6,23 +5,15 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Elements.Clock;
 
 public sealed partial class ClockElement : Element, ITextElement {
-    internal static readonly ModelField<string> FormatField = new(
-        "format", "时间格式",
-        Properties.Text.WithPlaceholder("HH:mm:ss").WithValidator(IsValidFormat),
-        "HH:mm:ss",
-        drivable: true,
-        showInInspector: false);
-
-    internal static readonly ModelField<string> ZoneField = new(
-        "timeZoneId", "时区",
-        CoreProperties.TimeZone,
-        TimeZoneInfo.Local.Id,
-        showInInspector: false);
+    static readonly PropertyType<string> FormatType =
+        Properties.Text.WithPlaceholder("HH:mm:ss").WithValidator(IsValidFormat);
 
     public override PresentationActivity Activity => PresentationActivity.OnChange;
 
-    [ObservableProperty] public partial string Format { get; set; } = "HH:mm:ss";
-    [ObservableProperty] public partial string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
+    [ModelProperty("format", "时间格式", Type = nameof(FormatType), Drivable = true, ShowInInspector = false)]
+    public partial string Format { get; set; } = "HH:mm:ss";
+    [ModelProperty("timeZoneId", "时区", Type = "CoreProperties.TimeZone", ShowInInspector = false)]
+    public partial string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
 
     internal static bool IsValidFormat(string? format) =>
         FormatTime(DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc, format) is not null;

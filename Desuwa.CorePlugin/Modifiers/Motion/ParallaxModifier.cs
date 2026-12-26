@@ -1,7 +1,6 @@
 using Desuwa.Framework.Driving;
 using Avalonia.Controls;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -17,29 +16,25 @@ public sealed partial class ParallaxModifier : Modifier {
     static readonly PropertyType<double> StrengthType =
         Properties.Number.WithRange(-MaxStrength, MaxStrength).WithStep(2, largeStep: 10, dragStep: 0.5).WithUnit("DIP").WithFormat("0.#");
 
-    internal static readonly ModelField<double> StrengthXField = new("strengthX", "水平幅度",
-        StrengthType, 24.0, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("strengthX", "水平幅度", -MaxStrength, MaxStrength, "DIP",
-            minAmount: -MaxStrength, maxAmount: MaxStrength, defaultAmount: 24, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> StrengthYField = new("strengthY", "垂直幅度",
-        StrengthType, 24.0, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("strengthY", "垂直幅度", -MaxStrength, MaxStrength, "DIP",
-            minAmount: -MaxStrength, maxAmount: MaxStrength, defaultAmount: 24, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> SmoothnessField = new("smoothness", "跟随响应",
-        Properties.Ratio.WithRange(MinSmoothness, 1), 0.15, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("smoothness", "跟随响应", MinSmoothness, 1, "%", displayScale: 100,
-            minAmount: -95, maxAmount: 95, defaultAmount: 0.15, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<bool> InvertField = new("invert", "反向跟随",
-        Properties.Boolean, false, drivable: true, showInInspector: false,
-        slot: DriverSlot.Bool("invert", "反向跟随"));
+    static readonly DriverSlot StrengthXSlot = DriverSlot.Number("strengthX", "水平幅度", -MaxStrength, MaxStrength, "DIP",
+        minAmount: -MaxStrength, maxAmount: MaxStrength, defaultAmount: 24, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#");
+    static readonly DriverSlot StrengthYSlot = DriverSlot.Number("strengthY", "垂直幅度", -MaxStrength, MaxStrength, "DIP",
+        minAmount: -MaxStrength, maxAmount: MaxStrength, defaultAmount: 24, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#");
+    static readonly DriverSlot SmoothnessSlot = DriverSlot.Number("smoothness", "跟随响应", MinSmoothness, 1, "%", displayScale: 100,
+        minAmount: -95, maxAmount: 95, defaultAmount: 0.15, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#");
+    static readonly DriverSlot InvertSlot = DriverSlot.Bool("invert", "反向跟随");
 
     public override PresentationActivity Activity => StrengthX != 0 || StrengthY != 0
         ? PresentationActivity.Pointer : PresentationActivity.Static;
 
-    [ObservableProperty] public partial double StrengthX { get; set; } = 24;
-    [ObservableProperty] public partial double StrengthY { get; set; } = 24;
-    [ObservableProperty] public partial double Smoothness { get; set; } = 0.15;
-    [ObservableProperty] public partial bool Invert { get; set; }
+    [ModelProperty("strengthX", "水平幅度", Type = nameof(StrengthType), Drivable = true, ShowInInspector = false, Slot = nameof(StrengthXSlot))]
+    public partial double StrengthX { get; set; } = 24;
+    [ModelProperty("strengthY", "垂直幅度", Type = nameof(StrengthType), Drivable = true, ShowInInspector = false, Slot = nameof(StrengthYSlot))]
+    public partial double StrengthY { get; set; } = 24;
+    [ModelProperty("smoothness", "跟随响应", PropertyKind.Ratio, Min = MinSmoothness, Max = 1, Drivable = true, ShowInInspector = false, Slot = nameof(SmoothnessSlot))]
+    public partial double Smoothness { get; set; } = 0.15;
+    [ModelProperty("invert", "反向跟随", PropertyKind.Boolean, Drivable = true, ShowInInspector = false, Slot = nameof(InvertSlot))]
+    public partial bool Invert { get; set; }
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<ParallaxModifier>("parallax")
@@ -52,11 +47,7 @@ public sealed partial class ParallaxModifier : Modifier {
                 });
                 ui.Field(SmoothnessField, "跟随响应（%）");
                 ui.Field(InvertField);
-            })
-            .Field(StrengthXField, static model => model.StrengthX, static (model, value) => model.StrengthX = value)
-            .Field(StrengthYField, static model => model.StrengthY, static (model, value) => model.StrengthY = value)
-            .Field(SmoothnessField, static model => model.Smoothness, static (model, value) => model.Smoothness = value)
-            .Field(InvertField, static model => model.Invert, static (model, value) => model.Invert = value);
+            });
     }
 }
 
@@ -89,9 +80,9 @@ internal sealed class ParallaxRuntime : Decorator, IModifierRuntime<ParallaxModi
         if (_model is not { } model || _context is not { } context)
             return;
         if (context.NormalizedPointer is { } pointer) {
-            var invert = _drivers?.Get(ParallaxModifier.InvertField, model.Invert) ?? model.Invert;
-            var strengthX = _drivers?.Get(ParallaxModifier.StrengthXField, model.StrengthX) ?? model.StrengthX;
-            var strengthY = _drivers?.Get(ParallaxModifier.StrengthYField, model.StrengthY) ?? model.StrengthY;
+            var invert = _drivers?.Get(ParallaxModifier.InvertField) ?? model.Invert;
+            var strengthX = _drivers?.Get(ParallaxModifier.StrengthXField) ?? model.StrengthX;
+            var strengthY = _drivers?.Get(ParallaxModifier.StrengthYField) ?? model.StrengthY;
             var sign = invert ? -1 : 1;
             _targetX = (pointer.X - 0.5) * 2 * strengthX * sign;
             _targetY = (pointer.Y - 0.5) * 2 * strengthY * sign;
@@ -125,7 +116,7 @@ internal sealed class ParallaxRuntime : Decorator, IModifierRuntime<ParallaxModi
             StopTicking();
             return;
         }
-        var smoothness = _drivers?.Get(ParallaxModifier.SmoothnessField, model.Smoothness) ?? model.Smoothness;
+        var smoothness = _drivers?.Get(ParallaxModifier.SmoothnessField) ?? model.Smoothness;
         var factor = 1 - Math.Pow(1 - Math.Clamp(smoothness, ParallaxModifier.MinSmoothness, 1), delta.TotalSeconds * 60);
         var nextX = _currentX + (_targetX - _currentX) * factor;
         var nextY = _currentY + (_targetY - _currentY) * factor;
