@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Desuwa.Framework.Arrangements;
-using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 
@@ -11,21 +10,6 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
     private protected readonly ModelRegistration Entry;
 
     private protected ModelBuilder(ModelRegistration entry) => Entry = entry;
-
-    public TBuilder FileSlot(FileSlotType type, Func<T, FileReference?> get, Action<T, FileReference?> set) {
-        ArgumentNullException.ThrowIfNull(type);
-        ArgumentNullException.ThrowIfNull(get);
-        ArgumentNullException.ThrowIfNull(set);
-        Entry.AddReference(new FileSlotBinding(type, model => get((T)model), (model, value) => set((T)model, value)));
-        return (TBuilder)this;
-    }
-
-    public TBuilder AssetSlot(string name, Func<T, AssetId?> get) {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(get);
-        Entry.AddReference(new AssetSlotBinding(name, model => get((T)model)));
-        return (TBuilder)this;
-    }
 
     /// <summary>
     /// Registers a declared <see cref="ModelField{TValue}"/> on this model.

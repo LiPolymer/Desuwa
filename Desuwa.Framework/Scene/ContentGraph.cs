@@ -24,7 +24,7 @@ public readonly record struct ContentReferenceHit(
 
 /// <summary>
 /// Unified schema traversal over ownership trees (Elements, Modifiers, Arrangements, Placements,
-/// OwnedModels, Drivers, Variables) and reference graphs (ReferenceAdapter fields, FileSlot/AssetSlot bridges,
+/// OwnedModels, Drivers, Variables) and reference graphs (ReferenceAdapter fields,
 /// VariableDriver, PrefabElement). Pure content model (no UI dependencies).
 /// </summary>
 public static class ContentGraph {
@@ -114,7 +114,6 @@ public static class ContentGraph {
     static void VisitNodeReferences(ContentNodeVisit node, PluginRegistry registry, Action<ContentReferenceHit> visit) {
         var model = node.Model;
         var entry = node.Registration;
-        HashSet<(FileSlotType Type, FileReference? File)>? seenFileRefs = null;
 
         // 1. ReferenceAdapter<T> fields declared via PropertyType<T>
         IReadOnlyList<ModelField> fields = model is Driver driver
@@ -124,35 +123,12 @@ public static class ContentGraph {
             var field = fields[i];
             if (!field.Type.HasReferences || !field.IsBound || field.Persist?.Invoke(model) == false) continue;
             field.CollectReferences(model, reference => {
-                if (reference.Kind == ReferenceKind.File && reference.FileSlotType != null)
-                    (seenFileRefs ??= []).Add((reference.FileSlotType, reference.File));
                 visit(new ContentReferenceHit(model, entry, node.OwningElement,
                     reference.SlotName ?? field.Label, reference, field));
             });
         }
 
-        // 2. Legacy FileSlot / AssetSlot bindings (deduplicated against Properties.File fields)
-        if (entry?.References is { } slots) {
-            foreach (var slot in slots) {
-                if (slot is FileSlotBinding fileSlot) {
-                    var value = fileSlot.Get(model);
-                    if (value == null) continue;
-                    if (seenFileRefs?.Contains((fileSlot.Type, value)) == true) continue;
-                    visit(new ContentReferenceHit(model, entry, node.OwningElement, fileSlot.Type.Name,
-                        new ContentReference(
-                            ReferenceKind.File,
-                            AssetId: value is FileReference.Managed managed ? managed.AssetId : null,
-                            File: value,
-                            FileSlotType: fileSlot.Type,
-                            SlotName: fileSlot.Type.Name)));
-                } else if (slot is AssetSlotBinding assetSlot && assetSlot.Get(model) is { } assetId) {
-                    visit(new ContentReferenceHit(model, entry, node.OwningElement, assetSlot.Name,
-                        new ContentReference(ReferenceKind.Asset, TargetId: assetId.Value, AssetId: assetId, SlotName: assetSlot.Name)));
-                }
-            }
-        }
-
-        // 3. Domain reference edges: VariableDriver & PrefabElement
+        // 2. Domain reference edges: VariableDriver & PrefabElement
         if (model is VariableDriver { VariableId: { } varId } && varId != Guid.Empty) {
             visit(new ContentReferenceHit(model, entry, node.OwningElement, "variable",
                 new ContentReference(ReferenceKind.Variable, TargetId: varId)));

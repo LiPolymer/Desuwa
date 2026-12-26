@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 
 namespace Desuwa.Framework.Plugins;
@@ -19,15 +18,8 @@ public abstract class ModelRegistration {
     public Type ModelType { get; }
     public string? InspectorTitle { get; internal set; }
     internal bool Published { get; private set; }
-    internal List<ReferenceBinding>? References { get; private set; }
     internal IReadOnlyList<ChildRegistration> Children => _children is { } children ? children : [];
     internal bool HasAutoInspector => this is not DriverRegistration && _fields is { } fields && fields.Any(f => f.ShowInInspector);
-
-    internal void AddReference(ReferenceBinding slot) {
-        if (Published)
-            throw new InvalidOperationException($"Cannot add a reference to published registration '{Id}'.");
-        (References ??= []).Add(slot);
-    }
 
     internal void AddChild(ChildRegistration child) {
         ModelField.ValidateKey(child.Key);

@@ -10,7 +10,7 @@ namespace Desuwa.Framework.Scene;
 // never arbitrary GUIDs in plugin JSON. A snapshot can contain multiple nested file slots.
 internal static class SnapshotReferences {
     internal static void Visit(PrefabElement prefab, PluginRegistry registry, Action<ContentReference> visit,
-        Action<FileSlotBinding>? edit = null) {
+        Action<FileSlotType, Func<FileReference?>, Action<FileReference?>>? edit = null) {
         foreach (var (key, value) in prefab.Overrides) {
             if (!value.IsProperty) continue;
             var root = value.ReadJson();
@@ -27,7 +27,7 @@ internal static class SnapshotReferences {
                     AssetId: file is FileReference.Managed managed ? managed.AssetId : null));
                 if (edit == null || type == null) continue;
                 FileReference? current = file;
-                edit(new FileSlotBinding(type, _ => current, (_, next) => current = next));
+                edit(type, () => current, next => current = next);
                 if (current == file) continue;
                 Replace(ref root, tag, current);
                 changed = true;

@@ -126,19 +126,7 @@ public sealed class CloneContext(PluginRegistry registry) {
                     field.RemapFiles(model, FileRemap);
             }
 
-            // 2. Remap legacy FileSlot bindings when FileRemap is supplied
-            if (FileRemap != null && node.Registration?.References is { } refs) {
-                foreach (var binding in refs) {
-                    if (binding is FileSlotBinding fileSlot) {
-                        var current = fileSlot.Get(model);
-                        var next = FileRemap(current);
-                        if (next != current)
-                            fileSlot.Set(model, next);
-                    }
-                }
-            }
-
-            // 3. Remap VariableDriver & PrefabElement domain references
+            // 2. Remap VariableDriver & PrefabElement domain references
             if (model is VariableDriver { VariableId: { } varId } varDriver &&
                 ResolveId(varId) is { } nextVarId && nextVarId != varId) {
                 if (skipDriverSubtrees == null || !IsInsideSkippedDriver(varDriver, skipDriverSubtrees))
