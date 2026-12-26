@@ -10,6 +10,7 @@ namespace Desuwa.Framework.Editing;
 
 public abstract class InspectorContext : IPluginContext {
     public abstract IReadOnlyList<Element> Selection { get; }
+    public virtual IReadOnlyList<SceneVariable> Variables => [];
     public abstract IServiceProvider Services { get; }
     public abstract CancellationToken Lifetime { get; }
     public abstract bool IsFocused { get; }

@@ -32,7 +32,9 @@ public sealed record ChoiceHints(ImmutableArray<FieldChoice> Choices);
 public sealed record TextHints(
     bool Multiline = false,
     string? Placeholder = null,
-    bool Monospace = false);
+    bool Monospace = false) {
+    public ImmutableArray<TemplateSuggestion> Suggestions { get; init; }
+}
 
 public sealed record FileHints(FileSlotType SlotType);
 

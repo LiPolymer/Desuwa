@@ -98,7 +98,7 @@ public partial class VariablesWindow : Window {
         if (_referencesDirty) {
             _referencesDirty = false;
             _observer.Arm();
-            var counts = Variables.CountReferences();
+            var counts = Variables.CountReferences(_surface.Registry);
             bool unknown = Variables.HasUnknownReferences();
             foreach (var (variable, row) in _rows)
                 row.SetReferences(counts.GetValueOrDefault(variable.Id), unknown);
@@ -288,7 +288,7 @@ public partial class VariablesWindow : Window {
         var menu = new FAMenuFlyout();
         if (Variables.HasUnknownReferences())
             menu.Items.Add(new FAMenuFlyoutItem { Text = "存在缺失来源，引用统计可能不完整", IsEnabled = false });
-        Variables.VisitReferences((id, model, element, slotId, _) => {
+        Variables.VisitReferences(_surface.Registry, (id, model, element, slotId) => {
             if (id != variable.Id) return;
             var item = new FAMenuFlyoutItem();
             if (model is SceneVariable source) {
@@ -452,7 +452,7 @@ public partial class VariablesWindow : Window {
             });
             menu.Items.Add(new FAMenuFlyoutSeparator());
             var delete = Add("删除", FluentGlyph.Delete, () => {
-                if (window.Variables.CountReferences().ContainsKey(variable.Id)) return;
+                if (window.Variables.CountReferences(window._surface.Registry).ContainsKey(variable.Id)) return;
                 window._workspace.Checkpoint();
                 if (window._workspace.EditingModifierPrefab && variable.IsExposed) {
                     var document = window._surface.Document;
@@ -469,7 +469,7 @@ public partial class VariablesWindow : Window {
                 };
                 bool hasOverride = TryGetActiveOverride(out _);
                 overrideSep.IsVisible = adoptOverride.IsVisible = clearOverride.IsVisible = hasOverride;
-                bool used = window.Variables.CountReferences().ContainsKey(variable.Id);
+                bool used = window.Variables.CountReferences(window._surface.Registry).ContainsKey(variable.Id);
                 delete.IsEnabled = !used;
                 delete.Text = used ? "删除（仍有引用）" : window.Variables.HasUnknownReferences() ? "删除（可能有未知引用）" : "删除";
             };

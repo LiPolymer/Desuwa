@@ -195,12 +195,25 @@ internal sealed partial class DriverEngine : IDisposable {
         return binding;
     }
 
+    internal event Action? VariablesSampled;
+    bool _samplingBindings;
+
+    // A driven template can switch dependencies during Apply. Finish the current
+    // pass before sampling the new graph; never recursively tick other bindings.
+    void WatchChanged() {
+        if (_samplingBindings) {
+            _branchesChanged = true;
+            return;
+        }
+        RefreshDemand();
+        Step(0);
+    }
+
     internal IDisposable WatchVariables(IEnumerable<Guid> ids) {
         var list = ids.ToArray();
         foreach (var id in list)
             _watchedVariables[id] = _watchedVariables.GetValueOrDefault(id) + 1;
-        RefreshDemand();
-        Step(0);
+        WatchChanged();
         return new ActionDisposable(() => {
             if (_disposed)
                 return;
@@ -212,8 +225,7 @@ internal sealed partial class DriverEngine : IDisposable {
                         _watchedVariables[id] = count - 1;
                 }
             }
-            RefreshDemand();
-            Step(0);
+            WatchChanged();
         });
     }
 
@@ -507,11 +519,17 @@ internal sealed partial class DriverEngine : IDisposable {
                 RefreshDemand();
             }
             needsMore = EvaluateVariables(dtSeconds);
-            for (int i = 0; i < _bindings.Count; i++) {
-                var binding = _bindings[i];
-                needsMore |= EvaluateBinding(binding, dtSeconds, forceApply: ReferenceEquals(binding.Model, forceModel));
+            _samplingBindings = true;
+            try {
+                for (int i = 0; i < _bindings.Count; i++) {
+                    var binding = _bindings[i];
+                    needsMore |= EvaluateBinding(binding, dtSeconds, forceApply: ReferenceEquals(binding.Model, forceModel));
+                }
+            } finally {
+                _samplingBindings = false;
             }
         } while (_branchesChanged && ++passes <= DriverTree.MaxDepth + _varOrder.Count);
+        VariablesSampled?.Invoke();
         if (needsMore || _branchesChanged)
             EnsureTicking();
         else

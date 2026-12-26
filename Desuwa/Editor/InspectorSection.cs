@@ -32,6 +32,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
     // A detached owned-value editor writes an instance override, but its drivers
     // execute in the prefab's local scope, not in the parent wallpaper.
     internal IReadOnlyList<SceneVariable>? ParameterVariables { get; init; }
+    public override IReadOnlyList<SceneVariable> Variables => ParameterVariables ?? _workspace.ActiveLayer.Surface.Document.Variables;
     internal Control? View => _mount?.View;
     Control? HeaderDriverButton { get; }
     public override IReadOnlyList<Element> Selection { get; }

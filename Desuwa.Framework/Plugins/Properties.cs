@@ -133,6 +133,13 @@ public static class Properties {
         comparer: StringComparer.Ordinal,
         signal: StringSignal);
 
+    /// <summary>String signal with scene-variable references and optional consumer-specific completions.</summary>
+    public static PropertyType<string> TemplateText(params ImmutableArray<TemplateSuggestion> suggestions) =>
+        Text with {
+            Hints = new PropertyHints(Text: new TextHints { Suggestions = suggestions }),
+            References = Plugins.TemplateText.References
+        };
+
     public static PropertyType<Color> Color { get; } = new(
         ColorCodec,
         signal: ColorSignal);

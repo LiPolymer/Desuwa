@@ -87,7 +87,7 @@ public static class EditorRegistry {
             return true;
         }
         if (binding is IPropertyBinding<string> stringBinding) {
-            control = CreateTextEditor(stringBinding, hints.Text);
+            control = CreateTextEditor(stringBinding, hints.Text, context);
             return true;
         }
 
@@ -535,14 +535,21 @@ public static class EditorRegistry {
         };
     }
 
-    static Control CreateTextEditor(IPropertyBinding<string> binding, TextHints? hints) {
-        var text = new TextBox {
-            MinWidth = 0,
-            AcceptsReturn = hints?.Multiline == true,
-            TextWrapping = hints?.Multiline == true ? TextWrapping.Wrap : TextWrapping.NoWrap,
-            MinHeight = hints?.Multiline == true ? 72 : 0,
-            IsEnabled = !binding.IsReadOnly
-        };
+    static Control CreateTextEditor(IPropertyBinding<string> binding, TextHints? hints, EditorBuildContext context) {
+        TextBox text;
+        if (hints is { Suggestions.IsDefault: false }) {
+            text = new TemplateTextBox {
+                Variables = context.Inspector?.Variables ?? [],
+                Suggestions = hints.Suggestions,
+                MaxHeight = 240
+            };
+            ToolTip.SetTip(text, "输入 { 或按 Ctrl+空格 插入引用 · 双击选中后可替换");
+        } else text = new TextBox();
+        text.MinWidth = 0;
+        text.AcceptsReturn = hints?.Multiline == true;
+        text.TextWrapping = text.AcceptsReturn ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        text.MinHeight = text.AcceptsReturn ? 72 : 0;
+        text.IsEnabled = !binding.IsReadOnly;
         if (hints?.Monospace == true)
             text.FontFamily = new FontFamily("Consolas");
 

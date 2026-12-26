@@ -21,8 +21,11 @@ public sealed partial class TypographyElement : Element, ITextElement {
     static readonly string[] WeekdayNames = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
     internal static readonly ModelField<string> TextField = new("text", "文本内容",
-        Properties.Text.WithMultiline().WithPlaceholder("输入艺术字内容，支持 {time:HH:mm} 等占位符…"),
-        "DESUWA", showInInspector: false);
+        Properties.TemplateText(new("问候", "{greeting}"), new("日期", "{date:MM.dd}"),
+            new("星期", "{weekday}"), new("时间", "{time:HH:mm}"), new("年", "{year}"),
+            new("月", "{month}"), new("日", "{day}"))
+            .WithMultiline().WithPlaceholder("输入 { 插入变量、日期或时间…"),
+        "DESUWA", drivable: true, showInInspector: false);
     internal static readonly ModelField<TextAlignment> TextAlignmentField = new("textAlignment", "对齐方式",
         CoreProperties.TextAlignment,
         TextAlignment.Center, showInInspector: false);
@@ -75,7 +78,7 @@ public sealed partial class TypographyElement : Element, ITextElement {
     internal static bool ContainsDynamicTokens(string? text) =>
         !string.IsNullOrEmpty(text) && TokenRegex().IsMatch(text);
 
-    internal static string EvaluateText(string? rawText, DateTimeOffset utcNow, bool uppercase) {
+    internal static string EvaluateText(string? rawText, DateTimeOffset utcNow) {
         var text = rawText ?? string.Empty;
         if (text.Length == 0)
             return string.Empty;
@@ -102,7 +105,7 @@ public sealed partial class TypographyElement : Element, ITextElement {
             });
         }
 
-        return uppercase ? text.ToUpper(CultureInfo.CurrentCulture) : text;
+        return text;
     }
 
     static string FormatDateTime(DateTimeOffset local, string format, string fallback) {

@@ -395,7 +395,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(TypographyElement.StrokeThicknessField, static m => m.StrokeThickness, static (m, v) => m.StrokeThickness = v)
             .Inspector("艺术字设置", static ui => {
                 ui.Field(TypographyElement.TextField);
-                ui.Custom(TypographyInspectorHelpers.CreateTokenChips);
                 ui.Field(TypographyElement.TextAlignmentField);
                 ui.Row(static r => {
                     r.Field(TypographyElement.LetterSpacingField, "字距（DIP）");

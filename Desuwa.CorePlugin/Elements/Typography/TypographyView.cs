@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Elements.Clock;
 using Desuwa.CorePlugin.Paint;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -27,6 +28,9 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
     ElementContext? _context;
     ClockService? _clock;
     bool _clockSubscribed;
+    bool _usesClock;
+    TemplateTextBinding? _template;
+    IDriverValues? _drivers;
 
     BrushBinding? _fill, _stroke;
     IBrush? _fillBrush;
@@ -45,9 +49,10 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
         _fill = new(element.FillModel, context, OnPaintChanged);
         _stroke = new(element.StrokeModel, context, OnPaintChanged);
         _clock = context.Services.Get<ClockService>();
+        _template = new(context, UpdateResolvedText);
+        _drivers = context.BindDrivers(ApplyText);
+        if (_template.Source.Length == 0 && _drivers.HasDrivers && context.IsPaused) ApplyText(_drivers);
         element.PropertyChanged += OnElementChanged;
-        UpdateClockSubscription();
-        UpdateResolvedText();
         if (VisualRoot != null)
             ResolveBrushes(Bounds.Size);
         InvalidateLayout();
@@ -55,6 +60,10 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
 
     public void Unmount() {
         SetClockSubscribed(false);
+        _usesClock = false;
+        _template?.Dispose();
+        _template = null;
+        _drivers = null;
         if (_element is not null)
             _element.PropertyChanged -= OnElementChanged;
         _element = null;
@@ -75,8 +84,8 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
         if (_element is null)
             return;
         if (e.PropertyName is nameof(TypographyElement.Text) or nameof(TypographyElement.Uppercase)) {
-            UpdateClockSubscription();
-            UpdateResolvedText();
+            ApplyText(_drivers!);
+            return;
         }
         if (e.PropertyName is nameof(TypographyElement.Fill) or nameof(TypographyElement.Stroke)) return;
         InvalidateLayout();
@@ -105,12 +114,15 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
         base.OnDetachedFromVisualTree(e);
     }
 
-    void UpdateClockSubscription() {
-        var needsClock = _element is not null
-            && _context?.Purpose != ScenePurpose.Thumbnail
-            && _clock is not null
-            && TypographyElement.ContainsDynamicTokens(_element.Text);
-        SetClockSubscribed(needsClock);
+    void ApplyText(IDriverValues values) {
+        if (_element == null || _template == null) return;
+        string source = values.GetString(TypographyElement.TextField.Id, _element.Text);
+        if (source != _template.Source) {
+            _template.SetSource(source);
+            _usesClock = TypographyElement.ContainsDynamicTokens(source);
+            SetClockSubscribed(_context?.Purpose != ScenePurpose.Thumbnail && _usesClock);
+        }
+        UpdateResolvedText();
     }
 
     void SetClockSubscribed(bool subscribe) {
@@ -124,22 +136,19 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
     }
 
     void OnClockTick(DateTimeOffset utcNow) {
-        if (_element is null)
-            return;
-        var next = TypographyElement.EvaluateText(_element.Text, utcNow, _element.Uppercase);
+        if (_element == null || _template == null) return;
+        var next = _usesClock
+            ? _template.Render(span => TypographyElement.EvaluateText(span, utcNow))
+            : _template.Render();
+        if (_element.Uppercase) next = next.ToUpper(CultureInfo.CurrentCulture);
         if (string.Equals(_resolvedText, next, StringComparison.Ordinal))
             return;
         _resolvedText = next;
         InvalidateLayout();
-        ElementHost.GetContext(this)?.InvalidatePresentation();
+        _context?.InvalidatePresentation();
     }
 
-    void UpdateResolvedText() {
-        if (_element is null)
-            return;
-        var now = _clock?.UtcNow ?? DateTimeOffset.UtcNow;
-        _resolvedText = TypographyElement.EvaluateText(_element.Text, now, _element.Uppercase);
-    }
+    void UpdateResolvedText() => OnClockTick(_clock?.UtcNow ?? DateTimeOffset.UtcNow);
 
     void InvalidateLayout() {
         _geometryDirty = true;

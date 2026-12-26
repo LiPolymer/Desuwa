@@ -74,17 +74,22 @@ public sealed class VariableCollection : OwnedCollection<SceneVariable> {
 
     private protected override void Detach(SceneVariable item) => item.Owner = null;
 
-    public Dictionary<Guid, int> CountReferences() {
+    public Dictionary<Guid, int> CountReferences(PluginRegistry registry) {
         var counts = new Dictionary<Guid, int>();
-        VisitReferences((id, _, _, _, _) => counts[id] = counts.GetValueOrDefault(id) + 1);
+        VisitReferences(registry, (id, _, _, _) => counts[id] = counts.GetValueOrDefault(id) + 1);
         return counts;
     }
 
     // Disabled drivers and inactive layouts are still saved and can be reactivated.
-    public void VisitReferences(Action<Guid, IDrivable, Element?, string, Driver> visit) =>
+    public void VisitReferences(PluginRegistry registry, Action<Guid, IDrivable, Element?, string> visit) {
         VisitDrivers((driver, model, element, slot) => {
-            if (driver.VariableId is { } id) visit(id, model, element, slot, driver);
+            if (driver.VariableId is { } id) visit(id, model, element, slot);
         });
+        ContentGraph.VisitReferences(_owner, registry, hit => {
+            if (hit.Reference is { Kind: ReferenceKind.Variable, TargetId: { } id } && hit.Owner is not VariableDriver)
+                visit(id, hit.Owner, hit.OwningElement, hit.SlotName);
+        });
+    }
 
     public bool HasUnknownReferences() {
         bool unknown = false;
