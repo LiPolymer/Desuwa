@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using Desuwa.ViewModels;
 using FluentAvalonia.UI.Controls;
@@ -223,6 +224,15 @@ public partial class AssetPage : UserControl {
 
     void UpdateEditActions() => EditActions.IsVisible = _editing != null && (NameChanged || TagsChanged);
 
+    string PrefabHint(AssetEntry entry) {
+        var info = _scoped?.Describe(entry.Reference.AssetId.Value);
+        var usage = entry.KindId == PrefabPlugin.ModifierTypeId
+            ? "从编辑器素材库拖到修饰器栈，或在「添加修饰器」中使用。" + (info?.IsReadOnly == false ? "双击编辑预置。" : "") : "从编辑器素材库拖到桌面创建实例。";
+        return info is { IsReadOnly: true }
+            ? $"{info.Name}\n插件预置 · 只读 · {info.PluginKey}\n{info.Description}\n{usage}\n右键另存可编辑副本，已有实例仍引用插件。"
+            : $"{entry.Name}\n我的预置库\n{usage}\n右键重命名或删除。";
+    }
+
     void SetEditor(AssetEntry entry, bool reset = false) {
         if (!reset && ReferenceEquals(_editing, entry))
             return;
@@ -292,7 +302,7 @@ public partial class AssetPage : UserControl {
             DetailToggle.IsChecked = false;
         Details.IsVisible = Managed.IsVisible && DetailToggle.IsChecked == true;
         MainColumn.IsVisible = _wide || !Details.IsVisible;
-        var isSinglePrefab = selected is [var prefabItem] && prefabItem.KindId == Desuwa.Framework.Prefabs.PrefabPlugin.ElementTypeId;
+        var isSinglePrefab = selected is [var prefabItem] && prefabItem.KindId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId;
         var entry = !isSinglePrefab && selected is [var single] ? _model.Library.Find(single.Reference.AssetId) : null;
         if (_editing?.Reference.AssetId != entry?.Reference.AssetId)
             _editing = null;
@@ -307,9 +317,7 @@ public partial class AssetPage : UserControl {
         if (entry == null) {
             ClearThumbnail();
             DetailHint.Text = isSinglePrefab
-                ? _scoped?.Describe(selected[0].Reference.AssetId.Value) is { IsReadOnly: true } info
-                    ? $"{info.Name}\n插件预置 · 只读 · {info.PluginKey}\n{info.Description}\n右键另存可编辑副本，已有实例仍引用插件。"
-                    : $"{selected[0].Name}\n元素预置 · 我的预置库\n可在编辑器的素材库中拖到桌面实例化，或右键重命名/删除。"
+                ? PrefabHint(selected[0])
                 : selected.Count > 1 ? "可批量整理、导出或移除素材。" : "选择素材以查看详情和引用位置。";
             return;
         }

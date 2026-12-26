@@ -30,14 +30,14 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return new Reader(registry, idMap: idMap).Read(data);
     }
 
-    JsonObject WriteDocument(SceneDocument document) {
+    internal JsonObject WriteDocument(SceneDocument document) {
         var data = Extra(document, document);
         data["schemaVersion"] = CurrentVersion;
         data["id"] = document.Id;
         var context = new DriverStateContext(registry);
         context.BeginOwner(document.Id);
         DriverCodec.WriteVariables(data, document.Variables, registry, context);
-        ParameterCatalog.Write(document, data);
+        ParameterCatalog.Write(document.Parameters, data);
         data["root"] = WriteElement(document, document.Root, 0, context);
         return data;
     }
@@ -67,9 +67,9 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
     static JsonObject Extra(SceneDocument? document, object model) =>
         document != null && document.Extensions.TryGetValue(model, out var data) ? (JsonObject)data.DeepClone() : [];
 
-    JsonObject WriteRecord(SceneDocument? document, IDrivable model, Guid id, DriverStateContext context) {
+    JsonObject WriteRecord(ConditionalWeakTable<object, JsonObject>? extensions, IDrivable model, Guid id, DriverStateContext context) {
         context.BeginOwner(id);
-        var data = Extra(document, model);
+        var data = extensions != null && extensions.TryGetValue(model, out var extra) ? (JsonObject)extra.DeepClone() : new JsonObject();
         data["id"] = id;
         if (model is IMissingModel missing) {
             data["type"] = missing.OriginalType;
@@ -85,20 +85,14 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
     JsonObject WriteElement(SceneDocument? document, Element element, int depth, DriverStateContext context) {
         if (depth * 2 + 5 > MaxDepth)
             throw new JsonException("Scene nesting exceeds the document limit.");
-        var data = WriteRecord(document, element, element.Id, context);
+        var data = WriteRecord(document?.Extensions, element, element.Id, context);
         data["name"] = element.Name;
         data["isEnabled"] = element.IsEnabled;
         if (element.IsLocked)
             data["isLocked"] = true;
         else
             data.Remove("isLocked");
-        var modifiers = new JsonArray();
-        foreach (var modifier in element.Modifiers) {
-            var record = WriteRecord(document, modifier, modifier.Id, context);
-            record["isEnabled"] = modifier is MissingModifier missing ? missing.OriginalEnabled : modifier.IsEnabled;
-            modifiers.Add(record);
-        }
-        data["modifiers"] = modifiers;
+        data["modifiers"] = WriteModifiers(element.Modifiers, context, document?.Extensions);
         if (element is IContainer container) {
             var children = new JsonArray();
             foreach (var child in container.Children)
@@ -116,8 +110,27 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return data;
     }
 
+    internal JsonArray WriteModifiers(IReadOnlyList<Modifier> modifiers, DriverStateContext context,
+        ConditionalWeakTable<object, JsonObject>? extensions) {
+        var records = new JsonArray();
+        foreach (var modifier in modifiers) {
+            var record = WriteRecord(extensions, modifier, modifier.Id, context);
+            record["isEnabled"] = modifier is MissingModifier missing ? missing.OriginalEnabled : modifier.IsEnabled;
+            records.Add(record);
+        }
+        return records;
+    }
+
+    internal Modifier[] ReadModifiers(JsonArray records, ConditionalWeakTable<object, JsonObject> extensions) {
+        var reader = new Reader(registry, extensions: extensions);
+        var result = new Modifier[records.Count];
+        for (int i = 0; i < records.Count; i++)
+            result[i] = reader.ReadModifier(Object(records[i]));
+        return result;
+    }
+
     JsonObject WriteLayout(SceneDocument? document, IContainer parent, Arrangement layout, DriverStateContext context) {
-        var data = WriteRecord(document, layout, layout.Id, context);
+        var data = WriteRecord(document?.Extensions, layout, layout.Id, context);
         var placements = new JsonArray();
         var entry = layout is MissingArrangement ? null : registry[layout].Placement;
         if (parent.Children.Placements.TryGetValue(layout, out var values)) {
@@ -143,8 +156,8 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
     }
 
     sealed class Reader(PluginRegistry registry, SceneDocument? cloneInto = null,
-        Dictionary<Guid, Guid>? idMap = null, bool clone = false) {
-        readonly ConditionalWeakTable<object, JsonObject> _extensions = cloneInto?.Extensions ?? new();
+        Dictionary<Guid, Guid>? idMap = null, bool clone = false, ConditionalWeakTable<object, JsonObject>? extensions = null) {
+        readonly ConditionalWeakTable<object, JsonObject> _extensions = extensions ?? cloneInto?.Extensions ?? new();
         readonly Dictionary<Guid, Guid>? _cloneIds = clone || cloneInto != null || idMap != null ? (idMap ?? []) : null;
         readonly HashSet<Guid> _ids = [];
         readonly HashSet<string> _missing = new(StringComparer.Ordinal);
@@ -159,7 +172,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
                 id = _cloneIds[id] = Guid.NewGuid();
             var document = new SceneDocument(root) { Id = id, Extensions = _extensions, MissingTypes = _missing };
             DriverCodec.ReadVariables(data, document.Variables, _ids, registry, _cloneIds);
-            ParameterCatalog.Read(document, data);
+            document.Parameters = ParameterCatalog.Read(data, document.Variables);
             Keep(document, data);
             return document;
         }
@@ -198,6 +211,22 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             return model;
         }
 
+        internal Modifier ReadModifier(JsonObject record) {
+            var modifier = Model<Modifier>(record, static () => new MissingModifier());
+            var modifierId = Identity(record);
+            if (_cloneIds == null)
+                modifier.Id = modifierId;
+            else
+                _cloneIds[modifierId] = modifier.Id;
+            bool enabled = Take<bool>(record, "isEnabled");
+            if (modifier is MissingModifier missing)
+                missing.OriginalEnabled = enabled;
+            else
+                modifier.IsEnabled = enabled;
+            Keep(modifier, record);
+            return modifier;
+        }
+
         internal Element ReadElement(JsonObject data) {
             bool container = data.ContainsKey("children");
             var model = Model<Element>(data, container ? static () => new MissingContainer() : static () => new MissingElement());
@@ -210,23 +239,11 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             model.IsEnabled = Take<bool>(data, "isEnabled");
             model.IsLocked = data.ContainsKey("isLocked") && Take<bool>(data, "isLocked");
             foreach (var node in ArrayField(data, "modifiers")) {
-                var record = Object(node);
-                var modifier = Model<Modifier>(record, static () => new MissingModifier());
-                var modifierId = Identity(record);
-                if (_cloneIds == null)
-                    modifier.Id = modifierId;
-                else
-                    _cloneIds[modifierId] = modifier.Id;
-                bool enabled = Take<bool>(record, "isEnabled");
-                if (modifier is MissingModifier missing)
-                    missing.OriginalEnabled = enabled;
-                else
-                    modifier.IsEnabled = enabled;
+                var modifier = ReadModifier(Object(node));
                 model.Modifiers.Add(modifier);
                 if (_cloneIds == null && modifier.IsEnabled &&
                     registry.ModifierIssue(model, registry[modifier], modifier) != null)
                     modifier.IsEnabled = false;
-                Keep(modifier, record);
             }
             if (model is IContainer parent) {
                 HashSet<Guid> children = [];

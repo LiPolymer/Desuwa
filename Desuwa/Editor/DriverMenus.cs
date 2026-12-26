@@ -61,7 +61,7 @@ internal sealed partial class DriverSlotButton {
                 var stack = _model.Drivers.For(slot.Id);
                 stack.Operations = stack.Operations.AddRange(DriverTree.Copy(_clipboard, _surface.Registry));
             }, CanPaste(default, slot));
-            if (_section?.ParameterDocument == null && _model is not SceneVariable && slot.ReadBase != null)
+            if (!_workspace.EditingModifierPrefab && _section?.ParameterDocument == null && _model is not SceneVariable && slot.ReadBase != null)
                 AddCommand(menu, bound ? "提取为变量…" : "新建变量并绑定…", () => {
                     OpenStack(slot);
                     if (_stack != null) BeginExtract(_stack.Footer, slot);

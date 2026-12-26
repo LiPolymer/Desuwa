@@ -36,6 +36,7 @@ using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.CorePlugin.Sources.MediaSession;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
 
@@ -46,6 +47,14 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
 
     public void Register(PluginBuilder builder) {
         builder.ElementPrefab("floating-clock", "悬浮时钟", static _ => FloatingClock(), "带柔和投影和指针视差的时钟");
+        builder.ModifierPrefab("soft-lift", "柔光悬浮", static _ => {
+            var shadow = new ShadowModifier { BlurRadius = 24, OffsetY = 6, Color = Color.FromArgb(120, 16, 20, 48) };
+            var motion = new ParallaxModifier { StrengthX = 8, StrengthY = 5, Smoothness = .16 };
+            return new ModifierPrefabContent([shadow, motion], [
+                new(new Guid("37398c7b-e13a-48a3-abf6-44f70233281d"), "柔化半径", "", $"modifier:{shadow.Id:D}/field:{ShadowModifier.BlurRadiusField.Id}"),
+                new(new Guid("6a013a78-fe65-4588-94bf-98cec6899ab2"), "阴影颜色", "", $"modifier:{shadow.Id:D}/field:{ShadowModifier.ColorField.Id}")
+            ]);
+        }, "柔和的投影和跟随指针的轻微视差");
         BrushModel.Register(builder);
         AppearanceModifiers.Register(builder);
         TypographyModifier.Register(builder);

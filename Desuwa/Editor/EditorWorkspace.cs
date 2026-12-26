@@ -9,6 +9,7 @@ using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -63,6 +64,12 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
         if (Property?.Owner == owner)
             Property.Dispose();
     }
+
+    internal Element? ModifierHost { get; init; }
+    internal bool EditingModifierPrefab => ModifierHost != null;
+    internal IReadOnlyList<ParameterSource> ParameterCandidates() => ModifierHost is { } host
+        ? ModifierPrefabs.Candidates(host.Modifiers, registry)
+        : ParameterCatalog.Candidates(ActiveLayer.Surface.Document, registry);
 
     public event Action? SelectionChanged;
     internal event Action<IDrivable, string?>? ParametersRequested;
@@ -219,9 +226,9 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
         Activate(layer);
         var point = e.GetPosition(layer.Overlay);
         var handle = layer.FindHandle(e.Source as Visual);
-        var target = handle?.Host.Context.Element ?? Resolve(layer.Hit(point),
+        var target = handle?.Host.Context.Element ?? ModifierHost ?? Resolve(layer.Hit(point),
             e.KeyModifiers.HasFlag(KeyModifiers.Control), e.ClickCount == 2);
-        bool extend = handle == null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        bool extend = !EditingModifierPrefab && handle == null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (handle == null) {
             layer.Hover(target);
             if (extend || target == null || !_selection.Contains(target))

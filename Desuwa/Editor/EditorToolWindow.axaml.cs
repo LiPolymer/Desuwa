@@ -262,7 +262,7 @@ public partial class EditorToolWindow : Window {
     }
 
     void OnWindowClosing(object? sender, WindowClosingEventArgs e) {
-        if (e.CloseReason == WindowCloseReason.WindowClosing) {
+        if (e.CloseReason == WindowCloseReason.WindowClosing && !ModifierPanel.IsVisible) {
             e.Cancel = true;
             FinishRequested?.Invoke();
         }
@@ -290,6 +290,11 @@ public partial class EditorToolWindow : Window {
         FocusManager.Focus(null);
     }
 
+    internal void ReturnFromPrefab(bool saved) {
+        Closing -= OnWindowClosing;
+        Close(saved);
+    }
+
     internal void Shutdown() {
         ClearHiddenChildren();
         if (_commands != null) {
@@ -299,7 +304,7 @@ public partial class EditorToolWindow : Window {
             _tree.Dispose();
         }
         Closing -= OnWindowClosing;
-        Close();
+        if (TryGetPlatformHandle() != null) Close();
     }
 
     void OnHierarchyKeyDown(object? sender, KeyEventArgs e) {

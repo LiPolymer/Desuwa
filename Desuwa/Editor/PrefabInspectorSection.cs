@@ -19,19 +19,16 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
 
-/// <summary>
-/// Inspector section shown when a single <see cref="PrefabElement"/> is selected:
-/// displays prefab metadata, quick actions (edit / unpack / promote), and editable
-/// overrides for the prefab's public parameters.
-/// </summary>
 internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
-    readonly PrefabElement _element;
+    readonly IPrefabInstance _instance;
+    readonly ModifierStack? _stack;
     readonly EditorWorkspace _workspace;
     readonly SceneSurface _surface;
     readonly IPrefabResolver? _resolver;
     readonly PrefabActions? _actions;
     readonly Window _owner;
     readonly List<Action> _cleanup = [];
+    readonly List<DriverSlotButton> _driverButtons = [];
     readonly DispatcherTimer _feedbackTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     event Action? _overridesChanged;
     InspectorSection? _ownedContext;
@@ -41,13 +38,15 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     bool _disposed;
 
     internal PrefabInspectorSection(
-        PrefabElement element,
+        IPrefabInstance instance,
         EditorWorkspace workspace,
         SceneSurface surface,
         IPrefabResolver? resolver,
         PrefabActions? actions,
-        Window owner) {
-        _element = element;
+        Window owner,
+        ModifierStack? stack = null) {
+        _instance = instance;
+        _stack = stack;
         _workspace = workspace;
         _surface = surface;
         _resolver = resolver;
@@ -56,8 +55,8 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         Spacing = 10;
 
         _feedbackTimer.Tick += OnFeedbackTimerTick;
-        _element.PropertyChanged += OnElementChanged;
-        _element.Drivers.Changed += SyncSummary;
+        ((System.ComponentModel.INotifyPropertyChanged)_instance).PropertyChanged += OnInstanceChanged;
+        _instance.Drivers.Changed += SyncSummary;
         if (_resolver != null)
             _resolver.PrefabChanged += OnPrefabChanged;
 
@@ -72,26 +71,26 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         Rebuild();
     }
 
-    void OnElementChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
+    void OnInstanceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
         if (_disposed)
             return;
-        if (e.PropertyName == nameof(PrefabElement.PrefabId)) {
+        if (e.PropertyName == nameof(IPrefabInstance.PrefabId)) {
             _feedbackTimer.Stop();
             _promotedPrefabId = null;
             _promoting = false;
             Rebuild();
-        } else if (e.PropertyName == nameof(PrefabElement.Overrides)) {
+        } else if (e.PropertyName == nameof(IPrefabInstance.Overrides)) {
             _overridesChanged?.Invoke();
             SyncSummary();
         }
     }
 
     void OnPrefabChanged(Guid id) {
-        if (_disposed || id != _element.PrefabId)
+        if (_disposed || id != _instance.PrefabId)
             return;
         if (!Dispatcher.UIThread.CheckAccess()) {
             Dispatcher.UIThread.Post(() => {
-                if (!_disposed && id == _element.PrefabId)
+                if (!_disposed && id == _instance.PrefabId)
                     Rebuild();
             });
             return;
@@ -105,6 +104,9 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         foreach (var c in _cleanup)
             c();
         _cleanup.Clear();
+        foreach (var button in _driverButtons)
+            button.Dispose();
+        _driverButtons.Clear();
         _overridesChanged = null;
         _syncSummary = null;
         Children.Clear();
@@ -112,8 +114,11 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
 
     void Rebuild() {
         ClearBody();
-        var info = _resolver?.Describe(_element.PrefabId);
-        var doc = _resolver?.Resolve(_element.PrefabId) as ElementPrefabDocument;
+        var info = _resolver?.Describe(_instance.PrefabId);
+        var doc = _resolver?.Resolve(_instance.PrefabId);
+        var expectedKind = _instance is PrefabModifier ? PrefabKind.Modifier : PrefabKind.Element;
+        if (doc?.Kind != expectedKind)
+            doc = null;
 
         // Info card
         var sourceLabel = info?.Source switch {
@@ -122,15 +127,18 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             PrefabSource.Plugin => $"插件预置 · 只读 · {info.PluginKey}",
             _ => "未找到预置"
         };
-        var titleText = info?.Name ?? "缺失预置";
+        var titleText = doc?.Name ?? $"缺失预置 · {info?.Name ?? _instance.PrefabId.ToString("D")}";
 
-        var infoHeader = new StackPanel {
-            Spacing = 2,
-            Children = {
-                new TextBlock { Text = titleText, FontSize = 13.5, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = sourceLabel, FontSize = 11, Opacity = 0.72 }
-            }
+        var infoHeader = new StackPanel { Spacing = 2 };
+        if (_stack == null || doc == null)
+            infoHeader.Children.Add(new TextBlock {
+                Text = titleText, FontSize = 13.5, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis
+            });
+        var source = new TextBlock {
+            Text = sourceLabel, FontSize = 11, Opacity = 0.72, TextTrimming = TextTrimming.CharacterEllipsis
         };
+        ToolTip.SetTip(source, info?.Description ?? sourceLabel);
+        infoHeader.Children.Add(source);
 
         var actionRow = new WrapPanel { Orientation = Orientation.Horizontal };
         Button MakeAction(string text, FluentGlyph icon, bool enabled, Action click) {
@@ -151,24 +159,34 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             return btn;
         }
 
-        if (_actions != null) {
+        if (_instance is PrefabElement element && _actions != null) {
             if (info?.Source == PrefabSource.Plugin)
                 actionRow.Children.Add(MakeAction("另存并切换…", FluentGlyph.Save, doc != null,
-                    () => _ = _actions.CopyAndSwitchAsync(_element, _owner)));
+                    () => _ = _actions.CopyAndSwitchAsync(element, _owner)));
             else
-                actionRow.Children.Add(MakeAction("编辑预置", FluentGlyph.Edit, _actions.CanEditPrefab([_element]),
-                    () => _actions.EditPrefab(_element)));
-            actionRow.Children.Add(MakeAction("解包", FluentGlyph.BoxArrowUp, _actions.CanUnpack([_element]),
-                () => _ = _actions.UnpackAsync(_element, _owner)));
-            if (info?.Source == PrefabSource.SceneBundle) {
-                var targetId = _element.PrefabId;
-                actionRow.Children.Add(MakeAction(_promoting ? "保存中…" : "保存到我的预置库", FluentGlyph.Save, !_promoting,
-                    () => _ = PromoteAsync(targetId)));
+                actionRow.Children.Add(MakeAction("编辑预置", FluentGlyph.Edit, _actions.CanEditPrefab([element]),
+                    () => _actions.EditPrefab(element)));
+            actionRow.Children.Add(MakeAction("解包", FluentGlyph.BoxArrowUp, _actions.CanUnpack([element]),
+                () => _ = _actions.UnpackAsync(element, _owner)));
+        } else if (_instance is PrefabModifier modifier && _stack != null && doc != null) {
+            if (info?.Source == PrefabSource.Plugin)
+                actionRow.Children.Add(MakeAction("另存并切换…", FluentGlyph.Save, true,
+                    () => _ = _stack.CopyAndSwitchAsync(modifier)));
+            else if (info is { IsReadOnly: false }) {
+                actionRow.Children.Add(MakeAction("编辑预置", FluentGlyph.Edit, true,
+                    () => _ = _stack.EditPrefabAsync(modifier)));
             }
+            actionRow.Children.Add(MakeAction("解包", FluentGlyph.BoxArrowUp, true,
+                () => _ = _stack.UnpackAsync(modifier)));
+        }
+        if (_actions != null && info?.Source == PrefabSource.SceneBundle && doc != null) {
+            var targetId = _instance.PrefabId;
+            actionRow.Children.Add(MakeAction(_promoting ? "保存中…" : "保存到我的预置库", FluentGlyph.Save, !_promoting,
+                () => _ = PromoteAsync(targetId)));
         }
 
         var cardBody = new StackPanel { Children = { infoHeader, actionRow } };
-        if (_promotedPrefabId == _element.PrefabId && info?.Source == PrefabSource.SceneBundle) {
+        if (_promotedPrefabId == _instance.PrefabId && info?.Source == PrefabSource.SceneBundle) {
             var feedback = new TextBlock {
                 Text = "已保存副本到「我的预置库」，当前实例仍引用当前壁纸素材集。",
                 FontSize = 11.5,
@@ -179,26 +197,32 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             cardBody.Children.Add(feedback);
         }
 
-        var card = new Border {
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10, 8),
-            BorderThickness = new Thickness(1),
-            Child = cardBody
-        };
-        card.Bind(Border.BackgroundProperty, card.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
-        card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("CardStrokeColorDefaultBrush"));
-        Children.Add(card);
+        if (_stack != null) {
+            Children.Add(cardBody);
+        } else {
+            var card = new Border {
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 8),
+                BorderThickness = new Thickness(1),
+                Child = cardBody
+            };
+            card.Bind(Border.BackgroundProperty, card.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
+            card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("CardStrokeColorDefaultBrush"));
+            Children.Add(card);
+        }
 
         if (doc == null)
             return;
 
         var exposed = doc.ResolveParameters(_surface.Registry);
         if (exposed.Any(p => p.Source.IsOwned))
-            _ownedContext = new InspectorSection(_workspace, [_element], null, [], null, this) { ParameterDocument = doc.Content };
+            _ownedContext = new InspectorSection(_workspace, _stack?.Selection ?? [(PrefabElement)_instance], null, [], null, this) {
+                ParameterDocument = (doc as ElementPrefabDocument)?.Content ?? _surface.Document
+            };
         AddSummary(exposed);
         if (exposed.Count == 0) {
             var hint = new TextBlock {
-                Text = "此预置没有可用的公开参数。点击「编辑预置」可管理公开参数。",
+                Text = info?.Source == PrefabSource.Plugin ? "此预置没有可用的公开参数。另存副本后可编辑。" : "此预置没有可用的公开参数。点击「编辑预置」可管理公开参数。",
                 FontSize = 12,
                 Opacity = 0.72,
                 TextWrapping = TextWrapping.Wrap
@@ -251,14 +275,14 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         var validSlots = exposed.Where(p => p.Drivable)
             .Select(p => PrefabParameters.SlotIdFor(p.Id)).ToHashSet(StringComparer.Ordinal);
         bool Matches(ExposedParameter parameter) =>
-            _element.Overrides.TryGetValue(parameter.Id, out var value) && parameter.Accepts(value);
+            _instance.Overrides.TryGetValue(parameter.Id, out var value) && parameter.Accepts(value);
         reset.Click += (_, _) => {
-            var next = _element.Overrides;
+            var next = _instance.Overrides;
             foreach (var parameter in exposed)
                 if (Matches(parameter))
                     next = next.Remove(parameter.Id);
             _workspace.Checkpoint();
-            _element.Overrides = next;
+            _instance.Overrides = next;
             _workspace.Checkpoint();
         };
         clean.Click += async (_, _) => {
@@ -271,13 +295,13 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             if (await dialog.ShowAsync(_owner) != FAContentDialogResult.Primary ||
                 !Children.Contains(clean))
                 return;
-            var stale = _element.Drivers.Where(pair => !validSlots.Contains(pair.Key)).Select(pair => pair.Value).ToArray();
+            var stale = _instance.Drivers.Where(pair => !validSlots.Contains(pair.Key)).Select(pair => pair.Value).ToArray();
             var keep = exposed.Where(Matches).Select(v => v.Id).ToHashSet();
             _workspace.Checkpoint();
-            using (_element.Drivers.Batch()) {
+            using (_instance.Drivers.Batch()) {
                 foreach (var stack in stale)
                     stack.Operations = [];
-                _element.Overrides = _element.Overrides.RemoveRange(_element.Overrides.Keys.Where(id => !keep.Contains(id)));
+                _instance.Overrides = _instance.Overrides.RemoveRange(_instance.Overrides.Keys.Where(id => !keep.Contains(id)));
             }
             _workspace.Checkpoint();
         };
@@ -286,9 +310,9 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             int overridden = exposed.Count(Matches);
             int driven = 0;
             foreach (var slot in validSlots)
-                if (_element.Drivers.Get(slot).Count > 0) driven++;
-            int staleValues = _element.Overrides.Count - overridden;
-            int staleStacks = _element.Drivers.Count - driven;
+                if (_instance.Drivers.Get(slot).Count > 0) driven++;
+            int staleValues = _instance.Overrides.Count - overridden;
+            int staleStacks = _instance.Drivers.Count - driven;
             var counts = (overridden, driven, staleValues, staleStacks);
             if (last == counts) return;
             last = counts;
@@ -306,7 +330,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     Border BuildParameterCard(ExposedParameter parameter) {
         var variable = parameter.Descriptor;
         var displayName = parameter.Name;
-        bool isOverridden = _element.Overrides.TryGetValue(parameter.Id, out var ov) && parameter.Accepts(ov);
+        bool isOverridden = _instance.Overrides.TryGetValue(parameter.Id, out var ov) && parameter.Accepts(ov);
         var current = isOverridden ? ov : parameter.DefaultValue;
 
         var label = new TextBlock {
@@ -351,9 +375,9 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         Control editor;
         if (!parameter.Source.IsOwned) {
             var binding = parameter.CreateOverrideBinding(
-                read: () => (_element.Overrides.TryGetValue(parameter.Id, out var latest), latest),
-                write: value => _element.SetOverride(parameter.Id, value),
-                clear: () => _element.RemoveOverride(parameter.Id),
+                read: () => (_instance.Overrides.TryGetValue(parameter.Id, out var latest), latest),
+                write: value => _instance.SetOverride(parameter.Id, value),
+                clear: () => _instance.RemoveOverride(parameter.Id),
                 subscribe: handler => _overridesChanged += handler,
                 unsubscribe: handler => _overridesChanged -= handler,
                 editSession: _workspace);
@@ -369,14 +393,14 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         } else {
             void CommitOwned(ParameterValue value) {
                 if (value == parameter.DefaultValue)
-                    _element.RemoveOverride(parameter.Id);
+                    _instance.RemoveOverride(parameter.Id);
                 else
-                    _element.SetOverride(parameter.Id, value);
+                    _instance.SetOverride(parameter.Id, value);
             }
             var (ownedEditor, syncOwned) = parameter.CreateEditor(current, CommitOwned, _surface.Services, context: _ownedContext);
             editor = ownedEditor;
             void SyncOwned() {
-                bool overridden = _element.Overrides.TryGetValue(parameter.Id, out var latest) && parameter.Accepts(latest);
+                bool overridden = _instance.Overrides.TryGetValue(parameter.Id, out var latest) && parameter.Accepts(latest);
                 SyncResetButton(resetButton, overridden);
                 syncOwned(overridden ? latest : parameter.DefaultValue);
             }
@@ -384,16 +408,16 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             _cleanup.Add(() => _overridesChanged -= SyncOwned);
             resetButton.Click += (_, _) => {
                 _workspace.Checkpoint();
-                _element.RemoveOverride(parameter.Id);
+                _instance.RemoveOverride(parameter.Id);
                 _workspace.Checkpoint();
             };
         }
 
         if (parameter.Drivable) {
             var slot = PrefabParameters.CreateParameterSlot(variable);
-            var driverButton = new DriverSlotButton(_element, [slot], _surface, _workspace, isInline: true);
+            var driverButton = new DriverSlotButton(_instance, [slot], _surface, _workspace, isInline: true);
             driverButton.AttachField(editor);
-            _cleanup.Add(driverButton.Dispose);
+            _driverButtons.Add(driverButton);
             trailing.Children.Add(driverButton);
         }
 
@@ -413,6 +437,15 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         return card;
     }
 
+    internal void Locate(ParameterSource source) {
+        Dispatcher.UIThread.Post(() => {
+            if (_disposed) return;
+            foreach (var button in _driverButtons)
+                if (button.Locate(source)) return;
+            this.BringIntoView();
+        }, DispatcherPriority.Loaded);
+    }
+
     static void SyncResetButton(Button button, bool isOverridden) {
         button.Opacity = isOverridden ? 1 : 0;
         button.IsHitTestVisible = isOverridden;
@@ -421,18 +454,18 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
     }
 
     async System.Threading.Tasks.Task PromoteAsync(Guid targetId) {
-        if (_actions == null || _promoting || _disposed || _element.PrefabId != targetId)
+        if (_actions == null || _promoting || _disposed || _instance.PrefabId != targetId)
             return;
         _promoting = true;
         Rebuild();
         try {
-            if (await _actions.PromoteToGlobalAsync(_element, _owner) && !_disposed && _element.PrefabId == targetId) {
+            if (await _actions.PromoteToGlobalAsync(_instance, _owner) && !_disposed && _instance.PrefabId == targetId) {
                 _promotedPrefabId = targetId;
                 _feedbackTimer.Stop();
                 _feedbackTimer.Start();
             }
         } finally {
-            if (_element.PrefabId == targetId) {
+            if (_instance.PrefabId == targetId) {
                 _promoting = false;
                 if (!_disposed)
                     Rebuild();
@@ -444,8 +477,8 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         _disposed = true;
         _feedbackTimer.Stop();
         _feedbackTimer.Tick -= OnFeedbackTimerTick;
-        _element.PropertyChanged -= OnElementChanged;
-        _element.Drivers.Changed -= SyncSummary;
+        ((System.ComponentModel.INotifyPropertyChanged)_instance).PropertyChanged -= OnInstanceChanged;
+        _instance.Drivers.Changed -= SyncSummary;
         if (_resolver != null)
             _resolver.PrefabChanged -= OnPrefabChanged;
         ClearBody();

@@ -42,6 +42,14 @@ internal sealed class PrefabActions {
 
     internal bool CanEditPrefabs => _openPrefabEditor != null && _scoped != null;
 
+    internal bool CanSaveLocal => !string.IsNullOrEmpty(_sceneId) && _bundles != null;
+
+    internal PrefabLibrary EnsureLocalLibrary() {
+        var bundle = _bundles!.EnsureBundle(_sceneId!);
+        _scoped!.AttachBundle(bundle);
+        return bundle.Prefabs;
+    }
+
     internal bool CanSaveAsPrefab(IReadOnlyList<Element> selection) =>
         selection.Count == 1 &&
         selection[0] is IContainer &&
@@ -91,7 +99,7 @@ internal sealed class PrefabActions {
     }
 
     internal static async Task<Guid?> CopyPluginPrefabAsync(ScopedAssetServices scoped, Guid id, Window owner,
-        bool switchInstance = false) {
+        bool switchInstance = false, Func<FAContentDialog, Task<FAContentDialogResult>>? show = null) {
         if (scoped.Describe(id) is not { Source: PrefabSource.Plugin } info)
             return null;
         var input = new TextBox { Text = $"{info.Name} 副本", MaxLength = 128 };
@@ -112,7 +120,8 @@ internal sealed class PrefabActions {
             DefaultButton = FAContentDialogButton.Primary
         };
         input.TextChanging += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text);
-        if (await dialog.ShowAsync(owner) != FAContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text))
+        var result = show != null ? await show(dialog) : await dialog.ShowAsync(owner);
+        if (result != FAContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text))
             return null;
         try {
             return scoped.SavePluginCopy(id, input.Text);
@@ -127,11 +136,10 @@ internal sealed class PrefabActions {
         if (_scoped == null || sourceElement is not IContainer container || sourceElement.Parent is not { } parent)
             return;
 
-        bool canSaveLocal = !string.IsNullOrEmpty(_sceneId) && _bundles != null;
         var defaultName = string.IsNullOrWhiteSpace(sourceElement.Name) ? "新预置" : sourceElement.Name.Trim();
         var nameBox = new TextBox { Text = defaultName, PlaceholderText = "输入预置名称", MaxLength = 128 };
         var globalRadio = new RadioButton { Content = "保存到我的全局预置库（可跨壁纸复用）", GroupName = "PrefabTarget", IsChecked = false };
-        var localRadio = new RadioButton { Content = "仅保存到当前壁纸素材集", GroupName = "PrefabTarget", IsChecked = false, IsEnabled = canSaveLocal };
+        var localRadio = new RadioButton { Content = "仅保存到当前壁纸素材集", GroupName = "PrefabTarget", IsChecked = false, IsEnabled = CanSaveLocal };
 
         var dialog = new FAContentDialog {
             Title = "保存为预置",
@@ -188,9 +196,7 @@ internal sealed class PrefabActions {
                     prefabDoc, _scoped.Bundle, _scoped.GlobalAssets, _scoped.GlobalPrefabs, CancellationToken.None);
                 _scoped.GlobalPrefabs.Save(prefabDoc);
             } else {
-                var bundle = _bundles!.EnsureBundle(_sceneId!);
-                _scoped.AttachBundle(bundle);
-                bundle.Prefabs.Save(prefabDoc);
+                EnsureLocalLibrary().Save(prefabDoc);
             }
 
             // Replace the original container with a linked PrefabElement, keeping its index and placements.
@@ -210,7 +216,7 @@ internal sealed class PrefabActions {
         }
     }
 
-    internal async Task<bool> PromoteToGlobalAsync(PrefabElement element, Window owner) {
+    internal async Task<bool> PromoteToGlobalAsync(IPrefabInstance element, Window owner) {
         if (_scoped == null || _scoped.Bundle == null)
             return false;
         try {

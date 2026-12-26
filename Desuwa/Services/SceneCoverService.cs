@@ -142,6 +142,9 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
         void Scan(Desuwa.Framework.Elements.Element el) {
             if (el is Desuwa.Framework.Prefabs.PrefabElement pe && pe.PrefabId != Guid.Empty && seen.Add(pe.PrefabId))
                 queue.Enqueue(pe.PrefabId);
+            foreach (var modifier in el.Modifiers)
+                if (modifier is Desuwa.Framework.Prefabs.PrefabModifier link && link.PrefabId != Guid.Empty && seen.Add(link.PrefabId))
+                    queue.Enqueue(link.PrefabId);
             if (el is Desuwa.Framework.Elements.IContainer c) {
                 foreach (var child in c.Children)
                     Scan(child);

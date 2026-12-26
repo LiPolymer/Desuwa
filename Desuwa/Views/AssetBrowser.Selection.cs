@@ -174,6 +174,9 @@ internal sealed partial class AssetBrowser {
         if (tile.PrefabSource == PrefabSource.Plugin) {
             if (_prefabs != null && TopLevel.GetTopLevel(this) is Window owner)
                 _ = PrefabActions.CopyPluginPrefabAsync(_prefabs, id, owner);
+        } else if (tile.IsModifierPrefab) {
+            if (_prefabs != null && TopLevel.GetTopLevel(this) is Window owner)
+                _ = ModifierPrefabEditor.EditAsync(owner, _prefabs, id);
         } else {
             _editPrefab?.Invoke(id);
         }
@@ -196,8 +199,8 @@ internal sealed partial class AssetBrowser {
         }
         if (tile.PrefabOwner is not { } lib)
             return;
-        if (_editPrefab != null)
-            Add("编辑预置", FluentGlyph.Edit, () => _editPrefab(id));
+        if (tile.IsModifierPrefab || _editPrefab != null)
+            Add("编辑预置", FluentGlyph.Edit, () => InvokePrefab(tile));
         Add("重命名…", FluentGlyph.Rename, () => RenamePrefabAsync(tile));
         if (tile.PrefabSource == PrefabSource.SceneBundle && _prefabs != null) {
             Add("保存到我的预置库", FluentGlyph.Save, async () => {

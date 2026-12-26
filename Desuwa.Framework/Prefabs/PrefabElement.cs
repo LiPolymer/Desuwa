@@ -66,6 +66,14 @@ public static class PrefabParameters {
         };
     }
 
+    internal static DriverValue Sample(IDriverValues values, string slotId, DriverValue basis) => basis.Kind switch {
+        DriverValueKind.Vector2 => DriverValue.FromVector(values.GetVector(slotId, basis.AsVector())),
+        DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(slotId, basis.AsBool())),
+        DriverValueKind.Color => DriverValue.FromColor(values.GetColor(slotId, basis.AsColor())),
+        DriverValueKind.String => DriverValue.FromString(values.GetString(slotId, basis.AsString())),
+        _ => DriverValue.FromNumber(values.GetNumber(slotId, basis.AsNumber()))
+    };
+
     public static void SetOverride(this IPrefabInstance instance, Guid id, ParameterValue value) =>
         instance.Overrides = instance.Overrides.SetItem(id, value);
 

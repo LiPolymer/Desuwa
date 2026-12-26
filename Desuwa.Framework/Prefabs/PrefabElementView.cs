@@ -209,13 +209,7 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
             var variable = parameter.Descriptor;
             var baseValue = _element.Overrides.TryGetValue(variable.Id, out var ov) && parameter.Accepts(ov) && ov.TryGetSignal(out var sig)
                 ? sig : variable.DefaultValue.Signal;
-            var next = baseValue.Kind switch {
-                DriverValueKind.Vector2 => DriverValue.FromVector(values.GetVector(slotId, baseValue.AsVector())),
-                DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(slotId, baseValue.AsBool())),
-                DriverValueKind.Color => DriverValue.FromColor(values.GetColor(slotId, baseValue.AsColor())),
-                DriverValueKind.String => DriverValue.FromString(values.GetString(slotId, baseValue.AsString())),
-                _ => DriverValue.FromNumber(values.GetNumber(slotId, baseValue.AsNumber()))
-            };
+            var next = PrefabParameters.Sample(values, slotId, baseValue);
             if (variable.Clamp && next.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                 next = next.Clamp(variable.Min, variable.Max);
             _resolved[variable.Id] = ParameterValue.FromSignal(next);

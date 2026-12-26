@@ -13,10 +13,13 @@ public sealed class PrefabPlugin : IPlugin {
     public const string PluginId = "desuwa.prefabs";
     public const string ElementLocalId = "element";
     public const string ElementTypeId = $"{PluginId}:{ElementLocalId}";
+    public const string ModifierTypeId = $"{PluginId}:modifier";
 
     public string Id => PluginId;
 
     public void Register(PluginBuilder builder) {
+        builder.Modifier<PrefabModifier>("modifier")
+            .State(PrefabInstanceState.Write, PrefabInstanceState.Read);
         builder.Element<PrefabElement>(ElementLocalId)
             .State(PrefabInstanceState.Write, PrefabInstanceState.Read)
             .View(static (_, _) => new PrefabElementView())

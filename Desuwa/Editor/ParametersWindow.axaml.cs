@@ -88,7 +88,7 @@ public partial class ParametersWindow : Window {
     internal void ShowFor(EditorWorkspace workspace, Window owner, Action<ParameterSource> locate, bool prefab) {
         _workspace = workspace;
         _locate = locate;
-        _title = prefab ? "预置参数" : "壁纸参数";
+        _title = workspace.EditingModifierPrefab ? "修饰器预置参数" : prefab ? "预置参数" : "壁纸参数";
         Title = $"Desuwa · {_title}";
         _picker = new ParameterPicker(workspace, this, Publish);
         _picker.PickingChanged += PickingChanged;
@@ -192,7 +192,7 @@ public partial class ParametersWindow : Window {
 
     internal void ShowSource(IDrivable model, string? field) {
         Activate();
-        if (field != null && ParameterCatalog.Candidates(Document, Surface.Registry).FirstOrDefault(s =>
+        if (field != null && _workspace.ParameterCandidates().FirstOrDefault(s =>
                 s.Model == model && (model is SceneVariable || s.Field?.Id == field)) is { } source)
             Publish(source);
         else Pick(model: model);
@@ -205,7 +205,7 @@ public partial class ParametersWindow : Window {
         _replace = replace;
         _context = model;
         ContextScope.IsVisible = model != null;
-        Scope.SelectedIndex = model != null ? 3 : _workspace.SelectionCount > 0 ? 0 : 2;
+        Scope.SelectedIndex = model != null ? 3 : _workspace.EditingModifierPrefab ? 2 : _workspace.SelectionCount > 0 ? 0 : 2;
         Open(Page.Pick);
         Search.Focus();
     }
@@ -265,7 +265,7 @@ public partial class ParametersWindow : Window {
         Preview.IsVisible = AddSource.IsVisible = PickField.IsVisible = AddGroup.IsVisible = _page == Page.Manage;
         Preview.IsEnabled = _resolved.Count != 0;
         Back.IsVisible = _page != Page.Manage;
-        Scope.IsVisible = _page == Page.Pick;
+        Scope.IsVisible = _page == Page.Pick && !_workspace.EditingModifierPrefab;
         Rows.IsVisible = Filters.IsVisible = _page is Page.Manage or Page.Pick;
         EditorPane.IsVisible = !Rows.IsVisible;
         bool isPreview = _page == Page.Preview;
@@ -298,7 +298,7 @@ public partial class ParametersWindow : Window {
             Editors.Children.Add(divider);
             Editors.Children.Add(editor);
         } else {
-            if (_page == Page.Pick) _candidates = ParameterCatalog.Candidates(Document, Surface.Registry);
+            if (_page == Page.Pick) _candidates = _workspace.ParameterCandidates();
             Filter();
         }
     }

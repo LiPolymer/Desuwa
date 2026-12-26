@@ -105,7 +105,7 @@ public sealed class PluginRegistry {
 
     // Add/duplicate must respect the instance limit even when the first copy is off.
     // For an already attached stack, only the first enabled instance can run.
-    public string? ModifierIssue(Element element, ModifierRegistration entry, Modifier? existing = null) {
+    internal static string? HostIssue(Element element, ModifierRegistration entry) {
         if (entry.ModelType == typeof(MissingModifier))
             return "缺少提供此修饰器的插件。";
         if (entry.ModifierRequirements != null) {
@@ -114,6 +114,12 @@ public sealed class PluginRegistry {
                     return issue;
             }
         }
+        return null;
+    }
+
+    public string? ModifierIssue(Element element, ModifierRegistration entry, Modifier? existing = null) {
+        if (HostIssue(element, entry) is { } issue)
+            return issue;
         if (entry.SingleModifier) {
             foreach (var other in element.Modifiers) {
                 if (other == existing && existing.IsEnabled)

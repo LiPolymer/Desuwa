@@ -299,6 +299,8 @@ public partial class VariablesWindow : Window {
                 string label = slotId;
                 if (model is IPrefabInstance pe && PrefabParameters.TryParseVariableId(slotId, out var varId)) {
                     var prefab = _surface.Services.Get<IPrefabResolver>()?.Resolve(pe.PrefabId);
+                    if (model is PrefabModifier)
+                        section = prefab?.Name ?? "缺失修饰器预置";
                     label = prefab?.ResolveParameters(_surface.Registry).FirstOrDefault(p => p.Id == varId)?.Name ?? "预置参数";
                 } else if (model is not Placement) {
                     var entry = _surface.Registry[model.GetType()];

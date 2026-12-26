@@ -39,6 +39,19 @@ public sealed class PluginBuilder {
         return prefabId;
     }
 
+    public Guid ModifierPrefab(string id, string name, Func<PluginRegistry, ModifierPrefabContent> create, string? description = null) {
+        var key = Qualify(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(create);
+        var prefabId = PluginPrefab.IdFor(key);
+        var info = new PrefabEntryInfo(prefabId, name, PrefabKind.Modifier, PrefabSource.Plugin, description, PluginKey: key);
+        Prefabs.Add((info, registry => {
+            var content = create(registry);
+            return new ModifierPrefabDocument(prefabId, name, content.Modifiers, content.Parameters, description);
+        }));
+        return prefabId;
+    }
+
     internal List<FileAssetKind> FileAssets { get; } = [];
     internal List<FileSceneFactory> FileScenes { get; } = [];
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];

@@ -52,17 +52,19 @@ internal sealed class EditorSession : IDisposable {
     SceneObserver? _prefabObserver;
     bool _prefabObserverPending;
     readonly HierarchyCommands _commands;
-    readonly ScenePersistence _storage;
+    readonly ScenePersistence? _storage;
+    readonly ModifierPrefabEditor? _modifierEditor;
     readonly SceneSession _session;
     readonly Action _finish;
     bool _disposed;
 
-    internal EditorSession(SceneSession session, ScenePersistence storage, Action finish,
+    internal EditorSession(SceneSession session, ScenePersistence? storage, Action finish,
         EditorOverrideController? overrides = null,
         string? sceneId = null,
         SceneBundleManager? bundles = null,
         Action<Guid, Guid?>? openPrefabEditor = null,
-        EditorPrefabContext? prefabContext = null) {
+        EditorPrefabContext? prefabContext = null, ModifierPrefabEditor? modifierEditor = null) {
+        _modifierEditor = modifierEditor;
         _finish = finish;
         _overrides = overrides;
         _prefabContext = prefabContext;
@@ -78,8 +80,8 @@ internal sealed class EditorSession : IDisposable {
         _tools.SaveRequested += Save;
         _tools.FinishRequested += RequestFinish;
         _tools.ExitPickingRequested += () => _parameters?.StopPicking();
-        _workspace = new EditorWorkspace(session.Registry, session.History);
-        if (_scoped != null && prefabContext == null)
+        _workspace = new EditorWorkspace(session.Registry, session.History) { ModifierHost = modifierEditor?.Host };
+        if (_scoped != null && prefabContext == null && modifierEditor == null)
             _prefabs = new PrefabActions(session, _workspace, sceneId, bundles, openPrefabEditor);
         _commands = new HierarchyCommands(session, _workspace, _tools.OpenCatalog, _prefabs, () => _tools);
         _workspace.SelectionChanged += UpdateSelection;
@@ -169,7 +171,10 @@ internal sealed class EditorSession : IDisposable {
     }
 
     void LocateParameter(ParameterSource source) {
-        if (source.Variable is { } variable) {
+        if (_workspace.EditingModifierPrefab) {
+            _tools.Activate();
+            _inspector?.Locate(source);
+        } else if (source.Variable is { } variable) {
             _tools.VariablesButton.IsChecked = true;
             _variables?.Locate(variable, source);
         } else if (source.Element is { } element) {
@@ -189,6 +194,8 @@ internal sealed class EditorSession : IDisposable {
             return;
 
         if (PrefabDrag.Read(e.DataTransfer) is { } prefab) {
+            if (_scoped?.Describe(prefab.PrefabId)?.Kind != PrefabKind.Element)
+                return;
             if (e.RoutedEvent != DragDrop.DropEvent) {
                 e.DragEffects = copy;
                 return;
@@ -229,8 +236,27 @@ internal sealed class EditorSession : IDisposable {
         }
     }
 
+    internal System.Threading.Tasks.Task<bool> OpenModifier(Window owner, SceneSurface surface) {
+        var overlay = new Canvas { Background = Avalonia.Media.Brushes.Transparent };
+        _workspace.Add(surface, overlay);
+        _workspace.Select(_modifierEditor!.Host, false);
+        BindTools(owner, 1, _modifierEditor.Title);
+        _modifierEditor.Configure(_tools, surface);
+        _tools.ModifierPreview.Children.Add(overlay);
+        _inspector = new InspectorSession(_workspace, _commands.Registry, _tools, _scoped);
+        return _tools.ShowDialog<bool>(owner);
+    }
+
     void OpenTools(Window main, int displayCount) {
-        _tools.Initialize(main, _commands, displayCount, _prefabContext?.Breadcrumb, _prefabContext?.SetBackgroundDimmed);
+        BindTools(main, displayCount, _prefabContext?.Breadcrumb);
+        var screen = main.Screens.ScreenFromWindow(main) ?? main.Screens.Primary!;
+        main.Hide();
+        _tools.ShowOn(screen);
+        _inspector = new InspectorSession(_workspace, _commands.Registry, _tools, _scoped, _prefabs);
+    }
+
+    void BindTools(Window main, int displayCount, string? breadcrumb) {
+        _tools.Initialize(main, _commands, displayCount, breadcrumb, _prefabContext?.SetBackgroundDimmed);
         _session.History.Changed += UpdateHistory;
         _tools.UndoButton.Click += Undo;
         _tools.RedoButton.Click += Redo;
@@ -252,7 +278,7 @@ internal sealed class EditorSession : IDisposable {
                 }
             }, DispatcherPriority.Loaded);
         });
-        if (_prefabContext != null) {
+        if (_prefabContext != null || _modifierEditor != null) {
             _tools.SetSaveStatusOverride("已保存");
             _prefabObserver = new SceneObserver(_session.Document, OnPrefabDocumentChanged);
             _prefabObserver.Arm();
@@ -261,11 +287,7 @@ internal sealed class EditorSession : IDisposable {
         UpdateHistory();
         _tools.AddHandler(InputElement.KeyDownEvent, OnToolsPreviewKeyDown, RoutingStrategies.Tunnel);
         _tools.KeyDown += OnToolsKeyDown;
-        _workspace.StructureChanged += _tools.SyncSelection;
-        var screen = main.Screens.ScreenFromWindow(main) ?? main.Screens.Primary!;
-        main.Hide();
-        _tools.ShowOn(screen);
-        _inspector = new InspectorSession(_workspace, _commands.Registry, _tools, _scoped, _prefabs);
+        if (_modifierEditor == null) _workspace.StructureChanged += _tools.SyncSelection;
     }
 
     void Prepare(Window window, Window main) {
@@ -338,6 +360,7 @@ internal sealed class EditorSession : IDisposable {
         for (var current = window; current != null; current = current.Owner as Window) {
             if (current == owner)
                 return true;
+            if (current is EditorToolWindow) return false;
         }
         return false;
     }
@@ -351,6 +374,7 @@ internal sealed class EditorSession : IDisposable {
             if (_disposed || _prefabObserver == null)
                 return;
             _tools.SetSaveStatusOverride("待保存");
+            _modifierEditor?.Refresh();
             _prefabObserver.Arm();
         }, DispatcherPriority.Background);
     }
@@ -358,7 +382,9 @@ internal sealed class EditorSession : IDisposable {
     void Save() {
         _tools.EndInput();
         _workspace.Checkpoint();
-        if (_prefabContext != null) {
+        if (_modifierEditor != null) {
+            _ = _modifierEditor.SaveAsync(false);
+        } else if (_prefabContext != null) {
             try {
                 _prefabContext.SavePrefab();
                 _tools.SetSaveStatusOverride("已保存");
@@ -370,7 +396,7 @@ internal sealed class EditorSession : IDisposable {
                 _tools.Notice.IsVisible = true;
             }
         } else {
-            _storage.Save();
+            _storage!.Save();
         }
         _overrides?.CommitPruning();
     }
@@ -381,7 +407,7 @@ internal sealed class EditorSession : IDisposable {
         if (e.Key == Key.S) {
             e.Handled = true;
             Save();
-        } else if (e.Key == Key.F && !_workspace.IsDragging) {
+        } else if (e.Key == Key.F && !_workspace.IsDragging && _modifierEditor == null) {
             e.Handled = true;
             _tools.FocusSearch();
         }
@@ -394,7 +420,7 @@ internal sealed class EditorSession : IDisposable {
         if (_workspace.IsDragging && e.Key == Key.Escape) {
             _workspace.CancelGesture();
             e.Handled = true;
-        } else if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down &&
+        } else if (_modifierEditor == null && e.Key is Key.Left or Key.Right or Key.Up or Key.Down &&
                    _tools.FocusManager?.GetFocusedElement() == null) {
             // After a canvas click focus is deliberately empty. Otherwise directional
             // focus navigation consumes the first nudge and jumps to a toolbar button.
@@ -405,8 +431,10 @@ internal sealed class EditorSession : IDisposable {
     void OnToolsKeyDown(object? sender, KeyEventArgs e) {
         // Bubble after the focused inspector, picker or reorder gesture. An
         // arrow key on a slider should not also nudge the selected element.
-        if (!e.Handled && _tools.FocusManager?.GetFocusedElement() is not TextBox)
-            OnKeyDown(sender, e);
+        if (!e.Handled && _tools.FocusManager?.GetFocusedElement() is not TextBox) {
+            if (_inspector?.HandleModifierKey(e) == true) e.Handled = true;
+            else OnKeyDown(sender, e);
+        }
     }
 
     void OnPickerKeyDown(object? sender, KeyEventArgs e) {
@@ -425,7 +453,7 @@ internal sealed class EditorSession : IDisposable {
     void OnKeyDown(object? sender, KeyEventArgs e) {
         OnCommonKey(e);
         OnHistoryKey(e);
-        if (e.Handled)
+        if (e.Handled || _modifierEditor != null)
             return;
         if (e.Key == Key.Escape) {
             e.Handled = true;

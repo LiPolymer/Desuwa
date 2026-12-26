@@ -350,7 +350,7 @@ internal sealed partial class DriverSlotButton {
     }
 
     void AddExtract(Panel panel, DriverSlot slot) {
-        if (slot.ReadBase == null || _model is SceneVariable || _section?.ParameterDocument != null) return;
+        if (_workspace.EditingModifierPrefab || slot.ReadBase == null || _model is SceneVariable || _section?.ParameterDocument != null) return;
         bool shared = CanExtract(slot);
         var extract = ActionRow(FluentGlyph.ArrowExport, HasLayers(slot) ? "提取为变量…" : "新建变量并绑定…",
             () => BeginExtract(panel, slot), secondary: true);

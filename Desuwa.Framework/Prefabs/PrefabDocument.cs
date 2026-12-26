@@ -2,13 +2,15 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Prefabs;
 
 public enum PrefabKind {
-    Element
+    Element,
+    Modifier
 }
 
 public enum PrefabSource {
@@ -87,12 +89,11 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
 
     public byte[] Serialize(PrefabDocument document) {
         ArgumentNullException.ThrowIfNull(document);
-        var contentBytes = document switch {
-            ElementPrefabDocument element => _sceneSerializer.Serialize(element.Content),
+        var contentNode = document switch {
+            ElementPrefabDocument element => _sceneSerializer.WriteDocument(element.Content),
+            ModifierPrefabDocument stack => WriteStack(stack),
             _ => throw new JsonException($"Unsupported prefab kind '{document.Kind}'.")
         };
-        var contentNode = JsonNode.Parse(contentBytes) as JsonObject
-            ?? throw new JsonException("Failed to serialize prefab content.");
 
         var root = new JsonObject {
             ["format"] = FormatId,
@@ -109,6 +110,16 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             root["updatedAt"] = updatedAt;
 
         return JsonSerializer.SerializeToUtf8Bytes(root, JsonOptions);
+    }
+
+    JsonObject WriteStack(ModifierPrefabDocument stack) {
+        ModifierPrefabs.Validate(stack.Modifiers, registry);
+        var data = new JsonObject {
+            ["schemaVersion"] = SceneSerializer.CurrentVersion,
+            ["modifiers"] = _sceneSerializer.WriteModifiers(stack.Modifiers, new DriverStateContext(registry), stack.Extensions)
+        };
+        ParameterCatalog.Write(stack.Parameters, data);
+        return data;
     }
 
     public PrefabDocument Deserialize(ReadOnlyMemory<byte> utf8) {
@@ -137,20 +148,29 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         if (root["content"] is not JsonObject contentNode)
             throw new JsonException("Prefab is missing content.");
 
-        var contentBytes = JsonSerializer.SerializeToUtf8Bytes(contentNode);
-        return kind switch {
-            PrefabKind.Element => new ElementPrefabDocument(id, name, _sceneSerializer.Deserialize(contentBytes), description, updatedAt),
-            _ => throw new JsonException($"Unsupported prefab kind '{kind}'.")
-        };
+        if (kind == PrefabKind.Modifier) {
+            if (SceneJson.Take<int>(contentNode, "schemaVersion") != SceneSerializer.CurrentVersion)
+                throw new JsonException("Unsupported modifier prefab schema.");
+            var extensions = new System.Runtime.CompilerServices.ConditionalWeakTable<object, JsonObject>();
+            var models = _sceneSerializer.ReadModifiers(SceneJson.ArrayField(contentNode, "modifiers"), extensions);
+            if (models.Length == 0 || models.Any(m => m is PrefabModifier))
+                throw new JsonException("Invalid or nested modifier prefab.");
+            return new ModifierPrefabDocument(id, name, models, ParameterCatalog.Read(contentNode), description, updatedAt) {
+                Extensions = extensions
+            };
+        }
+        return new ElementPrefabDocument(id, name, _sceneSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(contentNode, JsonOptions)), description, updatedAt);
     }
 
     public static string KindName(PrefabKind kind) => kind switch {
         PrefabKind.Element => "element",
+        PrefabKind.Modifier => "modifier",
         _ => throw new JsonException($"Unknown prefab kind '{kind}'.")
     };
 
     public static PrefabKind ParseKind(string name) => name switch {
         "element" => PrefabKind.Element,
+        "modifier" => PrefabKind.Modifier,
         _ => throw new JsonException($"Unknown prefab kind '{name}'.")
     };
 

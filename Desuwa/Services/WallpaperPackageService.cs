@@ -475,6 +475,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                     if (pRoot["content"] is not JsonObject content)
                         throw new InvalidDataException($"预置缺少场景：{p.Name}");
                     ValidateSceneVersion(content);
+                    _ = PrefabContentRoot(content, p.Kind);
                     RewriteAssetIds(content, remap);
                     targetPrefabs.SaveRaw(p.Id, p.Name, PrefabSerializer.ParseKind(p.Kind),
                         JsonSerializer.SerializeToUtf8Bytes(pRoot, JsonOptions));
@@ -774,15 +775,22 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                 issues.Add(ex.Message);
                 continue;
             }
-            if (pRoot["content"] is JsonObject content && content["root"] is JsonObject contentRoot) {
-                ValidateSceneVersion(content);
-                CollectExportReferences(contentRoot, content["variables"], plugins, managedIds, externalNodes, issues);
-                EnqueuePrefabIds(contentRoot, seen, queue);
-            }
+            if (pRoot["content"] is not JsonObject content)
+                throw new InvalidDataException($"预置内容缺失：{meta.Name}");
+            ValidateSceneVersion(content);
+            var contentRoot = PrefabContentRoot(content, meta.Kind);
+            CollectExportReferences(contentRoot, content["variables"], plugins, managedIds, externalNodes, issues);
+            EnqueuePrefabIds(contentRoot, seen, queue);
             result.Add((id, meta, pRoot));
         }
         return result;
     }
+
+    static JsonObject PrefabContentRoot(JsonObject content, string kind) => PrefabSerializer.ParseKind(kind) switch {
+        PrefabKind.Element when content["root"] is JsonObject root => root,
+        PrefabKind.Modifier when content["modifiers"] is JsonArray { Count: > 0 } => content,
+        _ => throw new InvalidDataException("预置类型与内容不匹配。")
+    };
 
     static void EnqueuePrefabIds(JsonNode? node, HashSet<Guid> seen, Queue<Guid> queue) {
         if (node is JsonArray array) {
@@ -793,7 +801,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         if (node is not JsonObject obj)
             return;
         if (obj["type"] is JsonValue typeVal && typeVal.TryGetValue<string>(out var typeId) &&
-            typeId == PrefabPlugin.ElementTypeId &&
+            typeId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId &&
             obj["state"] is JsonObject state &&
             state["prefabId"] is JsonValue idVal && idVal.TryGetValue<string>(out var idText) &&
             Guid.TryParse(idText, out var id) && id != Guid.Empty && seen.Add(id)) {

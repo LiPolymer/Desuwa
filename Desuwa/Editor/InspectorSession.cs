@@ -67,6 +67,8 @@ internal sealed class InspectorSession : IDisposable {
         OnSelectionChanged();
     }
 
+    internal bool HandleModifierKey(Avalonia.Input.KeyEventArgs e) => _modifiers?.HandleSelectionKey(e) == true;
+
     internal void Locate(ParameterSource source) {
         if (_selection.Count != 1) return;
         static bool Contains(ModelNode model, ModelNode target) =>
@@ -76,10 +78,12 @@ internal sealed class InspectorSession : IDisposable {
         var modifier = _selection[0].Modifiers.FirstOrDefault(m => Contains(m, source.Model));
         var tab = modifier != null ? InspectorTab.Modifiers : InspectorTab.Component;
         if (!_tabItems[tab].IsVisible) return;
-        _window.InspectorNav.SelectedItem = _tabItems[tab];
+        if (!_workspace.EditingModifierPrefab) _window.InspectorNav.SelectedItem = _tabItems[tab];
         if (modifier != null) {
             foreach (ModifierCard card in _modifiers!.Cards.Children)
                 if (card.Model == modifier) card.Locate(source);
+        } else if (_prefabSection != null) {
+            _prefabSection.Locate(source);
         } else {
             _sections.FirstOrDefault(s => s.MatchesGizmo(_selection[0]))?.Locate(source);
         }
@@ -92,6 +96,11 @@ internal sealed class InspectorSession : IDisposable {
         if (_selection.Count == 0)
             return;
 
+        if (_workspace.EditingModifierPrefab) {
+            _window.InspectorHeaderHost.IsVisible = false;
+            RefreshSections();
+            return;
+        }
         if (_selection.Count == 1) {
             var header = new InspectorHeader();
             header.ShowElement(_selection[0], _registry);
@@ -117,6 +126,16 @@ internal sealed class InspectorSession : IDisposable {
             return;
 
         var first = _selection[0];
+        if (_workspace.EditingModifierPrefab) {
+            if (_modifiers == null) {
+                _modifiers = new ModifierStack(_workspace, _registry, _selection, _window, null);
+                _window.Sections.Children.Add(_modifiers);
+                _window.InspectorNav.IsPaneVisible = false;
+                _window.ModifiersTab.IsVisible = true;
+            }
+            _modifiers.Refresh();
+            return;
+        }
         bool multi = _selection.Count > 1;
         bool partial = false;
         int next = 0;
@@ -248,7 +267,7 @@ internal sealed class InspectorSession : IDisposable {
         }
 
         if (!multi) {
-            _modifiers ??= new ModifierStack(_workspace, _registry, _selection, _window.SectionScroll);
+            _modifiers ??= new ModifierStack(_workspace, _registry, _selection, _window, _prefabActions);
             Show(InspectorTab.Modifiers, _modifiers);
             _modifiers.Refresh();
             specs.Add(new TabSpec(InspectorTab.Modifiers, "修饰器", first.Modifiers.Count));

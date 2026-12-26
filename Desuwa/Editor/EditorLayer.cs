@@ -12,6 +12,7 @@ using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Runtime;
 using IContainer = Desuwa.Framework.Elements.IContainer;
 
@@ -21,6 +22,7 @@ internal sealed class EditorLayer : IDisposable {
     readonly EditorWorkspace _workspace;
     readonly PluginRegistry _registry;
     readonly SceneSurface _surface;
+    readonly IPrefabResolver? _prefabs;
     readonly Visual _coordinateRoot;
     readonly SelectionOutline _outline;
     readonly OverlayGeometry _geometry;
@@ -50,7 +52,7 @@ internal sealed class EditorLayer : IDisposable {
         Overlay = overlay;
         _outline = new SelectionOutline(this);
         _geometry = new OverlayGeometry(surface, SyncGeometry);
-        Overlay.Children.Add(_outline);
+        if (!workspace.EditingModifierPrefab) Overlay.Children.Add(_outline);
         Overlay.SizeChanged += OnSizeChanged;
         Overlay.PointerPressed += OnPressed;
         Overlay.PointerMoved += OnMoved;
@@ -59,6 +61,9 @@ internal sealed class EditorLayer : IDisposable {
         Overlay.PointerExited += OnExited;
         Overlay.PointerWheelChanged += OnWheel;
         _surface.ChildrenChanged += OnChildrenChanged;
+        _prefabs = surface.Services.Get<IPrefabResolver>();
+        if (_prefabs != null)
+            _prefabs.PrefabChanged += OnPrefabChanged;
     }
 
     // Both windows cover exactly the same monitor in DIPs. Transform within the scene
@@ -102,17 +107,21 @@ internal sealed class EditorLayer : IDisposable {
             _hosts.Add(element, host);
             element.PropertyChanged += OnModelChanged;
             element.Modifiers.CollectionChanged += OnCollectionChanged;
-            if (element.Parent?.Arrangement is { } parent)
-                Register(host, parent, _registry[parent].PlacementGizmos);
-            Register(host, element, _registry[element].Gizmos);
-            if (element is IContainer container)
-                Register(host, container.Arrangement, _registry[container.Arrangement].Gizmos);
+            if (_workspace.ModifierHost is { } preview) {
+                if (element != preview) continue;
+            } else {
+                if (element.Parent?.Arrangement is { } parent)
+                    Register(host, parent, _registry[parent].PlacementGizmos);
+                Register(host, element, _registry[element].Gizmos);
+                if (element is IContainer container)
+                    Register(host, container.Arrangement, _registry[container.Arrangement].Gizmos);
+            }
             foreach (var modifier in element.Modifiers) {
                 _modifiers.Add(modifier);
                 modifier.PropertyChanged += OnModelChanged;
                 if (!modifier.IsEnabled) continue;
                 var entry = _registry[modifier];
-                if (_registry.ModifierIssue(element, entry, modifier) == null)
+                if (!entry.Gizmos.IsDefaultOrEmpty && ModifierPrefabs.Issue(element, modifier, _registry, _prefabs) == null)
                     Register(host, modifier, entry.Gizmos);
             }
         }
@@ -151,7 +160,8 @@ internal sealed class EditorLayer : IDisposable {
     void OnModelChanged(object? sender, PropertyChangedEventArgs e) {
         if (_workspace.EditingStructure)
             return;
-        if (e.PropertyName is nameof(IContainer.Arrangement) or nameof(Element.IsEnabled))
+        if (e.PropertyName is nameof(IContainer.Arrangement) or nameof(Element.IsEnabled) ||
+            sender is PrefabModifier && e.PropertyName == nameof(PrefabModifier.PrefabId))
             Rebuild();
         else if (e.PropertyName == nameof(Element.IsLocked)) {
             _workspace.CancelGesture();
@@ -160,6 +170,11 @@ internal sealed class EditorLayer : IDisposable {
                 slot.Dispose();
             UpdateSelection();
         }
+    }
+
+    void OnPrefabChanged(Guid id) {
+        if (_modifiers.Any(m => m is PrefabModifier instance && instance.PrefabId == id))
+            OnChildrenChanged();
     }
 
     void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => OnChildrenChanged();
@@ -382,6 +397,8 @@ internal sealed class EditorLayer : IDisposable {
     public void Dispose() {
         _surface.PreviewPointer(null);
         _surface.ChildrenChanged -= OnChildrenChanged;
+        if (_prefabs != null)
+            _prefabs.PrefabChanged -= OnPrefabChanged;
         Overlay.PointerPressed -= OnPressed;
         Overlay.PointerMoved -= OnMoved;
         Overlay.PointerReleased -= OnReleased;

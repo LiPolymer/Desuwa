@@ -49,7 +49,7 @@ internal sealed partial class AssetBrowser : UserControl {
     }
 
     internal bool IsGlobalAsset(AssetEntry entry) =>
-        entry.KindId != PrefabPlugin.ElementTypeId &&
+        entry.KindId is not (PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId) &&
         (!_known.TryGetValue(entry.Reference.AssetId, out var tile) || (!tile.IsPrefab && !tile.IsSceneBundle));
     internal event Action? SelectionChanged;
     internal event Action<AssetEntry>? Invoked;
@@ -229,19 +229,20 @@ internal sealed partial class AssetBrowser : UserControl {
                     foreach (var row in _prefabs.ListPrefabs()) {
                         request.Token.ThrowIfCancellationRequested();
                         var assetId = new AssetId(row.Id);
-                        if (row.Kind != PrefabKind.Element || result.ContainsKey(assetId))
+                        if (result.ContainsKey(assetId))
                             continue;
                         var groupName = row.Source switch {
                             PrefabSource.SceneBundle => "当前壁纸",
                             PrefabSource.Plugin => "插件预置 · 只读",
                             _ => "我的预置库"
                         };
+                        bool modifier = row.Kind == PrefabKind.Modifier;
                         var synth = new AssetEntry(
                             new FileReference.Managed(assetId, PrefabSerializer.FileExtension),
-                            row.Name, IsDirectory: false, KindId: PrefabPlugin.ElementTypeId, IsFavorite: false,
+                            row.Name, IsDirectory: false, KindId: modifier ? PrefabPlugin.ModifierTypeId : PrefabPlugin.ElementTypeId, IsFavorite: false,
                             Tags: ["预置"], GroupId: null, Group: groupName,
                             AddedAt: row.UpdatedAt ?? DateTimeOffset.UnixEpoch, LastUsedAt: null);
-                        result.Add(assetId, new AssetTile(synth, "预置", false, thumbnails, "预置", false) {
+                        result.Add(assetId, new AssetTile(synth, modifier ? "修饰器预置" : "元素预置", false, thumbnails, "预置", false) {
                             PrefabId = row.Id,
                             PrefabSource = row.Source,
                             PrefabOwner = row.IsReadOnly ? null : row.Source == PrefabSource.SceneBundle

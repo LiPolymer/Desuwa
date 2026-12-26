@@ -107,8 +107,10 @@ internal sealed class ParameterPicker : IDisposable {
     }
 
     static bool BelongsTo(Window window, Window owner) {
-        for (var current = window; current != null; current = current.Owner as Window)
+        for (var current = window; current != null; current = current.Owner as Window) {
             if (current == owner) return true;
+            if (current is EditorToolWindow) break;
+        }
         return false;
     }
 
@@ -126,9 +128,8 @@ internal sealed class ParameterPicker : IDisposable {
     }
 
     static ParameterSource? Resolve(EditorWorkspace workspace, FieldTarget field) {
-        var surface = workspace.ActiveLayer.Surface;
         // Reference equality is important: a detached instance editor can have identical persisted ids.
-        return ParameterCatalog.Candidates(surface.Document, surface.Registry).FirstOrDefault(s =>
+        return workspace.ParameterCandidates().FirstOrDefault(s =>
             ReferenceEquals(s.Model, field.Model) && s.Field?.Id == field.FieldId);
     }
 

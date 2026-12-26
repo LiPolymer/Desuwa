@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Modifiers;
 
 namespace Desuwa.Framework.Scene;
 
@@ -50,14 +51,24 @@ public sealed class ParameterSource {
 }
 
 public static class ParameterCatalog {
-    public static IReadOnlyList<ParameterSource> Candidates(SceneDocument document, PluginRegistry registry) {
+    public static IReadOnlyList<ParameterSource> Candidates(SceneDocument document, PluginRegistry registry) =>
+        Collect(registry, document.Parameters, document, []);
+
+    internal static IReadOnlyList<ParameterSource> Collect(PluginRegistry registry,
+        IReadOnlyList<ParameterDefinition> parameters, SceneDocument? document, IReadOnlyList<Modifier> modifiers) {
         var result = new List<ParameterSource>();
-        var declared = document.Parameters.Select(p => p.Target).ToHashSet(StringComparer.Ordinal);
-        foreach (var v in document.Variables) {
-            result.Add(ParameterSource.ForVariable(v));
-            Drivers(v, null, v, $"变量 › {v.Name}");
+        var declared = parameters.Select(p => p.Target).ToHashSet(StringComparer.Ordinal);
+        if (document != null) {
+            foreach (var v in document.Variables) {
+                result.Add(ParameterSource.ForVariable(v));
+                Drivers(v, null, v, $"变量 › {v.Name}");
+            }
+            VisitElement(document.Root);
+        } else {
+            int index = 0;
+            foreach (var modifier in modifiers)
+                Visit(modifier, null, null, $"modifier:{modifier.Id:D}", $"{++index}. {registry.ModifierName(modifier)}");
         }
-        VisitElement(document.Root);
         return result;
 
         void VisitElement(Element element) {
@@ -70,9 +81,10 @@ public static class ParameterCatalog {
         }
 
         void Drivers(ModelNode model, Element? element, SceneVariable? variable, string path) {
+            int index = 0;
             foreach (var driver in DriverTree.Walk(model.Drivers)) {
                 if (registry.FindDriver(driver.SourceId) is not { } entry) continue;
-                Visit(driver, element, variable, $"driver:{driver.Id:D}", $"{path} › {driver.Name ?? entry.Label}");
+                Visit(driver, element, variable, $"driver:{driver.Id:D}", $"{path} › {++index}. {driver.Name ?? entry.Label}");
             }
         }
 
@@ -100,17 +112,22 @@ public static class ParameterCatalog {
         }
     }
 
-    public static IReadOnlyList<ExposedParameter> Resolve(SceneDocument document, PluginRegistry registry) {
+    public static IReadOnlyList<ExposedParameter> Resolve(SceneDocument document, PluginRegistry registry) =>
+        ResolveDefinitions(registry, document.Parameters, document, []);
+
+    internal static IReadOnlyList<ExposedParameter> ResolveDefinitions(PluginRegistry registry,
+        IReadOnlyList<ParameterDefinition> parameters, SceneDocument? document, IReadOnlyList<Modifier> modifiers) {
         var result = new List<ExposedParameter>();
-        if (document.Parameters.Count > 0) {
-            var sources = Candidates(document, registry).ToDictionary(s => s.Target, StringComparer.Ordinal);
-            foreach (var definition in document.Parameters) {
+        if (parameters.Count > 0) {
+            var sources = Collect(registry, parameters, document, modifiers).ToDictionary(s => s.Target, StringComparer.Ordinal);
+            foreach (var definition in parameters) {
                 if (!sources.TryGetValue(definition.Target, out var source) || source.Model is SceneVariable { IsExposed: false }) continue;
                 if (result.Any(p => p.Source.ConflictsWith(source)))
                     throw new JsonException($"Conflicting parameter '{definition.Name}'.");
                 result.Add(new(definition, source, registry));
             }
         }
+        if (document == null) return result;
         // Old scenes expose variables without a separate declaration. Keep their IDs and slots.
         foreach (var v in document.Variables) {
             if (!v.IsExposed || result.Any(p => p.Id == v.Id)) continue;
@@ -134,16 +151,16 @@ public static class ParameterCatalog {
         return count;
     }
 
-    internal static void Write(SceneDocument document, JsonObject data) {
-        if (document.Parameters.Count == 0) return;
+    internal static void Write(IReadOnlyList<ParameterDefinition> parameters, JsonObject data) {
+        if (parameters.Count == 0) return;
         var array = new JsonArray();
-        foreach (var p in document.Parameters)
+        foreach (var p in parameters)
             array.Add(new JsonObject { ["id"] = p.Id, ["name"] = p.Name, ["group"] = p.Group, ["target"] = p.Target });
         data["parameters"] = array;
     }
 
-    internal static void Read(SceneDocument document, JsonObject data) {
-        if (!data.Remove("parameters", out var node)) return;
+    internal static ImmutableList<ParameterDefinition> Read(JsonObject data, VariableCollection? variables = null) {
+        if (!data.Remove("parameters", out var node)) return [];
         if (node is not JsonArray array) throw new JsonException("Invalid parameter list.");
         var ids = new HashSet<Guid>();
         var targets = new HashSet<string>(StringComparer.Ordinal);
@@ -155,10 +172,11 @@ public static class ParameterCatalog {
             var name = Text("name");
             var target = Text("target");
             if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(target) || !targets.Add(target) ||
-                (target.StartsWith("variable:", StringComparison.Ordinal) || document.Variables.Any(v => v.Id == id)) && target != $"variable:{id:D}")
+                (target.StartsWith("variable:", StringComparison.Ordinal) || variables?.Any(v => v.Id == id) == true) &&
+                (variables == null || target != $"variable:{id:D}"))
                 throw new JsonException("Invalid parameter target.");
             parameters.Add(new(id, name, Text("group"), target));
         }
-        document.Parameters = parameters.ToImmutable();
+        return parameters.ToImmutable();
     }
 }

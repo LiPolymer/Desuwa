@@ -11,6 +11,9 @@ using Avalonia.Threading;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
+using Desuwa.Framework.Runtime;
+using Desuwa.Services;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
 
@@ -18,10 +21,15 @@ namespace Desuwa.Editor;
 
 public partial class ModifierStack : UserControl, IDisposable {
     readonly ScrollViewer _scroll = null!;
-    readonly List<(ModifierRegistration Entry, Button Button, TextBlock Reason, TextBlock Group)> _catalog = [];
+    readonly List<(string Name, ModifierRegistration Entry, Guid? PrefabId, Button Button, TextBlock Reason, TextBlock Group)> _catalog = [];
     readonly List<TextBlock> _catalogHeaders = [];
     readonly DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
     bool _initialized;
+    bool _disposed;
+    internal EditorToolWindow Window { get; } = null!;
+    internal SceneSurface Surface { get; } = null!;
+    internal ScopedAssetServices? Scoped { get; }
+    internal PrefabActions? Actions { get; }
     IPointer? _pointer;
     ModifierCard? _dragged;
     Point _origin, _cursor;
@@ -37,14 +45,28 @@ public partial class ModifierStack : UserControl, IDisposable {
     public ModifierStack() => InitializeComponent();
 
     internal ModifierStack(EditorWorkspace workspace, PluginRegistry registry, IReadOnlyList<Element> selection,
-        ScrollViewer scroll) : this() {
+        EditorToolWindow window, PrefabActions? actions) : this() {
         Workspace = workspace;
         Registry = registry;
         Selection = selection;
-        _scroll = scroll;
+        Window = window;
+        Actions = actions;
+        _scroll = window.SectionScroll;
+        Surface = workspace.ActiveLayer.Surface;
+        Scoped = Surface.Services.Get<ScopedAssetServices>();
+        if (Scoped != null)
+            Scoped.PrefabChanged += OnPrefabChanged;
+        AddButton.Flyout!.Closed += (_, _) => ClearCatalog();
         _autoScroll.Tick += OnAutoScroll;
         AddHandler(KeyDownEvent, OnDragKey, RoutingStrategies.Tunnel);
         AddButton.GotFocus += (_, _) => workspace.Focus(null);
+        InitializeSelection();
+        if (CanLink) {
+            DragDrop.SetAllowDrop(this, true);
+            DragDrop.AddDragEnterHandler(this, OnPrefabDrop);
+            DragDrop.AddDragOverHandler(this, OnPrefabDrop);
+            DragDrop.AddDropHandler(this, OnPrefabDrop);
+        }
     }
 
     internal void Refresh() {
@@ -73,35 +95,69 @@ public partial class ModifierStack : UserControl, IDisposable {
         EmptyHint.IsVisible = models.Count == 0;
         Cards.IsVisible = models.Count != 0;
         _initialized = true;
+        RefreshSelection();
         if (AddButton.Flyout!.IsOpen)
             RefreshCatalog();
     }
 
+    void OnPrefabChanged(Guid id) {
+        if (!_disposed && AddButton.Flyout!.IsOpen)
+            BuildCatalog();
+    }
+
     void OnCatalogOpening(object? sender, EventArgs e) {
-        if (CatalogList.Children.Count == 0) {
-            var entries = Registry.Registrations.OfType<ModifierRegistration>().Where(entry => entry.Catalog != null);
-            foreach (var group in entries.GroupBy(entry => entry.Catalog!.Category)) {
-                var header = new TextBlock { Text = group.Key, FontSize = 12, Opacity = 0.7, Margin = new Thickness(2, 4, 0, 0) };
-                _catalogHeaders.Add(header);
-                CatalogList.Children.Add(header);
-                foreach (var entry in group)
-                    AddCatalogItem(entry, header);
-            }
-            if (_catalog.Count == 0)
-                CatalogList.Children.Add(new TextBlock { Text = "暂无可添加的修饰器", FontSize = 12, Opacity = 0.75 });
-        }
         CatalogSearch.Clear();
+        BuildCatalog();
+        Dispatcher.UIThread.Post(() => {
+            if (!_disposed && AddButton.Flyout!.IsOpen) CatalogSearch.Focus();
+        });
+    }
+
+    void ClearCatalog() {
+        _catalog.Clear();
+        _catalogHeaders.Clear();
+        CatalogList.Children.Clear();
+    }
+
+    void BuildCatalog() {
+        ClearCatalog();
+        TextBlock Header(string category) {
+            var header = new TextBlock { Text = category, FontSize = 12, Opacity = 0.7, Margin = new Thickness(2, 4, 0, 0) };
+            _catalogHeaders.Add(header);
+            CatalogList.Children.Add(header);
+            return header;
+        }
+        var entries = Registry.Registrations.OfType<ModifierRegistration>()
+            .Where(entry => entry.Catalog != null && entry.ModelType != typeof(PrefabModifier));
+        foreach (var group in entries.GroupBy(entry => entry.Catalog!.Category)) {
+            var header = Header(group.Key);
+            foreach (var entry in group)
+                AddCatalogItem(entry.Catalog!.Name, entry, header,
+                    entry.Catalog.IconFactory?.Invoke() ?? new FluentIcon { Icon = Icon.Layer, FontSize = 16 });
+        }
+        if (CanLink) {
+            var prefabs = Scoped!.ListPrefabs().DistinctBy(p => p.Id).Where(p => p.Kind == PrefabKind.Modifier);
+            foreach (var group in prefabs.GroupBy(p => p.Source)) {
+                var header = Header(group.Key switch {
+                    PrefabSource.SceneBundle => "修饰器预置 · 当前壁纸素材集",
+                    PrefabSource.Plugin => "修饰器预置 · 插件",
+                    _ => "修饰器预置 · 我的预置库"
+                });
+                foreach (var info in group)
+                    AddCatalogItem(info.Name, (ModifierRegistration)Registry[typeof(PrefabModifier)], header,
+                        new FluentIcon { Icon = Icon.Cube, FontSize = 16 }, info.Id);
+            }
+        }
+        if (_catalog.Count == 0)
+            CatalogList.Children.Add(new TextBlock { Text = "暂无可添加的修饰器", FontSize = 12, Opacity = 0.75 });
         RefreshCatalog();
-        Dispatcher.UIThread.Post(() => CatalogSearch.Focus());
     }
 
     void OnCatalogSearchChanged(object? sender, TextChangedEventArgs e) => FilterCatalog();
 
-    void AddCatalogItem(ModifierRegistration entry, TextBlock groupHeader) {
-        var catalog = entry.Catalog!;
-        var icon = catalog.IconFactory?.Invoke() ?? new FluentIcon { Icon = Icon.Layer, FontSize = 16 };
+    void AddCatalogItem(string title, ModifierRegistration entry, TextBlock groupHeader, Control icon, Guid? prefabId = null) {
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("16,*"), ColumnSpacing = 8 };
-        var name = new TextBlock { Text = catalog.Name, TextWrapping = TextWrapping.Wrap };
+        var name = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap };
         Grid.SetColumn(name, 1);
         row.Children.Add(new Decorator { Width = 16, Height = 16, Child = icon });
         row.Children.Add(name);
@@ -110,17 +166,18 @@ public partial class ModifierStack : UserControl, IDisposable {
         };
         button.Click += (_, _) => {
             AddButton.Flyout!.Hide();
-            Insert(entry, Element.Modifiers.Count);
+            Insert(prefabId is { } id ? new PrefabModifier { PrefabId = id } : entry.Create(), Element.Modifiers.Count);
         };
         var reason = new TextBlock { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
         CatalogList.Children.Add(button);
         CatalogList.Children.Add(reason);
-        _catalog.Add((entry, button, reason, groupHeader));
+        _catalog.Add((title, entry, prefabId, button, reason, groupHeader));
     }
 
     void RefreshCatalog() {
-        foreach (var (entry, button, reason, _) in _catalog) {
-            var issue = Registry.ModifierIssue(Element, entry);
+        var check = ModifierPrefabs.CheckAdditions(Element, Registry, Scoped);
+        foreach (var (_, entry, prefabId, button, reason, _) in _catalog) {
+            var issue = check(entry, prefabId);
             button.IsEnabled = issue == null;
             reason.Text = issue;
         }
@@ -131,11 +188,10 @@ public partial class ModifierStack : UserControl, IDisposable {
         string query = CatalogSearch.Text?.Trim() ?? string.Empty;
         foreach (var header in _catalogHeaders) header.IsVisible = false;
         bool any = false;
-        foreach (var (entry, button, reason, group) in _catalog) {
-            var catalog = entry.Catalog!;
+        foreach (var (title, _, _, button, reason, group) in _catalog) {
             bool match = query.Length == 0
-                || catalog.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || catalog.Category.Contains(query, StringComparison.OrdinalIgnoreCase);
+                || title.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || group.Text!.Contains(query, StringComparison.OrdinalIgnoreCase);
             button.IsVisible = match;
             reason.IsVisible = match && !string.IsNullOrEmpty(reason.Text);
             if (match) {
@@ -146,10 +202,13 @@ public partial class ModifierStack : UserControl, IDisposable {
         CatalogEmpty.IsVisible = _catalog.Count > 0 && !any;
     }
 
-    internal void Insert(ModifierRegistration entry, int index, Modifier? source = null) {
-        if (Registry.ModifierIssue(Element, entry) != null)
+    internal string? Issue(Modifier candidate, bool adding = false) =>
+        ModifierPrefabs.Issue(Element, candidate, Registry, Scoped, adding);
+
+    internal void Insert(Modifier candidate, int index) {
+        if (_disposed || Issue(candidate, adding: true) != null)
             return;
-        var model = source == null ? entry.Create() : Registry.Duplicate(source);
+        var model = candidate.Owner == null ? candidate : Registry.Duplicate(candidate);
         Workspace.EditStructure(() => Element.Modifiers.Insert(index, model));
         Reveal(index);
     }
@@ -168,6 +227,8 @@ public partial class ModifierStack : UserControl, IDisposable {
 
     internal void BeginDrag(ModifierCard card, PointerPressedEventArgs e) {
         if (_pointer != null || Cards.Children.Count < 2 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        if (SelectMode.IsChecked == true && !_selected.Contains(card.Model))
             return;
         if (!card.IsKeyboardFocusWithin)
             card.Heading.Child!.Focus();
@@ -189,7 +250,8 @@ public partial class ModifierStack : UserControl, IDisposable {
             return;
         if (!_dragging) {
             _dragging = true;
-            if (_dragged != null) _dragged.Opacity = 0.4;
+            foreach (ModifierCard card in Cards.Children)
+                if (_selected.Contains(card.Model) || card == _dragged) card.Opacity = 0.4;
         }
         UpdateDrop();
         if (ScrollStep() != 0)
@@ -225,10 +287,8 @@ public partial class ModifierStack : UserControl, IDisposable {
         int boundary = 0;
         while (boundary < cards.Count && point.Y > cards[boundary].Bounds.Center.Y)
             boundary++;
-        int source = cards.IndexOf(_dragged);
-        // The insertion boundary is measured before removing the source.
-        _destination = boundary > source ? boundary - 1 : boundary;
-        if (_destination == source)
+        _destination = boundary;
+        if (_selected.Count == 0 && boundary - cards.IndexOf(_dragged) is 0 or 1)
             return;
         double lineY = boundary == 0 ? cards[0].Bounds.Top - 4
             : boundary == cards.Count ? cards[^1].Bounds.Bottom + 4
@@ -262,7 +322,10 @@ public partial class ModifierStack : UserControl, IDisposable {
         int source = Cards.Children.IndexOf(_dragged!);
         int destination = _hasDrop ? _destination : -1;
         ClearDrag();
-        Move(source, destination);
+        if (destination >= 0) {
+            if (_selected.Count > 0) MoveSelectionTo(destination);
+            else Move(source, destination > source ? destination - 1 : destination);
+        }
         e.Handled = true;
     }
 
@@ -283,7 +346,8 @@ public partial class ModifierStack : UserControl, IDisposable {
         _autoScroll.Stop();
         var pointer = _pointer;
         _pointer = null;
-        if (_dragged != null) _dragged.Opacity = 1;
+        if (_dragging)
+            foreach (ModifierCard card in Cards.Children) card.Opacity = 1;
         _dragged = null;
         _dragging = false;
         _hasDrop = false;
@@ -293,6 +357,11 @@ public partial class ModifierStack : UserControl, IDisposable {
     }
 
     public void Dispose() {
+        _disposed = true;
+        _activeDialog?.Hide();
+        BatchMore.Flyout?.Hide();
+        if (Scoped != null)
+            Scoped.PrefabChanged -= OnPrefabChanged;
         ClearDrag();
         AddButton.Flyout?.Hide();
         foreach (ModifierCard card in Cards.Children)

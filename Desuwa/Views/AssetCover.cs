@@ -25,6 +25,7 @@ internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, Ass
     internal AssetLibrary? BundleAssetLibrary { get; init; }
     internal bool IsSceneBundle { get; init; }
     internal bool IsPrefab => PrefabId.HasValue;
+    internal bool IsModifierPrefab => entry.KindId == PrefabPlugin.ModifierTypeId;
     public string Kind => kind;
     public string FileSize => size;
     public string GroupName => IsPrefab
@@ -39,7 +40,8 @@ internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, Ass
     public string Name => entry.Name;
     public bool Favorite => entry.IsFavorite;
     public string Caption => IsPrefab ? $"{kind} · {GroupName}" : missing ? $"素材缺失 · {kind}" : IsSceneBundle ? $"{kind} · 当前壁纸" : $"{kind} · {size}";
-    public string Description => $"{Name}\n{Caption}" + (PrefabSource == PrefabSource.Plugin
+    public string Description => $"{Name}\n{Caption}" + (IsModifierPrefab
+        ? "\n拖到修饰器栈添加实例，" + (PrefabSource == PrefabSource.Plugin ? "右键另存可编辑副本" : "双击编辑预置") : PrefabSource == PrefabSource.Plugin
         ? "\n拖到桌面创建实例，右键另存可编辑副本" : IsPrefab ? "\n拖到桌面创建实例，双击或右键编辑" :
         $" · {GroupName}" + (entry.Tags.Length == 0 ? "" : $"\n#{string.Join("  #", entry.Tags)}"));
 }
@@ -90,7 +92,7 @@ internal sealed class AssetCover : Grid {
         _tile = tile;
         _fallback.IsVisible = true;
         if (tile?.IsPrefab == true) {
-            _fallback.Icon = Icon.Cube;
+            _fallback.Icon = tile.IsModifierPrefab ? Icon.Layer : Icon.Cube;
             _fallback.FontSize = 26;
             _fallback.Opacity = 0.88;
             return;

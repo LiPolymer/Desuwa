@@ -103,6 +103,11 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
         return OwnerLibraryOf(id)?.Load(id, _reader);
     }
 
+    internal async Task SaveModifierPrefab(ModifierPrefabDocument document) {
+        var promoted = await PromotePrivateAssetsToGlobalAsync(document, _bundle, _globalAssets, _globalPrefabs, CancellationToken.None);
+        _globalPrefabs.Save(promoted);
+    }
+
     internal Guid SavePluginCopy(Guid id, string name) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         var source = _registry.FindPrefab(id) ?? throw new InvalidOperationException("找不到插件预置。");
@@ -160,17 +165,18 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
 
         var visited = new HashSet<Guid>();
         var queue = new Queue<Guid>();
-        var ordered = new List<ElementPrefabDocument>();
+        var ordered = new List<PrefabDocument>();
         queue.Enqueue(rootPrefabId);
         visited.Add(rootPrefabId);
 
         while (queue.Count > 0) {
             token.ThrowIfCancellationRequested();
             var id = queue.Dequeue();
-            if (globalPrefabs.Registry.FindPrefab(id) != null || bundle.Prefabs.Load(id) is not ElementPrefabDocument doc)
+            if (globalPrefabs.Registry.FindPrefab(id) != null || bundle.Prefabs.Load(id) is not { } doc)
                 continue;
             ordered.Add(doc);
-            EnqueueNestedPrefabIds(doc.Content.Root, visited, queue);
+            if (doc is ElementPrefabDocument element)
+                EnqueueNestedPrefabIds(element.Content.Root, visited, queue);
         }
 
         // Save dependencies before parents so consumers never observe missing references.
@@ -203,6 +209,9 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
     static void EnqueueNestedPrefabIds(Desuwa.Framework.Elements.Element element, HashSet<Guid> visited, Queue<Guid> queue) {
         if (element is PrefabElement pe && pe.PrefabId != Guid.Empty && visited.Add(pe.PrefabId))
             queue.Enqueue(pe.PrefabId);
+        foreach (var modifier in element.Modifiers)
+            if (modifier is PrefabModifier link && link.PrefabId != Guid.Empty && visited.Add(link.PrefabId))
+                queue.Enqueue(link.PrefabId);
         if (element is Desuwa.Framework.Elements.IContainer container) {
             foreach (var child in container.Children)
                 EnqueueNestedPrefabIds(child, visited, queue);
@@ -213,12 +222,12 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
     /// Copies any scene-bundle-only managed assets referenced by <paramref name="prefab"/>
     /// into the global <see cref="AssetLibrary"/> and rewrites their IDs inside the prefab JSON.
     /// </summary>
-    internal static async Task<ElementPrefabDocument> PromotePrivateAssetsToGlobalAsync(
-        ElementPrefabDocument prefab,
+    internal static async Task<T> PromotePrivateAssetsToGlobalAsync<T>(
+        T prefab,
         SceneBundle? bundle,
         AssetLibrary globalAssets,
         PrefabLibrary serializerHost,
-        CancellationToken token) {
+        CancellationToken token) where T : PrefabDocument {
         if (bundle == null)
             return prefab;
 
@@ -255,7 +264,7 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
             return prefab;
 
         RewriteManagedAssetIds(rootNode["content"], remap);
-        return (ElementPrefabDocument)serializerHost.Serializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(rootNode));
+        return (T)serializerHost.Serializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(rootNode));
     }
 
     internal static void CollectManagedAssetIds(JsonNode? node, HashSet<AssetId> ids) {

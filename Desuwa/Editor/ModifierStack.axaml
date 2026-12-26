@@ -3,10 +3,23 @@
              xmlns:icons="using:FluentIcons.Avalonia.Fluent"
              x:Class="Desuwa.Editor.ModifierStack">
     <StackPanel Spacing="10">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
             <TextBlock Text="修饰器" FontWeight="SemiBold" VerticalAlignment="Center" />
             <TextBlock Grid.Column="1" Text="从外到内" FontSize="12" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <ToggleButton Grid.Column="2" x:Name="SelectMode" Content="多选" Padding="9,3" MinHeight="26"
+                          ToolTip.Tip="Ctrl 点选 · Shift 连选 · Esc 退出" />
+        </Grid>
+        <Grid x:Name="BatchBar" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" IsVisible="False">
+            <CheckBox x:Name="SelectAll" MinWidth="0" Padding="4,0" AutomationProperties.Name="全选修饰器" />
+            <Button x:Name="CreatePrefab" Grid.Column="1" Classes="accent" Content="保存为预置…"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,4" />
+            <Button Grid.Column="2" x:Name="BatchMore" Classes="tool" Width="32" ToolTip.Tip="批量操作" AutomationProperties.Name="批量操作">
+                <icons:FluentIcon Icon="MoreHorizontal" FontSize="16" />
+            </Button>
+        </Grid>
+        <Grid x:Name="BatchHint" IsVisible="False">
+            <TextBlock x:Name="SelectionHint" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
         </Grid>
         <Button x:Name="AddButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                 Classes="accent" AutomationProperties.Name="添加修饰器" ToolTip.Tip="添加修饰器">

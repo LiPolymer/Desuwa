@@ -40,7 +40,7 @@ public partial class AssetPreviewWindow : Window {
         IReadOnlyList<AssetEntry>? items = null,
         Func<AssetEntry, bool>? canCreate = null,
         Func<AssetEntry, Task>? create = null) {
-        if (current.KindId == PrefabPlugin.ElementTypeId)
+        if (current.KindId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId)
             return;
         if (_library != library) {
             if (_library != null)
@@ -51,7 +51,7 @@ public partial class AssetPreviewWindow : Window {
         _canCreate = canCreate;
         _create = create;
         var list = items is { Count: > 0 }
-            ? items.Where(static e => e.KindId != PrefabPlugin.ElementTypeId).ToList()
+            ? items.Where(static e => e.KindId is not (PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId)).ToList()
             : [current];
         if (list.Count == 0)
             list.Add(current);
