@@ -20,10 +20,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <Compile Include="..\Desuwa\Views\DisplayTopologyLayout.cs" Link="DisplayTopologyLayout.cs" />
-    </ItemGroup>
-
-    <ItemGroup>
+        <ProjectReference Include="..\Desuwa\Desuwa.csproj" />
         <ProjectReference Include="..\Desuwa.Framework\Desuwa.Framework.csproj" />
         <ProjectReference Include="..\Desuwa.CorePlugin\Desuwa.CorePlugin.csproj" />
     </ItemGroup>

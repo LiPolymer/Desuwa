@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -23,9 +25,13 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
     readonly CoverCache _cache = new(library.BaseDirectory);
     readonly SemaphoreSlim _render = new(1, 1);
     readonly object _staleLock = new();
-    readonly HashSet<string> _staleCovers = new(StringComparer.Ordinal);
+    readonly Dictionary<string, long> _staleVersions = new(StringComparer.Ordinal);
+    long _nextStaleVersion;
 
     internal event Action<string?>? Invalidated;
+
+    internal static bool PreviewError(Exception ex) => ex is IOException or InvalidDataException or UnauthorizedAccessException
+        or JsonException or NotSupportedException or InvalidOperationException or ArgumentException or COMException;
 
     static PluginRegistry PreviewRegistry() {
         var loader = new PluginLoader();
@@ -35,7 +41,7 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
 
     internal void MarkCoverStale(string id) {
         lock (_staleLock)
-            _staleCovers.Add(id);
+            _staleVersions[id] = ++_nextStaleVersion;
     }
 
     internal void Invalidate(string? id = null) {
@@ -46,7 +52,7 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
 
     internal Task<byte[]?> ReadCoverPngAsync(string id, CancellationToken token) {
         lock (_staleLock) {
-            if (_staleCovers.Contains(id))
+            if (_staleVersions.ContainsKey(id))
                 return Task.FromResult<byte[]?>(null);
         }
         return Task.Run(() => _cache.ReadPng(id), token);
@@ -56,10 +62,24 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
         await _render.WaitAsync();
         try {
             lock (_staleLock)
-                _staleCovers.Remove(id);
+                _staleVersions.Remove(id);
             await Task.Run(() => _cache.Remove(id));
         } finally {
             _render.Release();
+        }
+    }
+
+    long GetStaleVersion(string id) {
+        lock (_staleLock)
+            return _staleVersions.GetValueOrDefault(id);
+    }
+
+    void TryClearStale(string id, long expectedVersion) {
+        if (expectedVersion == 0)
+            return;
+        lock (_staleLock) {
+            if (_staleVersions.TryGetValue(id, out var current) && current == expectedVersion)
+                _staleVersions.Remove(id);
         }
     }
 
@@ -67,30 +87,35 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
         var file = new SceneFile(library.GetScenePath(id), Serializer);
         await _render.WaitAsync(token);
         try {
+            var startVersion = GetStaleVersion(id);
             var (document, overrides, scoped, key, cached) = await Task.Run(() => {
                 var scene = file.Load(out var bytes) ?? throw new IOException(file.Notice ?? "找不到场景。");
                 var overrideBytes = library.Overrides.ReadRawBytes(id);
                 var overrideMap = library.Overrides.Load(id);
                 var bundle = library.Bundles.GetBundle(id);
                 var scoped = new ScopedAssetServices(bundle, assets.Library, assets.Prefabs);
-                var prefabPayloads = CollectPrefabBytesForCover(scene, scoped);
-                var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, scoped), token, overrideBytes, prefabPayloads);
-                return (scene, overrideMap, scoped, key, _cache.Read(key));
+                try {
+                    var prefabPayloads = CollectPrefabBytesForCover(scene, scoped);
+                    var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, scoped), token, overrideBytes, prefabPayloads);
+                    return (scene, overrideMap, scoped, key, _cache.Read(key));
+                } catch {
+                    scoped.Dispose();
+                    throw;
+                }
             }, token);
             using var scopedLifetime = scoped;
             var hasMotion = SceneActivity.Get(document, Registry) != PresentationActivity.Static;
             if (cached != null) {
-                lock (_staleLock)
-                    _staleCovers.Remove(id);
+                TryClearStale(id, startVersion);
                 return (cached, hasMotion);
             }
             token.ThrowIfCancellationRequested();
             using var preview = await GalleryPreview.CreateAsync(document, Registry, scoped, ScenePurpose.Thumbnail, token, overrides);
             var bitmap = preview.Capture(mount);
             try {
-                await Task.Run(() => _cache.Write(key, bitmap, token), token);
-                lock (_staleLock)
-                    _staleCovers.Remove(id);
+                bool written = await Task.Run(() => _cache.Write(key, bitmap, token), token);
+                if (written)
+                    TryClearStale(id, startVersion);
                 return (bitmap, hasMotion);
             } catch {
                 bitmap.Dispose();

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -45,32 +46,23 @@ public sealed class DisplayTopologyView : UserControl {
     static readonly StreamGeometry CheckmarkGlyph = StreamGeometry.Parse(
         "M13.28 4.22a.75.75 0 0 1 0 1.06l-6.5 6.5a.75.75 0 0 1-1.06 0l-3-3a.75.75 0 1 1 1.06-1.06L6.25 10.19l5.97-5.97a.75.75 0 0 1 1.06 0Z");
 
-    static readonly LinearGradientBrush TopScrimBrush = new() {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-        EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-        GradientStops = [
-            new GradientStop(Color.FromArgb(196, 0, 0, 0), 0.0),
-            new GradientStop(Color.FromArgb(115, 0, 0, 0), 0.65),
-            new GradientStop(Color.FromArgb(0, 0, 0, 0), 1.0)
-        ]
-    };
-
+    // Labels are over arbitrary wallpaper pixels, not a theme surface.
+    static readonly IBrush Glass = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0));
     static readonly LinearGradientBrush BottomScrimBrush = new() {
         StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
         EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
         GradientStops = [
-            new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.0),
-            new GradientStop(Color.FromArgb(128, 0, 0, 0), 0.45),
-            new GradientStop(Color.FromArgb(208, 0, 0, 0), 1.0)
+            new GradientStop(Color.FromArgb(0, 0, 0, 0), 0),
+            new GradientStop(Color.FromArgb(166, 0, 0, 0), 0.55),
+            new GradientStop(Color.FromArgb(210, 0, 0, 0), 1)
         ]
     };
 
-    static readonly IBrush UnselectedScrimBrush = new SolidColorBrush(Color.FromArgb(72, 0, 0, 0));
-    static readonly IBrush DisabledScrimBrush = new SolidColorBrush(Color.FromArgb(132, 0, 0, 0));
-    static readonly IBrush CheckUnselectedFill = new SolidColorBrush(Color.FromArgb(108, 0, 0, 0));
-    static readonly IBrush CheckUnselectedBorder = new SolidColorBrush(Color.FromArgb(215, 255, 255, 255));
-    static readonly IBrush BottomBadgeFill = new SolidColorBrush(Color.FromArgb(232, 255, 255, 255));
-    static readonly IBrush BottomBadgeText = new SolidColorBrush(Color.FromRgb(24, 24, 28));
+    internal sealed record SelectionPreview(string SceneId, string Name, string SelectedLabel, string MatchingLabel);
+    internal SelectionPreview? Preview { get; init; }
+
+    // One bitmap per distinct scene, shared by mirrored screens and both preview states.
+    readonly Dictionary<string, Cover> _images = new(StringComparer.Ordinal);
 
     readonly TopologyPanel _panel = new();
     readonly Decorator _captureMount = new() {
@@ -96,8 +88,11 @@ public sealed class DisplayTopologyView : UserControl {
             if (_selectionMode == value)
                 return;
             _selectionMode = value;
-            foreach (var tile in _tiles)
+            NormalizeSelection(_selectedIds.ToArray());
+            foreach (var tile in _tiles) {
                 tile.SetSelectionMode(value);
+                tile.SetSelected(_selectedIds.Contains(tile.Item.PersistentId));
+            }
         }
     }
 
@@ -129,14 +124,12 @@ public sealed class DisplayTopologyView : UserControl {
     public DisplayTopologyView() {
         var tray = new Border {
             CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(12),
+            Padding = new Thickness(8),
             Child = new Grid {
                 Children = { _captureMount, _panel }
             }
         };
-        tray.Bind(Border.BackgroundProperty, tray.GetResourceObservable("CardBackgroundFillColorSecondaryBrush"));
-        tray.Bind(Border.BorderBrushProperty, tray.GetResourceObservable("CardStrokeColorDefaultBrush"));
+        tray.Bind(Border.BackgroundProperty, tray.GetResourceObservable("SubtleFillColorSecondaryBrush"));
         Content = tray;
 
         Loaded += (_, _) => {
@@ -146,42 +139,24 @@ public sealed class DisplayTopologyView : UserControl {
         Unloaded += (_, _) => {
             UnsubscribeCovers();
             foreach (var tile in _tiles)
-                tile.ReleaseCover();
+                tile.SetImages(null, null);
+            foreach (var image in _images.Values)
+                image.Dispose();
+            _images.Clear();
         };
     }
 
     public void SetItems(IReadOnlyList<DisplayTopologyItem> items, IEnumerable<string>? initialSelectedIds = null) {
         _items = items;
-        if (initialSelectedIds != null) {
-            _selectedIds.Clear();
-            foreach (var id in initialSelectedIds)
-                _selectedIds.Add(id);
-        } else {
-            // Keep only still-present selections.
-            var valid = new HashSet<string>(items.Select(static x => x.PersistentId), StringComparer.OrdinalIgnoreCase);
-            _selectedIds.IntersectWith(valid);
-        }
-
-        if (_selectionMode == DisplayTopologySelectionMode.SingleGroup)
-            ExpandGroupSelection();
-
-        RebuildTiles();
+        NormalizeSelection(initialSelectedIds ?? _selectedIds.ToArray());
+        SyncTiles();
     }
 
     public void SetSelectedIds(IEnumerable<string> ids, bool notify = false) {
-        var next = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
-        if (_selectionMode == DisplayTopologySelectionMode.SingleGroup) {
-            _selectedIds.Clear();
-            foreach (var id in next)
-                _selectedIds.Add(id);
-            ExpandGroupSelection();
-        } else {
-            if (_selectedIds.SetEquals(next))
-                return;
-            _selectedIds.Clear();
-            foreach (var id in next)
-                _selectedIds.Add(id);
-        }
+        var previous = new HashSet<string>(_selectedIds, StringComparer.OrdinalIgnoreCase);
+        NormalizeSelection(ids);
+        if (_selectedIds.SetEquals(previous))
+            return;
 
         SyncTileSelectionVisuals();
         if (notify)
@@ -200,6 +175,51 @@ public sealed class DisplayTopologyView : UserControl {
         }
         SyncTileSelectionVisuals();
         SelectionChanged?.Invoke();
+    }
+
+    void NormalizeSelection(IEnumerable<string> candidates) {
+        _selectedIds.Clear();
+        var selectableById = new Dictionary<string, DisplayTopologyItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in _items) {
+            if (item.IsSelectable)
+                selectableById[item.PersistentId] = item;
+        }
+
+        switch (_selectionMode) {
+            case DisplayTopologySelectionMode.Multiple:
+                foreach (var id in candidates) {
+                    if (selectableById.ContainsKey(id))
+                        _selectedIds.Add(id);
+                }
+                break;
+
+            case DisplayTopologySelectionMode.Single:
+                foreach (var id in candidates) {
+                    if (selectableById.ContainsKey(id)) {
+                        _selectedIds.Add(id);
+                        break;
+                    }
+                }
+                break;
+
+            case DisplayTopologySelectionMode.SingleGroup:
+                DisplayTopologyItem? anchor = null;
+                foreach (var id in candidates) {
+                    if (selectableById.TryGetValue(id, out anchor))
+                        break;
+                }
+                if (anchor != null) {
+                    if (!string.IsNullOrEmpty(anchor.GroupKey)) {
+                        foreach (var item in _items) {
+                            if (item.IsSelectable && string.Equals(item.GroupKey, anchor.GroupKey, StringComparison.Ordinal))
+                                _selectedIds.Add(item.PersistentId);
+                        }
+                    } else {
+                        _selectedIds.Add(anchor.PersistentId);
+                    }
+                }
+                break;
+        }
     }
 
     void SubscribeCovers() {
@@ -225,42 +245,120 @@ public sealed class DisplayTopologyView : UserControl {
     }
 
     void OnCoverInvalidated(string? sceneId) {
-        if (!IsLoaded)
-            return;
-        var loader = EffectiveCoverLoader();
-        foreach (var tile in _tiles) {
-            if (sceneId == null || string.Equals(tile.Item.AssignedSceneId, sceneId, StringComparison.Ordinal))
-                tile.LoadCover(loader, _captureMount);
-        }
+        if (!IsLoaded) return;
+        if (sceneId == null) ReloadAllCovers();
+        else if (_images.TryGetValue(sceneId, out var image))
+            LoadCover(sceneId, image, EffectiveCoverLoader());
     }
 
     void ReloadAllCovers() {
-        if (!IsLoaded)
-            return;
-        var loader = EffectiveCoverLoader();
-        foreach (var tile in _tiles)
-            tile.LoadCover(loader, _captureMount);
+        if (IsLoaded) SyncCovers(reload: true);
     }
 
-    void RebuildTiles() {
+    void SyncCovers(bool reload) {
+        var wanted = new HashSet<string>(StringComparer.Ordinal);
+        if (Preview != null) wanted.Add(Preview.SceneId);
         foreach (var tile in _tiles)
-            tile.Dispose();
-        _tiles.Clear();
-        _panel.Children.Clear();
+            if (tile.Item.AssignedSceneId is { Length: > 0 } id) wanted.Add(id);
 
+        var loader = EffectiveCoverLoader();
+        foreach (var id in wanted) {
+            if (!_images.TryGetValue(id, out var image))
+                _images.Add(id, image = new Cover());
+            else if (!reload) continue;
+            LoadCover(id, image, loader);
+        }
+        RefreshImages();
+        foreach (var (id, image) in _images) {
+            if (wanted.Contains(id)) continue;
+            _images.Remove(id);
+            image.Dispose();
+        }
+    }
+
+    void RefreshImages() {
+        var target = Preview == null ? null : _images.GetValueOrDefault(Preview.SceneId)?.Bitmap;
+        foreach (var tile in _tiles) {
+            var current = tile.Item.AssignedSceneId is { } id ? _images.GetValueOrDefault(id)?.Bitmap : null;
+            tile.SetImages(current, target);
+        }
+    }
+
+    sealed class Cover : IDisposable {
+        internal CancellationTokenSource? Request;
+        internal Bitmap? Bitmap;
+
+        public void Dispose() {
+            Request?.Cancel();
+            Bitmap?.Dispose();
+        }
+    }
+
+    async void LoadCover(string id, Cover image, Func<string, Decorator, CancellationToken, Task<Bitmap?>>? loader) {
+        image.Request?.Cancel();
+        using var request = image.Request = new CancellationTokenSource();
+        Bitmap? next = null;
+        try {
+            if (loader != null)
+                next = await loader(id, _captureMount, request.Token);
+        } catch (OperationCanceledException) when (request.IsCancellationRequested) {
+            return;
+        } catch (Exception ex) when (SceneCoverService.PreviewError(ex)) {
+            // A missing or unreadable cover must not prevent selecting the monitor.
+        } finally {
+            if (image.Request == request) image.Request = null;
+        }
+        if (request.IsCancellationRequested) {
+            next?.Dispose();
+            return;
+        }
+        var previous = image.Bitmap;
+        image.Bitmap = next;
+        RefreshImages();
+        previous?.Dispose();
+    }
+
+    void SyncTiles() {
+        var existingById = new Dictionary<string, Tile>(_tiles.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var tile in _tiles)
+            existingById[tile.Item.PersistentId] = tile;
+
+        var nextTiles = new List<Tile>(_items.Count);
         var rects = new Rect[_items.Count];
+
         for (int i = 0; i < _items.Count; i++) {
             var item = _items[i];
             rects[i] = new Rect(item.X, item.Y, item.Width, item.Height);
-            var tile = new Tile(item, _selectionMode, OnTileClicked);
-            tile.SetSelected(_selectedIds.Contains(item.PersistentId));
-            _tiles.Add(tile);
-            _panel.Children.Add(tile);
+            if (!existingById.Remove(item.PersistentId, out var tile))
+                tile = new Tile(Preview, OnTileClicked);
+            tile.Update(item, _selectionMode, _selectedIds.Contains(item.PersistentId));
+            nextTiles.Add(tile);
+        }
+
+        foreach (var obsolete in existingById.Values)
+            obsolete.SetImages(null, null);
+
+        bool orderChanged = _tiles.Count != nextTiles.Count;
+        if (!orderChanged) {
+            for (int i = 0; i < nextTiles.Count; i++) {
+                if (!ReferenceEquals(_tiles[i], nextTiles[i])) {
+                    orderChanged = true;
+                    break;
+                }
+            }
+        }
+
+        _tiles.Clear();
+        _tiles.AddRange(nextTiles);
+
+        if (orderChanged) {
+            _panel.Children.Clear();
+            foreach (var tile in _tiles)
+                _panel.Children.Add(tile);
         }
 
         _panel.SetPhysicalBounds(rects);
-        if (IsLoaded)
-            ReloadAllCovers();
+        if (IsLoaded) SyncCovers(reload: false);
     }
 
     void OnTileClicked(DisplayTopologyItem item) {
@@ -281,34 +379,12 @@ public sealed class DisplayTopologyView : UserControl {
                 break;
 
             case DisplayTopologySelectionMode.SingleGroup:
-                _selectedIds.Clear();
-                if (!string.IsNullOrEmpty(item.GroupKey)) {
-                    foreach (var candidate in _items) {
-                        if (candidate.IsSelectable && string.Equals(candidate.GroupKey, item.GroupKey, StringComparison.Ordinal))
-                            _selectedIds.Add(candidate.PersistentId);
-                    }
-                } else {
-                    _selectedIds.Add(item.PersistentId);
-                }
+                NormalizeSelection([item.PersistentId]);
                 break;
         }
 
         SyncTileSelectionVisuals();
         SelectionChanged?.Invoke();
-    }
-
-    void ExpandGroupSelection() {
-        var activeGroups = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in _items) {
-            if (_selectedIds.Contains(item.PersistentId) && !string.IsNullOrEmpty(item.GroupKey))
-                activeGroups.Add(item.GroupKey);
-        }
-        if (activeGroups.Count == 0)
-            return;
-        foreach (var item in _items) {
-            if (item.IsSelectable && item.GroupKey is { } group && activeGroups.Contains(group))
-                _selectedIds.Add(item.PersistentId);
-        }
     }
 
     void SyncTileSelectionVisuals() {
@@ -320,6 +396,17 @@ public sealed class DisplayTopologyView : UserControl {
         Rect[] _physical = [];
 
         internal void SetPhysicalBounds(Rect[] bounds) {
+            if (_physical.Length == bounds.Length) {
+                bool same = true;
+                for (int i = 0; i < bounds.Length; i++) {
+                    if (_physical[i] != bounds[i]) {
+                        same = false;
+                        break;
+                    }
+                }
+                if (same)
+                    return;
+            }
             _physical = bounds;
             InvalidateMeasure();
             InvalidateArrange();
@@ -342,301 +429,177 @@ public sealed class DisplayTopologyView : UserControl {
         }
     }
 
-    sealed class Tile : Button, IDisposable {
+    sealed class Tile : Button {
         protected override Type StyleKeyOverride => typeof(Button);
-
-        readonly Border _frame;
-        readonly Image _coverImage;
-        readonly StackPanel _emptyCenter;
-        readonly Border _dimScrim;
-        readonly Border _checkCircle;
-        readonly PathIcon _checkIcon;
-        readonly Border _bottomBar;
-
-        CancellationTokenSource? _loadCts;
-        Bitmap? _ownedBitmap;
-        DisplayTopologySelectionMode _mode;
+        readonly SelectionPreview? _preview;
+        readonly Image _current = CoverImage();
+        readonly Image? _target;
+        readonly Border _shade = new() { Background = Brushes.Black };
+        readonly Border _ring = new() { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(9) };
+        readonly TextBlock _number = Label(18, FontWeight.SemiBold);
+        readonly TextBlock _primary = Label(11, FontWeight.Medium);
+        readonly TextBlock _name = Label(12, FontWeight.SemiBold);
+        readonly TextBlock _status = Label(11, FontWeight.Normal);
+        readonly Border _check;
+        readonly Border _tick;
+        readonly Grid _footer;
+        readonly Grid _header;
         bool _selected;
+        string _title = string.Empty;
+        string _currentName = string.Empty;
 
-        internal DisplayTopologyItem Item { get; }
+        internal DisplayTopologyItem Item { get; private set; } = null!;
 
-        internal Tile(DisplayTopologyItem item, DisplayTopologySelectionMode mode, Action<DisplayTopologyItem> onClick) {
-            Item = item;
-            _mode = mode;
+        static Image CoverImage() {
+            var image = new Image { Stretch = Stretch.UniformToFill };
+            RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.HighQuality);
+            return image;
+        }
 
-            Padding = new Thickness(0);
-            MinWidth = 0;
-            MinHeight = 0;
-            BorderThickness = new Thickness(0);
+        static TextBlock Label(double size, FontWeight weight) => new() {
+            Foreground = Brushes.White, FontSize = size, FontWeight = weight,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        static void Fade(Visual visual, int ms) {
+            visual.Transitions = [new DoubleTransition {
+                Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(ms)
+            }];
+        }
+
+        internal Tile(SelectionPreview? preview, Action<DisplayTopologyItem> onClick) {
+            _preview = preview;
+            Padding = BorderThickness = new Thickness(0);
+            MinWidth = MinHeight = 0;
             Background = Brushes.Transparent;
-            CornerRadius = new CornerRadius(8);
-            HorizontalAlignment = HorizontalAlignment.Stretch;
-            VerticalAlignment = VerticalAlignment.Stretch;
+            CornerRadius = new CornerRadius(9);
             HorizontalContentAlignment = HorizontalAlignment.Stretch;
             VerticalContentAlignment = VerticalAlignment.Stretch;
-            IsEnabled = item.IsSelectable;
-            Cursor = item.IsSelectable ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+            Cursor = new Cursor(StandardCursorType.Hand);
 
-            bool hasScene = !string.IsNullOrEmpty(item.AssignedSceneId);
-            string title = $"显示器 {item.Number}";
-            bool hasDistinctName = !string.IsNullOrWhiteSpace(item.Name) &&
-                !string.Equals(item.Name, title, StringComparison.Ordinal);
-            string topLabel = hasDistinctName
-                ? $"{item.Width}×{item.Height}, {item.Name}"
-                : $"{item.Width}×{item.Height}";
-            string sceneLabel = hasScene ? (item.AssignedSceneName ?? "已分配壁纸") : "原生桌面";
+            var surface = new Grid { IsHitTestVisible = false };
+            surface.Bind(Panel.BackgroundProperty, surface.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
+            surface.Children.Add(_current);
+            if (preview != null) {
+                _target = CoverImage();
+                _target.Opacity = 0;
+                Fade(_target, 170);
+                Fade(_current, 170);
+                surface.Children.Add(_target);
+            }
+            Fade(_shade, 90);
+            surface.Children.Add(_shade);
 
-            // Tooltip with complete monitor info.
-            var refreshHz = double.IsFinite(item.RefreshRateHz) && item.RefreshRateHz > 0
-                ? (int)Math.Round(item.RefreshRateHz) : 60;
-            var primaryTag = item.IsPrimary ? " · 主显示器" : string.Empty;
-            ToolTip.SetTip(this, $"{title}{(hasDistinctName ? $" ({item.Name})" : "")}{primaryTag}\n" +
-                $"{item.Width} × {item.Height} · {refreshHz} Hz · 缩放 {item.Scale:0%}\n当前：{sceneLabel}");
-            AutomationProperties.SetName(this, $"{title}，{sceneLabel}{(item.IsPrimary ? "，主显示器" : "")}");
-
-            // Background well & cover image.
-            var bgSurface = new Border();
-            bgSurface.Bind(Border.BackgroundProperty, bgSurface.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
-
-            _coverImage = new Image {
-                Stretch = Stretch.UniformToFill,
-                IsVisible = false,
-                IsHitTestVisible = false
-            };
-            RenderOptions.SetBitmapInterpolationMode(_coverImage, BitmapInterpolationMode.HighQuality);
-
-            var centerBadge = new Border {
-                Width = 34,
-                Height = 34,
-                CornerRadius = new CornerRadius(17),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Child = new TextBlock {
-                    Text = item.Number.ToString(),
-                    FontSize = 15,
-                    FontWeight = FontWeight.SemiBold,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
+            var identity = new Border {
+                Background = Glass, CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(7, 1), HorizontalAlignment = HorizontalAlignment.Left,
+                Child = new StackPanel {
+                    Orientation = Orientation.Horizontal, Spacing = 6, Children = { _number, _primary }
                 }
             };
-            centerBadge.Bind(Border.BackgroundProperty, centerBadge.GetResourceObservable("SubtleFillColorTertiaryBrush"));
-
-            var emptyText = new TextBlock {
-                Text = hasScene ? sceneLabel : "原生桌面",
-                FontSize = 12,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
-            emptyText.Bind(TextBlock.ForegroundProperty, emptyText.GetResourceObservable("TextFillColorSecondaryBrush"));
-
-            _emptyCenter = new StackPanel {
-                Spacing = 6,
-                Margin = new Thickness(0, 18, 0, 0),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                IsHitTestVisible = false,
-                Children = { centerBadge, emptyText }
-            };
-
-            _dimScrim = new Border {
-                IsHitTestVisible = false,
-                IsVisible = false
-            };
-
-            // Top overlay bar: resolution/name + optional primary badge + optional multi-select checkmark.
-            var topText = new TextBlock {
-                Text = topLabel,
-                FontSize = 11.5,
-                Foreground = Brushes.White,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            var primaryBadge = new Border {
-                IsVisible = item.IsPrimary,
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(5, 1),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            primaryBadge.Bind(Border.BackgroundProperty, primaryBadge.GetResourceObservable("AccentFillColorDefaultBrush"));
-            var primaryText = new TextBlock {
-                Text = "主",
-                FontSize = 10.5,
-                FontWeight = FontWeight.SemiBold
-            };
-            primaryText.Bind(TextBlock.ForegroundProperty, primaryText.GetResourceObservable("TextOnAccentFillColorPrimaryBrush"));
-            primaryBadge.Child = primaryText;
-            Grid.SetColumn(primaryBadge, 1);
-
-            _checkIcon = new PathIcon {
-                Data = CheckmarkGlyph,
-                Width = 10,
-                Height = 10,
-                IsVisible = false,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _checkIcon.Bind(TemplatedControl.ForegroundProperty, _checkIcon.GetResourceObservable("TextOnAccentFillColorPrimaryBrush"));
-
-            _checkCircle = new Border {
-                Width = 18,
-                Height = 18,
-                CornerRadius = new CornerRadius(9),
-                BorderThickness = new Thickness(1.5),
-                VerticalAlignment = VerticalAlignment.Center,
-                IsVisible = mode == DisplayTopologySelectionMode.Multiple && item.IsSelectable,
-                Child = _checkIcon
-            };
-            Grid.SetColumn(_checkCircle, 2);
-
-            var topBar = new Border {
-                VerticalAlignment = VerticalAlignment.Top,
-                Padding = new Thickness(9, 5, 8, 8),
-                Background = TopScrimBrush,
-                IsHitTestVisible = false,
-                Child = new Grid {
-                    ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
-                    ColumnSpacing = 6,
-                    Children = { topText, primaryBadge, _checkCircle }
+            _primary.Text = "主显示器";
+            var icon = new PathIcon { Data = CheckmarkGlyph, Width = 12, Height = 12 };
+            icon.Bind(ForegroundProperty, icon.GetResourceObservable("TextOnAccentFillColorPrimaryBrush"));
+            _tick = new Border { CornerRadius = new CornerRadius(4), Child = icon };
+            _tick.Bind(Border.BackgroundProperty, _tick.GetResourceObservable("AccentFillColorDefaultBrush"));
+            Fade(_tick, 120);
+            _check = new Border {
+                Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Center,
+                Background = Glass, CornerRadius = new CornerRadius(4),
+                Child = new Panel {
+                    Children = {
+                        new Border { BorderBrush = Brushes.White, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(4) },
+                        _tick
+                    }
                 }
             };
-
-            // Bottom overlay bar (when a wallpaper is assigned): number circle + wallpaper name.
-            var numBadge = new Border {
-                Width = 18,
-                Height = 18,
-                CornerRadius = new CornerRadius(9),
-                Background = BottomBadgeFill,
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock {
-                    Text = item.Number.ToString(),
-                    FontSize = 10.5,
-                    FontWeight = FontWeight.Bold,
-                    Foreground = BottomBadgeText,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
+            Grid.SetColumn(_check, 1);
+            _header = new Grid {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4,
+                VerticalAlignment = VerticalAlignment.Top, Children = { identity, _check }
             };
-            var sceneText = new TextBlock {
-                Text = sceneLabel,
-                FontSize = 11.5,
-                FontWeight = FontWeight.Medium,
-                Foreground = Brushes.White,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center
+            Grid.SetColumn(_status, 1);
+            _status.Opacity = .9;
+            _footer = new Grid {
+                Background = BottomScrimBrush, ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = 5, VerticalAlignment = VerticalAlignment.Bottom,
+                Children = { _name, _status }
             };
-            Grid.SetColumn(sceneText, 1);
-
-            _bottomBar = new Border {
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Padding = new Thickness(9, 12, 9, 6),
-                Background = BottomScrimBrush,
-                IsVisible = hasScene,
-                IsHitTestVisible = false,
-                Child = new Grid {
-                    ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-                    ColumnSpacing = 6,
-                    Children = { numBadge, sceneText }
-                }
+            _name.Margin = new Thickness(9, 18, 0, 6);
+            _status.Margin = new Thickness(0, 18, 9, 6);
+            surface.Children.Add(_footer);
+            surface.Children.Add(_header);
+            var frame = new Border {
+                CornerRadius = new CornerRadius(6), ClipToBounds = true,
+                BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 1, Blur = 3, Color = Color.FromArgb(45, 0, 0, 0) }),
+                Margin = new Thickness(4), Child = surface
             };
-
-            var innerGrid = new Grid {
-                Children = { bgSurface, _coverImage, _emptyCenter, _dimScrim, topBar, _bottomBar }
-            };
-
-            // Clip inner content neatly inside the rounded border.
-            var clipHost = new Border {
-                CornerRadius = new CornerRadius(7),
-                ClipToBounds = true,
-                Child = innerGrid
-            };
-
-            _frame = new Border {
-                CornerRadius = new CornerRadius(8),
-                Child = clipHost
-            };
-
-            Content = _frame;
+            _ring.Bind(Border.BorderBrushProperty, _ring.GetResourceObservable("AccentFillColorDefaultBrush"));
+            Fade(_ring, 120);
+            Content = new Panel { Children = { frame, _ring } };
             Click += (_, _) => onClick(Item);
+            PointerEntered += (_, _) => UpdateShade();
+            PointerExited += (_, _) => UpdateShade();
+            SizeChanged += (_, _) => UpdateDensity();
+        }
+
+        internal void Update(DisplayTopologyItem item, DisplayTopologySelectionMode mode, bool selected) {
+            if (Item == item && _selected == selected) return;
+            Item = item;
+            IsEnabled = item.IsSelectable;
+            _number.Text = item.Number.ToString();
+            _title = $"显示器 {item.Number}" + (item.IsPrimary ? " · 主显示器" : "");
+            _currentName = item.AssignedSceneName ?? (item.AssignedSceneId == null ? "原生桌面" : "已分配壁纸");
+            _selected = selected;
+            SetSelectionMode(mode);
             UpdateSelectionVisuals();
         }
 
         internal void SetSelectionMode(DisplayTopologySelectionMode mode) {
-            _mode = mode;
-            _checkCircle.IsVisible = mode == DisplayTopologySelectionMode.Multiple && Item.IsSelectable;
-            UpdateSelectionVisuals();
+            _check.IsVisible = mode == DisplayTopologySelectionMode.Multiple && Item.IsSelectable;
+            UpdateDensity();
         }
 
         internal void SetSelected(bool selected) {
-            if (_selected == selected)
-                return;
+            if (_selected == selected) return;
             _selected = selected;
             UpdateSelectionVisuals();
         }
 
+        void UpdateDensity() {
+            var compact = Bounds.Width < 120 || Bounds.Height < 80;
+            _header.Margin = new Thickness(compact ? 4 : 8);
+            _primary.IsVisible = Item.IsPrimary && !compact && Bounds.Width >= 154;
+            _number.FontSize = compact ? 14 : 18;
+            _footer.IsVisible = Bounds.Height >= 72 && Bounds.Width >= 84;
+            _status.IsVisible = Bounds.Width >= 144 && !string.IsNullOrEmpty(_status.Text);
+        }
+
+        void UpdateShade() =>
+            _shade.Opacity = !Item.IsSelectable ? .54 : IsPointerOver ? .02 : _selected ? 0 : .22;
+
         void UpdateSelectionVisuals() {
-            if (!Item.IsSelectable) {
-                _frame.BorderThickness = new Thickness(1);
-                _frame.Bind(Border.BorderBrushProperty, _frame.GetResourceObservable("CardStrokeColorDefaultBrush"));
-                _dimScrim.Background = DisabledScrimBrush;
-                _dimScrim.IsVisible = true;
-                _checkCircle.IsVisible = false;
-                return;
-            }
+            var matching = _preview != null && _preview.SceneId == Item.AssignedSceneId;
+            var pending = _preview != null && _selected && !matching;
+            _name.Text = pending ? _preview!.Name : _currentName;
+            _status.Text = matching ? _preview!.MatchingLabel : pending ? _preview!.SelectedLabel : null;
+            _ring.Opacity = _tick.Opacity = _selected ? 1 : 0;
+            _current.Opacity = pending ? 0 : 1;
+            if (_target != null) _target.Opacity = pending ? 1 : 0;
+            UpdateDensity();
+            UpdateShade();
 
-            if (_selected) {
-                _frame.BorderThickness = new Thickness(2);
-                _frame.Bind(Border.BorderBrushProperty, _frame.GetResourceObservable("AccentFillColorDefaultBrush"));
-                _dimScrim.IsVisible = false;
-                _checkCircle.Bind(Border.BackgroundProperty, _checkCircle.GetResourceObservable("AccentFillColorDefaultBrush"));
-                _checkCircle.Bind(Border.BorderBrushProperty, _checkCircle.GetResourceObservable("AccentFillColorDefaultBrush"));
-                _checkIcon.IsVisible = true;
-            } else {
-                _frame.BorderThickness = new Thickness(1);
-                _frame.Bind(Border.BorderBrushProperty, _frame.GetResourceObservable("CardStrokeColorDefaultBrush"));
-                _dimScrim.Background = UnselectedScrimBrush;
-                _dimScrim.IsVisible = true;
-                _checkCircle.Background = CheckUnselectedFill;
-                _checkCircle.BorderBrush = CheckUnselectedBorder;
-                _checkIcon.IsVisible = false;
-            }
+            var model = string.IsNullOrWhiteSpace(Item.Name) || Item.Name == $"显示器 {Item.Number}" ? "" : $" ({Item.Name})";
+            var hz = Item.RefreshRateHz > 0 && double.IsFinite(Item.RefreshRateHz) ? $" · {Item.RefreshRateHz:0.##} Hz" : "";
+            var detail = $"{_title}{model}\n{Item.Width} × {Item.Height}{hz} · 缩放 {Item.Scale:0%}\n当前：{_currentName}";
+            if (pending) detail += $"\n{_status.Text}：{_name.Text}";
+            ToolTip.SetTip(this, detail);
+            AutomationProperties.SetName(this, $"{_title}，{(_selected ? "已选中" : "未选中")}，{_name.Text} {_status.Text}");
         }
 
-        internal async void LoadCover(Func<string, Decorator, CancellationToken, Task<Bitmap?>>? loader, Decorator mount) {
-            ReleaseCover();
-            if (loader == null || string.IsNullOrEmpty(Item.AssignedSceneId))
-                return;
-
-            var cts = new CancellationTokenSource();
-            _loadCts = cts;
-            try {
-                var bitmap = await loader(Item.AssignedSceneId, mount, cts.Token);
-                if (cts.IsCancellationRequested) {
-                    bitmap?.Dispose();
-                    return;
-                }
-                if (bitmap == null)
-                    return;
-                _ownedBitmap = bitmap;
-                _coverImage.Source = bitmap;
-                _coverImage.IsVisible = true;
-                _emptyCenter.IsVisible = false;
-            } catch (OperationCanceledException) {
-            } catch {
-                // Keep clean centered number/name fallback if cover rendering fails.
-            }
+        internal void SetImages(Bitmap? current, Bitmap? target) {
+            _current.Source = current;
+            if (_target != null) _target.Source = target;
         }
-
-        internal void ReleaseCover() {
-            _loadCts?.Cancel();
-            _loadCts?.Dispose();
-            _loadCts = null;
-            _coverImage.IsVisible = false;
-            _coverImage.Source = null;
-            _emptyCenter.IsVisible = true;
-            _ownedBitmap?.Dispose();
-            _ownedBitmap = null;
-        }
-
-        public void Dispose() => ReleaseCover();
     }
 }

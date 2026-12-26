@@ -450,13 +450,6 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         bool anyAssigned = displays.Any(d => string.Equals(d.AssignedSceneId, sceneId, StringComparison.Ordinal));
         bool allAssigned = displays.All(d => string.Equals(d.AssignedSceneId, sceneId, StringComparison.Ordinal));
 
-        var dialog = new FAContentDialog {
-            Title = "选择目标显示器",
-            PrimaryButtonText = "应用",
-            CloseButtonText = "取消",
-            DefaultButton = FAContentDialogButton.Primary
-        };
-
         var topologyItems = new List<DisplayTopologyItem>(displays.Count);
         var initialSelected = new List<string>(displays.Count);
         foreach (var display in displays) {
@@ -487,53 +480,64 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         var topology = new DisplayTopologyView {
             SelectionMode = DisplayTopologySelectionMode.Multiple,
             Covers = _previews.Covers,
+            Preview = new(sceneId, sceneName, "待应用", "已应用"),
             Height = topologyHeight
         };
         topology.SetItems(topologyItems, initialSelected);
+        var dialog = BuildTargetDialog(topology, topologyItems, sceneName, _owner.Bounds.Width, _desktop.IdentifyDisplays);
+        if (await dialog.ShowAsync(_owner) != FAContentDialogResult.Primary)
+            return null;
+        return displays.Where(d => topology.SelectedIds.Contains(d.PersistentId))
+            .Select(static d => d.PersistentId).ToArray();
+    }
 
-        bool syncing = false;
+    static FAContentDialog BuildTargetDialog(DisplayTopologyView topology, IReadOnlyList<DisplayTopologyItem> displays,
+        string sceneName, double ownerWidth, Action identifyDisplays) {
+        var dialog = new FAContentDialog {
+            Title = "应用壁纸",
+            PrimaryButtonText = "应用",
+            CloseButtonText = "取消",
+            DefaultButton = FAContentDialogButton.Primary
+        };
+
         var selectAll = new CheckBox {
             Content = "全选",
             IsThreeState = false,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
         };
         var identify = new Button {
-            Content = "识别显示器",
+            Content = new StackPanel {
+                Orientation = Orientation.Horizontal, Spacing = 6,
+                Children = {
+                    new FluentIcons.Avalonia.Fluent.FluentIcon { Icon = Icon.Desktop, FontSize = 16, VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = "识别显示器" }
+                }
+            },
             Padding = new Thickness(10, 4),
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
         };
-        identify.Click += (_, _) => _desktop.IdentifyDisplays();
+        identify.Click += (_, _) => identifyDisplays();
 
         var summary = new TextBlock {
             FontSize = 12,
-            Opacity = 0.78,
-            TextTrimming = TextTrimming.CharacterEllipsis
+            TextWrapping = TextWrapping.Wrap
         };
+        summary.Bind(TextBlock.ForegroundProperty, summary.GetResourceObservable("TextFillColorSecondaryBrush"));
 
         void SyncSelectionState() {
             int count = topology.SelectedIds.Count;
             dialog.IsPrimaryButtonEnabled = count > 0;
-            syncing = true;
-            try {
-                selectAll.IsChecked = count == displays.Count ? true
-                    : count == 0 ? false
-                    : null;
-            } finally {
-                syncing = false;
-            }
+            selectAll.IsChecked = count == displays.Count ? true : count == 0 ? false : null;
             summary.Text = count == 0
                 ? "请至少选择一台显示器"
                 : count == displays.Count
-                    ? $"已选择全部 {count} 台显示器"
-                    : $"已选择 {count} / {displays.Count} 台显示器（{string.Join("、", displays.Where(d => topology.SelectedIds.Contains(d.PersistentId)).Select(static d => $"显示器 {d.Number}"))}）";
+                    ? $"将应用至全部 {count} 台显示器"
+                    : $"将应用至显示器 {string.Join("、", displays.Where(d => topology.SelectedIds.Contains(d.PersistentId)).Select(static d => d.Number))}";
         }
 
         topology.SelectionChanged += SyncSelectionState;
-        selectAll.IsCheckedChanged += (_, _) => {
-            if (syncing)
-                return;
-            topology.SelectAll(selectAll.IsChecked == true);
-        };
+        // A partial selection should expand to all, regardless of the checkbox's null → false cycle.
+        selectAll.Click += (_, _) => topology.SelectAll(topology.SelectedIds.Count != displays.Count);
         SyncSelectionState();
 
         var actions = new StackPanel {
@@ -549,8 +553,8 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             ColumnSpacing = 12,
             Children = {
                 new TextBlock {
-                    Text = $"选择要应用「{sceneName}」的显示器：",
-                    TextWrapping = TextWrapping.Wrap,
+                    Text = $"选择要应用「{sceneName}」的显示器",
+                    TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,
                     VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
                 },
                 actions
@@ -558,19 +562,13 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         };
 
         dialog.Content = new StackPanel {
-            MinWidth = Math.Min(460, Math.Max(300, _owner.Bounds.Width - 112)),
+            MinWidth = Math.Clamp(ownerWidth - 112, 300, 460),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Spacing = 10,
             Children = { header, topology, summary }
         };
 
-        var result = await dialog.ShowAsync(_owner);
-        if (result != FAContentDialogResult.Primary)
-            return null;
-
-        return displays.Where(d => topology.SelectedIds.Contains(d.PersistentId))
-            .Select(static d => d.PersistentId)
-            .ToArray();
+        return dialog;
     }
 
     static double ComputeTopologyHeight(IReadOnlyList<DisplayTopologyItem> items) {

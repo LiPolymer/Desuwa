@@ -1,112 +1,76 @@
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.Framework.Assets;
-using Desuwa.Framework.Plugins;
-using Desuwa.Framework.Scene;
+using Desuwa.Services;
 
 namespace Desuwa.Tests;
 
 public sealed class QcGalleryAssetsTests {
-    sealed class TwoTierResolver(
-        IReadOnlyDictionary<AssetId, (string Path, string Name)> bundle,
-        IReadOnlyDictionary<AssetId, (string Path, string Name)> global) : IFileResolver {
-        public string? Resolve(FileReference reference) {
-            if (reference is FileReference.External ext)
-                return ext.Path;
-            if (reference is FileReference.Managed managed) {
-                if (bundle.TryGetValue(managed.AssetId, out var local))
-                    return local.Path;
-                if (global.TryGetValue(managed.AssetId, out var shared))
-                    return shared.Path;
-            }
-            return null;
-        }
-
-        public string DisplayName(FileReference reference) {
-            if (reference is FileReference.External ext)
-                return Path.GetFileName(Path.TrimEndingDirectorySeparator(ext.Path));
-            if (reference is FileReference.Managed managed) {
-                if (bundle.TryGetValue(managed.AssetId, out var local))
-                    return local.Name;
-                if (global.TryGetValue(managed.AssetId, out var shared))
-                    return shared.Name;
-            }
-            return "未知素材";
-        }
-    }
+    static readonly byte[] MinimalPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1cAAAAASUVORK5CYII=");
 
     [Fact]
-    public void FileResolver_PrefersPrivateBundle_FallsBackToGlobal_AndReportsMissingWhenRemoved() {
+    public async Task ScopedAssetServices_AndMediaCollect_PreferBundle_FallbackToGlobal_AndReportMissing() {
         var tempDir = Path.Combine(Path.GetTempPath(), $"desuwa-qc-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
+        var globalDir = Path.Combine(tempDir, "global");
+        var bundleDir = Path.Combine(tempDir, "bundle");
+        var srcDir = Path.Combine(tempDir, "src");
+        Directory.CreateDirectory(globalDir);
+        Directory.CreateDirectory(bundleDir);
+        Directory.CreateDirectory(srcDir);
+
         try {
-            var privateFile = Path.Combine(tempDir, "private.png");
-            var globalFile = Path.Combine(tempDir, "global.png");
-            File.WriteAllBytes(privateFile, [1, 2, 3]);
-            File.WriteAllBytes(globalFile, [4, 5, 6]);
+            var registry = TestRegistry.CreateCore();
+            var globalAssets = new AssetLibrary(globalDir, registry);
+            var globalPrefabs = new PrefabLibrary(globalDir, registry);
+            var bundle = new SceneBundle("test-scene", bundleDir, registry);
 
-            var sharedId = new AssetId(Guid.NewGuid());
-            var bundleOnlyId = new AssetId(Guid.NewGuid());
-            var globalOnlyId = new AssetId(Guid.NewGuid());
-            var missingId = new AssetId(Guid.NewGuid());
+            var privateSrc = Path.Combine(srcDir, "private.png");
+            var globalSrc = Path.Combine(srcDir, "global.png");
+            await File.WriteAllBytesAsync(privateSrc, MinimalPng);
+            await File.WriteAllBytesAsync(globalSrc, MinimalPng);
 
-            var bundleMap = new Dictionary<AssetId, (string Path, string Name)> {
-                [sharedId] = (privateFile, "private.png"),
-                [bundleOnlyId] = (privateFile, "bundle-only.png"),
-            };
-            var globalMap = new Dictionary<AssetId, (string Path, string Name)> {
-                [sharedId] = (globalFile, "global-override.png"),
-                [globalOnlyId] = (globalFile, "global.png"),
-            };
+            var bundleRef = await bundle.Assets.ImportAsync(privateSrc, CancellationToken.None);
+            var globalRef = await globalAssets.ImportAsync(globalSrc, CancellationToken.None);
 
-            var resolver = new TwoTierResolver(bundleMap, globalMap);
+            using var scoped = new ScopedAssetServices(bundle, globalAssets, globalPrefabs);
 
-            var sharedRef = new FileReference.Managed(sharedId, ".png");
-            var bundleOnlyRef = new FileReference.Managed(bundleOnlyId, ".png");
-            var globalOnlyRef = new FileReference.Managed(globalOnlyId, ".png");
-            var missingRef = new FileReference.Managed(missingId, ".png");
+            // Bundle-only asset resolves through production ScopedAssetServices even when absent from global AssetLibrary.
+            Assert.Null(globalAssets.Resolve(bundleRef));
+            var resolvedBundlePath = scoped.Resolve(bundleRef);
+            Assert.NotNull(resolvedBundlePath);
+            Assert.True(File.Exists(resolvedBundlePath));
+            Assert.Equal("private.png", scoped.DisplayName(bundleRef));
 
-            // Private bundle takes precedence over global library.
-            Assert.Equal(privateFile, resolver.Resolve(sharedRef));
-            Assert.Equal("private.png", resolver.DisplayName(sharedRef));
+            // Global-only asset falls back cleanly.
+            var resolvedGlobalPath = scoped.Resolve(globalRef);
+            Assert.NotNull(resolvedGlobalPath);
+            Assert.True(File.Exists(resolvedGlobalPath));
+            Assert.Equal("global.png", scoped.DisplayName(globalRef));
 
-            // Bundle-only asset resolves even when absent from global library.
-            Assert.Equal(privateFile, resolver.Resolve(bundleOnlyRef));
-            Assert.Equal("bundle-only.png", resolver.DisplayName(bundleOnlyRef));
+            // MediaReference.Collect resolves both bundle and global assets without false Missing flags.
+            var doc = TestRegistry.CreateDocument(registry, root => {
+                var imgBundle = registry.Create<ImageElement>();
+                imgBundle.Source = bundleRef;
+                var imgGlobal = registry.Create<ImageElement>();
+                imgGlobal.Source = globalRef;
+                root.Children.Add(imgBundle);
+                root.Children.Add(imgGlobal);
+            });
 
-            // Global-only asset resolves via fallback.
-            Assert.Equal(globalFile, resolver.Resolve(globalOnlyRef));
-            Assert.Equal("global.png", resolver.DisplayName(globalOnlyRef));
+            var collected = MediaReference.Collect(registry, doc, scoped);
+            Assert.Equal(2, collected.Length);
+            Assert.All(collected, r => Assert.False(r.Missing));
 
-            // Unknown asset resolves to null and reports fallback display name.
-            Assert.Null(resolver.Resolve(missingRef));
-            Assert.Equal("未知素材", resolver.DisplayName(missingRef));
-
-            // Removing the underlying bundle file marks it missing on disk even if resolved.
-            File.Delete(privateFile);
-            var resolvedAfterDelete = resolver.Resolve(bundleOnlyRef);
-            Assert.NotNull(resolvedAfterDelete);
-            Assert.False(File.Exists(resolvedAfterDelete));
+            // Removing the underlying bundle file must still report Missing = true.
+            File.Delete(resolvedBundlePath!);
+            var afterDelete = MediaReference.Collect(registry, doc, scoped);
+            var bundleMedia = Assert.Single(afterDelete, r => r.Source == bundleRef);
+            var globalMedia = Assert.Single(afterDelete, r => r.Source == globalRef);
+            Assert.True(bundleMedia.Missing);
+            Assert.False(globalMedia.Missing);
         } finally {
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
-    }
-
-    [Fact]
-    public void VisitFiles_CollectsPrivateBundleManagedReference_UsingSceneFileResolver() {
-        var registry = TestRegistry.CreateCore();
-        var privateId = new AssetId(Guid.NewGuid());
-        var privateRef = new FileReference.Managed(privateId, ".png");
-
-        var doc = TestRegistry.CreateDocument(registry, root => {
-            var img = registry.Create<ImageElement>();
-            img.Source = privateRef;
-            root.Children.Add(img);
-        });
-
-        var collected = new List<(FileSlotType Type, FileReference? Value)>();
-        registry.VisitFiles(doc, slot => collected.Add((slot.Type, slot.Value)));
-
-        Assert.Contains(collected, c => c.Value == privateRef);
     }
 }

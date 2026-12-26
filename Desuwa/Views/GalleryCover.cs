@@ -1,7 +1,4 @@
 using System;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -128,7 +125,7 @@ public sealed class GalleryCover : Grid {
                     StartHover();
             }
         } catch (OperationCanceledException) when (request.IsCancellationRequested) {
-        } catch (Exception ex) when (PreviewError(ex)) {
+        } catch (Exception ex) when (SceneCoverService.PreviewError(ex)) {
             if (!request.IsCancellationRequested)
                 SetCover(null);
         } finally {
@@ -153,7 +150,7 @@ public sealed class GalleryCover : Grid {
             _motion.Child = preview.View;
             _image.IsVisible = false;
         } catch (OperationCanceledException) when (hover.IsCancellationRequested) {
-        } catch (Exception ex) when (PreviewError(ex)) {
+        } catch (Exception ex) when (SceneCoverService.PreviewError(ex)) {
             if (_hover == hover)
                 StopHover();
         }
@@ -171,7 +168,4 @@ public sealed class GalleryCover : Grid {
         _live = null;
         _image.IsVisible = true;
     }
-
-    static bool PreviewError(Exception ex) => ex is IOException or InvalidDataException or UnauthorizedAccessException
-        or JsonException or NotSupportedException or InvalidOperationException or ArgumentException or COMException;
 }
