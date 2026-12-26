@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
@@ -104,12 +105,15 @@ internal static class DriverGraph {
 }
 
 /// <summary>
-/// Per-SceneSurface reactive evaluation engine owning the cached variable DAG,
-/// demand-driven source instances, single FrameTick loop, and all active bindings.
+/// One variable scope on a surface, with its own DAG, demanded sources and bindings.
 /// </summary>
 internal sealed partial class DriverEngine : IDisposable {
     readonly SceneSurface _surface;
-    readonly SceneDocument _document;
+    readonly IReadOnlyList<SceneVariable> _variables;
+    readonly VariableCollection? _sceneVariables;
+    Dictionary<Modifier, DriverEngine>? _memberScopes;
+    Action? _refreshInputs;
+    internal bool Demands(Guid id) => _demandedVars.Contains(id);
     readonly PluginRegistry _registry;
     readonly Dictionary<Driver, SourceState> _sources = new(ReferenceEqualityComparer.Instance);
     readonly List<Binding> _bindings = [];
@@ -135,18 +139,33 @@ internal sealed partial class DriverEngine : IDisposable {
 
     internal bool NeedsPointer => !_disposed && _hasPointer;
 
-    internal DriverEngine(SceneSurface surface) {
+    internal DriverEngine(SceneSurface surface, IReadOnlyList<SceneVariable>? locals = null) {
         _surface = surface;
-        _document = surface.Document;
         _registry = surface.Session.Registry;
         _markDriver = MarkDriver;
 
-        _document.Variables.CollectionChanged += OnVariablesCollectionChanged;
-        _surface.Session.VariableOverrides.Changed += OnVariableOverridesChanged;
-        foreach (var variable in _document.Variables)
+        if (locals == null) {
+            _sceneVariables = surface.Document.Variables;
+            _surface.Session.VariableOverrides.Changed += OnVariableOverridesChanged;
+        }
+        _variables = locals ?? _sceneVariables!;
+        if (_variables is VariableCollection mutable)
+            mutable.CollectionChanged += OnVariablesCollectionChanged;
+        foreach (var variable in _variables)
             Observe(variable);
         surface.PausedChanged += OnPausedChanged;
         RebuildGraph();
+    }
+
+    // Owned properties (e.g. brush stops) bind through ElementContext, not ModifierContext.
+    // Resolve by the expanded model's identity, never the shared definition's IDs.
+    internal void RegisterMembers(IReadOnlyList<Modifier> members, DriverEngine scope) {
+        _memberScopes ??= new(ReferenceEqualityComparer.Instance);
+        foreach (var member in members) _memberScopes.Add(member, scope);
+    }
+
+    internal void UnregisterMembers(IReadOnlyList<Modifier> members) {
+        foreach (var member in members) _memberScopes!.Remove(member);
     }
 
     internal IDriverValues Bind(
@@ -156,7 +175,13 @@ internal sealed partial class DriverEngine : IDisposable {
         Visual? hoverLayer,
         Action<IDriverValues> apply,
         out IDisposable handle,
-        bool isHostOwnedBorder = false) {
+        bool isHostOwnedBorder = false,
+        DriverEngine? inputScope = null) {
+        if (_memberScopes != null && model is ModelNode node) {
+            while (node.ParentNode is { } parent) node = parent;
+            if (node is Modifier member && _memberScopes.TryGetValue(member, out var scope))
+                return scope.Bind(model, slots, owner, hoverLayer, apply, out handle, isHostOwnedBorder, inputScope);
+        }
         var binding = new Binding(this, model, slots, owner, hoverLayer, apply, isHostOwnedBorder);
         _bindings.Add(binding);
         try {
@@ -165,6 +190,7 @@ internal sealed partial class DriverEngine : IDisposable {
             binding.Dispose();
             throw;
         }
+        if (inputScope != null) inputScope._refreshInputs = binding.RefreshTargets;
         handle = binding;
         return binding;
     }
@@ -240,7 +266,7 @@ internal sealed partial class DriverEngine : IDisposable {
     }
 
     internal bool WouldCreateCycle(Guid fromVariableId, Guid candidateTargetId) =>
-        DriverGraph.WouldCreateCycle(_document.Variables, fromVariableId, candidateTargetId);
+        DriverGraph.WouldCreateCycle(_variables, fromVariableId, candidateTargetId);
 
     void Observe(SceneVariable variable) {
         variable.PropertyChanged += OnVariablePropertyChanged;
@@ -255,7 +281,7 @@ internal sealed partial class DriverEngine : IDisposable {
     void OnVariablesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) {
         if (e.Action == NotifyCollectionChangedAction.Reset) {
             foreach (var v in _varById.Values) Unobserve(v);
-            foreach (var v in _document.Variables) Observe(v);
+            foreach (var v in _variables) Observe(v);
         } else {
             if (e.OldItems != null)
                 foreach (SceneVariable old in e.OldItems) Unobserve(old);
@@ -280,7 +306,7 @@ internal sealed partial class DriverEngine : IDisposable {
     }
 
     internal DriverValue ResolveVariableBase(SceneVariable variable) {
-        if (!_bypassedOverrides.Contains(variable.Id) &&
+        if (_sceneVariables != null && !_bypassedOverrides.Contains(variable.Id) &&
             variable.IsExposed &&
             _surface.Session.VariableOverrides.TryGetSignal(variable.Id, out var overrideValue) &&
             overrideValue.Kind == variable.Kind)
@@ -349,10 +375,10 @@ internal sealed partial class DriverEngine : IDisposable {
     void RebuildGraph(bool typesChanged = false) {
         _varById.Clear();
         _varValues.Clear();
-        var plans = new Dictionary<SceneVariable, Plan>(_document.Variables.Count);
-        foreach (var variable in _document.Variables)
+        var plans = new Dictionary<SceneVariable, Plan>(_variables.Count);
+        foreach (var variable in _variables)
             _varById[variable.Id] = variable;
-        foreach (var variable in _document.Variables) {
+        foreach (var variable in _variables) {
             var previous = _varPlans.GetValueOrDefault(variable);
             plans.Add(variable, !typesChanged && previous != null && !previous.RequiresCompilation()
                 ? previous : new Plan(this, variable, null, previous));
@@ -361,7 +387,7 @@ internal sealed partial class DriverEngine : IDisposable {
             foreach (var binding in _bindings)
                 if (binding.UsesVariables) binding.SyncDrivers();
         _varPlans = plans;
-        _varOrder = DriverGraph.TopologicalOrder(_document.Variables);
+        _varOrder = DriverGraph.TopologicalOrder(_variables);
     }
 
     void MarkDriver(Driver driver) {
@@ -420,6 +446,7 @@ internal sealed partial class DriverEngine : IDisposable {
 
         if (_surface.IsPaused || _wantedSources.Count == 0)
             StopTicking();
+        _refreshInputs?.Invoke();
     }
 
     // Prepare only operations that are actually sampled. A branch switch can take several
@@ -552,15 +579,18 @@ internal sealed partial class DriverEngine : IDisposable {
         if (_disposed)
             return;
         _disposed = true;
+        _refreshInputs = null;
         StopTicking();
         if (_pointerSubscribed) {
             _pointerSubscribed = false;
             _surface.PointerChanged -= OnPointerChanged;
         }
         _surface.PausedChanged -= OnPausedChanged;
-        _surface.Session.VariableOverrides.Changed -= OnVariableOverridesChanged;
-        _document.Variables.CollectionChanged -= OnVariablesCollectionChanged;
-        foreach (var v in _document.Variables)
+        if (_sceneVariables != null)
+            _surface.Session.VariableOverrides.Changed -= OnVariableOverridesChanged;
+        if (_variables is VariableCollection mutable)
+            mutable.CollectionChanged -= OnVariablesCollectionChanged;
+        foreach (var v in _variables)
             Unobserve(v);
         foreach (var binding in _bindings.ToArray())
             binding.Dispose();
@@ -695,6 +725,14 @@ internal sealed partial class DriverEngine : IDisposable {
                 _engine.RefreshBinding(this);
             else if (!paused && !_suspended)
                 InvokeApply();
+        }
+
+        // The local DAG decides which exposed inputs need the parent scope's drivers.
+        internal void RefreshTargets() {
+            if (Disposed || !Plan.TargetsChanged()) return;
+            SyncDrivers();
+            _engine.RefreshDemand();
+            _engine.RefreshBinding(this, demandChanged: false);
         }
 
         void OnModelChanged(object? sender, PropertyChangedEventArgs e) {

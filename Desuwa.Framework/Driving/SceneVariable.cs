@@ -12,7 +12,14 @@ namespace Desuwa.Framework.Driving;
 public sealed partial class SceneVariable : ModelNode {
     public const string ValueTarget = "value";
 
-    public Guid Id { get; internal set; } = Guid.NewGuid();
+    public SceneVariable() : this(Guid.NewGuid()) { }
+
+    public SceneVariable(Guid id) {
+        if (id == Guid.Empty) throw new ArgumentException("Variable ID cannot be empty.", nameof(id));
+        Id = id;
+    }
+
+    public Guid Id { get; internal set; }
     internal SceneDocument? Owner { get; set; }
 
     [ObservableProperty] public partial string Name { get; set; } = "新变量";

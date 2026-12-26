@@ -126,7 +126,7 @@
             </Grid>
             <Grid x:Name="Filters" Grid.Row="1" Margin="14,0,14,8" ColumnDefinitions="Auto,*" ColumnSpacing="6">
                 <ComboBox x:Name="Scope" AutomationProperties.Name="来源范围">
-                    <ComboBoxItem Content="所选元素" />
+                    <ComboBoxItem x:Name="SelectionScope" Content="所选元素" />
                     <ComboBoxItem Content="变量" />
                     <ComboBoxItem Content="全部来源" />
                     <ComboBoxItem x:Name="ContextScope" Content="当前属性" />

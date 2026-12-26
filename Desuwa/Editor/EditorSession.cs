@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -10,6 +11,7 @@ using Desuwa.Coup;
 using Desuwa.Coup.Avalonia;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
 using Desuwa.Framework.Runtime;
@@ -80,8 +82,14 @@ internal sealed class EditorSession : IDisposable {
         _tools.SaveRequested += Save;
         _tools.FinishRequested += RequestFinish;
         _tools.ExitPickingRequested += () => _parameters?.StopPicking();
-        _workspace = new EditorWorkspace(session.Registry, session.History) { ModifierHost = modifierEditor?.Host };
-        if (_scoped != null && prefabContext == null && modifierEditor == null)
+        _workspace = new EditorWorkspace(session.Registry, session.History) {
+            ModifierHost = modifierEditor?.Host, EditingPrefab = prefabContext != null || modifierEditor != null
+        };
+        if (_workspace.EditingPrefab) {
+            ToolTip.SetTip(_tools.VariablesButton, "预置变量");
+            Avalonia.Automation.AutomationProperties.SetName(_tools.VariablesButton, "预置变量");
+        }
+        if (_scoped != null && !_workspace.EditingPrefab)
             _prefabs = new PrefabActions(session, _workspace, sceneId, bundles, openPrefabEditor);
         _commands = new HierarchyCommands(session, _workspace, _tools.OpenCatalog, _prefabs, () => _tools);
         _workspace.SelectionChanged += UpdateSelection;
@@ -128,7 +136,7 @@ internal sealed class EditorSession : IDisposable {
             _assets?.Close();
             return;
         }
-        _assets = new EditorAssetsWindow();
+        _assets = new EditorAssetsWindow { Workspace = _workspace };
         _assets.Closed += (_, _) => {
             _assets = null;
             _tools.AssetsButton.IsChecked = false;
@@ -162,7 +170,7 @@ internal sealed class EditorSession : IDisposable {
             _parameters = null;
             _tools.ParametersButton.IsChecked = false;
         };
-        _parameters.ShowFor(_workspace, _tools, LocateParameter, _prefabContext != null);
+        _parameters.ShowFor(_workspace, _tools, LocateParameter);
     }
 
     void ShowParameters(IDrivable model, string? field) {
@@ -171,12 +179,12 @@ internal sealed class EditorSession : IDisposable {
     }
 
     void LocateParameter(ParameterSource source) {
-        if (_workspace.EditingModifierPrefab) {
-            _tools.Activate();
-            _inspector?.Locate(source);
-        } else if (source.Variable is { } variable) {
+        if (source.Variable is { } variable) {
             _tools.VariablesButton.IsChecked = true;
             _variables?.Locate(variable, source);
+        } else if (_workspace.EditingModifierPrefab) {
+            _tools.Activate();
+            _inspector?.Locate(source);
         } else if (source.Element is { } element) {
             _tools.Search.Clear();
             _workspace.Select(element, false);
@@ -236,15 +244,45 @@ internal sealed class EditorSession : IDisposable {
         }
     }
 
-    internal System.Threading.Tasks.Task<bool> OpenModifier(Window owner, SceneSurface surface) {
-        var overlay = new Canvas { Background = Avalonia.Media.Brushes.Transparent };
-        _workspace.Add(surface, overlay);
-        _workspace.Select(_modifierEditor!.Host, false);
-        BindTools(owner, 1, _modifierEditor.Title);
-        _modifierEditor.Configure(_tools, surface);
-        _tools.ModifierPreview.Children.Add(overlay);
-        _inspector = new InspectorSession(_workspace, _commands.Registry, _tools, _scoped);
-        return _tools.ShowDialog<bool>(owner);
+    internal async Task<bool> OpenModifier(Window owner, EditorWorkspace? parent, Modifier[] originals) {
+        var draft = _modifierEditor!.Host;
+        var overlays = new List<(Panel Panel, Canvas Previous, Canvas Current)>();
+        try {
+            if (parent != null) {
+                parent.CancelGesture();
+                foreach (var layer in parent.Layers) {
+                    var previous = layer.Overlay;
+                    var overlay = new Canvas { Background = previous.Background };
+                    if (previous.Parent is Panel panel) {
+                        Grid.SetColumn(overlay, Grid.GetColumn(previous));
+                        Grid.SetRow(overlay, Grid.GetRow(previous));
+                        panel.Children.Add(overlay);
+                        previous.IsVisible = false;
+                        overlays.Add((panel, previous, overlay));
+                    }
+                    if (originals.Length > 0 && originals[0].Owner is { } host && layer.Surface.FindHost(host.Id) is { } target)
+                        _workspace.Add(_session.CreateModifierPreview(target, originals, draft), overlay, layer.CoordinateRoot);
+                }
+            }
+            if (_workspace.Layers.Count == 0)
+                _workspace.Add(_session.CreateSurface(), new Canvas());
+            _workspace.Select(draft, false);
+            BindTools(owner, _workspace.Layers.Count, _modifierEditor.Title);
+            _modifierEditor.Configure(_tools);
+            _inspector = new InspectorSession(_workspace, _commands.Registry, _tools, _scoped);
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _tools.Closed += (_, _) => closed.TrySetResult();
+            if (parent != null) parent.ModifierTool = _tools;
+            _tools.ShowBeside(owner);
+            await closed.Task;
+            return _tools.PrefabSaved;
+        } finally {
+            if (parent != null) parent.ModifierTool = null;
+            foreach (var (panel, previous, current) in overlays) {
+                panel.Children.Remove(current);
+                previous.IsVisible = true;
+            }
+        }
     }
 
     void OpenTools(Window main, int displayCount) {
@@ -278,7 +316,7 @@ internal sealed class EditorSession : IDisposable {
                 }
             }, DispatcherPriority.Loaded);
         });
-        if (_prefabContext != null || _modifierEditor != null) {
+        if (_workspace.EditingPrefab) {
             _tools.SetSaveStatusOverride("已保存");
             _prefabObserver = new SceneObserver(_session.Document, OnPrefabDocumentChanged);
             _prefabObserver.Arm();
@@ -308,9 +346,10 @@ internal sealed class EditorSession : IDisposable {
     }
 
     void ActivateTools(object? sender, PointerPressedEventArgs e) {
-        _tools.EndInput();
-        if (!_tools.IsActive)
-            _tools.Activate();
+        var active = _workspace.ModifierTool ?? _tools;
+        active.EndInput();
+        if (!active.IsActive)
+            active.Activate();
     }
 
     void UpdateSelection() {
@@ -518,7 +557,7 @@ internal sealed class EditorSession : IDisposable {
         _workspace.Checkpoint();
         _overrides?.CommitPruning();
         _workspace.ClearVariableOverrideBypasses(_session.VariableOverrides.Snapshot().Keys);
-        _session.SetEditing(false);
+        if (_modifierEditor == null) _session.SetEditing(false);
         _workspace.Dispose();
         foreach (var window in _windows) {
             window.RemoveHandler(InputElement.PointerPressedEvent, ActivateTools);

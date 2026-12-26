@@ -31,7 +31,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
     internal Control Panel { get; }
     // A detached owned-value editor writes an instance override, but its drivers
     // execute in the prefab's local scope, not in the parent wallpaper.
-    internal SceneDocument? ParameterDocument { get; init; }
+    internal IReadOnlyList<SceneVariable>? ParameterVariables { get; init; }
     internal Control? View => _mount?.View;
     Control? HeaderDriverButton { get; }
     public override IReadOnlyList<Element> Selection { get; }
@@ -73,7 +73,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         var slot = ResolveRegistration(target).GetDriverSlots().Single(s => s.Id == field.Slot);
         if (field.Children.Count != 1)
             throw new InvalidOperationException("A driver field needs one editor and no existing binding.");
-        if (ParameterDocument == null)
+        if (ParameterVariables == null)
             FieldHost.Identify(field, target, slot.Id);
         var button = new DriverSlotButton(target, [slot], _workspace.ActiveLayer.Surface, _workspace, this, isInline: true);
         button.AttachField(field.Editor);
@@ -184,7 +184,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
     }
 
     internal bool CanPublish(IDrivable target, string field) =>
-        ParameterDocument == null && target is Element or Desuwa.Framework.Modifiers.Modifier or OwnedModel &&
+        ParameterVariables == null && target is Element or Desuwa.Framework.Modifiers.Modifier or OwnedModel &&
         ResolveRegistration(target).GetFields().Any(f => f.Id == field);
 
     internal void AttachHeaderButton(Grid row) {

@@ -52,18 +52,19 @@ public sealed class ParameterSource {
 
 public static class ParameterCatalog {
     public static IReadOnlyList<ParameterSource> Candidates(SceneDocument document, PluginRegistry registry) =>
-        Collect(registry, document.Parameters, document, []);
+        Collect(registry, document.Parameters, document.Variables, document.Root, []);
 
     internal static IReadOnlyList<ParameterSource> Collect(PluginRegistry registry,
-        IReadOnlyList<ParameterDefinition> parameters, SceneDocument? document, IReadOnlyList<Modifier> modifiers) {
+        IReadOnlyList<ParameterDefinition> parameters, IReadOnlyList<SceneVariable> variables,
+        Element? root, IReadOnlyList<Modifier> modifiers) {
         var result = new List<ParameterSource>();
         var declared = parameters.Select(p => p.Target).ToHashSet(StringComparer.Ordinal);
-        if (document != null) {
-            foreach (var v in document.Variables) {
-                result.Add(ParameterSource.ForVariable(v));
-                Drivers(v, null, v, $"变量 › {v.Name}");
-            }
-            VisitElement(document.Root);
+        foreach (var v in variables) {
+            result.Add(ParameterSource.ForVariable(v));
+            Drivers(v, null, v, $"变量 › {v.Name}");
+        }
+        if (root != null) {
+            VisitElement(root);
         } else {
             int index = 0;
             foreach (var modifier in modifiers)
@@ -113,13 +114,14 @@ public static class ParameterCatalog {
     }
 
     public static IReadOnlyList<ExposedParameter> Resolve(SceneDocument document, PluginRegistry registry) =>
-        ResolveDefinitions(registry, document.Parameters, document, []);
+        ResolveDefinitions(registry, document.Parameters, document.Variables, document.Root, []);
 
     internal static IReadOnlyList<ExposedParameter> ResolveDefinitions(PluginRegistry registry,
-        IReadOnlyList<ParameterDefinition> parameters, SceneDocument? document, IReadOnlyList<Modifier> modifiers) {
+        IReadOnlyList<ParameterDefinition> parameters, IReadOnlyList<SceneVariable> variables,
+        Element? root, IReadOnlyList<Modifier> modifiers) {
         var result = new List<ExposedParameter>();
         if (parameters.Count > 0) {
-            var sources = Collect(registry, parameters, document, modifiers).ToDictionary(s => s.Target, StringComparer.Ordinal);
+            var sources = Collect(registry, parameters, variables, root, modifiers).ToDictionary(s => s.Target, StringComparer.Ordinal);
             foreach (var definition in parameters) {
                 if (!sources.TryGetValue(definition.Target, out var source) || source.Model is SceneVariable { IsExposed: false }) continue;
                 if (result.Any(p => p.Source.ConflictsWith(source)))
@@ -127,9 +129,8 @@ public static class ParameterCatalog {
                 result.Add(new(definition, source, registry));
             }
         }
-        if (document == null) return result;
         // Old scenes expose variables without a separate declaration. Keep their IDs and slots.
-        foreach (var v in document.Variables) {
+        foreach (var v in variables) {
             if (!v.IsExposed || result.Any(p => p.Id == v.Id)) continue;
             int split = v.Name.LastIndexOf('/');
             bool grouped = split > 0 && split < v.Name.Length - 1;
@@ -159,7 +160,7 @@ public static class ParameterCatalog {
         data["parameters"] = array;
     }
 
-    internal static ImmutableList<ParameterDefinition> Read(JsonObject data, VariableCollection? variables = null) {
+    internal static ImmutableList<ParameterDefinition> Read(JsonObject data, IReadOnlyList<SceneVariable> variables) {
         if (!data.Remove("parameters", out var node)) return [];
         if (node is not JsonArray array) throw new JsonException("Invalid parameter list.");
         var ids = new HashSet<Guid>();
@@ -172,8 +173,8 @@ public static class ParameterCatalog {
             var name = Text("name");
             var target = Text("target");
             if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(target) || !targets.Add(target) ||
-                (target.StartsWith("variable:", StringComparison.Ordinal) || variables?.Any(v => v.Id == id) == true) &&
-                (variables == null || target != $"variable:{id:D}"))
+                (target.StartsWith("variable:", StringComparison.Ordinal) || variables.Any(v => v.Id == id)) &&
+                target != $"variable:{id:D}")
                 throw new JsonException("Invalid parameter target.");
             parameters.Add(new(id, name, Text("group"), target));
         }

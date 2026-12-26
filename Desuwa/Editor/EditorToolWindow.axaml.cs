@@ -19,8 +19,8 @@ using Desuwa.Framework.Prefabs;
 namespace Desuwa.Editor;
 
 public partial class EditorToolWindow : Window {
-    const double ExpandedMinWidth = 560;
-    const double ExpandedMinHeight = 260;
+    double ExpandedMinWidth => ModifierPanel.IsVisible ? 370 : 560;
+    double ExpandedMinHeight => ModifierPanel.IsVisible ? 350 : 260;
     const double CollapsedWidth = 360;
     const double CollapsedHeight = 48;
 
@@ -57,6 +57,7 @@ public partial class EditorToolWindow : Window {
         string? prefabBreadcrumb = null, Action<bool>? onDimBackgroundChanged = null) {
         if (!string.IsNullOrWhiteSpace(prefabBreadcrumb)) {
             PrefabBreadcrumb.Text = prefabBreadcrumb;
+            SceneGrip.IsVisible = false;
             PrefabBanner.IsVisible = true;
             FinishButton.IsVisible = false;
             CollapsedFinishButton.Content = "保存并返回";
@@ -96,6 +97,25 @@ public partial class EditorToolWindow : Window {
         } else {
             SyncHint.IsVisible = false;
         }
+    }
+
+    internal void UseModifierLayout() {
+        ModifierPanel.IsVisible = CancelPrefab.IsVisible = true;
+        HierarchyPanel.IsVisible = InspectorSplitter.IsVisible = AssetsButton.IsVisible = PropertyTitle.IsVisible = false;
+        for (int i = 0; i < 2; i++) {
+            ExpandedRoot.ColumnDefinitions[i].MinWidth = 0;
+            ExpandedRoot.ColumnDefinitions[i].Width = new GridLength(0);
+        }
+        Grid.SetColumn(SectionHeader, 2);
+        SectionHeader.HorizontalAlignment = HorizontalAlignment.Left;
+        SectionHeader.ColumnDefinitions[1].Width = GridLength.Auto;
+        SectionHeader.ColumnSpacing = 8;
+        HierarchyTitle.Text = "属性";
+        PropertyHeader.HorizontalAlignment = HorizontalAlignment.Right;
+        MinWidth = ExpandedMinWidth;
+        MinHeight = ExpandedMinHeight;
+        Width = 440;
+        Height = 560;
     }
 
     internal void ShowOn(Screen screen) {
@@ -290,9 +310,11 @@ public partial class EditorToolWindow : Window {
         FocusManager.Focus(null);
     }
 
+    internal bool PrefabSaved { get; private set; }
+
     internal void ReturnFromPrefab(bool saved) {
-        Closing -= OnWindowClosing;
-        Close(saved);
+        PrefabSaved = saved;
+        Close();
     }
 
     internal void Shutdown() {

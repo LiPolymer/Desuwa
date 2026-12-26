@@ -85,11 +85,12 @@ public partial class ParametersWindow : Window {
 
     public ParametersWindow() => InitializeComponent();
 
-    internal void ShowFor(EditorWorkspace workspace, Window owner, Action<ParameterSource> locate, bool prefab) {
+    internal void ShowFor(EditorWorkspace workspace, Window owner, Action<ParameterSource> locate) {
         _workspace = workspace;
         _locate = locate;
-        _title = workspace.EditingModifierPrefab ? "修饰器预置参数" : prefab ? "预置参数" : "壁纸参数";
+        _title = workspace.EditingModifierPrefab ? "修饰器预置参数" : workspace.EditingPrefab ? "预置参数" : "壁纸参数";
         Title = $"Desuwa · {_title}";
+        if (workspace.EditingModifierPrefab) SelectionScope.Content = "修饰器";
         _picker = new ParameterPicker(workspace, this, Publish);
         _picker.PickingChanged += PickingChanged;
         PickField.Click += (_, _) => _picker.IsPicking = PickField.IsChecked == true;
@@ -265,7 +266,7 @@ public partial class ParametersWindow : Window {
         Preview.IsVisible = AddSource.IsVisible = PickField.IsVisible = AddGroup.IsVisible = _page == Page.Manage;
         Preview.IsEnabled = _resolved.Count != 0;
         Back.IsVisible = _page != Page.Manage;
-        Scope.IsVisible = _page == Page.Pick && !_workspace.EditingModifierPrefab;
+        Scope.IsVisible = _page == Page.Pick;
         Rows.IsVisible = Filters.IsVisible = _page is Page.Manage or Page.Pick;
         EditorPane.IsVisible = !Rows.IsVisible;
         bool isPreview = _page == Page.Preview;
@@ -407,7 +408,7 @@ public partial class ParametersWindow : Window {
         if (_page == Page.Pick) {
             foreach (var s in _candidates) {
                 bool included = Scope.SelectedIndex switch {
-                    0 => s.Element != null && _workspace.Selection.Contains(s.Element),
+                    0 => _workspace.EditingModifierPrefab ? s.Variable == null : s.Element != null && _workspace.Selection.Contains(s.Element),
                     1 => s.Variable != null,
                     3 => Within(s.Model, _context),
                     _ => true

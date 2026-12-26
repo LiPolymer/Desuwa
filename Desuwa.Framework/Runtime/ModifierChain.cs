@@ -19,10 +19,81 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
     ElementContext Context => host.Context;
     PluginRegistry Registry => host.Context.Surface.Registry;
     IPrefabResolver? _resolver;
+    Preview? _preview;
+
+    // Project the editor stack into this display only. Neither collection changes ownership.
+    internal IDisposable PreviewStack(IReadOnlyList<Modifier> originals, ModifierCollection draft, DriverEngine scope) {
+        if (_preview != null || originals.Count == 0 || originals.Any(m => m.Owner != Context.Element))
+            throw new InvalidOperationException("修饰器来源已更改或正在预览。");
+        var preview = _preview = new Preview(this, originals, draft, scope);
+        try {
+            preview.Start();
+            return preview;
+        } catch {
+            preview.Dispose();
+            throw;
+        }
+    }
+
+    sealed class Preview(ModifierChain chain, IReadOnlyList<Modifier> originals, ModifierCollection draft,
+        DriverEngine scope) : IDisposable {
+        readonly List<Modifier> _members = [];
+
+        internal void Start() {
+            draft.CollectionChanged += Changed;
+            Sync();
+        }
+
+        void Changed(object? sender, NotifyCollectionChangedEventArgs args) => Sync();
+
+        void Sync() {
+            var drivers = chain.Context.Surface.Drivers;
+            drivers.UnregisterMembers(_members);
+            foreach (var member in _members)
+                if (!draft.Contains(member)) chain.Untrack(member);
+            _members.Clear();
+            foreach (var member in draft) {
+                if (!chain._mounts.ContainsKey(member)) chain.Track(member);
+                _members.Add(member);
+            }
+            drivers.RegisterMembers(_members, scope);
+            chain.Reconcile();
+        }
+
+        internal IEnumerable<Modifier> Project() {
+            foreach (var model in chain.Models) {
+                if (!originals.Contains(model)) {
+                    yield return model;
+                    continue;
+                }
+                if (model is PrefabModifier link) {
+                    var expansion = chain._links[link];
+                    foreach (var member in expansion.Members) chain.Deactivate(member);
+                    expansion.SetActive(false);
+                } else chain.Deactivate(model);
+                if (model == originals[0])
+                    foreach (var member in _members) yield return member;
+            }
+        }
+
+        internal void Detach() {
+            draft.CollectionChanged -= Changed;
+            chain.Context.Surface.Drivers.UnregisterMembers(_members);
+            foreach (var member in _members) chain.Untrack(member);
+            chain._preview = null;
+        }
+
+        public void Dispose() {
+            if (chain._preview != this) return;
+            Detach();
+            chain.Reconcile();
+        }
+    }
 
     // One expansion per instance and surface. Reorders only retarget wrappers, preserving runtime state.
     sealed class Expansion(ModifierChain chain, PrefabModifier instance) {
         ModifierPrefabDocument? _definition;
+        DriverEngine? _scope;
         IDisposable? _binding;
         readonly List<(ExposedParameter Parameter, string Slot)> _targets = [];
         internal IReadOnlyList<Modifier> Members => _definition?.Modifiers ?? [];
@@ -55,23 +126,41 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
         // Bind the actual instance, not copies of its drivers: editor previews, bypass and
         // variable demand must address the same model and operation IDs as the document.
         internal void SetActive(bool active) {
+            var context = chain.Context;
+            var drivers = context.Surface.Drivers;
             if (!active) {
                 _binding?.Dispose();
                 _binding = null;
-            } else if (_binding == null && _targets.Count > 0) {
-                var slots = new Dictionary<string, DriverSlot>(StringComparer.Ordinal);
-                foreach (var (parameter, slot) in _targets)
-                    slots.Add(slot, PrefabParameters.CreateParameterSlot(parameter.Descriptor));
-                var context = chain.Context;
-                context.Surface.Drivers.Bind(instance, slots, context, context.Host, Apply, out _binding);
+                if (_scope != null) {
+                    drivers.UnregisterMembers(Members);
+                    _scope.Dispose();
+                    _scope = null;
+                }
+                return;
             }
+            if (_scope == null && _definition is { Variables.Count: > 0 }) {
+                _scope = new DriverEngine(context.Surface, _definition.Variables);
+                drivers.RegisterMembers(Members, _scope);
+            }
+            if (_binding != null || _targets.Count == 0) return;
+
+            var slots = new Dictionary<string, DriverSlot>(StringComparer.Ordinal);
+            foreach (var (parameter, slot) in _targets) {
+                var input = PrefabParameters.CreateParameterSlot(parameter.Descriptor);
+                // Both the variable base and fields of its operations are inputs to the local DAG.
+                if (_scope is { } scope && parameter.Source.Variable is { } variable)
+                    input = input with { Active = _ => scope.Demands(variable.Id) };
+                slots.Add(slot, input);
+            }
+            drivers.Bind(instance, slots, context, context.Host, Apply, out _binding, inputScope: _scope);
         }
 
         void Apply(IDriverValues values) {
             foreach (var (parameter, slot) in _targets) {
                 var value = PrefabParameters.Sample(values, slot, parameter.DefaultValue.Signal);
-                if (parameter.Source.Field!.ReadSignal(parameter.Source.Model) != value)
-                    parameter.Apply(value);
+                var source = parameter.Source;
+                var current = source.Model is SceneVariable variable ? variable.Value : source.Field!.ReadSignal(source.Model);
+                if (current != value) parameter.Apply(value);
             }
         }
 
@@ -136,6 +225,7 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
     }
 
     void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs args) {
+        _preview?.Detach();
         if (args.Action == NotifyCollectionChangedAction.Reset) {
             Clear();
             foreach (var model in Models) Track(model);
@@ -171,16 +261,19 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
         var models = _effective;
         models.Clear();
         _occupied.Clear();
-        foreach (var model in Models) {
+        foreach (var model in _preview?.Project() ?? Models) {
             if (model is PrefabModifier link) {
                 var expansion = _links[link];
                 var members = expansion.Members;
                 var issue = ModifierPrefabs.Claim(context.Element, members, registry, _occupied, adding: false);
-                expansion.SetActive(issue == null && members.Count != 0);
+                bool active = false;
                 foreach (var member in members) {
-                    if (issue == null && member.IsEnabled) models.Add(member);
-                    else Deactivate(member);
+                    if (issue == null && member.IsEnabled) {
+                        active = true;
+                        models.Add(member);
+                    } else Deactivate(member);
                 }
+                expansion.SetActive(active);
             } else {
                 var entry = registry[model];
                 if (model.IsEnabled && PluginRegistry.HostIssue(context.Element, entry) == null &&
@@ -222,6 +315,7 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
 
     public void Dispose() {
         Models.CollectionChanged -= OnCollectionChanged;
+        _preview?.Detach();
         Clear();
     }
 }

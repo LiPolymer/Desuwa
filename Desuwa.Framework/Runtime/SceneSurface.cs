@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Elements;
+using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
@@ -23,6 +25,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
 
     readonly Dictionary<Guid, ElementContext> _contexts = [];
     ElementHost _root;
+    readonly IDisposable? _previewStack;
     readonly List<IPreviewPointerTarget> _observers = [];
     Action? _pointerChanged;
     bool _disposed;
@@ -88,7 +91,8 @@ public sealed class SceneSurface : Decorator, IDisposable {
 
     internal void NotifyChildrenChanged() => ChildrenChanged?.Invoke();
 
-    internal SceneSurface(SceneSession session, string? displayName) {
+    internal SceneSurface(SceneSession session, string? displayName, ElementHost? target = null,
+        IReadOnlyList<Modifier>? originals = null, Element? draft = null) {
         Session = session;
         DisplayName = displayName;
         IsExplicitlyPaused = session.Purpose == ScenePurpose.Thumbnail;
@@ -96,12 +100,27 @@ public sealed class SceneSurface : Decorator, IDisposable {
         if (session.IsPreview)
             IsHitTestVisible = false;
         ClipToBounds = true;
+        if (target != null) {
+            // Borrow the mounted view and its clock, never reparent or dispose it.
+            _root = target;
+            _contexts.Add(draft!.Id, target.Context);
+            Drivers = new DriverEngine(target.Context.Surface, Document.Variables);
+            try {
+                _previewStack = target.Chain.PreviewStack(originals!, draft.Modifiers, Drivers);
+            } catch {
+                Drivers.Dispose();
+                Pacer.Dispose();
+                throw;
+            }
+            return;
+        }
         Drivers = new DriverEngine(this);
         _root = new ElementHost(this, Document.Root, null);
         Child = _root;
     }
 
     internal void Remount() {
+        if (_previewStack != null) return;
         Drivers.Dispose();
         _root.Dispose();
         Child = null;
@@ -202,6 +221,10 @@ public sealed class SceneSurface : Decorator, IDisposable {
     // Only preview hover and desktop pointer coordinates when Explorer or the editor owns input.
     // Do not synthesize presses or let hover preview tunnel through another component or a clip.
     public void PreviewPointer(Point? point) {
+        if (_previewStack != null) {
+            _root.Context.Surface.PreviewPointer(point);
+            return;
+        }
         if (!NeedsPointerPreview)
             return;
         var inside = point is { } p && Bounds.Width > 0 && Bounds.Height > 0 && new Rect(Bounds.Size).Contains(p);
@@ -257,8 +280,9 @@ public sealed class SceneSurface : Decorator, IDisposable {
         PausedChanged = null;
         PointerPreviewRequirementChanged = null;
         Session.Release(this);
+        _previewStack?.Dispose();
         Drivers.Dispose();
-        _root.Dispose();
+        if (_previewStack == null) _root.Dispose();
         Child = null;
     }
 }

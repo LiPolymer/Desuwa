@@ -217,7 +217,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         var exposed = doc.ResolveParameters(_surface.Registry);
         if (exposed.Any(p => p.Source.IsOwned))
             _ownedContext = new InspectorSection(_workspace, _stack?.Selection ?? [(PrefabElement)_instance], null, [], null, this) {
-                ParameterDocument = (doc as ElementPrefabDocument)?.Content ?? _surface.Document
+                ParameterVariables = doc is ModifierPrefabDocument stack ? stack.Variables : ((ElementPrefabDocument)doc).Content.Variables
             };
         AddSummary(exposed);
         if (exposed.Count == 0) {

@@ -19,6 +19,7 @@ public sealed class ElementHost : Border, IDisposable {
     public object? GetRuntime(Modifier modifier) => _chain?.GetRuntime(modifier);
     public Control? GetLayer(Modifier modifier) => _chain?.GetLayer(modifier);
     internal void NotifyRuntimesChanged() => RuntimesChanged?.Invoke();
+    internal ModifierChain Chain => _chain ?? throw new InvalidOperationException("组件尚未挂载。");
 
     public ElementContext Context { get; }
     public Control? View => _view;

@@ -47,7 +47,9 @@ public sealed class PluginBuilder {
         var info = new PrefabEntryInfo(prefabId, name, PrefabKind.Modifier, PrefabSource.Plugin, description, PluginKey: key);
         Prefabs.Add((info, registry => {
             var content = create(registry);
-            return new ModifierPrefabDocument(prefabId, name, content.Modifiers, content.Parameters, description);
+            return new ModifierPrefabDocument(prefabId, name, content.Modifiers, content.Parameters, description) {
+                Variables = content.Variables
+            };
         }));
         return prefabId;
     }

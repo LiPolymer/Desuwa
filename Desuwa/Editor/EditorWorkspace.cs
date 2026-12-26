@@ -66,9 +66,11 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
     }
 
     internal Element? ModifierHost { get; init; }
+    internal EditorToolWindow? ModifierTool { get; set; }
+    internal bool EditingPrefab { get; init; }
     internal bool EditingModifierPrefab => ModifierHost != null;
     internal IReadOnlyList<ParameterSource> ParameterCandidates() => ModifierHost is { } host
-        ? ModifierPrefabs.Candidates(host.Modifiers, registry)
+        ? ModifierPrefabs.Candidates(host.Modifiers, registry, ActiveLayer.Surface.Document.Variables)
         : ParameterCatalog.Candidates(ActiveLayer.Surface.Document, registry);
 
     public event Action? SelectionChanged;
@@ -78,6 +80,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
     internal IReadOnlyList<Element> Selection => _selection;
     internal InspectorSection? FocusedSection => _focus;
     internal EditorLayer ActiveLayer => _active ?? throw new InvalidOperationException("No active display.");
+    internal IReadOnlyList<EditorLayer> Layers => _layers;
     internal event Action? PreviewChanged;
     internal event Action? StructureChanged;
     internal bool IsDragging => _gesture != null;

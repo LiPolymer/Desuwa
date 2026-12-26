@@ -324,7 +324,7 @@ internal sealed partial class DriverSlotButton {
     void BeginExtract(Panel panel, DriverSlot slot) {
         panel.Children.Clear();
         var name = new TextBox {
-            Text = $"{slot.Label} {_document.Variables.Count + 1}", PlaceholderText = "变量名",
+            Text = $"{slot.Label} {_variables.Count + 1}", PlaceholderText = "变量名",
             MinWidth = 90, MaxWidth = 148, VerticalAlignment = VerticalAlignment.Center
         };
         void Confirm() {
@@ -350,7 +350,7 @@ internal sealed partial class DriverSlotButton {
     }
 
     void AddExtract(Panel panel, DriverSlot slot) {
-        if (_workspace.EditingModifierPrefab || slot.ReadBase == null || _model is SceneVariable || _section?.ParameterDocument != null) return;
+        if (slot.ReadBase == null || _model is SceneVariable || _section?.ParameterVariables != null) return;
         bool shared = CanExtract(slot);
         var extract = ActionRow(FluentGlyph.ArrowExport, HasLayers(slot) ? "提取为变量…" : "新建变量并绑定…",
             () => BeginExtract(panel, slot), secondary: true);
@@ -375,7 +375,7 @@ internal sealed partial class DriverSlotButton {
         _workspace.Checkpoint();
         if (HasLayers(slot))
             variable.Drivers.For(SceneVariable.ValueTarget).Operations = DriverTree.Copy(_model.Drivers.Get(slot.Id), _surface.Registry);
-        _document.Variables.Add(variable);
+        _surface.Document.Variables.Add(variable);
         BindVariable(slot, variable, true);
         _workspace.Checkpoint();
     }

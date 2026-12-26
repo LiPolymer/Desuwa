@@ -77,22 +77,9 @@ public sealed class CloneContext(PluginRegistry registry) {
         ArgumentNullException.ThrowIfNull(sourceDocument);
         ArgumentNullException.ThrowIfNull(root);
 
-        var needed = new HashSet<Guid>();
-        var queue = new Queue<Guid>(ContentGraph.CollectVariableIds(root, registry));
-        var varById = sourceDocument.Variables.ToDictionary(v => v.Id);
-        while (queue.Count > 0) {
-            var id = queue.Dequeue();
-            if (!needed.Add(id) || !varById.TryGetValue(id, out var variable))
-                continue;
-            foreach (var dep in ContentGraph.CollectVariableIds(variable, registry)) {
-                if (!needed.Contains(dep))
-                    queue.Enqueue(dep);
-            }
-        }
-
-        var clonedVars = new List<SceneVariable>(needed.Count);
-        foreach (var v in sourceDocument.Variables) {
-            if (!needed.Contains(v.Id)) continue;
+        var variables = ContentGraph.VariableClosure([root], sourceDocument, registry);
+        var clonedVars = new List<SceneVariable>(variables.Length);
+        foreach (var v in variables) {
             var clone = CloneVariable(v);
             if (renameVariable != null)
                 clone.Name = renameVariable(v);
@@ -106,13 +93,25 @@ public sealed class CloneContext(PluginRegistry registry) {
         return (clonedRoot, clonedVars);
     }
 
+    internal (Modifier[] Modifiers, SceneVariable[] Variables) CloneModifierContent(
+        ModifierPrefabDocument source, HashSet<Guid> externalRoots) {
+        // Populate the entire map first: references may point forward in the variable list.
+        var variables = source.Variables.Select(CloneVariable).ToArray();
+        var members = source.Modifiers.Select(CloneModifier).ToArray();
+        var skip = externalRoots.Count == 0 ? null : externalRoots.Select(id => _idMap[id]).ToHashSet();
+        foreach (var variable in variables) RemapReferences(variable, skip);
+        foreach (var member in members) RemapReferences(member, skip);
+        return (members, variables);
+    }
+
     /// <summary>Rewrites all in-scope ID references and optional file references within <paramref name="root"/>.</summary>
     public void RemapReferences(ModelNode root, HashSet<Guid>? skipDriverSubtrees = null) {
         ArgumentNullException.ThrowIfNull(root);
         ContentGraph.WalkSubtree(root, registry, node => {
             var model = node.Model;
-            if (skipDriverSubtrees != null && model is Driver d && skipDriverSubtrees.Contains(d.Id))
-                return;
+            if (skipDriverSubtrees != null)
+                for (ModelNode? current = model; current != null; current = current.ParentNode)
+                    if (current is Driver d && skipDriverSubtrees.Contains(d.Id)) return;
 
             // 1. Remap ReferenceAdapter<T> fields
             IReadOnlyList<ModelField> fields = model is Driver driver
@@ -129,8 +128,7 @@ public sealed class CloneContext(PluginRegistry registry) {
             // 2. Remap VariableDriver & PrefabElement domain references
             if (model is VariableDriver { VariableId: { } varId } varDriver &&
                 ResolveId(varId) is { } nextVarId && nextVarId != varId) {
-                if (skipDriverSubtrees == null || !IsInsideSkippedDriver(varDriver, skipDriverSubtrees))
-                    varDriver.RemapVariableId(nextVarId);
+                varDriver.RemapVariableId(nextVarId);
             } else if (model is IPrefabInstance prefab) {
                 if (ResolveId(prefab.PrefabId) is { } nextPrefabId && nextPrefabId != prefab.PrefabId)
                     prefab.PrefabId = nextPrefabId;
@@ -148,14 +146,6 @@ public sealed class CloneContext(PluginRegistry registry) {
                 }
             }
         });
-    }
-
-    static bool IsInsideSkippedDriver(Driver driver, HashSet<Guid> skipped) {
-        for (Driver? cur = driver; cur != null; cur = cur.Parent?.Owner?.Operation) {
-            if (skipped.Contains(cur.Id))
-                return true;
-        }
-        return false;
     }
 
     Element CloneElement(Element source, SceneDocument? sourceDocument) {

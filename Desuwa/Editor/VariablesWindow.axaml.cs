@@ -46,6 +46,10 @@ public partial class VariablesWindow : Window {
         _workspace = workspace;
         _surface = workspace.ActiveLayer.Surface;
         _overrides = overrides;
+        if (workspace.EditingPrefab) {
+            Heading.Text = "预置变量";
+            Title = "Desuwa · 预置变量";
+        }
         Dismiss.Click += (_, _) => Close();
         Search.TextChanging += (_, _) => {
             ClearSearch.IsVisible = !string.IsNullOrEmpty(Search.Text);
@@ -450,6 +454,10 @@ public partial class VariablesWindow : Window {
             var delete = Add("删除", FluentGlyph.Delete, () => {
                 if (window.Variables.CountReferences().ContainsKey(variable.Id)) return;
                 window._workspace.Checkpoint();
+                if (window._workspace.EditingModifierPrefab && variable.IsExposed) {
+                    var document = window._surface.Document;
+                    document.Parameters = document.Parameters.RemoveAll(p => p.Id == variable.Id);
+                }
                 window.Variables.Remove(variable);
                 window._workspace.Checkpoint();
             });

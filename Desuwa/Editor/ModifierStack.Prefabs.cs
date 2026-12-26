@@ -27,6 +27,10 @@ public partial class ModifierStack {
     }
 
     async Task RunPrefabActionAsync(Func<Task> action) {
+        if (Workspace.ModifierTool is { } tool) {
+            tool.Activate();
+            return;
+        }
         if (_disposed || _prefabBusy || Scoped == null) return;
         _prefabBusy = true;
         try {
@@ -75,18 +79,21 @@ public partial class ModifierStack {
         int index = Element.Modifiers.IndexOf(instance);
         if (index >= 0) {
             GuardPublishedParameters([instance]);
-            Replace(index, 1, ModifierPrefabs.Unpack(instance, Registry, Scoped!));
+            var (members, variables) = ModifierPrefabs.Unpack(instance, Registry, Scoped!, Surface.Document);
+            Replace(index, 1, members, variables);
         }
         return Task.CompletedTask;
     });
 
-    void Replace(int start, int count, IReadOnlyList<Modifier> replacements) {
+    void Replace(int start, int count, IReadOnlyList<Modifier> replacements, IReadOnlyList<SceneVariable>? variables = null) {
         Workspace.EditStructure(() => {
+            if (variables != null)
+                foreach (var variable in variables) Surface.Document.Variables.Add(variable);
             var stack = Element.Modifiers;
             for (int i = start + count - 1; i >= start; i--) stack.RemoveAt(i);
             for (int i = 0; i < replacements.Count; i++) stack.Insert(start + i, replacements[i]);
         });
-        Reveal(start);
+        if (!_disposed) Reveal(start);
     }
 
     // Include hidden fields and owned/driver descendants, not only the current picker candidates.
@@ -108,22 +115,23 @@ public partial class ModifierStack {
     }
 
     internal Task EditPrefabAsync(PrefabModifier instance) => RunPrefabActionAsync(() =>
-        ModifierPrefabEditor.EditAsync(Window, Scoped!, instance.PrefabId, Element));
+        ModifierPrefabEditor.EditAsync(Window, Scoped!, instance.PrefabId, Workspace, instance));
 
     internal Task SavePrefabAsync(Modifier[] members) => RunPrefabActionAsync(async () => {
         GuardPublishedParameters(members);
         var name = Registry.ModifierName(members[0]);
-        var document = ModifierPrefabs.Extract(name, members, [], Registry);
+        var document = ModifierPrefabs.Extract(name, members, [], Registry, Surface.Document);
         bool changed = false;
         using var observer = new SceneObserver(Surface.Document, () => changed = true);
         observer.Arm();
-        bool Current() => !changed && !_disposed && members[0].Owner == Element;
-        if (!await ModifierPrefabEditor.CreateAsync(Window, Scoped!, document, Element, Actions, Current) || _disposed)
+        var source = Element;
+        bool Current() => !changed && members[0].Owner == source && Window.IsVisible;
+        if (!await ModifierPrefabEditor.CreateAsync(Window, Scoped!, document, Workspace, members, Actions, Current))
             return;
         if (!Current())
             throw new InvalidOperationException("已保存预置，但场景在保存期间发生了变化，未替换原修饰器。");
-        SelectMode.IsChecked = false;
-        Replace(Element.Modifiers.IndexOf(members[0]), members.Length, [new PrefabModifier { PrefabId = document.Id }]);
+        if (!_disposed) SelectMode.IsChecked = false;
+        Replace(source.Modifiers.IndexOf(members[0]), members.Length, [new PrefabModifier { PrefabId = document.Id }]);
     });
 
     void OnPrefabDrop(object? sender, DragEventArgs e) {

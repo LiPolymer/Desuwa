@@ -61,7 +61,7 @@ internal sealed partial class DriverSlotButton {
                 var stack = _model.Drivers.For(slot.Id);
                 stack.Operations = stack.Operations.AddRange(DriverTree.Copy(_clipboard, _surface.Registry));
             }, CanPaste(default, slot));
-            if (!_workspace.EditingModifierPrefab && _section?.ParameterDocument == null && _model is not SceneVariable && slot.ReadBase != null)
+            if (_section?.ParameterVariables == null && _model is not SceneVariable && slot.ReadBase != null)
                 AddCommand(menu, bound ? "提取为变量…" : "新建变量并绑定…", () => {
                     OpenStack(slot);
                     if (_stack != null) BeginExtract(_stack.Footer, slot);
@@ -89,7 +89,7 @@ internal sealed partial class DriverSlotButton {
         var single = _selection.Count == 1;
         if (single) {
             AddCommand(menu, "重命名", () => Rename(id));
-            if (_section?.ParameterDocument == null && (d.GetFields().Count > 0 || d.OwnedChildren.Count > 0))
+            if (_section?.ParameterVariables == null && (d.GetFields().Count > 0 || d.OwnedChildren.Count > 0))
                 AddCommand(menu, "公开驱动器参数…", () => _workspace.ShowParameters(d));
             AddCommand(menu, "更换操作…", () => ShowStackPicker(loc.Parent, loc.Index));
             AddCommand(menu, "在上方插入…", () => ShowStackPicker(loc.Parent, loc.Index, true), Room(loc.Parent, Layers(loc.Parent).Count + 1));

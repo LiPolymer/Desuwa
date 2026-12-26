@@ -27,7 +27,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     readonly IDrivable _model;
     readonly IReadOnlyList<DriverSlot> _slots;
     readonly SceneSurface _surface;
-    readonly SceneDocument _document;
+    readonly IReadOnlyList<SceneVariable> _variables;
     readonly bool _allowHostSources;
     readonly bool _showBadgeCount;
     readonly Flyout _flyout;
@@ -55,7 +55,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _model = model;
         _slots = slots;
         _surface = surface;
-        _document = section?.ParameterDocument ?? _surface.Document;
+        _variables = section?.ParameterVariables ?? surface.Document.Variables;
         _allowHostSources = allowHostSources;
         _showBadgeCount = showBadgeCount;
 
@@ -99,7 +99,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         };
 
         model.Drivers.Changed += OnModelChanged;
-        _document.Variables.CollectionChanged += OnVariablesChanged;
+        if (_variables is INotifyCollectionChanged observable) observable.CollectionChanged += OnVariablesChanged;
         ListenForDrop(this);
         VariableDrag.Changed += OnDragChanged;
         PointerEntered += OnFieldHover;
@@ -129,7 +129,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         RefreshStack();
     }
 
-    SceneVariable? Variable(Driver driver) => _document.Variables.FirstOrDefault(v => v.Id == driver.VariableId);
+    SceneVariable? Variable(Driver driver) => _variables.FirstOrDefault(v => v.Id == driver.VariableId);
     bool Missing(Driver driver) => driver is VariableDriver
         ? Variable(driver) == null
         : Descriptor(driver) == null || driver.Stacks.Any(stack => stack.Value.Operations.Any(Missing));
@@ -316,7 +316,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     void ShowHome() {
         _panel.Children.Clear();
         _scroll.Offset = default;
-        if (_drop is { } variable && _document.Variables.Contains(variable)) {
+        if (_drop is { } variable && _variables.Contains(variable)) {
             var matches = _slots.Where(s => Compatible(s, variable)).ToList();
             if (matches.Count > 1) {
                 _panel.Children.Add(new StackPanel {
@@ -453,9 +453,10 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             panel.Children.Add(button);
         }
 
-        foreach (var v in _document.Variables)
+        var category = _workspace.EditingPrefab || _section?.ParameterVariables != null ? "预置变量" : "场景变量";
+        foreach (var v in _variables)
             if (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, v.Id))
-                Offer(DriverSources.Variable, v.Name, v.Kind, "场景变量", v.Id);
+                Offer(DriverSources.Variable, v.Name, v.Kind, category, v.Id);
         foreach (var group in Available.GroupBy(d => d.Category ?? "操作")) {
             foreach (var d in group) {
                 if (!Accepts(d, input)) continue;
@@ -484,7 +485,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         bool inStack, Branch branch, bool insert, DriverRegistration? conversion) {
         var list = Layers(branch, slot);
         var current = replaceAll ? ImmutableList<Driver>.Empty : list;
-        if (variable is { } id && (!_document.Variables.Any(v => v.Id == id) ||
+        if (variable is { } id && (!_variables.Any(v => v.Id == id) ||
             _model is SceneVariable self && _surface.WouldCreateVariableCycle(self.Id, id))) return false;
         var context = ParamOf(branch) is { } p
             ? new DriverSlot(slot.Id, p.Label, p.SignalKind!.Value, Min: p.Min, Max: p.Max, DefaultAmount: 1)
@@ -549,7 +550,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _disposed = true;
         _stack?.Close();
         _flyout.Hide();
-        _document.Variables.CollectionChanged -= OnVariablesChanged;
+        if (_variables is INotifyCollectionChanged observable) observable.CollectionChanged -= OnVariablesChanged;
         _model.Drivers.Changed -= OnModelChanged;
         VariableDrag.Changed -= OnDragChanged;
         StopListening(this);

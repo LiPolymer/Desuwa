@@ -1,4 +1,6 @@
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Elements;
+using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
@@ -91,6 +93,17 @@ public sealed class SceneSession : IDisposable {
     public SceneSurface CreateSurface(string? displayName = null) {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var surface = new SceneSurface(this, displayName);
+        _surfaces.Add(surface);
+        return surface;
+    }
+
+    /// <summary>Mounts a private editor stack at an existing host until the returned surface is disposed.</summary>
+    public SceneSurface CreateModifierPreview(ElementHost target, IReadOnlyList<Modifier> originals, Element draft) {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (Purpose != ScenePurpose.Editor || target.Context.Surface.Registry != Registry ||
+            !ReferenceEquals(draft.Parent, Document.Root) || ReferenceEquals(draft, target.Context.Element))
+            throw new InvalidOperationException("需要独立的修饰器编辑文档。");
+        var surface = new SceneSurface(this, target.Context.DisplayName, target, originals, draft);
         _surfaces.Add(surface);
         return surface;
     }

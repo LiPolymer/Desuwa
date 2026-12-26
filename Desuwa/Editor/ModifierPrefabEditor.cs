@@ -6,7 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
-using Desuwa.CorePlugin.Arrangements.Free;
+using Desuwa.Framework.Modifiers;
 using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.CorePlugin.Elements.Note;
 using Desuwa.Framework.Elements;
@@ -18,7 +18,7 @@ using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.Editor;
 
-// The preview host is private to this editor. Only its stack and parameter definitions leave it.
+// History, variables and parameters belong to the draft, not the scene displaying it.
 internal sealed class ModifierPrefabEditor {
     readonly ScopedAssetServices _scope;
     readonly ModifierPrefabDocument _definition;
@@ -31,11 +31,16 @@ internal sealed class ModifierPrefabEditor {
     bool _saving;
     bool Creating => _current != null;
     internal Element Host { get; }
+    readonly EditorWorkspace? _parent;
+    readonly Modifier[] _originals;
     internal string Title => Creating ? "创建修饰器预置" : $"修饰器预置  ›  {_definition.Name}";
 
-    ModifierPrefabEditor(ScopedAssetServices scope, ModifierPrefabDocument definition, Element? host,
+    ModifierPrefabEditor(ScopedAssetServices scope, ModifierPrefabDocument definition, EditorWorkspace? parent, Modifier[] originals,
         PrefabActions? actions = null, Func<bool>? current = null) {
         _scope = scope;
+        _parent = parent;
+        _originals = originals;
+        var host = originals.FirstOrDefault()?.Owner;
         _definition = definition;
         _actions = actions;
         _current = current;
@@ -46,27 +51,32 @@ internal sealed class ModifierPrefabEditor {
                 throw new InvalidOperationException("预置不可编辑，请先另存副本。");
         }
         var root = new ContainerElement();
-        Host = host == null ? new NoteElement { Title = "Desuwa", Text = "预览修饰器效果" }
-            : new CloneContext(scope.GlobalPrefabs.Registry).Clone(host);
-        Host.Name = "预览";
+        Host = host == null ? new NoteElement() : scope.GlobalPrefabs.Registry[host].Create();
+        Host.Name = definition.Name;
         Host.IsEnabled = true;
         Host.IsLocked = false;
         Host.Modifiers.Clear();
         foreach (var member in definition.Modifiers) Host.Modifiers.Add(member);
         root.Children.Add(Host);
-        ((FreeArrangement)root.Arrangement).GetPlacement(Host).SetFill(24);
         _preview = new SceneDocument(root) { Parameters = definition.Parameters.ToImmutableList() };
+        foreach (var variable in definition.Variables) _preview.Variables.Add(variable);
     }
 
     internal static Task<bool> CreateAsync(Window owner, ScopedAssetServices scope, ModifierPrefabDocument definition,
-        Element host, PrefabActions? actions, Func<bool> current) =>
-        new ModifierPrefabEditor(scope, definition, host, actions, current).OpenAsync(owner);
+        EditorWorkspace parent, Modifier[] members, PrefabActions? actions, Func<bool> current) =>
+        new ModifierPrefabEditor(scope, definition, parent, members, actions, current).OpenAsync(owner);
 
-    internal static async Task EditAsync(Window owner, ScopedAssetServices scope, Guid id, Element? host = null) {
+    internal static async Task EditAsync(Window owner, ScopedAssetServices scope, Guid id,
+        EditorWorkspace? parent = null, PrefabModifier? instance = null) {
         try {
             if (scope.Resolve(id) is not ModifierPrefabDocument definition)
                 throw new InvalidOperationException("找不到修饰器预置。");
-            await new ModifierPrefabEditor(scope, definition, host).OpenAsync(owner);
+            parent ??= (owner as EditorAssetsWindow)?.Workspace;
+            if (parent != null && instance == null) {
+                instance = parent.ActiveLayer.SelectedHosts.Concat(parent.ActiveLayer.Surface.Hosts)
+                    .SelectMany(h => h.Context.Element.Modifiers).OfType<PrefabModifier>().FirstOrDefault(m => m.PrefabId == id);
+            }
+            await new ModifierPrefabEditor(scope, definition, parent, instance == null ? [] : [instance]).OpenAsync(owner);
         } catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException or
             UnauthorizedAccessException or ArgumentException or JsonException or NotSupportedException) {
             if (owner.IsVisible)
@@ -75,32 +85,26 @@ internal sealed class ModifierPrefabEditor {
     }
 
     async Task<bool> OpenAsync(Window owner) {
+        if (_parent?.ModifierTool is { } existing) {
+            existing.Activate();
+            return false;
+        }
+        if (owner is EditorAssetsWindow { Owner: EditorToolWindow main }) owner = main;
         using var scene = new SceneSession(_preview, _scope.GlobalPrefabs.Registry, ScenePurpose.Editor, _scope);
-        using var surface = scene.CreateSurface();
         using var editor = new EditorSession(scene, null, () => _ = SaveAsync(true), modifierEditor: this);
-        return await editor.OpenModifier(owner, surface);
+        return await editor.OpenModifier(owner, _parent, _originals);
     }
 
-    internal void Configure(EditorToolWindow tools, SceneSurface surface) {
+    internal void Configure(EditorToolWindow tools) {
         _tools = tools;
         tools.Title = Title;
-        tools.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        tools.MinWidth = 610;
-        tools.MinHeight = 420;
-        tools.Width = 800;
-        tools.Height = 590;
-        tools.HierarchyPanel.IsVisible = tools.ParametersButton.IsVisible = tools.VariablesButton.IsVisible = tools.AssetsButton.IsVisible = false;
-        tools.HierarchyTitle.Text = "效果预览";
-        tools.CancelPrefab.IsVisible = tools.ModifierPanel.IsVisible = true;
+        tools.UseModifierLayout();
         tools.CancelPrefab.Click += (_, _) => tools.ReturnFromPrefab(false);
-        tools.ModifierPreview.Children.Add(surface);
+        tools.DefinitionSettings.IsVisible = Creating;
         tools.DefinitionName.Text = _definition.Name;
-        tools.DefinitionName.IsVisible = Creating;
         tools.DefinitionLocation.IsVisible = Creating && _actions?.CanSaveLocal == true;
-        tools.DefinitionHint.Text = Creating ? "保存后将所选修饰器替换为关联实例。" : "保存后所有关联实例都会更新，已有覆盖和驱动会保留。";
         tools.SyncHint.IsVisible = true;
         tools.SyncHint.Text = Creating ? "右键属性可公开为参数" : _library == _scope.GlobalPrefabs ? "我的预置库" : "当前壁纸素材集";
-        tools.Opened += (_, _) => surface.UpdateLayout();
         if (Creating) {
             tools.FinishPrefab.Content = tools.CollapsedFinishButton.Content = "保存并替换";
             ToolTip.SetTip(tools.FinishPrefab, "保存并替换所选修饰器 (Ctrl+S)");
@@ -111,7 +115,6 @@ internal sealed class ModifierPrefabEditor {
     }
 
     internal void Refresh() {
-        _tools.DefinitionParameters.Text = $"公开参数  ·  {_preview.Parameters.Count}";
         _tools.FinishPrefab.IsEnabled = _tools.CollapsedFinishButton.IsEnabled = Host.Modifiers.Count > 0 &&
             (!Creating || !string.IsNullOrWhiteSpace(_tools.DefinitionName.Text));
     }
@@ -125,8 +128,11 @@ internal sealed class ModifierPrefabEditor {
         try {
             var name = Creating ? _tools.DefinitionName.Text?.Trim() : _definition.Name;
             if (string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("请输入预置名称。");
-            var document = _definition with { Name = name, Modifiers = Host.Modifiers, Parameters = _preview.Parameters };
-            if (document.ResolveParameters(_scope.GlobalPrefabs.Registry).Count != document.Parameters.Count)
+            var document = _definition with {
+                Name = name, Modifiers = Host.Modifiers, Variables = _preview.Variables, Parameters = _preview.Parameters
+            };
+            var resolved = document.ResolveParameters(_scope.GlobalPrefabs.Registry).Select(p => p.Definition).ToHashSet();
+            if (document.Parameters.Any(p => !resolved.Contains(p)))
                 throw new InvalidOperationException("有公开参数失去了来源，请在「公开参数」中更换来源或移除。");
             bool local = Creating ? _actions?.CanSaveLocal == true && _tools.DefinitionLocation.SelectedIndex == 1
                 : _library != _scope.GlobalPrefabs;

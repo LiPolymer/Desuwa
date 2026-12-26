@@ -41,7 +41,9 @@ internal sealed partial class DriverSlotButton {
         // Keep the mounted view (and keyboard focus) across edits to its live model.
         if (_customSection == null) {
             var host = new Border();
-            _customSection = new InspectorSection(_workspace, _section?.Selection ?? [], registration, [driver], null, host);
+            _customSection = new InspectorSection(_workspace, _section?.Selection ?? [], registration, [driver], null, host) {
+                ParameterVariables = _section?.ParameterVariables
+            };
             _customDriver = driver;
             host.Child = _customSection.View;
             panel.Add(host);
@@ -55,7 +57,7 @@ internal sealed partial class DriverSlotButton {
             if (node is DriverField field) {
                 var index = fields.FindIndex(p => p.Id == field.Slot);
                 if (index < 0) return;
-                if (_section?.ParameterDocument == null && FieldHost.TargetOf(field) == null)
+                if (_section?.ParameterVariables == null && FieldHost.TargetOf(field) == null)
                     FieldHost.Identify(field, driver, field.Slot);
                 var button = BindingButton(driver, fields[index]);
                 field.AttachButton(button);
@@ -140,7 +142,7 @@ internal sealed partial class DriverSlotButton {
             Width = 28, Height = 32, MinWidth = 0, MinHeight = 0
         };
         drive.Classes.Add("driverSlot");
-        if (_section?.ParameterDocument == null) drive.ContextFlyout = ParameterMenu(driver, parameter);
+        if (_section?.ParameterVariables == null) drive.ContextFlyout = ParameterMenu(driver, parameter);
         drive.Classes.Set("active", bound && !missing);
         drive.Classes.Set("missing", missing);
         drive.IsEnabled = bound || Nesting(address) < DriverTree.MaxDepth;

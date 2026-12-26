@@ -121,13 +121,9 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return records;
     }
 
-    internal Modifier[] ReadModifiers(JsonArray records, ConditionalWeakTable<object, JsonObject> extensions) {
-        var reader = new Reader(registry, extensions: extensions);
-        var result = new Modifier[records.Count];
-        for (int i = 0; i < records.Count; i++)
-            result[i] = reader.ReadModifier(Object(records[i]));
-        return result;
-    }
+    internal (Modifier[] Modifiers, IReadOnlyList<SceneVariable> Variables) ReadModifierContent(
+        JsonObject data, ConditionalWeakTable<object, JsonObject> extensions) =>
+        new Reader(registry, extensions: extensions).ReadModifierContent(data);
 
     JsonObject WriteLayout(SceneDocument? document, IContainer parent, Arrangement layout, DriverStateContext context) {
         var data = WriteRecord(document?.Extensions, layout, layout.Id, context);
@@ -209,6 +205,16 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             }
             context.ReadDrivers(data, model);
             return model;
+        }
+
+        internal (Modifier[] Modifiers, IReadOnlyList<SceneVariable> Variables) ReadModifierContent(JsonObject data) {
+            var records = ArrayField(data, "modifiers");
+            var modifiers = new Modifier[records.Count];
+            for (int i = 0; i < records.Count; i++)
+                modifiers[i] = ReadModifier(Object(records[i]));
+            var variables = new List<SceneVariable>();
+            DriverCodec.ReadVariables(data, variables, _ids, registry);
+            return (modifiers, variables);
         }
 
         internal Modifier ReadModifier(JsonObject record) {

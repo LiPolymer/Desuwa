@@ -11,6 +11,7 @@ namespace Desuwa.Editor;
 
 public partial class EditorAssetsWindow : Window {
     AssetPreviewWindow? _preview;
+    internal EditorWorkspace? Workspace { get; init; }
 
     public EditorAssetsWindow() => InitializeComponent();
 

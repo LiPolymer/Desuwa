@@ -7,7 +7,7 @@ using static Desuwa.Framework.Scene.SceneJson;
 namespace Desuwa.Framework.Driving;
 
 public static class DriverCodec {
-    internal static void WriteVariables(JsonObject root, VariableCollection variables, PluginRegistry registry, DriverStateContext context) {
+    internal static void WriteVariables(JsonObject root, IReadOnlyList<SceneVariable> variables, PluginRegistry registry, DriverStateContext context) {
         DriverGraph.ValidateAcyclic(variables);
         if (variables.Count == 0) {
             root.Remove("variables");
@@ -41,7 +41,7 @@ public static class DriverCodec {
         root["variables"] = array;
     }
 
-    internal static void ReadVariables(JsonObject root, VariableCollection target, HashSet<Guid> ids, PluginRegistry registry,
+    internal static void ReadVariables(JsonObject root, IList<SceneVariable> target, HashSet<Guid> ids, PluginRegistry registry,
         Dictionary<Guid, Guid>? idMap = null) {
         if (!root.Remove("variables", out var node) || node == null)
             return;
@@ -57,8 +57,7 @@ public static class DriverCodec {
             if (!obj.Remove("value", out var valueNode))
                 throw new JsonException($"Variable '{name}' is missing 'value'.");
             var value = ReadValue(valueNode, kind);
-            var variable = new SceneVariable {
-                Id = id,
+            var variable = new SceneVariable(id) {
                 Name = name,
                 Kind = kind,
                 Value = value,

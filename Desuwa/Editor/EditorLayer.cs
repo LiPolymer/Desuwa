@@ -37,6 +37,7 @@ internal sealed class EditorLayer : IDisposable {
 
     internal Canvas Overlay { get; }
     internal SceneSurface Surface => _surface;
+    internal Visual CoordinateRoot => _coordinateRoot;
     internal IReadOnlyList<ElementHost> SelectedHosts => _selected;
     // Inspectors may edit locked tree selections; on-canvas gestures may not.
     internal IReadOnlyList<ElementHost> ManipulableHosts => _manipulable;
@@ -103,7 +104,8 @@ internal sealed class EditorLayer : IDisposable {
         ClearTargets();
         _surface.UpdateLayout();
         foreach (var host in _surface.Hosts) {
-            var element = host.Context.Element;
+            var element = _workspace.ModifierHost is { } draft && _surface.FindHost(draft.Id) == host
+                ? draft : host.Context.Element;
             _hosts.Add(element, host);
             element.PropertyChanged += OnModelChanged;
             element.Modifiers.CollectionChanged += OnCollectionChanged;
@@ -190,7 +192,7 @@ internal sealed class EditorLayer : IDisposable {
             _slots[i].Dispose();
             _slots.RemoveAt(i);
         }
-        if (!_selected.Select(host => host.Context.Element).SequenceEqual(_workspace.Selection)) {
+        if (!_selected.Select(host => _workspace.ModifierHost ?? host.Context.Element).SequenceEqual(_workspace.Selection)) {
             // Mount-time contributions (e.g. single-selection handles) depend on the whole group.
             foreach (var slot in _slots)
                 slot.Dispose();
@@ -318,7 +320,7 @@ internal sealed class EditorLayer : IDisposable {
             return null;
         for (int i = _slots.Count - 1; i >= 0; i--) {
             var context = _slots[i].Context;
-            if (context?.Element.Element == target && context.BeginGesture?.Invoke(pointer) is { } gesture)
+            if (context != null && context.Host == _hosts[target] && context.BeginGesture?.Invoke(pointer) is { } gesture)
                 return gesture;
         }
         return null;

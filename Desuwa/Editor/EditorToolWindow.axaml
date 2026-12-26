@@ -30,8 +30,11 @@
                         Background="{DynamicResource SubtleFillColorSecondaryBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                     <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
-                        <TextBlock x:Name="PrefabBreadcrumb" FontSize="12.5" FontWeight="SemiBold"
-                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
+                            <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PrefabBreadcrumb" Grid.Column="1" FontSize="12.5" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </Grid>
                         <ToggleButton x:Name="DimBackgroundToggle" Grid.Column="1" IsVisible="False" IsChecked="False"
                                       Padding="8,4" FontSize="12" Content="减淡背景"
                                       ToolTip.Tip="就地编辑时减淡周围元素以便专注当前预置" />
@@ -45,31 +48,27 @@
                     <ColumnDefinition Width="8" />
                     <ColumnDefinition Width="12*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
-                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="HierarchyTitle" Text="场景树" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
-                </StackPanel>
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
-                    <ToggleButton x:Name="VariablesButton" Classes="tool"
-                                  AutomationProperties.Name="变量"
-                                  ToolTip.Tip="场景变量">
-                        <icons:FluentIcon Icon="Braces" FontSize="16" />
-                    </ToggleButton>
-                    <ToggleButton x:Name="AssetsButton" Classes="tool"
-                                  AutomationProperties.Name="素材库"
-                                  ToolTip.Tip="素材库">
-                        <icons:FluentIcon Icon="ImageMultiple" FontSize="16" />
-                    </ToggleButton>
-                    <ToggleButton x:Name="ParametersButton" Classes="tool"
-                                  AutomationProperties.Name="公开参数"
-                                  ToolTip.Tip="公开参数 · 管理、排序与预览">
-                        <icons:FluentIcon Icon="Globe" FontSize="16" />
-                    </ToggleButton>
-                </StackPanel>
-                <Grid Grid.Row="1" Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto">
-                    <Border Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
-                        <TextBlock Margin="12,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
-                    </Border>
+                <Grid x:Name="SectionHeader" Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="12,0,10,0">
+                    <icons:FluentIcon x:Name="SceneGrip" Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="0,0,10,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="HierarchyTitle" Grid.Column="1" Text="场景树" VerticalAlignment="Center"
+                               FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <Border Grid.ColumnSpan="2" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag"
+                            IsVisible="{Binding #SceneGrip.IsVisible}" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <ToggleButton x:Name="VariablesButton" Classes="tool" AutomationProperties.Name="变量" ToolTip.Tip="场景变量">
+                            <icons:FluentIcon Icon="Braces" FontSize="16" />
+                        </ToggleButton>
+                        <ToggleButton x:Name="AssetsButton" Classes="tool" AutomationProperties.Name="素材库" ToolTip.Tip="素材库">
+                            <icons:FluentIcon Icon="ImageMultiple" FontSize="16" />
+                        </ToggleButton>
+                        <ToggleButton x:Name="ParametersButton" Classes="tool" AutomationProperties.Name="公开参数" ToolTip.Tip="公开参数 · 管理、排序与预览">
+                            <icons:FluentIcon Icon="Globe" FontSize="16" />
+                        </ToggleButton>
+                    </StackPanel>
+                </Grid>
+                <Grid x:Name="PropertyHeader" Grid.Row="1" Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto">
+                    <TextBlock x:Name="PropertyTitle" Margin="12,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
+                    <Border Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag" IsVisible="{Binding #SceneGrip.IsVisible}" />
                     <Button x:Name="UndoButton" Grid.Column="1" Classes="tool" Width="32" Height="32"
                             AutomationProperties.Name="撤销" ToolTip.Tip="撤销 (Ctrl+Z)">
                         <icons:FluentIcon Icon="ArrowUndo" FontSize="16" />
@@ -86,31 +85,6 @@
 
                 <Border Grid.Row="3" Grid.ColumnSpan="3" BorderThickness="0,1,0,0"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" />
-                <Grid x:Name="ModifierPanel" Grid.Row="2" IsVisible="False" Margin="14,4,12,12"
-                      RowDefinitions="Auto,*,Auto,Auto" RowSpacing="10">
-                    <StackPanel Spacing="6">
-                        <TextBox x:Name="DefinitionName" MaxLength="128" PlaceholderText="预置名称" AutomationProperties.Name="预置名称" />
-                        <ComboBox x:Name="DefinitionLocation" HorizontalAlignment="Stretch" SelectedIndex="0" AutomationProperties.Name="保存位置">
-                            <ComboBoxItem Content="我的预置库" />
-                            <ComboBoxItem Content="当前壁纸素材集" />
-                        </ComboBox>
-                    </StackPanel>
-                    <Border Grid.Row="1" CornerRadius="6" ClipToBounds="True" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
-                        <Panel x:Name="ModifierPreview" />
-                    </Border>
-                    <TextBlock x:Name="DefinitionHint" Grid.Row="2" TextWrapping="Wrap" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <TextBlock Grid.Row="3" x:Name="DefinitionError" IsVisible="False" TextWrapping="Wrap"
-                               Foreground="{DynamicResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" />
-                </Grid>
-                <ToggleButton x:Name="ManageParameters" Grid.Row="3" Margin="14,0,12,0" HorizontalAlignment="Stretch"
-                              HorizontalContentAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding #ModifierPanel.IsVisible}"
-                              IsChecked="{Binding #ParametersButton.IsChecked, Mode=TwoWay}">
-                    <StackPanel Orientation="Horizontal" Spacing="7">
-                        <icons:FluentIcon Icon="Globe" FontSize="16" VerticalAlignment="Center" />
-                        <TextBlock x:Name="DefinitionParameters" Text="公开参数" />
-                    </StackPanel>
-                </ToggleButton>
                 <Grid x:Name="HierarchyPanel" Grid.Row="2" Grid.RowSpan="2" RowDefinitions="Auto,*,Auto,54" KeyDown="OnHierarchyKeyDown">
                     <StackPanel Margin="16,4,12,8" Spacing="4">
                         <TextBox x:Name="Search" PlaceholderText="搜索组件" AutomationProperties.Name="搜索组件"
@@ -161,7 +135,7 @@
                     </Grid>
                 </Grid>
 
-                <GridSplitter Grid.Column="1" Grid.Row="1" Grid.RowSpan="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                <GridSplitter x:Name="InspectorSplitter" Grid.Column="1" Grid.Row="1" Grid.RowSpan="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                               HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Cursor="SizeWestEast"
                               AutomationProperties.Name="调整场景树和属性宽度">
                     <GridSplitter.Template>
@@ -173,8 +147,19 @@
                     </GridSplitter.Template>
                 </GridSplitter>
 
-                <Grid Grid.Row="2" Grid.Column="2" RowDefinitions="Auto,*">
-                    <Border x:Name="PickingBanner" IsVisible="False"
+                <Grid Grid.Row="2" Grid.Column="2" RowDefinitions="Auto,Auto,*">
+                    <StackPanel x:Name="ModifierPanel" IsVisible="False" Margin="12,0,16,0" Spacing="6">
+                        <Grid x:Name="DefinitionSettings" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox x:Name="DefinitionName" MaxLength="128" PlaceholderText="预置名称" AutomationProperties.Name="预置名称" />
+                            <ComboBox x:Name="DefinitionLocation" Grid.Column="1" SelectedIndex="0" AutomationProperties.Name="保存位置">
+                                <ComboBoxItem Content="我的预置库" />
+                                <ComboBoxItem Content="当前壁纸素材集" />
+                            </ComboBox>
+                        </Grid>
+                        <TextBlock x:Name="DefinitionError" IsVisible="False" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                    <Border x:Name="PickingBanner" Grid.Row="1" IsVisible="False"
                             Padding="12,6" BorderThickness="0,0,0,1"
                             Background="{DynamicResource SubtleFillColorSecondaryBrush}"
                             BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
@@ -188,10 +173,10 @@
                                     Content="退出" Click="OnExitPickingClick" ToolTip.Tip="退出拾取模式 (Esc)" />
                         </Grid>
                     </Border>
-                    <TextBlock Grid.Row="1" x:Name="EmptyHint" Text="选择桌面组件以查看和编辑属性" TextWrapping="Wrap"
+                    <TextBlock Grid.Row="2" x:Name="EmptyHint" Text="选择桌面组件以查看和编辑属性" TextWrapping="Wrap"
                                Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <ui:FANavigationView Grid.Row="1" x:Name="InspectorNav" IsVisible="False"
+                    <ui:FANavigationView Grid.Row="2" x:Name="InspectorNav" IsVisible="False"
                                          PaneDisplayMode="LeftCompact" CompactPaneLength="48"
                                          IsPaneOpen="False" IsPaneToggleButtonVisible="False"
                                          IsBackButtonVisible="False" IsSettingsVisible="False"

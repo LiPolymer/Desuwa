@@ -20,23 +20,28 @@ public sealed partial class PrefabModifier : Modifier, IPrefabInstance {
     public override PresentationActivity Activity => PresentationActivity.Animated | PresentationActivity.Pointer;
 }
 
-public sealed record ModifierPrefabContent(IReadOnlyList<Modifier> Modifiers, IReadOnlyList<ParameterDefinition> Parameters);
+public sealed record ModifierPrefabContent(IReadOnlyList<Modifier> Modifiers, IReadOnlyList<ParameterDefinition> Parameters) {
+    public IReadOnlyList<SceneVariable> Variables { get; init; } = [];
+}
 
 public sealed record ModifierPrefabDocument(Guid Id, string Name, IReadOnlyList<Modifier> Modifiers,
     IReadOnlyList<ParameterDefinition> Parameters, string? Description = null, DateTimeOffset? UpdatedAt = null)
     : PrefabDocument(Id, Name, Description, UpdatedAt) {
     internal ConditionalWeakTable<object, JsonObject> Extensions { get; init; } = new();
+    public IReadOnlyList<SceneVariable> Variables { get; init; } = [];
     public override PrefabKind Kind => PrefabKind.Modifier;
     public override IReadOnlyList<ExposedParameter> ResolveParameters(PluginRegistry registry) =>
-        ParameterCatalog.ResolveDefinitions(registry, Parameters, null, Modifiers);
+        ParameterCatalog.ResolveDefinitions(registry, Parameters, Variables, null, Modifiers);
 }
 
 /// <summary>Modifier definitions have no synthetic element. Members run at the link's position on the real host.</summary>
 public static class ModifierPrefabs {
-    public static IReadOnlyList<ParameterSource> Candidates(IReadOnlyList<Modifier> modifiers, PluginRegistry registry) =>
-        ParameterCatalog.Collect(registry, [], null, modifiers);
+    public static IReadOnlyList<ParameterSource> Candidates(IReadOnlyList<Modifier> modifiers, PluginRegistry registry,
+        IReadOnlyList<SceneVariable>? variables = null) =>
+        ParameterCatalog.Collect(registry, [], variables ?? [], null, modifiers);
 
-    internal static void Validate(IReadOnlyList<Modifier> modifiers, PluginRegistry registry) {
+    internal static void Validate(ModifierPrefabDocument document, PluginRegistry registry) {
+        var modifiers = document.Modifiers;
         if (modifiers.Count == 0) throw new InvalidOperationException("请选择至少一个修饰器。");
         var singles = new HashSet<Type>();
         foreach (var modifier in modifiers) {
@@ -44,15 +49,26 @@ public static class ModifierPrefabs {
             if (modifier is MissingModifier) throw new InvalidOperationException("请先安装缺失的修饰器插件。");
             if (registry[modifier].SingleModifier && !singles.Add(modifier.GetType()))
                 throw new InvalidOperationException($"「{registry.ModifierName(modifier)}」仅允许一个实例。");
-            ContentGraph.VisitReferences(modifier, registry, hit => {
-                if (hit.Reference.Kind == ReferenceKind.Variable)
-                    throw new InvalidOperationException("修饰器预置不能直接引用场景变量。请公开相应参数，在实例上绑定变量。");
-            });
         }
+        ValidateReferences(document, registry);
+    }
+
+    internal static void ValidateReferences(ModifierPrefabDocument document, PluginRegistry registry) {
+        var locals = document.Variables.Select(v => v.Id).ToHashSet();
+        foreach (var parameter in document.Parameters)
+            if (parameter.Target.StartsWith("variable:", StringComparison.Ordinal) &&
+                (!locals.Contains(parameter.Id) || parameter.Target != $"variable:{parameter.Id:D}"))
+                throw new JsonException($"公开参数「{parameter.Name}」没有对应的局部变量。");
+        void Check(ContentReferenceHit hit) {
+            if (hit.Reference.Kind == ReferenceKind.Variable && hit.Reference.TargetId is { } id && !locals.Contains(id))
+                throw new JsonException($"修饰器预置引用了不存在的局部变量「{id}」。");
+        }
+        foreach (var modifier in document.Modifiers) ContentGraph.VisitReferences(modifier, registry, Check);
+        foreach (var variable in document.Variables) ContentGraph.VisitReferences(variable, registry, Check);
     }
 
     public static ModifierPrefabDocument Extract(string name, IReadOnlyList<Modifier> modifiers,
-        IReadOnlyList<ParameterDefinition> parameters, PluginRegistry registry) {
+        IReadOnlyList<ParameterDefinition> parameters, PluginRegistry registry, SceneDocument? sourceDocument = null) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         var owner = modifiers.Count > 0 ? modifiers[0].Owner : null;
         var start = owner?.Modifiers.IndexOf(modifiers[0]) ?? 0;
@@ -62,11 +78,23 @@ public static class ModifierPrefabs {
         }
         // Snapshot before an async save. Keep member IDs stable because parameter paths refer to them.
         var codec = new PrefabSerializer(registry);
-        var source = new ModifierPrefabDocument(Guid.NewGuid(), name.Trim(), modifiers, parameters);
+        var variables = sourceDocument == null ? [] : ContentGraph.VariableClosure(modifiers, sourceDocument, registry);
+        if (sourceDocument is { Parameters.Count: > 0 }) {
+            var targets = ParameterCatalog.Collect(registry, sourceDocument.Parameters, variables, null, modifiers)
+                .Select(p => p.Target).ToHashSet(StringComparer.Ordinal);
+            foreach (var parameter in parameters) targets.Remove(parameter.Target);
+            parameters = [.. parameters, .. sourceDocument.Parameters.Where(p => targets.Contains(p.Target))];
+        }
+        var source = new ModifierPrefabDocument(Guid.NewGuid(), name.Trim(), modifiers, parameters) {
+            Variables = variables, Extensions = sourceDocument?.Extensions ?? new()
+        };
         try {
             var copy = (ModifierPrefabDocument)codec.Deserialize(codec.Serialize(source));
-            if (copy.ResolveParameters(registry).Count != parameters.Count)
-                throw new InvalidOperationException("公开参数不属于所选修饰器。");
+            if (parameters.Count != 0) {
+                var resolved = copy.ResolveParameters(registry).Select(p => p.Id).ToHashSet();
+                if (parameters.Any(p => !resolved.Contains(p.Id)))
+                    throw new InvalidOperationException("公开参数不属于所选修饰器或局部变量。");
+            }
             return copy;
         } catch (JsonException ex) {
             throw new InvalidOperationException($"修饰器预置无效：{ex.Message}", ex);
@@ -75,12 +103,12 @@ public static class ModifierPrefabs {
 
     public static void ApplyDefaults(ModifierPrefabDocument document, PrefabModifier instance, PluginRegistry registry) {
         if (document.Id != instance.PrefabId) throw new InvalidOperationException("预置引用已更改。");
-        Apply(document, instance, registry, strict: true, includeDrivers: false);
+        Apply(document, instance, registry, strict: true);
     }
 
     static void Apply(ModifierPrefabDocument document, PrefabModifier instance, PluginRegistry registry,
-        bool strict, bool includeDrivers) {
-        if (instance.Overrides.IsEmpty && (!includeDrivers || instance.Drivers.Count == 0)) return;
+        bool strict, HashSet<Guid>? externalRoots = null) {
+        if (instance.Overrides.IsEmpty && (externalRoots == null || instance.Drivers.Count == 0)) return;
         var parameters = document.ResolveParameters(registry).ToDictionary(p => p.Id);
         const string stale = "实例有失效的参数覆盖或驱动，请先恢复或清理失效配置。";
         foreach (var (id, value) in instance.Overrides) {
@@ -88,40 +116,50 @@ public static class ModifierPrefabs {
                 parameter.Apply(value);
             else if (strict) throw new InvalidOperationException(stale);
         }
-        if (!includeDrivers) return;
+        if (externalRoots == null) return;
         foreach (var (slot, stack) in instance.Drivers) {
             if (!PrefabParameters.TryParseVariableId(slot, out var id) || !parameters.TryGetValue(id, out var parameter) || !parameter.Drivable) {
                 if (strict) throw new InvalidOperationException(stale);
                 continue;
             }
             var target = parameter.Source.Stack;
-            target.Operations = DriverTree.Copy(stack.Operations, registry).AddRange(target.Operations);
-        }
-        // Composed trees can exceed the per-owner budget even if both inputs were individually valid.
-        if (instance.Drivers.Count != 0) {
-            var context = new DriverStateContext(registry);
-            new SceneSerializer(registry).WriteModifiers(document.Modifiers, context, document.Extensions);
+            var copied = DriverTree.Copy(stack.Operations, registry);
+            foreach (var driver in copied) externalRoots.Add(driver.Id);
+            target.Operations = copied.AddRange(target.Operations);
         }
     }
 
-    internal static ModifierPrefabDocument Expand(PrefabModifier instance, PluginRegistry registry, IPrefabResolver? resolver, bool strict) {
+    internal static ModifierPrefabDocument Expand(PrefabModifier instance, PluginRegistry registry, IPrefabResolver? resolver, bool strict) =>
+        Expand(instance, registry, resolver, strict, strict ? [] : null);
+
+    static ModifierPrefabDocument Expand(PrefabModifier instance, PluginRegistry registry, IPrefabResolver? resolver,
+        bool strict, HashSet<Guid>? externalRoots) {
         if (resolver?.Resolve(instance.PrefabId) is not ModifierPrefabDocument definition)
             throw new InvalidOperationException("找不到修饰器预置。");
-        Validate(definition.Modifiers, registry);
-        Apply(definition, instance, registry, strict, includeDrivers: strict);
+        Validate(definition, registry);
+        Apply(definition, instance, registry, strict, externalRoots);
         return definition;
     }
 
-    public static IReadOnlyList<Modifier> Unpack(PrefabModifier instance, PluginRegistry registry, IPrefabResolver resolver) {
+    public static (IReadOnlyList<Modifier> Modifiers, IReadOnlyList<SceneVariable> Variables) Unpack(
+        PrefabModifier instance, PluginRegistry registry, IPrefabResolver resolver, SceneDocument targetDocument) {
         try {
-            var members = Expand(instance, registry, resolver, strict: true).Modifiers;
-            var context = new CloneContext(registry);
-            var result = new Modifier[members.Count];
-            for (int i = 0; i < members.Count; i++) {
-                result[i] = context.Clone(members[i]);
-                result[i].IsEnabled &= instance.IsEnabled;
+            var externalRoots = new HashSet<Guid>();
+            var definition = Expand(instance, registry, resolver, strict: true, externalRoots);
+            var (members, variables) = new CloneContext(registry).CloneModifierContent(definition, externalRoots);
+            foreach (var member in members) member.IsEnabled &= instance.IsEnabled;
+            if (variables.Length > 0) {
+                var usedNames = targetDocument.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var variable in variables)
+                    variable.Name = PrefabSerializer.UniqueVariableName(definition.Name, variable.Name, usedNames);
             }
-            return result;
+            // Validate the composed trees only after separating parent and local variable identities.
+            if (externalRoots.Count != 0) {
+                var context = new DriverStateContext(registry);
+                new SceneSerializer(registry).WriteModifiers(members, context, null);
+                DriverCodec.WriteVariables(new JsonObject(), variables, registry, context);
+            }
+            return (members, variables);
         } catch (JsonException ex) {
             throw new InvalidOperationException($"无法解包修饰器预置：{ex.Message}", ex);
         }
@@ -168,7 +206,7 @@ public static class ModifierPrefabs {
             }
             if (Resolve(id.Value) is not { } stack) return "找不到修饰器预置。";
             try {
-                Validate(stack.Modifiers, registry);
+                Validate(stack, registry);
                 return Claim(host, stack.Modifiers, registry, occupied, adding: true);
             } catch (Exception ex) when (ex is InvalidOperationException or JsonException) {
                 return ex.Message;

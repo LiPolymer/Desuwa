@@ -21,7 +21,7 @@ internal sealed class EditorOverlayWindow : Window {
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
-        Content = Canvas;
+        Content = new Grid { Children = { Canvas } };
         var bounds = monitor.MonitorBounds;
         Position = new Avalonia.PixelPoint(bounds.Left, bounds.Top);
         Width = bounds.Width / monitor.DpiScale;

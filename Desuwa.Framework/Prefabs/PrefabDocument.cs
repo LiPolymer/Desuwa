@@ -113,11 +113,13 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
     }
 
     JsonObject WriteStack(ModifierPrefabDocument stack) {
-        ModifierPrefabs.Validate(stack.Modifiers, registry);
+        ModifierPrefabs.Validate(stack, registry);
+        var context = new DriverStateContext(registry);
         var data = new JsonObject {
             ["schemaVersion"] = SceneSerializer.CurrentVersion,
-            ["modifiers"] = _sceneSerializer.WriteModifiers(stack.Modifiers, new DriverStateContext(registry), stack.Extensions)
+            ["modifiers"] = _sceneSerializer.WriteModifiers(stack.Modifiers, context, stack.Extensions)
         };
+        DriverCodec.WriteVariables(data, stack.Variables, registry, context);
         ParameterCatalog.Write(stack.Parameters, data);
         return data;
     }
@@ -152,12 +154,14 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             if (SceneJson.Take<int>(contentNode, "schemaVersion") != SceneSerializer.CurrentVersion)
                 throw new JsonException("Unsupported modifier prefab schema.");
             var extensions = new System.Runtime.CompilerServices.ConditionalWeakTable<object, JsonObject>();
-            var models = _sceneSerializer.ReadModifiers(SceneJson.ArrayField(contentNode, "modifiers"), extensions);
+            var (models, variables) = _sceneSerializer.ReadModifierContent(contentNode, extensions);
             if (models.Length == 0 || models.Any(m => m is PrefabModifier))
                 throw new JsonException("Invalid or nested modifier prefab.");
-            return new ModifierPrefabDocument(id, name, models, ParameterCatalog.Read(contentNode), description, updatedAt) {
-                Extensions = extensions
+            var stack = new ModifierPrefabDocument(id, name, models, ParameterCatalog.Read(contentNode, variables), description, updatedAt) {
+                Variables = variables, Extensions = extensions
             };
+            ModifierPrefabs.ValidateReferences(stack, registry);
+            return stack;
         }
         return new ElementPrefabDocument(id, name, _sceneSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(contentNode, JsonOptions)), description, updatedAt);
     }
@@ -187,62 +191,14 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         ArgumentNullException.ThrowIfNull(container);
 
         var sourceElement = (Element)container;
-        var rootBytes = _sceneSerializer.SerializeElementSubtree(sourceDocument, sourceElement, out var referencedVarIds);
-
-        // Expand transitive variable dependencies (DAG) from sourceDocument.Variables.
-        var varById = sourceDocument.Variables.ToDictionary(v => v.Id);
-        var neededIds = new HashSet<Guid>();
-        var queue = new Queue<Guid>(referencedVarIds);
-        while (queue.Count > 0) {
-            var varId = queue.Dequeue();
-            if (!neededIds.Add(varId) || !varById.TryGetValue(varId, out var variable))
-                continue;
-            foreach (var driver in DriverTree.Walk(variable.Drivers)) {
-                if (driver is VariableDriver && driver.VariableId is { } depId && !neededIds.Contains(depId))
-                    queue.Enqueue(depId);
-            }
-        }
-
-        // Assemble a standalone SceneDocument JSON with the extracted container as root + extracted variables.
-        var rootNode = JsonNode.Parse(rootBytes) as JsonObject
-            ?? throw new JsonException("Failed to extract element subtree.");
         var sceneJson = new JsonObject {
             ["schemaVersion"] = SceneSerializer.CurrentVersion,
             ["id"] = Guid.NewGuid(),
-            ["root"] = rootNode
+            ["root"] = _sceneSerializer.WriteElementSnapshot(sourceDocument, sourceElement)
         };
-
-        var extractedVars = sourceDocument.Variables.Where(v => neededIds.Contains(v.Id)).ToArray();
-        if (extractedVars.Length > 0) {
-            var varsArray = new JsonArray();
-            var context = new DriverStateContext(registry);
-            foreach (var v in extractedVars) {
-                var vObj = new JsonObject {
-                    ["id"] = v.Id,
-                    ["name"] = v.Name,
-                    ["kind"] = DriverCodec.GetKindName(v.Kind),
-                    ["value"] = DriverCodec.EncodeValue(v.Value, v.Kind)
-                };
-                if (!string.IsNullOrEmpty(v.Unit))
-                    vObj["unit"] = v.Unit;
-                if (v.Kind is DriverValueKind.Number or DriverValueKind.Vector2) {
-                    if (v.DisplayScale != 1)
-                        vObj["displayScale"] = v.DisplayScale;
-                    vObj["min"] = v.Min;
-                    vObj["max"] = v.Max;
-                    if (v.Clamp)
-                        vObj["clamp"] = true;
-                }
-                if (v.IsExposed)
-                    vObj["exposed"] = true;
-                context.BeginOwner(v.Id);
-                context.WriteDrivers(vObj, v);
-                varsArray.Add(vObj);
-            }
-            sceneJson["variables"] = varsArray;
-        }
-
-        var extracted = _sceneSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(sceneJson));
+        var variables = ContentGraph.VariableClosure([sourceElement], sourceDocument, registry);
+        DriverCodec.WriteVariables(sceneJson, variables, registry, new DriverStateContext(registry));
+        var extracted = _sceneSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(sceneJson, JsonOptions));
         if (sourceDocument.Parameters.Count > 0) {
             var targets = ParameterCatalog.Candidates(extracted, registry).Select(p => p.Target).ToHashSet(StringComparer.Ordinal);
             extracted.Parameters = sourceDocument.Parameters.FindAll(p => targets.Contains(p.Target));
@@ -298,12 +254,7 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         foreach (var src in content.Variables) {
             var newId = Guid.NewGuid();
             varIdRemap[src.Id] = newId;
-            var baseName = string.IsNullOrWhiteSpace(src.Name) ? "变量" : src.Name;
-            var candidate = usedNames.Contains(baseName) ? $"{prefab.Name}/{baseName}" : baseName;
-            var unique = candidate;
-            for (int i = 2; usedNames.Contains(unique); i++)
-                unique = $"{candidate} {i}";
-            usedNames.Add(unique);
+            var unique = UniqueVariableName(prefab.Name, src.Name, usedNames);
 
             var clone = new SceneVariable {
                 Id = newId,
@@ -345,6 +296,15 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             ?? throw new JsonException("Prefab content is missing root element.");
         var element = _sceneSerializer.CloneElementInto(targetDocument, rootNode);
         return (element, addedVariables);
+    }
+
+    internal static string UniqueVariableName(string prefabName, string variableName, HashSet<string> usedNames) {
+        var baseName = string.IsNullOrWhiteSpace(variableName) ? "变量" : variableName;
+        if (usedNames.Add(baseName)) return baseName;
+        var candidate = $"{prefabName}/{baseName}";
+        var unique = candidate;
+        for (int i = 2; !usedNames.Add(unique); i++) unique = $"{candidate} {i}";
+        return unique;
     }
 
     static void RemapVariableIds(JsonNode? node, Dictionary<Guid, Guid> remap, HashSet<Guid> externalRoots) {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -28,9 +29,9 @@ internal static class VariableDrag {
         }
     }
 
-    internal static SceneVariable? Read(IDataTransfer data, SceneDocument document) =>
-        data.Contains(Format) && data.TryGetValue(Format) is { } link && link.Document == document &&
-        document.Variables.Contains(link.Variable) ? link.Variable : null;
+    internal static SceneVariable? Read(IDataTransfer data, IReadOnlyList<SceneVariable> variables) =>
+        data.Contains(Format) && data.TryGetValue(Format) is { } link && link.Document.Variables == variables &&
+        variables.Contains(link.Variable) ? link.Variable : null;
 }
 
 internal sealed partial class DriverSlotButton {
@@ -70,7 +71,7 @@ internal sealed partial class DriverSlotButton {
     }
 
     void OnDragChanged(SceneDocument document, SceneVariable? variable) {
-        if (document != _document)
+        if (document.Variables != _variables)
             return;
         _highlight = variable != null && _slots.Any(s => Compatible(s, variable));
         UpdateAppearance();
@@ -90,7 +91,7 @@ internal sealed partial class DriverSlotButton {
             highlightTarget.Classes.Remove("dropTarget");
         }
         void Handle(object? sender, DragEventArgs e) {
-            if (_stackSlot is not { } slot || VariableDrag.Read(e.DataTransfer, _document) is not { } variable) return;
+            if (_stackSlot is not { } slot || VariableDrag.Read(e.DataTransfer, _variables) is not { } variable) return;
             var branch = resolveBranch();
             e.Handled = true;
             var target = EndKind(slot, branch);
@@ -119,7 +120,7 @@ internal sealed partial class DriverSlotButton {
     }
 
     void OnVariableDrag(object? sender, DragEventArgs e) {
-        if (_disposed || VariableDrag.Read(e.DataTransfer, _document) is not { } variable)
+        if (_disposed || VariableDrag.Read(e.DataTransfer, _variables) is not { } variable)
             return;
         if (ReferenceEquals(sender, _field) && _slots.Count == 1 &&
             _slots[0].Kind == DriverValueKind.Vector2 && variable.Kind != DriverValueKind.Vector2) {
@@ -141,7 +142,7 @@ internal sealed partial class DriverSlotButton {
         }
         // Leave the native drag loop before transferring focus to a popup.
         Dispatcher.UIThread.Post(() => {
-            if (_disposed || !_document.Variables.Contains(variable))
+            if (_disposed || !_variables.Contains(variable))
                 return;
             _drop = variable;
             ShowHome();

@@ -657,7 +657,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 targets.Add((inPlaceMonitor, inPlaceEntry.Window));
 
                 var prefabContext = new EditorPrefabContext(
-                    $"{returnName}  ›  就地编辑：{prefab.Name}",
+                    $"{returnName}  ›  {prefab.Name}",
                     () => ownerLibrary.Save(prefab with { Content = subSession.Document }),
                     InPlaceSurface: subSurface,
                     InPlaceCoordinateRoot: mainSurface,
@@ -705,7 +705,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             }
 
             var prefabContext = new EditorPrefabContext(
-                $"{returnName}  ›  预置：{prefab.Name}",
+                $"{returnName}  ›  {prefab.Name}",
                 () => ownerLibrary.Save(prefab with { Content = prefabSession.Document }));
 
             _prefabEdit = new PrefabEditSession(returnSceneId, prefab, ownerLibrary, prefabSession, prefabStorage,

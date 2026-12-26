@@ -150,6 +150,22 @@ public static class ContentGraph {
         return ids;
     }
 
+    internal static SceneVariable[] VariableClosure(IReadOnlyList<ModelNode> roots, SceneDocument source, PluginRegistry registry) {
+        if (source.Variables.Count == 0) return [];
+        var needed = new HashSet<Guid>();
+        var pending = new Queue<Guid>();
+        void Collect(ContentReferenceHit hit) {
+            if (hit.Reference.Kind == ReferenceKind.Variable && hit.Reference.TargetId is { } id && needed.Add(id))
+                pending.Enqueue(id);
+        }
+        foreach (var root in roots) VisitReferences(root, registry, Collect);
+        if (pending.Count == 0) return [];
+        var byId = source.Variables.ToDictionary(v => v.Id);
+        while (pending.TryDequeue(out var id))
+            if (byId.TryGetValue(id, out var variable)) VisitReferences(variable, registry, Collect);
+        return source.Variables.Where(v => needed.Contains(v.Id)).ToArray();
+    }
+
     public static HashSet<Guid> CollectPrefabIds(ModelNode root, PluginRegistry registry) {
         var ids = new HashSet<Guid>();
         VisitReferences(root, registry, hit => {
