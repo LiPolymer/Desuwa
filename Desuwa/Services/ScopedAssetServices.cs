@@ -118,7 +118,7 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
 
     internal IEnumerable<PrefabEntryInfo> ListPrefabs() {
         foreach (var plugin in _registry.Prefabs)
-            yield return plugin.Info;
+            if (plugin.IsListed) yield return plugin.Info;
         if (_bundle != null)
             foreach (var row in _bundle.Prefabs.List())
                 yield return DescribeRow(row, PrefabSource.SceneBundle);

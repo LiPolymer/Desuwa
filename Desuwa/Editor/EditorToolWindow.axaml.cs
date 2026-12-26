@@ -380,14 +380,9 @@ public partial class EditorToolWindow : Window {
     void OnCatalogOpening(object? sender, EventArgs e) {
         if (_commands.AddTarget is not Element parent)
             return;
-        var entryReg = _commands.Registry[parent];
-        var fallbackName = parent.Parent == null
-            ? "场景"
-            : parent is PrefabElement
-                ? "预置"
-                : entryReg.Catalog?.Name ?? entryReg.Id;
-        var name = string.IsNullOrWhiteSpace(parent.Name) ? fallbackName : parent.Name;
-        Destination.Text = $"添加到 {name}";
+        var destination = string.IsNullOrWhiteSpace(parent.Name)
+            ? InspectorHeader.DisplayName(parent, _commands.Registry) : parent.Name;
+        Destination.Text = $"添加到 {destination}";
         Notice.IsVisible = false;
         if (CatalogList.Children.Count != 0)
             return;
@@ -398,8 +393,10 @@ public partial class EditorToolWindow : Window {
                 var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
                 if (entry.IconFactory != null)
                     content.Children.Add(new Decorator { Width = 16, Height = 16, Child = entry.IconFactory() });
-                content.Children.Add(new TextBlock { Text = entry.Name });
+                var name = new TextBlock { Text = entry.Name };
+                content.Children.Add(entry.PrefabId != null ? PrefabMark.After(name) : name);
                 var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch };
+                if (entry.Description is { } description) ToolTip.SetTip(button, description);
                 button.Click += (_, _) => CreateElement(entry);
                 CatalogList.Children.Add(button);
             }

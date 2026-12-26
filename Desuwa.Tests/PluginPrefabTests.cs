@@ -18,10 +18,24 @@ public sealed class PluginPrefabTests : IDisposable {
     sealed class Widgets(bool duplicate = false) : IPlugin {
         public string Id => "test.widgets";
         public void Register(PluginBuilder builder) {
-            var inner = builder.ElementPrefab("inner", "Inner", r => TestRegistry.CreateDocument(r));
+            var inner = builder.ElementPrefab("inner", "Inner", r => TestRegistry.CreateDocument(r)).Id;
             builder.ElementPrefab(duplicate ? "inner" : "outer", "Outer", r => TestRegistry.CreateDocument(r,
-                root => root.Children.Add(new PrefabElement { PrefabId = inner })));
+                root => root.Children.Add(new PrefabElement { PrefabId = inner })), "Nested widget")
+                .Catalog("Widgets");
         }
+    }
+
+    [Fact]
+    public void CatalogListsPublicWidgetsWithoutExposingInternalDependencies() {
+        var loader = new PluginLoader();
+        loader.Load(new Widgets());
+        var registry = loader.Registry;
+        var entry = Assert.Single(registry.ElementCatalog);
+        Assert.Equal("Widgets", entry.Category);
+        Assert.Equal("Nested widget", entry.Description);
+        using var services = new ScopedAssetServices(null, new AssetLibrary(_dir, registry), new PrefabLibrary(_dir, registry));
+        Assert.Equal(PluginPrefab.IdFor("test.widgets:outer"), Assert.Single(services.ListPrefabs()).Id);
+        Assert.True(services.Describe(PluginPrefab.IdFor("test.widgets:inner"))!.IsReadOnly);
     }
 
     [Fact]

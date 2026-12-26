@@ -20,7 +20,7 @@ namespace Desuwa.Editor;
 
 public partial class HierarchyTreeItem : TreeViewItem {
     readonly HierarchyTree _owner = null!;
-    readonly ElementRegistration _entry = null!;
+    readonly PluginRegistry _registry = null!;
     readonly double _indent;
     bool? _expandedBeforeSearch;
     string _path = string.Empty;
@@ -32,15 +32,17 @@ public partial class HierarchyTreeItem : TreeViewItem {
 
     public HierarchyTreeItem() => InitializeComponent();
 
-    internal HierarchyTreeItem(HierarchyTree owner, HierarchyTreeItem? parent, Element model, ElementRegistration entry) : this() {
+    internal HierarchyTreeItem(HierarchyTree owner, HierarchyTreeItem? parent, Element model, PluginRegistry registry) : this() {
         _owner = owner;
         ParentRow = parent;
         _indent = parent == null ? 0 : Math.Min(48, parent._indent + 12);
         Model = model;
-        _entry = entry;
-        Icon.Child = model is PrefabElement
-            ? new FluentIcon { Icon = FluentIcons.Common.Icon.Cube, FontSize = 16 }
-            : entry.Catalog?.IconFactory?.Invoke() ?? new FluentIcon { Icon = FluentIcons.Common.Icon.Apps, FontSize = 16 };
+        _registry = registry;
+        if (model is PrefabElement) {
+            CaptionHost.Child = null;
+            CaptionHost.Child = PrefabMark.After(Caption);
+        }
+        RefreshIcon();
         RefreshPresentation();
         model.PropertyChanged += OnModelChanged;
         if (model is IContainer container)
@@ -64,17 +66,19 @@ public partial class HierarchyTreeItem : TreeViewItem {
     void OnChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e) => _owner.UpdateChildren(this, e);
 
     void OnModelChanged(object? sender, PropertyChangedEventArgs e) {
-        if (e.PropertyName is not (nameof(Element.Name) or nameof(Element.IsEnabled) or nameof(Element.IsLocked)))
+        if (e.PropertyName == nameof(PrefabElement.PrefabId))
+            RefreshIcon();
+        else if (e.PropertyName is not (nameof(Element.Name) or nameof(Element.IsEnabled) or nameof(Element.IsLocked)))
             return;
         RefreshPresentation();
         _owner.RefreshFilter();
     }
 
-    string TypeLabel() => Model.Parent == null
-        ? "场景"
-        : Model is PrefabElement
-            ? "预置"
-            : _entry.Catalog?.Name ?? _entry.Id;
+    void RefreshIcon() => Icon.Child = _registry.CatalogFor(Model)?.IconFactory?.Invoke() ?? new FluentIcon {
+        Icon = FluentIcons.Common.Icon.Apps, FontSize = 16
+    };
+
+    string TypeLabel() => InspectorHeader.DisplayName(Model, _registry);
 
     void RefreshPresentation() {
         string type = TypeLabel();
@@ -90,7 +94,7 @@ public partial class HierarchyTreeItem : TreeViewItem {
         string? locked = !_locked ? null : Model.IsLocked ? "已锁定" : "上级已锁定";
 
         // Even an unavailable-on-the-desktop element stays selectable in the tree.
-        Caption.Opacity = Icon.Opacity = _enabled ? 1 : 0.55;
+        CaptionHost.Opacity = Icon.Opacity = _enabled ? 1 : 0.55;
         var action = Model.IsEnabled ? "停用" : "启用";
         ToggleEnabledButton.IsVisible = !isRoot;
         ToggleEnabledIcon.Icon = Model.IsEnabled ? FluentIcons.Common.Icon.Eye : FluentIcons.Common.Icon.EyeOff;
@@ -128,8 +132,8 @@ public partial class HierarchyTreeItem : TreeViewItem {
     bool Matches(string term) =>
         Model.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
         || TypeLabel().Contains(term, StringComparison.OrdinalIgnoreCase)
-        || _entry.Id.Contains(term, StringComparison.OrdinalIgnoreCase)
-        || _entry.Catalog?.Name.Contains(term, StringComparison.OrdinalIgnoreCase) == true
+        || _registry[Model].Id.Contains(term, StringComparison.OrdinalIgnoreCase)
+        || _registry.CatalogFor(Model)?.Name.Contains(term, StringComparison.OrdinalIgnoreCase) == true
         || (Model is PrefabElement && (term.Contains("预置", StringComparison.OrdinalIgnoreCase) || term.Contains("prefab", StringComparison.OrdinalIgnoreCase)))
         || (!_enabled && (term is "停用" or "已停用" || term.Equals("disabled", StringComparison.OrdinalIgnoreCase)))
         || (_locked && (term is "锁定" or "已锁定" || term.Equals("locked", StringComparison.OrdinalIgnoreCase)));

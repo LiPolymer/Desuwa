@@ -26,32 +26,36 @@ public sealed class PluginBuilder {
 
     internal IReadOnlyDictionary<Type, ServiceRegistration> Services => _services;
 
-    internal List<(PrefabEntryInfo Info, Func<PluginRegistry, PrefabDocument> Create)> Prefabs { get; } = [];
+    internal List<PrefabBuilder> Prefabs { get; } = [];
+
+    PrefabBuilder AddPrefab(PrefabEntryInfo info, Func<PluginRegistry, PrefabDocument> create) {
+        var builder = new PrefabBuilder(this, info, create);
+        Prefabs.Add(builder);
+        return builder;
+    }
 
     /// <summary>Registers a linked, read-only definition. Keep the local ID and public parameter IDs stable across releases.</summary>
-    public Guid ElementPrefab(string id, string name, Func<PluginRegistry, SceneDocument> create, string? description = null) {
+    public PrefabBuilder ElementPrefab(string id, string name, Func<PluginRegistry, SceneDocument> create, string? description = null) {
         var key = Qualify(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(create);
         var prefabId = PluginPrefab.IdFor(key);
         var info = new PrefabEntryInfo(prefabId, name, PrefabKind.Element, PrefabSource.Plugin, description, PluginKey: key);
-        Prefabs.Add((info, registry => new ElementPrefabDocument(prefabId, name, create(registry), description)));
-        return prefabId;
+        return AddPrefab(info, registry => new ElementPrefabDocument(prefabId, name, create(registry), description));
     }
 
-    public Guid ModifierPrefab(string id, string name, Func<PluginRegistry, ModifierPrefabContent> create, string? description = null) {
+    public PrefabBuilder ModifierPrefab(string id, string name, Func<PluginRegistry, ModifierPrefabContent> create, string? description = null) {
         var key = Qualify(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(create);
         var prefabId = PluginPrefab.IdFor(key);
         var info = new PrefabEntryInfo(prefabId, name, PrefabKind.Modifier, PrefabSource.Plugin, description, PluginKey: key);
-        Prefabs.Add((info, registry => {
+        return AddPrefab(info, registry => {
             var content = create(registry);
             return new ModifierPrefabDocument(prefabId, name, content.Modifiers, content.Parameters, description) {
                 Variables = content.Variables
             };
-        }));
-        return prefabId;
+        });
     }
 
     internal List<FileAssetKind> FileAssets { get; } = [];

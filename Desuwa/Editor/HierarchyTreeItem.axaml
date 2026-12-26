@@ -23,7 +23,9 @@
                     <TextBlock x:Name="Details" MaxWidth="420" TextWrapping="Wrap" />
                 </ToolTip.Tip>
                 <Decorator x:Name="Icon" Width="16" Height="16" VerticalAlignment="Center" />
-                <TextBlock Grid.Column="1" x:Name="Caption" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Decorator Grid.Column="1" x:Name="CaptionHost">
+                    <TextBlock x:Name="Caption" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </Decorator>
                 <Button Grid.Column="2" x:Name="ToggleLockButton" Width="24" Height="24" Padding="0"
                         Background="Transparent" BorderThickness="0"
                         VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"

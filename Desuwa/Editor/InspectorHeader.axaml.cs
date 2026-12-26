@@ -13,14 +13,9 @@ public partial class InspectorHeader : UserControl {
 
     public InspectorHeader() => InitializeComponent();
 
-    static string DisplayName(Element element, PluginRegistry registry) {
-        var entry = registry[element];
-        return element.Parent == null
-            ? "场景"
-            : element is PrefabElement
-                ? "预置"
-                : entry.Catalog?.Name ?? entry.Id;
-    }
+    internal static string DisplayName(Element element, PluginRegistry registry) =>
+        element.Parent == null ? "场景" : registry.CatalogFor(element)?.Name ??
+            (element is PrefabElement ? "预置" : registry[element].Id);
 
     internal void ShowElement(Element element, PluginRegistry registry) {
         DataContext = element;

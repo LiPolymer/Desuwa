@@ -13,8 +13,19 @@ public sealed class PluginPrefab {
     readonly Lazy<Definition> _snapshot;
     public PrefabEntryInfo Info { get; }
 
-    internal PluginPrefab(PrefabEntryInfo info, PluginRegistry registry, Func<PluginRegistry, PrefabDocument> create) {
-        Info = info;
+    public ElementCatalogEntry? ElementCatalog { get; }
+    public ModifierCatalogEntry? ModifierCatalog { get; }
+    public bool IsListed => ElementCatalog != null || ModifierCatalog != null;
+
+    internal PluginPrefab(PrefabBuilder builder, PluginRegistry registry) {
+        Info = builder.Info;
+        if (builder.Category is { } category) {
+            if (Info.Kind == PrefabKind.Element)
+                ElementCatalog = new PrefabCatalogEntry(Info, category, builder.IconFactory);
+            else
+                ModifierCatalog = new ModifierCatalogEntry(Info.Name, category, builder.IconFactory);
+        }
+        var create = builder.Create;
         _snapshot = new(() => {
             var document = create(registry);
             var dependencies = new HashSet<Guid>();
@@ -37,9 +48,12 @@ public sealed class PluginPrefab {
     public PrefabDocument Load(PrefabSerializer serializer) => serializer.Deserialize(_snapshot.Value.Data);
 }
 
-internal sealed class PrefabCatalogEntry(PrefabEntryInfo info) : ElementCatalogEntry(info.Name, "插件预置", null) {
+internal sealed class PrefabCatalogEntry(PrefabEntryInfo info, string category, Func<Avalonia.Controls.Control>? icon)
+    : ElementCatalogEntry(info.Name, category, icon) {
+    public override string? Description => info.Description;
+    public override Guid? PrefabId => info.Id;
     public override ValueTask<Element?> CreateAsync(ElementCreationContext context) {
         context.Lifetime.ThrowIfCancellationRequested();
-        return ValueTask.FromResult<Element?>(new PrefabElement { Name = Name, PrefabId = info.Id });
+        return ValueTask.FromResult<Element?>(new PrefabElement { PrefabId = info.Id });
     }
 }

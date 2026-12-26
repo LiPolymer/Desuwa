@@ -17,6 +17,7 @@ public partial class ModifierCard : UserControl, IDisposable {
     readonly ModifierStack _stack = null!;
     readonly PrefabInspectorSection? _prefab;
     string? _title;
+    Guid? _iconPrefabId;
     readonly InspectorSection _section = null!;
     internal Modifier Model { get; } = null!;
 
@@ -33,8 +34,8 @@ public partial class ModifierCard : UserControl, IDisposable {
             _prefab = new PrefabInspectorSection(instance, stack.Workspace, stack.Surface, stack.Scoped, stack.Actions, stack.Window, stack);
         Body.Child = (Control?)_prefab ?? _section.View ?? new TextBlock { Text = "无可编辑参数", Opacity = 0.75, FontSize = 12 };
         Body.IsVisible = expanded && (inspector != null || _prefab != null);
-        Heading.Child = InspectorSection.Disclosure("", Body, _prefab != null
-            ? new FluentIcon { Icon = Icon.Cube, FontSize = 16 } : entry.Catalog?.IconFactory?.Invoke());
+        Heading.Child = InspectorSection.Disclosure("", Body, entry.Catalog?.IconFactory?.Invoke());
+        if (_prefab != null) ((InspectorDisclosure)Heading.Child!).MarkPrefab();
         EnableSwitch.IsCheckedChanged += OnEnableChanged;
         MoreButton.Flyout = CreateMenu();
         Selected.Click += (_, _) => stack.SelectMember(model, shift: false);
@@ -58,6 +59,11 @@ public partial class ModifierCard : UserControl, IDisposable {
     }
 
     internal void Refresh() {
+        if (Model is PrefabModifier link && _iconPrefabId != link.PrefabId) {
+            _iconPrefabId = link.PrefabId;
+            ((InspectorDisclosure)Heading.Child!).SetIcon(_stack.Registry.CatalogFor(link)?.IconFactory?.Invoke()
+                ?? new FluentIcon { Icon = Icon.Layer, FontSize = 16 });
+        }
         var title = Model is PrefabModifier prefab
             ? _stack.Scoped?.Describe(prefab.PrefabId) is { Kind: PrefabKind.Modifier } info ? info.Name : "缺失修饰器预置"
             : _stack.Registry.ModifierName(Model);

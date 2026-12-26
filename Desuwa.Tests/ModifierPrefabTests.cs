@@ -224,7 +224,7 @@ public sealed class ModifierPrefabTests : IDisposable {
                 var member = new OpacityModifier();
                 member.Drivers.For("opacity").Operations = [new VariableDriver(alpha.Id)];
                 return new ModifierPrefabContent([member], []) { Variables = [alpha] };
-            });
+            }).Id;
         }
     }
 

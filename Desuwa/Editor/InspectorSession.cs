@@ -41,7 +41,7 @@ internal sealed class InspectorSession : IDisposable {
     IReadOnlyList<Element> _selection = [];
     ArrangementPicker? _picker;
     ModifierStack? _modifiers;
-    Type? _componentIconType;
+    ElementCatalogEntry? _componentCatalog;
     InspectorTab _preferredTab = InspectorTab.Placement;
     InspectorTab? _activeTab;
     bool _syncingNav;
@@ -199,17 +199,13 @@ internal sealed class InspectorSession : IDisposable {
         if (!multi && first is PrefabElement prefabElement) {
             _prefabSection ??= new PrefabInspectorSection(prefabElement, _workspace, _workspace.ActiveLayer.Surface, _prefabResolver, _prefabActions, _window);
             Show(InspectorTab.Component, _prefabSection);
-            _componentIconType = typeof(PrefabElement);
-            _window.ComponentTab.IconSource = new FluentIconSource { Icon = Icon.Cube };
-            specs.Add(new TabSpec(InspectorTab.Component, "预置"));
+            var catalog = _registry.CatalogFor(first);
+            SetComponentIcon(catalog, Icon.Cube);
+            specs.Add(new TabSpec(InspectorTab.Component, catalog?.Name ?? "预置"));
         } else if (_selection.All(element => element.GetType() == first.GetType())) {
-            var type = first.GetType();
             var entry = _registry[first];
             if (Include(InspectorTab.Component, entry, _selection, "组件设置")) {
-                if (_componentIconType != type) {
-                    _componentIconType = type;
-                    _window.ComponentTab.IconSource = ResolveElementIcon(first);
-                }
+                SetComponentIcon(entry.Catalog, Icon.Settings);
                 var title = entry.GetInspector(multi)?.Title ?? entry.Catalog?.Name ?? "组件设置";
                 specs.Add(new TabSpec(InspectorTab.Component, title));
             }
@@ -336,13 +332,49 @@ internal sealed class InspectorSession : IDisposable {
         }
     }
 
-    FAIconSource ResolveElementIcon(Element element) =>
-        _registry[element].Catalog?.IconFactory?.Invoke() switch {
+    void SetComponentIcon(ElementCatalogEntry? catalog, Icon fallback) {
+        if (catalog != null && _componentCatalog == catalog) return;
+        _componentCatalog = catalog;
+        _window.ComponentTab.IconSource = catalog?.IconFactory?.Invoke() switch {
             FluentIcon icon => new FluentIconSource { Icon = icon.Icon, IconSize = icon.IconSize },
             FASymbolIcon symbol => new FASymbolIconSource { Symbol = symbol.Symbol },
             FAFontIcon font => new FAFontIconSource { Glyph = font.Glyph, FontFamily = font.FontFamily },
-            _ => new FluentIconSource { Icon = Icon.Settings }
+            Control custom => new CatalogIconSource(catalog.IconFactory!, custom),
+            _ => new FluentIconSource { Icon = fallback }
         };
+    }
+
+    sealed class CatalogIconSource(Func<Control> factory, Control first) : FAIconSource {
+        static CatalogIconSource() => FAIconHelpers.RegisterCustomIconSourceFactory(typeof(CatalogIconSource),
+            source => new CatalogIcon(((CatalogIconSource)source).Create()));
+
+        Control? _first = first;
+        Control Create() {
+            var icon = _first ?? factory();
+            _first = null;
+            return icon;
+        }
+    }
+
+    sealed class CatalogIcon : FAIconElement {
+        readonly Control _child;
+
+        internal CatalogIcon(Control child) {
+            _child = child;
+            LogicalChildren.Add(child);
+            VisualChildren.Add(child);
+        }
+
+        protected override Avalonia.Size MeasureOverride(Avalonia.Size availableSize) {
+            _child.Measure(availableSize);
+            return _child.DesiredSize;
+        }
+
+        protected override Avalonia.Size ArrangeOverride(Avalonia.Size finalSize) {
+            _child.Arrange(new Avalonia.Rect(finalSize));
+            return finalSize;
+        }
+    }
 
     void OnNavSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
         if (_syncingNav)
@@ -379,7 +411,7 @@ internal sealed class InspectorSession : IDisposable {
             _sections.Clear();
             _tabPages.Clear();
             _activeTab = null;
-            _componentIconType = null;
+            _componentCatalog = null;
             (_multiHint.Parent as Panel)?.Children.Remove(_multiHint);
             _window.InspectorHeaderHost.Child = null;
             _window.Sections.Children.Clear();

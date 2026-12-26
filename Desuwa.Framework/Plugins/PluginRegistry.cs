@@ -24,14 +24,20 @@ public sealed class PluginRegistry {
     public IReadOnlyCollection<PluginPrefab> Prefabs => _prefabs.Values;
     public PluginPrefab? FindPrefab(Guid id) => _prefabs.GetValueOrDefault(id);
 
+    public ElementCatalogEntry? CatalogFor(Element element) => element is PrefabElement link
+        ? FindPrefab(link.PrefabId)?.ElementCatalog : this[element].Catalog;
+
+    public ModifierCatalogEntry? CatalogFor(Modifier modifier) => modifier is PrefabModifier link
+        ? FindPrefab(link.PrefabId)?.ModifierCatalog : this[modifier].Catalog;
+
     public IEnumerable<ElementCatalogEntry> ElementCatalog {
         get {
             foreach (var entry in _byId.Values)
                 if (entry is ElementRegistration { Catalog: { } item })
                     yield return item;
             foreach (var prefab in Prefabs)
-                if (prefab.Info.Kind == PrefabKind.Element)
-                    yield return new PrefabCatalogEntry(prefab.Info);
+                if (prefab.ElementCatalog is { } item)
+                    yield return item;
         }
     }
 
@@ -100,7 +106,7 @@ public sealed class PluginRegistry {
         if (model is MissingModifier missing)
             return missing.OriginalType;
         var entry = this[model];
-        return entry.Catalog?.Name ?? entry.InspectorTitle ?? entry.Id;
+        return CatalogFor(model)?.Name ?? entry.InspectorTitle ?? entry.Id;
     }
 
     // Add/duplicate must respect the instance limit even when the first copy is off.
@@ -190,8 +196,8 @@ public sealed class PluginRegistry {
         }
         foreach (var (type, registration) in builder.Services)
             _services.Add(type, registration);
-        foreach (var (info, create) in builder.Prefabs)
-            _prefabs.Add(info.Id, new PluginPrefab(info, this, create));
+        foreach (var prefab in builder.Prefabs)
+            _prefabs.Add(prefab.Id, new PluginPrefab(prefab, this));
         _fileAssets.AddRange(builder.FileAssets);
         _fileScenes.AddRange(builder.FileScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);

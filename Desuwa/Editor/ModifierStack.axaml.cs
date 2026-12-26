@@ -127,26 +127,24 @@ public partial class ModifierStack : UserControl, IDisposable {
             CatalogList.Children.Add(header);
             return header;
         }
-        var entries = Registry.Registrations.OfType<ModifierRegistration>()
-            .Where(entry => entry.Catalog != null && entry.ModelType != typeof(PrefabModifier));
-        foreach (var group in entries.GroupBy(entry => entry.Catalog!.Category)) {
-            var header = Header(group.Key);
-            foreach (var entry in group)
-                AddCatalogItem(entry.Catalog!.Name, entry, header,
-                    entry.Catalog.IconFactory?.Invoke() ?? new FluentIcon { Icon = Icon.Layer, FontSize = 16 });
-        }
-        if (CanLink) {
-            var prefabs = Scoped!.ListPrefabs().DistinctBy(p => p.Id).Where(p => p.Kind == PrefabKind.Modifier);
-            foreach (var group in prefabs.GroupBy(p => p.Source)) {
-                var header = Header(group.Key switch {
-                    PrefabSource.SceneBundle => "修饰器预置 · 当前壁纸素材集",
-                    PrefabSource.Plugin => "修饰器预置 · 插件",
-                    _ => "修饰器预置 · 我的预置库"
-                });
-                foreach (var info in group)
-                    AddCatalogItem(info.Name, (ModifierRegistration)Registry[typeof(PrefabModifier)], header,
-                        new FluentIcon { Icon = Icon.Cube, FontSize = 16 }, info.Id);
+        IEnumerable<(string Category, string Name, ModifierRegistration Entry, Func<Control>? IconFactory, PrefabEntryInfo? Info)> Items() {
+            foreach (var entry in Registry.Registrations.OfType<ModifierRegistration>())
+                if (entry.Catalog is { } catalog)
+                    yield return (catalog.Category, catalog.Name, entry, catalog.IconFactory, null);
+            if (!CanLink) yield break;
+            foreach (var info in Scoped!.ListPrefabs().DistinctBy(p => p.Id)) {
+                if (info.Kind != PrefabKind.Modifier) continue;
+                var catalog = Registry.FindPrefab(info.Id)?.ModifierCatalog;
+                var category = catalog?.Category ?? (info.Source == PrefabSource.SceneBundle
+                    ? "修饰器预置 · 当前壁纸素材集" : "修饰器预置 · 我的预置库");
+                yield return (category, info.Name, (ModifierRegistration)Registry[typeof(PrefabModifier)], catalog?.IconFactory, info);
             }
+        }
+        foreach (var group in Items().GroupBy(item => item.Category)) {
+            var header = Header(group.Key);
+            foreach (var item in group)
+                AddCatalogItem(item.Name, item.Entry, header, item.IconFactory?.Invoke() ??
+                    new FluentIcon { Icon = Icon.Layer, FontSize = 16 }, item.Info);
         }
         if (_catalog.Count == 0)
             CatalogList.Children.Add(new TextBlock { Text = "暂无可添加的修饰器", FontSize = 12, Opacity = 0.75 });
@@ -155,15 +153,18 @@ public partial class ModifierStack : UserControl, IDisposable {
 
     void OnCatalogSearchChanged(object? sender, TextChangedEventArgs e) => FilterCatalog();
 
-    void AddCatalogItem(string title, ModifierRegistration entry, TextBlock groupHeader, Control icon, Guid? prefabId = null) {
+    void AddCatalogItem(string title, ModifierRegistration entry, TextBlock groupHeader, Control icon, PrefabEntryInfo? info) {
+        var prefabId = info?.Id;
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("16,*"), ColumnSpacing = 8 };
         var name = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap };
-        Grid.SetColumn(name, 1);
+        Control caption = info == null ? name : PrefabMark.After(name);
+        Grid.SetColumn(caption, 1);
         row.Children.Add(new Decorator { Width = 16, Height = 16, Child = icon });
-        row.Children.Add(name);
+        row.Children.Add(caption);
         var button = new Button {
             Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
+        if (info?.Description is { } description) ToolTip.SetTip(button, description);
         button.Click += (_, _) => {
             AddButton.Flyout!.Hide();
             Insert(prefabId is { } id ? new PrefabModifier { PrefabId = id } : entry.Create(), Element.Modifiers.Count);
