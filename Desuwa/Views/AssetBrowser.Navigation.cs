@@ -49,7 +49,7 @@ internal sealed partial class AssetBrowser {
         } catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) {
             // Preferences are disposable; never prevent access to the catalog.
         }
-        return new(false, _picking ? 112 : 144, _picking ? 1 : 0, 0, null, [], _manager != null, 180, 0, null);
+        return new(false, _picking ? 128 : 144, _picking ? 1 : 0, 0, null, [], _manager != null, 180, 0, null);
     }
 
     void SaveView() {
@@ -243,6 +243,9 @@ internal sealed partial class AssetBrowser {
         } else if (_category != 0) {
             Add(_category < 0 ? "未分组" : Categories[_category], _category);
         }
+        bool showHeader = !_picking || _category != 0 || _group != null;
+        HeaderBar.IsVisible = showHeader;
+        InlineCount.IsVisible = !showHeader;
         Dispatcher.UIThread.Post(() => PathScroll.Offset = new Vector(PathScroll.Extent.Width, 0), DispatcherPriority.Loaded);
     }
 }

@@ -32,42 +32,55 @@ internal sealed partial class AssetPickerService(AssetLibrary library) : IFilePi
         }
     }
 
+    static void ConfigureDialogBounds(FAContentDialog dialog) {
+        dialog.Resources["ContentDialogMaxWidth"] = 720.0;
+        dialog.Resources["ContentDialogMaxHeight"] = 840.0;
+    }
+
     public async Task<ResourceReference?> PickAsync(TopLevel owner, FileSlotType type, CancellationToken token, ResourceCollection? current = null) {
         token.ThrowIfCancellationRequested();
-        var browser = new AssetBrowser(library, type) {
-            Width = Math.Clamp(owner.Bounds.Width - 112, 280, 464),
-            Height = Math.Clamp(owner.Bounds.Height - 232, 180, 448)
-        };
+        var width = Math.Clamp(owner.Bounds.Width - 96, 360, 600);
+        var height = Math.Clamp(owner.Bounds.Height - 210, 320, 480);
+        var fileSecondary = type.IsDirectory ? "浏览文件夹…" : "浏览本地…";
+        var browser = new AssetBrowser(library, type);
         var dialog = new FAContentDialog {
             Title = $"从素材库选择{type.Name}",
             PrimaryButtonText = "选择", IsPrimaryButtonEnabled = false, DefaultButton = FAContentDialogButton.Primary,
-            SecondaryButtonText = type.IsDirectory ? "浏览文件夹…" : "浏览本地…", CloseButtonText = "取消"
+            SecondaryButtonText = fileSecondary, CloseButtonText = "取消"
         };
+        ConfigureDialogBounds(dialog);
         AssetBrowserCollections? collections = null;
-        TabControl? tabs = null;
-        bool PickingCollection() => tabs?.SelectedIndex == 1;
-        void UpdateSelection() => dialog.IsPrimaryButtonEnabled = PickingCollection()
-            ? collections?.Selected != null : browser.Selection.Count == 1;
+        AssetPickerPanel? panel = null;
+        bool PickingCollection() => panel?.SelectedIndex == 1;
+        void UpdateSelection() {
+            var pickingCollection = PickingCollection();
+            dialog.IsPrimaryButtonEnabled = pickingCollection
+                ? collections?.Selected != null : browser.Selection.Count == 1;
+            dialog.SecondaryButtonText = pickingCollection ? "外部文件夹…" : fileSecondary;
+        }
         browser.SelectionChanged += UpdateSelection;
         browser.Invoked += _ => dialog.Hide(FAContentDialogResult.Primary);
         if (type.Constraint?.CollectionMember is { } member) {
-            collections = new AssetBrowserCollections(library, current, member);
+            collections = new AssetBrowserCollections(library, current, member, showFolderButton: false);
             collections.SelectionChanged += UpdateSelection;
             collections.Invoked += () => dialog.Hide(FAContentDialogResult.Primary);
-            tabs = new TabControl {
-                Width = browser.Width, Height = browser.Height,
-                Items = {
-                    new TabItem { Header = "文件", Content = browser },
-                    new TabItem { Header = $"{member.Name}集合", Content = collections }
-                },
-                SelectedIndex = current == null ? 0 : 1
+            panel = new AssetPickerPanel(browser, collections, $"{member.Name}集合", current == null ? 0 : 1) {
+                Width = width,
+                Height = height
             };
-            browser.Width = browser.Height = double.NaN;
-            tabs.SelectionChanged += (_, _) => UpdateSelection();
-            dialog.Content = tabs;
+            panel.SelectionChanged += _ => UpdateSelection();
+            dialog.SecondaryButtonClick += async (_, e) => {
+                if (!PickingCollection()) return;
+                e.Cancel = true;
+                await collections.ChooseFolderAsync();
+            };
+            dialog.Content = panel;
+            UpdateSelection();
+        } else {
+            browser.Width = width;
+            browser.Height = height;
+            dialog.Content = browser;
         }
-
-        dialog.Content ??= browser;
         FAContentDialogResult result;
         try {
             result = await dialog.ShowAsync(owner).WaitAsync(token);

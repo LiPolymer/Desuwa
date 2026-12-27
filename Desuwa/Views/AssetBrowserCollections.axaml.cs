@@ -19,6 +19,7 @@ namespace Desuwa.Views;
 internal sealed record CollectionCard(ResourceReference Source, string Name, string Caption, Icon Glyph,
     AssetTile? Cover, string? Position) {
     public bool HasCover => Cover != null;
+    public bool HasPosition => !string.IsNullOrEmpty(Position);
     public string Description => $"{Name}\n{Caption}";
 }
 
@@ -41,7 +42,7 @@ internal sealed partial class AssetBrowserCollections : UserControl {
 
     internal AssetBrowserCollections(AssetLibrary library, ResourceCollection? current = null,
         ResourceConstraint? constraint = null, Guid? exclude = null, IReadOnlyList<ResourceReference>? members = null,
-        AssetPageViewModel? manager = null) {
+        AssetPageViewModel? manager = null, bool showFolderButton = true) {
         _library = library;
         _current = current;
         _constraint = constraint;
@@ -50,7 +51,8 @@ internal sealed partial class AssetBrowserCollections : UserControl {
         _manager = manager;
         InitializeComponent();
         Toolbar.IsVisible = members == null;
-        Folder.IsVisible = manager == null;
+        Folder.IsVisible = manager == null && showFolderButton;
+        InlineCount.IsVisible = manager == null && members == null && !showFolderButton;
         Management.IsVisible = Create.IsVisible = manager != null;
         if (manager != null) {
             Search.PlaceholderText = "搜索集合";
@@ -108,7 +110,9 @@ internal sealed partial class AssetBrowserCollections : UserControl {
         }
     }
 
-    async void ChooseFolder(object? sender, RoutedEventArgs e) {
+    async void ChooseFolder(object? sender, RoutedEventArgs e) => await ChooseFolderAsync();
+
+    internal async Task ChooseFolderAsync() {
         if (TopLevel.GetTopLevel(this) is not { } owner) return;
         using var selected = (await owner.StorageProvider.OpenFolderPickerAsync(new() { Title = "引用外部文件夹" })).FirstOrDefault();
         if (!IsLoaded || selected?.TryGetLocalPath() is not { } path) return;
@@ -172,10 +176,11 @@ internal sealed partial class AssetBrowserCollections : UserControl {
         var visible = string.IsNullOrEmpty(text) ? _cards : _cards.Where(c =>
             c.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToArray();
         Cards.ItemsSource = visible;
+        InlineCount.Text = $"{visible.Length} 项";
         Cards.SelectedIndex = _members == null ? Array.FindIndex(visible, card => card.Source == _current)
             : Math.Min(_index, visible.Length - 1);
         if (Index >= 0) Cards.ScrollIntoView(Index);
-        Empty.IsVisible = visible.Length == 0;
+        EmptyPanel.IsVisible = visible.Length == 0;
         Empty.Text = _members != null ? "添加素材、分组或集合，按列表顺序使用" :
             _manager != null && _cards.Length == 0 ? "新建一个集合，在不同壁纸中复用" : "没有匹配的集合或分组";
         UpdateActions();

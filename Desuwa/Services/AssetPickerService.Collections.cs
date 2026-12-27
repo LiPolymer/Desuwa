@@ -14,14 +14,20 @@ internal sealed partial class AssetPickerService {
     public async Task<ResourceCollection?> PickCollectionAsync(TopLevel owner, ResourceConstraint constraint,
         ResourceCollection? current, CancellationToken token) {
         token.ThrowIfCancellationRequested();
-        var browser = new AssetBrowserCollections(library, current, constraint) {
-            Width = Math.Clamp(owner.Bounds.Width - 112, 260, 464),
-            Height = Math.Clamp(owner.Bounds.Height - 232, 180, 448)
+        var browser = new AssetBrowserCollections(library, current, constraint, showFolderButton: false) {
+            Width = Math.Clamp(owner.Bounds.Width - 96, 340, 560),
+            Height = Math.Clamp(owner.Bounds.Height - 210, 300, 460)
         };
         var dialog = new FAContentDialog {
             Title = $"选择{constraint.Name}集合", Content = browser,
             PrimaryButtonText = "选择", IsPrimaryButtonEnabled = false,
+            SecondaryButtonText = "外部文件夹…",
             DefaultButton = FAContentDialogButton.Primary, CloseButtonText = "取消"
+        };
+        ConfigureDialogBounds(dialog);
+        dialog.SecondaryButtonClick += async (_, e) => {
+            e.Cancel = true;
+            await browser.ChooseFolderAsync();
         };
         browser.SelectionChanged += () => dialog.IsPrimaryButtonEnabled = browser.Selected != null;
         browser.Invoked += () => dialog.Hide(FAContentDialogResult.Primary);

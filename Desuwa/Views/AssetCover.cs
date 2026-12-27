@@ -47,7 +47,7 @@ internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, Ass
 
 internal sealed class AssetCover : Grid {
     static readonly DrawingBrush Checker = new() {
-        Drawing = new GeometryDrawing { Brush = new SolidColorBrush(Color.FromArgb(40, 128, 128, 128)),
+        Drawing = new GeometryDrawing { Brush = new SolidColorBrush(Color.FromArgb(24, 128, 128, 128)),
             Geometry = Geometry.Parse("M0 0H6V6H0Z M6 6H12V12H6Z") },
         DestinationRect = new RelativeRect(0, 0, 12, 12, RelativeUnit.Absolute), TileMode = TileMode.Tile
     };

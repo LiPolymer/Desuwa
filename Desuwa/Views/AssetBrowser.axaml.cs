@@ -65,6 +65,7 @@ internal sealed partial class AssetBrowser : UserControl {
         _picking = filter != null || pickMembers;
         _manager = manager;
         InitializeComponent();
+        Footer.IsVisible = !_picking;
         _tree = new AssetGroupTree(library, manager);
         TreeHost.Child = _tree;
         InitializeNavigation();
@@ -353,7 +354,9 @@ internal sealed partial class AssetBrowser : UserControl {
             if (tile.Selected)
                 selection.Add(tile.Entry);
         }
-        ItemCount.Text = $"{_items.Length} 项";
+        var countText = $"{_items.Length} 项";
+        ItemCount.Text = countText;
+        InlineCount.Text = countText;
         Status.Text = selection.Count == 0 ? SortNames[_sort] : $"已选 {selection.Count} 项";
         if (Selection.SequenceEqual(selection))
             return;
@@ -394,7 +397,8 @@ internal sealed partial class AssetBrowser : UserControl {
         UpdateTable();
         GridLayout.MaximumRowsOrColumns = list ? 1 : int.MaxValue;
         GridLayout.MinItemWidth = list ? 1 : Zoom.Value;
-        GridLayout.MinItemHeight = Math.Round(list ? Zoom.Value * 0.25 + 32 : Zoom.Value * 0.72 + 52);
+        GridLayout.MinItemHeight = Math.Round(list ? Zoom.Value * 0.25 + 32
+            : _picking ? Zoom.Value * 0.58 + 50 : Zoom.Value * 0.72 + 52);
         if (_cursor >= 0)
             Dispatcher.UIThread.Post(Reveal, DispatcherPriority.Loaded);
     }
