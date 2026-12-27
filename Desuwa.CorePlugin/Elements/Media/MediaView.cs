@@ -54,6 +54,16 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
         _drivers = context.BindDrivers(Apply);
         if (_image == null && _playback == null) Apply(_drivers);
         element.PropertyChanged += OnChanged;
+        element.MetadataChanged += OnMetadataChanged;
+    }
+
+    void OnMetadataChanged() {
+        if (!string.IsNullOrEmpty(_element?.StatusError)) {
+            EndTransition();
+            InvalidateMeasure();
+            InvalidateVisual();
+            _context?.InvalidatePresentation();
+        }
     }
 
     void OnChanged(object? sender, PropertyChangedEventArgs e) {
@@ -107,6 +117,7 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
                 _image = ImagePlaybackService.Acquire(context, this, source, ready: StartTransition);
                 model.SetFrameCount(_image.Playback.FrameCount);
                 _image.SourceChanged();
+                if (!_image.Playback.Loading && _image.Frame == null) EndTransition();
             }
             InvalidateMeasure();
             InvalidateVisual();
@@ -133,6 +144,7 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
     public void Unmount() {
         if (_element == null) return;
         _element.PropertyChanged -= OnChanged;
+        _element.MetadataChanged -= OnMetadataChanged;
         _element.Transition.PropertyChanged -= OnTransitionChanged;
         _context!.PresentationChanged -= RefreshDemand;
         _transitionBinding?.Dispose();
@@ -182,6 +194,7 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
         _context?.CancelFrame(_present);
         _frame?.Release();
         _frame = null;
+        if (HasError) EndTransition();
         InvalidateMeasure();
         InvalidateVisual();
         _context?.InvalidatePresentation();

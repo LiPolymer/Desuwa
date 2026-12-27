@@ -372,7 +372,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         trailing.Children.Add(resetButton);
 
         Control editor;
-        if (!parameter.Source.IsOwned) {
+        if (!parameter.Source.IsOwned && parameter.PropertyType != null) {
             var binding = parameter.CreateOverrideBinding(
                 read: () => (_instance.Overrides.TryGetValue(parameter.Id, out var latest), latest),
                 write: value => _instance.SetOverride(parameter.Id, value),
@@ -389,6 +389,25 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             };
             var buildCtx = new EditorBuildContext(_surface.Services, parameter.Source.Field?.Slot, _ownedContext, _ownedContext?.Lifetime ?? default);
             editor = new FieldHost(EditorRegistry.Create(binding, buildCtx));
+        } else if (!parameter.Source.IsOwned) {
+            resetButton.Click += (_, _) => {
+                _workspace.Checkpoint();
+                _instance.RemoveOverride(parameter.Id);
+                _workspace.Checkpoint();
+            };
+            void SyncUnavailable() {
+                bool overridden = _instance.Overrides.TryGetValue(parameter.Id, out var latest) && parameter.Accepts(latest);
+                SyncResetButton(resetButton, overridden);
+            }
+            _overridesChanged += SyncUnavailable;
+            _cleanup.Add(() => _overridesChanged -= SyncUnavailable);
+            var missing = new TextBlock {
+                Text = "当前资源类型不可用（可能缺少对应插件）",
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap
+            };
+            missing.Bind(TextBlock.ForegroundProperty, missing.GetResourceObservable("TextFillColorTertiaryBrush"));
+            editor = missing;
         } else {
             void CommitOwned(ParameterValue value) {
                 if (value == parameter.DefaultValue)
@@ -412,7 +431,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
             };
         }
 
-        if (parameter.Drivable) {
+        if (parameter.Drivable && parameter.PropertyType != null) {
             var slot = PrefabParameters.CreateParameterSlot(variable);
             var driverButton = new DriverSlotButton(_instance, [slot], _surface, _workspace, isInline: true);
             driverButton.AttachField(editor);
