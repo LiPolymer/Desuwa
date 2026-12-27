@@ -122,15 +122,25 @@ public sealed partial class GalleryViewModel {
     void InitParameters(IServiceProvider services) {
         ParameterServices = services;
         _library.Overrides.Changed += OnLibraryOverridesChanged;
+        _library.Overrides.WriteFailed += OnLibraryOverridesWriteFailed;
     }
 
     void DisposeParameters() {
         _library.Overrides.Changed -= OnLibraryOverridesChanged;
+        _library.Overrides.WriteFailed -= OnLibraryOverridesWriteFailed;
+        _library.Overrides.Flush();
         if (_coverInvalidateTimer != null) {
             _coverInvalidateTimer.Stop();
             _coverInvalidateTimer = null;
         }
         _pendingCoverInvalidations.Clear();
+    }
+
+    void OnLibraryOverridesWriteFailed(string sceneId, Exception ex) {
+        Dispatcher.UIThread.Post(() => {
+            IsNoticeError = true;
+            Notice = $"保存参数失败：{ex.Message}";
+        });
     }
 
     void OnLibraryOverridesChanged(string sceneId) {

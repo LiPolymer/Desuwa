@@ -12,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Desuwa.Services;
 
 namespace Desuwa.Views;
@@ -245,6 +246,10 @@ public sealed class DisplayTopologyView : UserControl {
     }
 
     void OnCoverInvalidated(string? sceneId) {
+        if (!Dispatcher.UIThread.CheckAccess()) {
+            Dispatcher.UIThread.Post(() => OnCoverInvalidated(sceneId));
+            return;
+        }
         if (!IsLoaded) return;
         if (sceneId == null) ReloadAllCovers();
         else if (_images.TryGetValue(sceneId, out var image))
