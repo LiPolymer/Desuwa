@@ -1,13 +1,13 @@
-using Desuwa.Framework.Editing;
+using System.ComponentModel.DataAnnotations;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 
 namespace Desuwa.CorePlugin.Elements.NowPlaying;
 
 public enum NowPlayingLayout {
-    Card,
-    Compact,
-    Vinyl
+    [Display(Name = "卡片布局")] Card,
+    [Display(Name = "紧凑条")] Compact,
+    [Display(Name = "黑胶唱片")] Vinyl
 }
 
 [Element("now-playing", "正在播放", "信息")]
@@ -15,16 +15,10 @@ public sealed partial class NowPlayingElement : Element, ITextElement {
     internal const double MinCornerRadius = 0;
     internal const double MaxCornerRadius = 64;
 
-    static readonly PropertyType<NowPlayingLayout> LayoutType = Properties.Enum(
-        (NowPlayingLayout.Card, "卡片布局"),
-        (NowPlayingLayout.Compact, "紧凑条"),
-        (NowPlayingLayout.Vinyl, "黑胶唱片"))
-        .WithEditor(static (binding, ctx) => NowPlayingInspector.EditLayout(binding, ctx.Lifetime));
-
     bool SupportsAlbum => Layout != NowPlayingLayout.Compact;
     bool SupportsCoverCornerRadius => ShowCover && Layout != NowPlayingLayout.Vinyl;
 
-    [ModelProperty("layout", "布局样式", Type = nameof(LayoutType), ShowInInspector = false)]
+    [ModelProperty("layout", "布局样式", ShowInInspector = false)]
     public partial NowPlayingLayout Layout { get; set; } = NowPlayingLayout.Card;
     [ModelProperty("showCover", "显示封面", ShowInInspector = false)]
     public partial bool ShowCover { get; set; } = true;

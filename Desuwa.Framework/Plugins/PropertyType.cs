@@ -25,7 +25,10 @@ public sealed record NumberHints(
     string Format = "0.###",
     bool IsInteger = false,
     bool Clamp = true,
-    bool AllowRatioLock = false);
+    bool AllowRatioLock = false,
+    double? MinAmount = null,
+    double? MaxAmount = null,
+    double? DefaultAmount = null);
 
 public sealed record ChoiceHints(ImmutableArray<FieldChoice> Choices);
 
@@ -212,9 +215,15 @@ public sealed record PropertyType<T> : PropertyType {
         bool clamp = num?.Clamp ?? true;
         return Signal.Kind switch {
             DriverValueKind.Number => DriverSlot.Number(id, label, min, max, unit, clamp, scale,
+                minAmount: num?.MinAmount, maxAmount: num?.MaxAmount, defaultAmount: num?.DefaultAmount ?? 10,
                 smallChange: step, largeChange: large, dragStep: drag, format: format),
             DriverValueKind.Vector2 => DriverSlot.Vector2(id, label, min, max, unit, scale, step, format) with {
-                Clamp = clamp, LargeChange = large, DragStep = drag
+                Clamp = clamp,
+                LargeChange = large,
+                DragStep = drag,
+                MinAmount = num?.MinAmount ?? DriverSlot.Vector2(id, label, min, max, unit, scale, step, format).MinAmount,
+                MaxAmount = num?.MaxAmount ?? DriverSlot.Vector2(id, label, min, max, unit, scale, step, format).MaxAmount,
+                DefaultAmount = num?.DefaultAmount ?? 10
             },
             DriverValueKind.Bool => DriverSlot.Bool(id, label),
             DriverValueKind.Color => DriverSlot.Color(id, label),
@@ -353,6 +362,15 @@ public static class PropertyTypeExtensions {
         return type.WithRange(num.Min, num.Max, clamp);
     }
 
+    public static PropertyType<double> WithDriverAmount(this PropertyType<double> type, double? minAmount = null, double? maxAmount = null, double? defaultAmount = null) {
+        var num = (type.Hints.Number ?? new NumberHints()) with {
+            MinAmount = minAmount ?? type.Hints.Number?.MinAmount,
+            MaxAmount = maxAmount ?? type.Hints.Number?.MaxAmount,
+            DefaultAmount = defaultAmount ?? type.Hints.Number?.DefaultAmount
+        };
+        return type with { Hints = type.Hints with { Number = num } };
+    }
+
     // --- Integer numeric derivations ---
 
     public static PropertyType<int> WithRange(this PropertyType<int> type, int min, int max, bool? clamp = null) {
@@ -374,13 +392,24 @@ public static class PropertyTypeExtensions {
         };
     }
 
-    public static PropertyType<int> WithStep(this PropertyType<int> type, int step, int? largeStep = null) {
+    public static PropertyType<int> WithStep(this PropertyType<int> type, int step, int? largeStep = null, double? dragStep = null) {
         if (step <= 0) throw new ArgumentOutOfRangeException(nameof(step));
+        if (dragStep.HasValue && (!double.IsFinite(dragStep.Value) || dragStep.Value <= 0))
+            throw new ArgumentOutOfRangeException(nameof(dragStep));
         var num = (type.Hints.Number ?? new NumberHints(IsInteger: true, Step: 1, Format: "0")) with {
             Step = step,
             LargeStep = largeStep ?? type.Hints.Number?.LargeStep,
-            DragStep = step,
+            DragStep = dragStep ?? step,
             IsInteger = true
+        };
+        return type with { Hints = type.Hints with { Number = num } };
+    }
+
+    public static PropertyType<int> WithDriverAmount(this PropertyType<int> type, double? minAmount = null, double? maxAmount = null, double? defaultAmount = null) {
+        var num = (type.Hints.Number ?? new NumberHints(IsInteger: true, Step: 1, Format: "0")) with {
+            MinAmount = minAmount ?? type.Hints.Number?.MinAmount,
+            MaxAmount = maxAmount ?? type.Hints.Number?.MaxAmount,
+            DefaultAmount = defaultAmount ?? type.Hints.Number?.DefaultAmount
         };
         return type with { Hints = type.Hints with { Number = num } };
     }
@@ -432,6 +461,15 @@ public static class PropertyTypeExtensions {
 
     public static PropertyType<Vector> WithRatioLock(this PropertyType<Vector> type, bool allow = true) =>
         type with { Hints = type.Hints with { Number = (type.Hints.Number ?? new NumberHints()) with { AllowRatioLock = allow } } };
+
+    public static PropertyType<Vector> WithDriverAmount(this PropertyType<Vector> type, double? minAmount = null, double? maxAmount = null, double? defaultAmount = null) {
+        var num = (type.Hints.Number ?? new NumberHints()) with {
+            MinAmount = minAmount ?? type.Hints.Number?.MinAmount,
+            MaxAmount = maxAmount ?? type.Hints.Number?.MaxAmount,
+            DefaultAmount = defaultAmount ?? type.Hints.Number?.DefaultAmount
+        };
+        return type with { Hints = type.Hints with { Number = num } };
+    }
 
     // --- Point numeric derivations ---
 

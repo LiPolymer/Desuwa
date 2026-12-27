@@ -13,6 +13,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
     const string AttributeMetadataName = "Desuwa.Framework.Plugins.ModelPropertyAttribute";
     const string ModelNodeMetadataName = "Desuwa.Framework.Plugins.ModelNode";
     const string ObservablePropertyMetadataName = "CommunityToolkit.Mvvm.ComponentModel.ObservablePropertyAttribute";
+    const string NotifyPropertyChangedForMetadataName = "CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedForAttribute";
     static readonly SymbolDisplayFormat FullTypeFormat =
         SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(
             SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -143,7 +144,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
                 innerExpr = "global::Desuwa.Framework.Plugins.Properties.Text";
             }
             innerExpr = ApplyTypeDerivations(innerExpr, named, underlying);
-            propertyTypeExpr = WrapOptional(innerExpr, underlying, isNullable);
+            propertyTypeExpr = WrapOptional(innerExpr, underlying, isNullable, named);
         }
 
         string? initializerExpr = null;
@@ -158,6 +159,11 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         var activeExpr = ResolvePredicate(containing, named.Active, prop.Name, location, diagnostics);
         var persistExpr = ResolvePredicate(containing, named.Persist, prop.Name, location, diagnostics);
         var whenExpr = ResolvePredicate(containing, named.When, prop.Name, location, diagnostics);
+        var useSlotUnitsExpr = named.UseSlotUnitsWhen != null
+            ? ResolvePredicate(containing, named.UseSlotUnitsWhen, prop.Name, location, diagnostics)
+            : (named.UseSlotUnits ? "static _ => true" : null);
+
+        var notifyAlso = CollectNotifyAlso(prop, named);
 
         // Check if this persisted ID shadows an inherited [ModelProperty] persisted ID in a base class.
         if (!named.Transient && HasInheritedPersistedId(containing, id))
@@ -169,11 +175,15 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             ? nsSym.ToDisplayString()
             : null;
         var typeKey = containing.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var typeParams = containing.TypeParameters.Length == 0
+            ? string.Empty
+            : "<" + string.Join(", ", containing.TypeParameters.Select(static tp => tp.Name)) + ">";
 
         var typeInfo = new TypeModelInfo(
             Namespace: ns,
             HintName: SanitizeHintName(containing.ToDisplayString()),
             ClassName: containing.Name,
+            ClassNameWithTypeParams: containing.Name + typeParams,
             ClassFullName: typeKey,
             TypeChain: typeChain);
 
@@ -206,6 +216,8 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             ActiveExpr: activeExpr,
             PersistExpr: persistExpr,
             WhenExpr: whenExpr,
+            UseSlotUnitsExpr: useSlotUnitsExpr,
+            NotifyAlso: notifyAlso,
             Location: location,
             Diagnostics: diagnostics);
     }
@@ -263,7 +275,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
               .Append("> ")
               .Append(prop.FieldMemberName)
               .Append(" = global::Desuwa.Framework.Plugins.ModelField.Bind<")
-              .Append(info.ClassName)
+              .Append(info.ClassNameWithTypeParams)
               .Append(", ")
               .Append(prop.PropertyTypeFull)
               .AppendLine(">(");
@@ -289,6 +301,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             if (prop.ActiveExpr != null) sb.Append(", active: ").Append(prop.ActiveExpr);
             if (prop.PersistExpr != null) sb.Append(", persist: ").Append(prop.PersistExpr);
             if (prop.WhenExpr != null) sb.Append(", when: ").Append(prop.WhenExpr);
+            if (prop.UseSlotUnitsExpr != null) sb.Append(", useSlotUnits: ").Append(prop.UseSlotUnitsExpr);
             if (prop.SlotExpr != null) sb.Append(", slot: ").Append(prop.SlotExpr);
 
             sb.AppendLine(");");
@@ -301,7 +314,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         sb.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
         AppendIndent(sb, indent);
         sb.Append("private static readonly bool __desuwaGeneratedSchema = global::Desuwa.Framework.Plugins.GeneratedModelSchemas.Register<")
-          .Append(info.ClassName)
+          .Append(info.ClassNameWithTypeParams)
           .Append(">(");
         for (int i = 0; i < group.Properties.Count; i++) {
             if (i > 0) sb.Append(", ");
@@ -341,11 +354,21 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             AppendIndent(sb, indent + 1);
             sb.Append(prop.SetterAccessibilityPrefix).AppendLine("set {");
             AppendIndent(sb, indent + 2);
+            sb.Append("var __old = ").Append(storage).AppendLine(";");
+            AppendIndent(sb, indent + 2);
             sb.Append("On").Append(prop.Name).AppendLine("Changing(value);");
             AppendIndent(sb, indent + 2);
+            sb.Append("On").Append(prop.Name).AppendLine("Changing(__old, value);");
+            AppendIndent(sb, indent + 2);
             sb.Append("if (SetProperty(ref ").Append(storage).Append(", value, nameof(").Append(prop.Name).AppendLine("))) {");
+            foreach (var also in prop.NotifyAlso) {
+                AppendIndent(sb, indent + 3);
+                sb.Append("OnPropertyChanged(").Append(FormatString(also)).AppendLine(");");
+            }
             AppendIndent(sb, indent + 3);
             sb.Append("On").Append(prop.Name).AppendLine("Changed(value);");
+            AppendIndent(sb, indent + 3);
+            sb.Append("On").Append(prop.Name).AppendLine("Changed(__old, value);");
             AppendIndent(sb, indent + 2);
             sb.AppendLine("}");
             AppendIndent(sb, indent + 1);
@@ -356,7 +379,11 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             AppendIndent(sb, indent);
             sb.Append("partial void On").Append(prop.Name).Append("Changing(").Append(prop.PropertyTypeFull).AppendLine(" value);");
             AppendIndent(sb, indent);
+            sb.Append("partial void On").Append(prop.Name).Append("Changing(").Append(prop.PropertyTypeFull).Append(" oldValue, ").Append(prop.PropertyTypeFull).AppendLine(" newValue);");
+            AppendIndent(sb, indent);
             sb.Append("partial void On").Append(prop.Name).Append("Changed(").Append(prop.PropertyTypeFull).AppendLine(" value);");
+            AppendIndent(sb, indent);
+            sb.Append("partial void On").Append(prop.Name).Append("Changed(").Append(prop.PropertyTypeFull).Append(" oldValue, ").Append(prop.PropertyTypeFull).AppendLine(" newValue);");
         }
 
         while (indent > 0) {
@@ -397,12 +424,15 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
                 case "Label": result.Label = val.Value as string; break;
                 case "Kind": if (val.Value is int k) result.Kind = k; break;
                 case "Default": result.HasDefault = true; result.DefaultValue = val; break;
+                case "EnabledDefault": result.HasEnabledDefault = true; result.EnabledDefaultValue = val; break;
                 case "Type": result.TypeExpr = val.Value as string; break;
                 case "Slot": result.SlotExpr = val.Value as string; break;
                 case "Drivable": if (val.Value is bool drivable) result.Drivable = drivable; break;
                 case "Transient": if (val.Value is bool transient) result.Transient = transient; break;
                 case "ShowInInspector": if (val.Value is bool show) result.ShowInInspector = show; break;
                 case "Exposable": if (val.Value is bool exposable) result.Exposable = exposable; break;
+                case "UseSlotUnits": if (val.Value is bool useSlotUnits) result.UseSlotUnits = useSlotUnits; break;
+                case "UseSlotUnitsWhen": result.UseSlotUnitsWhen = val.Value as string; break;
                 case "Min": if (val.Value is double min && !double.IsNaN(min)) result.Min = min; break;
                 case "Max": if (val.Value is double max && !double.IsNaN(max)) result.Max = max; break;
                 case "Clamp": if (val.Value is bool clamp) result.Clamp = clamp; break;
@@ -410,6 +440,9 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
                 case "LargeStep": if (val.Value is double largeStep && !double.IsNaN(largeStep)) result.LargeStep = largeStep; break;
                 case "DragStep": if (val.Value is double dragStep && !double.IsNaN(dragStep)) result.DragStep = dragStep; break;
                 case "DisplayScale": if (val.Value is double scale && !double.IsNaN(scale)) result.DisplayScale = scale; break;
+                case "MinAmount": if (val.Value is double minAmt && !double.IsNaN(minAmt)) result.MinAmount = minAmt; break;
+                case "MaxAmount": if (val.Value is double maxAmt && !double.IsNaN(maxAmt)) result.MaxAmount = maxAmt; break;
+                case "DefaultAmount": if (val.Value is double defAmt && !double.IsNaN(defAmt)) result.DefaultAmount = defAmt; break;
                 case "Unit": result.Unit = val.Value as string; break;
                 case "Format": result.Format = val.Value as string; break;
                 case "RatioLock": if (val.Value is bool ratioLock) result.RatioLock = ratioLock; break;
@@ -421,6 +454,14 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
                 case "Active": result.Active = val.Value as string; break;
                 case "Persist": result.Persist = val.Value as string; break;
                 case "When": result.When = val.Value as string; break;
+                case "NotifyAlso":
+                    if (val.Kind == TypedConstantKind.Array) {
+                        foreach (var item in val.Values) {
+                            if (item.Value is string s && !string.IsNullOrWhiteSpace(s))
+                                result.NotifyAlso.Add(s);
+                        }
+                    }
+                    break;
             }
         }
         return result;
@@ -454,13 +495,16 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         };
     }
 
-    static string WrapOptional(string inner, ITypeSymbol underlying, bool isNullable) {
+    static string WrapOptional(string inner, ITypeSymbol underlying, bool isNullable, NamedArgs named) {
         const string P = "global::Desuwa.Framework.Plugins.Properties";
         if (!isNullable)
             return inner;
+        var enabledArg = named.HasEnabledDefault
+            ? ", " + FormatConstant(named.EnabledDefaultValue, underlying)
+            : string.Empty;
         return underlying.IsValueType
-            ? $"{P}.OptionalStruct({inner})"
-            : $"{P}.Optional({inner})";
+            ? $"{P}.OptionalStruct({inner}{enabledArg})"
+            : $"{P}.Optional({inner}{enabledArg})";
     }
 
     static string? InferAutoTypeExpr(ITypeSymbol type) {
@@ -511,12 +555,33 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
                 sb.Append(step.ToString(CultureInfo.InvariantCulture));
                 if (named.LargeStep.HasValue)
                     sb.Append(", largeStep: ").Append(((int)Math.Round(named.LargeStep.Value)).ToString(CultureInfo.InvariantCulture));
+                if (named.DragStep.HasValue)
+                    sb.Append(", dragStep: ").Append(FormatDouble(named.DragStep.Value));
             } else {
                 sb.Append(FormatDouble(named.Step ?? 0.1));
                 if (named.LargeStep.HasValue)
                     sb.Append(", largeStep: ").Append(FormatDouble(named.LargeStep.Value));
                 if (named.DragStep.HasValue)
                     sb.Append(", dragStep: ").Append(FormatDouble(named.DragStep.Value));
+            }
+            sb.Append(')');
+        }
+
+        if (named.MinAmount.HasValue || named.MaxAmount.HasValue || named.DefaultAmount.HasValue) {
+            sb.Append(".WithDriverAmount(");
+            bool first = true;
+            if (named.MinAmount.HasValue) {
+                sb.Append("minAmount: ").Append(FormatDouble(named.MinAmount.Value));
+                first = false;
+            }
+            if (named.MaxAmount.HasValue) {
+                if (!first) sb.Append(", ");
+                sb.Append("maxAmount: ").Append(FormatDouble(named.MaxAmount.Value));
+                first = false;
+            }
+            if (named.DefaultAmount.HasValue) {
+                if (!first) sb.Append(", ");
+                sb.Append("defaultAmount: ").Append(FormatDouble(named.DefaultAmount.Value));
             }
             sb.Append(')');
         }
@@ -569,6 +634,30 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         }
         diagnostics.Add(new(UnresolvedPredicateMember, location, [memberName, propName, containing.Name]));
         return null;
+    }
+
+    static ImmutableArray<string> CollectNotifyAlso(IPropertySymbol prop, NamedArgs named) {
+        var result = ImmutableArray.CreateBuilder<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var s in named.NotifyAlso) {
+            if (seen.Add(s))
+                result.Add(s);
+        }
+        foreach (var attr in prop.GetAttributes()) {
+            if (attr.AttributeClass?.ToDisplayString() != NotifyPropertyChangedForMetadataName)
+                continue;
+            foreach (var arg in attr.ConstructorArguments) {
+                if (arg.Value is string s && !string.IsNullOrWhiteSpace(s) && seen.Add(s)) {
+                    result.Add(s);
+                } else if (arg.Kind == TypedConstantKind.Array) {
+                    foreach (var item in arg.Values) {
+                        if (item.Value is string s2 && !string.IsNullOrWhiteSpace(s2) && seen.Add(s2))
+                            result.Add(s2);
+                    }
+                }
+            }
+        }
+        return result.ToImmutable();
     }
 
     static bool HasInheritedPersistedId(INamedTypeSymbol containing, string id) {
@@ -714,6 +803,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         string? Namespace,
         string HintName,
         string ClassName,
+        string ClassNameWithTypeParams,
         string ClassFullName,
         ImmutableArray<string> TypeChain);
 
@@ -725,12 +815,16 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         public int? Kind;
         public bool HasDefault;
         public TypedConstant DefaultValue;
+        public bool HasEnabledDefault;
+        public TypedConstant EnabledDefaultValue;
         public string? TypeExpr;
         public string? SlotExpr;
         public bool Drivable;
         public bool Transient;
         public bool ShowInInspector = true;
         public bool Exposable = true;
+        public bool UseSlotUnits;
+        public string? UseSlotUnitsWhen;
         public double? Min;
         public double? Max;
         public bool? Clamp;
@@ -738,6 +832,9 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         public double? LargeStep;
         public double? DragStep;
         public double? DisplayScale;
+        public double? MinAmount;
+        public double? MaxAmount;
+        public double? DefaultAmount;
         public string? Unit;
         public string? Format;
         public bool RatioLock;
@@ -749,6 +846,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         public string? Active;
         public string? Persist;
         public string? When;
+        public List<string> NotifyAlso = [];
     }
 
     sealed record PropertyInfo(
@@ -775,6 +873,8 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         string? ActiveExpr,
         string? PersistExpr,
         string? WhenExpr,
+        string? UseSlotUnitsExpr,
+        ImmutableArray<string> NotifyAlso,
         Location Location,
         List<DiagnosticSpec> Diagnostics);
 }

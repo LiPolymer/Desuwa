@@ -1,5 +1,5 @@
+using System.ComponentModel.DataAnnotations;
 using Avalonia.Media;
-using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -7,13 +7,13 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Elements.SkiaShader;
 
 public enum ShaderPreset {
-    MeshGradient,
-    Aurora,
-    Nebula,
-    Ripples,
-    CyberGrid,
-    Halftone,
-    Custom
+    [Display(Name = "流体网格渐变")] MeshGradient,
+    [Display(Name = "极光夜幕")] Aurora,
+    [Display(Name = "星云迷雾")] Nebula,
+    [Display(Name = "水波涟漪")] Ripples,
+    [Display(Name = "赛博网格")] CyberGrid,
+    [Display(Name = "半调点阵")] Halftone,
+    [Display(Name = "自定义 SkSL")] Custom
 }
 
 [Element("skia-shader", "着色器底纹", "视觉")]
@@ -28,42 +28,25 @@ public sealed partial class SkiaShaderElement : Element {
     internal const double MaxComplexity = 1.0;
     internal const double StaticSpeedThreshold = 0.0001;
 
-    static readonly PropertyType<ShaderPreset> PresetType = Properties.Enum(
-        (ShaderPreset.MeshGradient, "流体网格渐变"),
-        (ShaderPreset.Aurora, "极光夜幕"),
-        (ShaderPreset.Nebula, "星云迷雾"),
-        (ShaderPreset.Ripples, "水波涟漪"),
-        (ShaderPreset.CyberGrid, "赛博网格"),
-        (ShaderPreset.Halftone, "半调点阵"),
-        (ShaderPreset.Custom, "自定义 SkSL"));
-    static readonly DriverSlot Color1Slot = DriverSlot.Color("color1", "颜色 1");
-    static readonly DriverSlot Color2Slot = DriverSlot.Color("color2", "颜色 2");
-    static readonly DriverSlot Color3Slot = DriverSlot.Color("color3", "颜色 3");
-    static readonly DriverSlot Color4Slot = DriverSlot.Color("color4", "颜色 4");
-    static readonly DriverSlot SpeedSlot = DriverSlot.Number("speed", "速度", MinSpeed, MaxSpeed, defaultAmount: 0.5, smallChange: 0.1, dragStep: 0.05);
-    static readonly DriverSlot ScaleSlot = DriverSlot.Number("scale", "缩放", MinScale, MaxScale, defaultAmount: 0.5, smallChange: 0.1, dragStep: 0.05);
-    static readonly DriverSlot IntensitySlot = DriverSlot.Number("intensity", "强度", MinIntensity, MaxIntensity, "%", displayScale: 100, defaultAmount: 0.2, smallChange: 5, dragStep: 1, format: "0");
-    static readonly DriverSlot ComplexitySlot = DriverSlot.Number("complexity", "复杂度", MinComplexity, MaxComplexity, "%", displayScale: 100, defaultAmount: 0.2, smallChange: 5, dragStep: 1, format: "0");
-
-    [ModelProperty("preset", "预设效果", Type = nameof(PresetType), ShowInInspector = false)]
+    [ModelProperty("preset", "预设效果", ShowInInspector = false)]
     public partial ShaderPreset Preset { get; set; } = ShaderPreset.MeshGradient;
-    [ModelProperty("color1", "颜色 1", Drivable = true, ShowInInspector = false, Slot = nameof(Color1Slot))]
+    [ModelProperty("color1", "颜色 1", Drivable = true, ShowInInspector = false)]
     public partial Color Color1 { get; set; } = ShaderPresets.DefaultColor1;
-    [ModelProperty("color2", "颜色 2", Drivable = true, ShowInInspector = false, Slot = nameof(Color2Slot))]
+    [ModelProperty("color2", "颜色 2", Drivable = true, ShowInInspector = false)]
     public partial Color Color2 { get; set; } = ShaderPresets.DefaultColor2;
-    [ModelProperty("color3", "颜色 3", Drivable = true, ShowInInspector = false, Slot = nameof(Color3Slot))]
+    [ModelProperty("color3", "颜色 3", Drivable = true, ShowInInspector = false)]
     public partial Color Color3 { get; set; } = ShaderPresets.DefaultColor3;
-    [ModelProperty("color4", "颜色 4", Drivable = true, ShowInInspector = false, Slot = nameof(Color4Slot))]
+    [ModelProperty("color4", "颜色 4", Drivable = true, ShowInInspector = false)]
     public partial Color Color4 { get; set; } = ShaderPresets.DefaultColor4;
     [ModelProperty("speed", "速度", PropertyKind.Number, Min = MinSpeed, Max = MaxSpeed, Step = 0.1, LargeStep = 1, DragStep = 0.05, Format = "0.##",
-        Drivable = true, ShowInInspector = false, Slot = nameof(SpeedSlot))]
+        DefaultAmount = 0.5, Drivable = true, ShowInInspector = false)]
     public partial double Speed { get; set; } = 1.0;
     [ModelProperty("scale", "缩放", PropertyKind.Number, Min = MinScale, Max = MaxScale, Step = 0.1, LargeStep = 1, DragStep = 0.05, Format = "0.##",
-        Drivable = true, ShowInInspector = false, Slot = nameof(ScaleSlot))]
+        DefaultAmount = 0.5, Drivable = true, ShowInInspector = false)]
     public partial double Scale { get; set; } = 1.0;
-    [ModelProperty("intensity", "强度", PropertyKind.Ratio, Drivable = true, ShowInInspector = false, Slot = nameof(IntensitySlot))]
+    [ModelProperty("intensity", "强度", PropertyKind.Ratio, Step = 0.05, DragStep = 0.01, Format = "0", DefaultAmount = 0.2, Drivable = true, ShowInInspector = false)]
     public partial double Intensity { get; set; } = 0.7;
-    [ModelProperty("complexity", "复杂度", PropertyKind.Ratio, Drivable = true, ShowInInspector = false, Slot = nameof(ComplexitySlot))]
+    [ModelProperty("complexity", "复杂度", PropertyKind.Ratio, Step = 0.05, DragStep = 0.01, Format = "0", DefaultAmount = 0.2, Drivable = true, ShowInInspector = false)]
     public partial double Complexity { get; set; } = 0.5;
     [ModelProperty("isPlaying", "播放动画", ShowInInspector = false)]
     public partial bool IsPlaying { get; set; } = true;

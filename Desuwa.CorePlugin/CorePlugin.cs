@@ -85,20 +85,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 return path is null || context.Lifetime.IsCancellationRequested
                     ? null : new FolderViewElement { Path = path };
             })
-            .Field(FolderViewElement.PathField, static m => m.Path, static (m, v) => m.Path = v)
-            .Field(FolderViewElement.ModeField.WithEditor(static (binding, ctx) => FolderInspector.BuildModeGrid(binding, ctx.Lifetime)), static m => m.Mode, static (m, v) => m.Mode = v)
-            .Field(FolderViewElement.IconSizeField, static m => m.IconSize, static (m, v) => m.IconSize = v,
-                visible: static m => m.Mode == FolderViewMode.Desktop)
-            .Field(FolderViewElement.AutoArrangeField, static m => m.AutoArrange, static (m, v) => m.AutoArrange = v,
-                visible: static m => m.Mode == FolderViewMode.Desktop)
-            .Field(FolderViewElement.SnapToGridField, static m => m.SnapToGrid, static (m, v) => m.SnapToGrid = v,
-                visible: static m => m.Mode == FolderViewMode.Desktop)
-            .Field(FolderViewElement.SortField, static m => m.Sort, static (m, v) => m.Sort = v)
-            .Field(FolderViewElement.DescendingField, static m => m.Descending, static (m, v) => m.Descending = v,
-                visible: static m => m.Sort != FolderSort.Manual)
-            .Field(FolderViewElement.OrderField, static m => m.Order, static (m, v) => m.Order = v)
-            .Field(FolderViewElement.PositionsField, static m => m.Positions, static (m, v) => m.Positions = v)
-            .Field(FolderViewElement.ColumnWidthsField, static m => m.ColumnWidths, static (m, v) => m.ColumnWidths = v)
+            .Editor(FolderViewElement.ModeField, static (binding, ctx) => FolderInspector.BuildModeGrid(binding, ctx.Lifetime))
             .Inspector("文件夹视图设置", static ui => {
                 ui.Custom(static (target, context) => FolderInspector.BuildPathRow(target, context.Lifetime));
                 ui.Field(FolderViewElement.ModeField, stacked: true);
@@ -344,6 +331,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<AudioVisualizerElement, AudioVisualizerView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 16 })
             .Preview()
+            .Editor(AudioVisualizerElement.StyleField, static (binding, ctx) => AudioVisualizerInspectorHelpers.EditStyle(binding, ctx.Lifetime))
             .Inspector("音频频谱设置", static ui => {
                 ui.Field(AudioVisualizerElement.StyleField, stacked: true);
                 ui.Row(static r => {
@@ -412,6 +400,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.MusicNote2Play, FontSize = 16 })
             .Creator(static _ => ValueTask.FromResult<NowPlayingElement?>(NowPlayingElement.CreateDefault()))
             .Preview()
+            .Editor(NowPlayingElement.LayoutField, static (binding, ctx) => NowPlayingInspector.EditLayout(binding, ctx.Lifetime))
             .Inspector("正在播放设置", static ui => {
                 ui.Field(NowPlayingElement.LayoutField, stacked: true);
                 ui.Field(NowPlayingElement.ShowCoverField);

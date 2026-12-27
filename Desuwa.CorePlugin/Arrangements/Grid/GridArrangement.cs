@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Desuwa.Framework.Arrangements;
@@ -6,22 +7,21 @@ using Desuwa.Framework.Plugins;
 namespace Desuwa.CorePlugin.Arrangements.Grid;
 
 public enum GridColumnSizing {
+    [Display(Name = "自适应子项")]
     UniformAuto,
+    [Display(Name = "等分容器宽度")]
     EqualStretch
 }
 
+[Arrangement("grid", "网格布局")]
 public sealed partial class GridArrangement : Arrangement<GridPlacement> {
     internal const int MaxColumns = 64;
     internal const int MaxRows = 1_000_000;
 
-    static readonly PropertyType<GridColumnSizing> ColumnSizingType = Properties.Enum(
-        (GridColumnSizing.UniformAuto, "自适应子项"),
-        (GridColumnSizing.EqualStretch, "等分容器宽度"));
-
     [ModelProperty("自动列数", Min = 1, Max = MaxColumns)]
     public partial int Columns { get; set; } = 4;
 
-    [ModelProperty("列宽模式", Type = nameof(ColumnSizingType))]
+    [ModelProperty("列宽模式", NotifyAlso = [nameof(ScrollAxes)])]
     public partial GridColumnSizing ColumnSizing { get; set; } = GridColumnSizing.UniformAuto;
 
     [ModelProperty("列距", PropertyKind.Length, Min = 0, Max = Layouts.MaxSpacing, Unit = "DIP", Drivable = true)]
@@ -29,8 +29,6 @@ public sealed partial class GridArrangement : Arrangement<GridPlacement> {
 
     [ModelProperty("行距", PropertyKind.Length, Min = 0, Max = Layouts.MaxSpacing, Unit = "DIP", Drivable = true)]
     public partial double RowSpacing { get; set; } = 8;
-
-    partial void OnColumnSizingChanged(GridColumnSizing value) => OnPropertyChanged(nameof(ScrollAxes));
 
     public override ScrollAxes ScrollAxes =>
         ColumnSizing == GridColumnSizing.EqualStretch ? ScrollAxes.Vertical : ScrollAxes.Both;

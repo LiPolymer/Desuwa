@@ -14,24 +14,17 @@ public sealed partial class SizeModifier : Modifier {
     internal const double MinDimension = 1;
     internal const double MaxDimension = 16_384;
 
-    static readonly PropertyType<double?> OptionalSizeType =
-        Properties.OptionalStruct(CoreProperties.Dip.WithRange(MinDimension, MaxDimension), enabledDefault: 240.0);
-    static readonly PropertyType<double?> OptionalMinSizeType =
-        Properties.OptionalStruct(CoreProperties.Dip.WithRange(0, MaxDimension), enabledDefault: 0.0);
-    static readonly PropertyType<double?> OptionalMaxSizeType =
-        Properties.OptionalStruct(CoreProperties.Dip.WithRange(MinDimension, MaxDimension), enabledDefault: 480.0);
-
-    [ModelProperty("width", "宽（DIP）", Type = nameof(OptionalSizeType), ShowInInspector = false)]
+    [ModelProperty("width", "宽（DIP）", PropertyKind.Length, Min = MinDimension, Max = MaxDimension, Unit = "DIP", EnabledDefault = 240.0, ShowInInspector = false)]
     public partial double? Width { get; set; }
-    [ModelProperty("height", "高（DIP）", Type = nameof(OptionalSizeType), ShowInInspector = false)]
+    [ModelProperty("height", "高（DIP）", PropertyKind.Length, Min = MinDimension, Max = MaxDimension, Unit = "DIP", EnabledDefault = 240.0, ShowInInspector = false)]
     public partial double? Height { get; set; }
-    [ModelProperty("minWidth", "最小宽", Type = nameof(OptionalMinSizeType), ShowInInspector = false)]
+    [ModelProperty("minWidth", "最小宽", PropertyKind.Length, Min = 0, Max = MaxDimension, Unit = "DIP", EnabledDefault = 0.0, ShowInInspector = false)]
     public partial double? MinWidth { get; set; }
-    [ModelProperty("minHeight", "最小高", Type = nameof(OptionalMinSizeType), ShowInInspector = false)]
+    [ModelProperty("minHeight", "最小高", PropertyKind.Length, Min = 0, Max = MaxDimension, Unit = "DIP", EnabledDefault = 0.0, ShowInInspector = false)]
     public partial double? MinHeight { get; set; }
-    [ModelProperty("maxWidth", "最大宽", Type = nameof(OptionalMaxSizeType), ShowInInspector = false)]
+    [ModelProperty("maxWidth", "最大宽", PropertyKind.Length, Min = MinDimension, Max = MaxDimension, Unit = "DIP", EnabledDefault = 480.0, ShowInInspector = false)]
     public partial double? MaxWidth { get; set; }
-    [ModelProperty("maxHeight", "最大高", Type = nameof(OptionalMaxSizeType), ShowInInspector = false)]
+    [ModelProperty("maxHeight", "最大高", PropertyKind.Length, Min = MinDimension, Max = MaxDimension, Unit = "DIP", EnabledDefault = 480.0, ShowInInspector = false)]
     public partial double? MaxHeight { get; set; }
 
     internal static void Register(PluginBuilder builder) {

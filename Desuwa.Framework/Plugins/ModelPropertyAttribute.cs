@@ -44,6 +44,7 @@ public sealed class ModelPropertyAttribute : Attribute {
     public PropertyKind Kind { get; init; }
 
     public object? Default { get; init; }
+    public object? EnabledDefault { get; init; }
     public string? Type { get; init; }
     public string? Slot { get; init; }
 
@@ -51,6 +52,8 @@ public sealed class ModelPropertyAttribute : Attribute {
     public bool Transient { get; init; }
     public bool ShowInInspector { get; init; } = true;
     public bool Exposable { get; init; } = true;
+    public bool UseSlotUnits { get; init; }
+    public string? UseSlotUnitsWhen { get; init; }
 
     public double Min { get; init; } = double.NaN;
     public double Max { get; init; } = double.NaN;
@@ -60,6 +63,10 @@ public sealed class ModelPropertyAttribute : Attribute {
     public double LargeStep { get; init; } = double.NaN;
     public double DragStep { get; init; } = double.NaN;
     public double DisplayScale { get; init; } = double.NaN;
+
+    public double MinAmount { get; init; } = double.NaN;
+    public double MaxAmount { get; init; } = double.NaN;
+    public double DefaultAmount { get; init; } = double.NaN;
 
     public string? Unit { get; init; }
     public string? Format { get; init; }
@@ -74,4 +81,5 @@ public sealed class ModelPropertyAttribute : Attribute {
     public string? Active { get; init; }
     public string? Persist { get; init; }
     public string? When { get; init; }
+    public string[]? NotifyAlso { get; init; }
 }

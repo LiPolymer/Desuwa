@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -11,32 +12,30 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Arrangements.Stack;
 
 public enum StackCrossAlignment {
+    [Display(Name = "拉伸")]
     Stretch,
+    [Display(Name = "起点")]
     Start,
+    [Display(Name = "居中")]
     Center,
+    [Display(Name = "终点")]
     End
 }
 
+[Arrangement("stack", "堆叠布局")]
 public sealed partial class StackArrangement : Arrangement {
     static readonly PropertyType<Orientation> OrientationType = Properties.Enum(
         (Orientation.Vertical, "垂直"),
         (Orientation.Horizontal, "水平"));
-    static readonly PropertyType<StackCrossAlignment> CrossAlignmentType = Properties.Enum(
-        (StackCrossAlignment.Stretch, "拉伸"),
-        (StackCrossAlignment.Start, "起点"),
-        (StackCrossAlignment.Center, "居中"),
-        (StackCrossAlignment.End, "终点"));
 
-    [ModelProperty("排列方向", Type = nameof(OrientationType))]
+    [ModelProperty("排列方向", Type = nameof(OrientationType), NotifyAlso = [nameof(ScrollAxes)])]
     public partial Orientation Orientation { get; set; } = Orientation.Vertical;
 
     [ModelProperty("间距", PropertyKind.Length, Min = 0, Max = Layouts.MaxSpacing, Unit = "DIP", Drivable = true)]
     public partial double Spacing { get; set; } = 8;
 
-    [ModelProperty("交叉轴对齐", Type = nameof(CrossAlignmentType))]
+    [ModelProperty("交叉轴对齐")]
     public partial StackCrossAlignment CrossAlignment { get; set; } = StackCrossAlignment.Stretch;
-
-    partial void OnOrientationChanged(Orientation value) => OnPropertyChanged(nameof(ScrollAxes));
 
     public override ScrollAxes ScrollAxes =>
         Orientation == Orientation.Vertical ? ScrollAxes.Vertical : ScrollAxes.Horizontal;

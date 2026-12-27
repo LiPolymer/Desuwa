@@ -32,6 +32,7 @@ public sealed class UiDecouplingGuardTests {
         typeof(GeneratedModelSchemas),
         typeof(ModelAttribute),
         typeof(ElementAttribute),
+        typeof(ArrangementAttribute),
         typeof(ModifierAttribute),
         typeof(DriverAttribute),
         typeof(OwnedAttribute),

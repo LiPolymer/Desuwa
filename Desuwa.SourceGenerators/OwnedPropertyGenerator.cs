@@ -133,10 +133,14 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
             ? nsSym.ToDisplayString()
             : null;
         var typeKey = containing.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var typeParams = containing.TypeParameters.Length == 0
+            ? string.Empty
+            : "<" + string.Join(", ", containing.TypeParameters.Select(static tp => tp.Name)) + ">";
         var typeInfo = new TypeModelInfo(
             Namespace: ns,
             HintName: SanitizeHintName(containing.ToDisplayString()),
             ClassName: containing.Name,
+            ClassNameWithTypeParams: containing.Name + typeParams,
             TypeChain: BuildTypeChain(containing));
 
         return new ChildInfo(
@@ -209,7 +213,7 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
         sb.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
         AppendIndent(sb, indent);
         sb.Append("private static readonly bool __desuwaGeneratedChildren = global::Desuwa.Framework.Plugins.GeneratedModelSchemas.RegisterChildren<")
-          .Append(info.ClassName)
+          .Append(info.ClassNameWithTypeParams)
           .AppendLine(">(");
         for (int i = 0; i < group.Children.Count; i++) {
             var child = group.Children[i];
@@ -221,7 +225,7 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
             };
             sb.Append("global::Desuwa.Framework.Plugins.GeneratedModelSchemas.")
               .Append(method)
-              .Append('<').Append(info.ClassName).Append(", ").Append(child.ChildTypeFull).Append(">(")
+              .Append('<').Append(info.ClassNameWithTypeParams).Append(", ").Append(child.ChildTypeFull).Append(">(")
               .Append(SymbolDisplay.FormatLiteral(child.Key, quote: true))
               .Append(", static m => m.").Append(child.Name).Append(')');
             if (i < group.Children.Count - 1) sb.Append(',');
@@ -320,7 +324,7 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
         public List<ChildInfo> Children { get; } = [];
     }
 
-    sealed record TypeModelInfo(string? Namespace, string HintName, string ClassName, ImmutableArray<string> TypeChain);
+    sealed record TypeModelInfo(string? Namespace, string HintName, string ClassName, string ClassNameWithTypeParams, ImmutableArray<string> TypeChain);
     sealed record DiagnosticSpec(DiagnosticDescriptor Descriptor, Location Location, object[] MessageArgs);
 
     sealed record ChildInfo(

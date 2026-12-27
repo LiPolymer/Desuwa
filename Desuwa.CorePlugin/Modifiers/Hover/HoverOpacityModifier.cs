@@ -13,24 +13,16 @@ namespace Desuwa.CorePlugin.Modifiers.Hover;
 
 [Modifier("hover-opacity", "悬浮不透明度", "交互")]
 public sealed partial class HoverOpacityModifier : Modifier {
-    static readonly PropertyType<int> DurationMsType =
-        Properties.Integer.WithRange(0, 60_000).WithHints(static h => h with {
-            Number = (h.Number ?? new NumberHints()) with { Step = 10, LargeStep = 100, DragStep = 10, Unit = "ms", Format = "0", IsInteger = true }
-        });
-
-    static readonly DriverSlot RestOpacitySlot = DriverSlot.Number("restOpacity", "静止不透明度", 0, 1, "%", displayScale: 100,
-        minAmount: -100, maxAmount: 100, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#");
-    static readonly DriverSlot HoverOpacitySlot = DriverSlot.Number("hoverOpacity", "悬浮不透明度", 0, 1, "%", displayScale: 100,
-        minAmount: -100, maxAmount: 100, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#");
-
     public override PresentationActivity Activity => RestOpacity != HoverOpacity
         ? PresentationActivity.Pointer : PresentationActivity.Static;
 
-    [ModelProperty("restOpacity", "静止不透明度", PropertyKind.Ratio, Drivable = true, ShowInInspector = false, Slot = nameof(RestOpacitySlot))]
+    [ModelProperty("restOpacity", "静止不透明度", PropertyKind.Ratio, Drivable = true, ShowInInspector = false,
+        Step = 0.05, LargeStep = 0.1, DragStep = 0.005, MinAmount = -100, MaxAmount = 100, DefaultAmount = 0.2)]
     public partial double RestOpacity { get; set; } = 0.2;
-    [ModelProperty("hoverOpacity", "悬浮不透明度", PropertyKind.Ratio, Drivable = true, ShowInInspector = false, Slot = nameof(HoverOpacitySlot))]
+    [ModelProperty("hoverOpacity", "悬浮不透明度", PropertyKind.Ratio, Drivable = true, ShowInInspector = false,
+        Step = 0.05, LargeStep = 0.1, DragStep = 0.005, MinAmount = -100, MaxAmount = 100, DefaultAmount = 0.2)]
     public partial double HoverOpacity { get; set; } = 0.8;
-    [ModelProperty("durationMs", "动画时长（毫秒）", Type = nameof(DurationMsType), ShowInInspector = false)]
+    [ModelProperty("durationMs", "动画时长（毫秒）", Min = 0, Max = 60_000, Step = 10, LargeStep = 100, DragStep = 10, Unit = "ms", ShowInInspector = false)]
     public partial int DurationMs { get; set; } = 200;
 }
 

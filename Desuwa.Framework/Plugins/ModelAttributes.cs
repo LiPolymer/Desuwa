@@ -24,6 +24,21 @@ public sealed class ElementAttribute : Attribute {
 }
 
 /// <summary>
+/// Declares the stable local registration ID and optional catalog name for an <see cref="Arrangements.Arrangement"/> type.
+/// Enables <c>builder.Arrangement&lt;T&gt;()</c>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+public sealed class ArrangementAttribute : Attribute {
+    public ArrangementAttribute(string id, string? name = null) {
+        Id = id;
+        Name = name;
+    }
+
+    public string Id { get; }
+    public string? Name { get; init; }
+}
+
+/// <summary>
 /// Declares the stable local registration ID and optional catalog metadata for a <see cref="Modifiers.Modifier"/> type.
 /// Enables <c>builder.Modifier&lt;T&gt;()</c> and <c>builder.Modifier&lt;T, TRuntime&gt;()</c>.
 /// </summary>

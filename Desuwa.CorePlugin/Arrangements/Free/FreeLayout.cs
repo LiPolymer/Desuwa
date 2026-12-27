@@ -4,8 +4,7 @@ namespace Desuwa.CorePlugin.Arrangements.Free;
 
 internal static class FreeLayout {
     internal static void Register(PluginBuilder builder) {
-        builder.Arrangement<FreeArrangement>("free")
-            .Catalog("自由布局")
+        builder.Arrangement<FreeArrangement>()
             .Presenter(static layout => new FreeArrangementPresenter(layout))
             .PlacementGizmo<FreePlacementGizmo>()
             .PositionChild(static (layout, child, position) => {

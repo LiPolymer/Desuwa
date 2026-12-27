@@ -16,20 +16,16 @@ public sealed partial class TypographyModifier : Modifier {
     internal const double MinFontSize = 6;
     internal const double MaxFontSize = 512;
 
-    static readonly PropertyType<double?> OptionalFontSizeType =
-        Properties.OptionalStruct(CoreProperties.Dip.WithRange(MinFontSize, MaxFontSize), enabledDefault: 16.0);
     static readonly PropertyType<FontWeight?> OptionalFontWeightType =
         Properties.OptionalStruct(CoreProperties.FontWeight, enabledDefault: Avalonia.Media.FontWeight.Normal);
-    static readonly PropertyType<bool?> OptionalItalicType =
-        Properties.OptionalStruct(Properties.Boolean, enabledDefault: true);
 
     [ModelProperty("fontFamily", "字体", Type = "CoreProperties.FontFamily", ShowInInspector = false)]
     public partial string? FontFamily { get; set; }
-    [ModelProperty("fontSize", "字号（DIP）", Type = nameof(OptionalFontSizeType), ShowInInspector = false)]
+    [ModelProperty("fontSize", "字号（DIP）", PropertyKind.Length, Min = MinFontSize, Max = MaxFontSize, Unit = "DIP", EnabledDefault = 16.0, ShowInInspector = false)]
     public partial double? FontSize { get; set; }
     [ModelProperty("fontWeight", "字重", Type = nameof(OptionalFontWeightType), ShowInInspector = false)]
     public partial FontWeight? FontWeight { get; set; }
-    [ModelProperty("italic", "斜体", Type = nameof(OptionalItalicType), ShowInInspector = false)]
+    [ModelProperty("italic", "斜体", EnabledDefault = true, ShowInInspector = false)]
     public partial bool? Italic { get; set; }
 
     [Owned("foreground")]

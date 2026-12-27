@@ -1,4 +1,3 @@
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -30,15 +29,12 @@ public sealed class HoverDriver : Driver { }
 [Driver("pointer", "鼠标位置", "信号")]
 public sealed class PointerDriver : Driver { }
 
-// Kept on Fluent API: generic class hits ModelPropertyGenerator bug (omits <T>) and registers two driver IDs.
 public sealed partial class SmoothDriver<T> : Driver {
-    [ObservableProperty] public partial double Time { get; set; } = .15;
+    [ModelProperty("平滑 (秒)", Min = 0, Max = 5, Step = .05, Drivable = true)]
+    public partial double Time { get; set; } = .15;
 }
 
 internal static class SignalOperations {
-    static readonly ModelField<double> Time = new("time", "平滑 (秒)",
-        Properties.Number.WithRange(0, 5).WithStep(.05), .15, drivable: true);
-
     internal static void Register(PluginBuilder builder) {
         builder.Driver<WaveDriver>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.Pulse, FontSize = 14 }).Output(Number).Activity(PresentationActivity.Animated)
@@ -61,8 +57,7 @@ internal static class SignalOperations {
     static DriverBuilder<SmoothDriver<T>> RegisterSmooth<T>(PluginBuilder builder, string id, DriverValueKind kind) =>
         builder.Driver<SmoothDriver<T>>(id)
             .Catalog("平滑", "处理", static () => new FluentIcon { Icon = FluentGlyph.DataLine, FontSize = 14 }).Input(kind).Output(kind).Activity(PresentationActivity.OnChange)
-            .Field(Time, static d => d.Time, static (d, v) => d.Time = v)
-            .Runtime(static (_, _) => new Smooth());
+            .Runtime(static (_, _) => new Smooth<T>());
 
     sealed class Oscillator(bool wave) : IDriverRuntime {
         double _cycles, _rate;
@@ -92,10 +87,10 @@ internal static class SignalOperations {
         public void Dispose() { }
     }
 
-    sealed class Smooth : IDriverRuntime {
+    sealed class Smooth<T> : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            var seconds = context.Parameter(Time);
+            var seconds = context.Parameter(SmoothDriver<T>.TimeField);
             if (seconds <= .001 || context.Previous is not { } previous)
                 return context.Input;
             double weight = Math.Exp(-context.DeltaSeconds / seconds);

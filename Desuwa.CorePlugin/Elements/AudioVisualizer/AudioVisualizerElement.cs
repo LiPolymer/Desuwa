@@ -1,7 +1,7 @@
+using System.ComponentModel.DataAnnotations;
 using Avalonia;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Paint;
-using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -9,10 +9,10 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Elements.AudioVisualizer;
 
 public enum VisualizerStyle {
-    Bars,
-    MirrorWave,
-    Ring,
-    Dots
+    [Display(Name = "柱状频谱")] Bars,
+    [Display(Name = "对称波形")] MirrorWave,
+    [Display(Name = "环形频谱")] Ring,
+    [Display(Name = "点阵矩阵")] Dots
 }
 
 [Element("audio-visualizer", "音频频谱", "视觉")]
@@ -30,13 +30,6 @@ public sealed partial class AudioVisualizerElement : Element {
     internal const double MinRingInnerRadius = 0.15;
     internal const double MaxRingInnerRadius = 0.85;
 
-    static readonly PropertyType<VisualizerStyle> StyleType = Properties.Enum(
-        (VisualizerStyle.Bars, "柱状频谱"),
-        (VisualizerStyle.MirrorWave, "对称波形"),
-        (VisualizerStyle.Ring, "环形频谱"),
-        (VisualizerStyle.Dots, "点阵矩阵"))
-        .WithEditor(static (binding, ctx) => AudioVisualizerInspectorHelpers.EditStyle(binding, ctx.Lifetime));
-
     bool NotMirrorWave => Style != VisualizerStyle.MirrorWave;
     bool IsRing => Style == VisualizerStyle.Ring;
     bool NotRing => Style != VisualizerStyle.Ring;
@@ -44,7 +37,7 @@ public sealed partial class AudioVisualizerElement : Element {
 
     public override PresentationActivity Activity => PresentationActivity.Animated;
 
-    [ModelProperty("style", "显示样式", Type = nameof(StyleType), ShowInInspector = false)]
+    [ModelProperty("style", "显示样式", ShowInInspector = false)]
     public partial VisualizerStyle Style { get; set; } = VisualizerStyle.Bars;
     [ModelProperty("barCount", "频段数量", PropertyKind.Integer, Min = MinBarCount, Max = MaxBarCount, ShowInInspector = false)]
     public partial int BarCount { get; set; } = 48;

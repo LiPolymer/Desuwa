@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text;
 using Avalonia;
 using Avalonia.Media;
@@ -9,6 +10,7 @@ using Desuwa.CorePlugin.Elements.Pattern;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Motion;
 using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
@@ -19,7 +21,13 @@ using Desuwa.Framework.Scene;
 
 namespace Desuwa.Tests;
 
-public enum SampleGenMode { Alpha, Beta, Gamma }
+public enum SampleGenMode {
+    [Display(Name = "阿尔法")]
+    Alpha,
+    [Display(Name = "贝塔")]
+    Beta,
+    Gamma
+}
 
 public abstract partial class GenBaseModel : Modifier {
     [ModelProperty("Base Opacity", PropertyKind.Ratio, Drivable = true)]
@@ -107,16 +115,72 @@ public sealed partial class GenTestElement : Element {
     public partial string Caption { get; set; } = "cap";
 }
 
+public sealed partial class GenGenericDriver<T> : Driver {
+    public bool DynamicUnits => Amount > 0;
+
+    [ModelProperty("amount", "幅度", PropertyKind.Number, Drivable = true,
+        Min = -10, Max = 10, MinAmount = -50, MaxAmount = 50, DefaultAmount = 5,
+        UseSlotUnitsWhen = nameof(DynamicUnits))]
+    public partial double Amount { get; set; } = 1.0;
+
+    [ModelProperty("alwaysUnits", "固定单位", PropertyKind.Number, UseSlotUnits = true)]
+    public partial double AlwaysUnits { get; set; } = 2.0;
+
+    [ModelProperty("delayMs", "延迟", PropertyKind.Integer, Min = 0, Max = 1000, Step = 10, DragStep = 2.5)]
+    public partial int DelayMs { get; set; } = 100;
+
+    [ModelProperty("optWidth", "可选宽度", PropertyKind.Length, Min = 1, Max = 2000, EnabledDefault = 128)]
+    public partial double? OptWidth { get; set; }
+
+    [ModelProperty("tag", "标签", NotifyAlso = [nameof(TagDisplay)])]
+    public partial string Tag { get; set; } = "init";
+
+    public string TagDisplay => $"[{Tag}]";
+    public (string Old, string New)? LastTagChanging { get; private set; }
+    public (string Old, string New)? LastTagChanged { get; private set; }
+
+    partial void OnTagChanging(string oldValue, string newValue) => LastTagChanging = (oldValue, newValue);
+    partial void OnTagChanged(string oldValue, string newValue) => LastTagChanged = (oldValue, newValue);
+}
+
+[Arrangement("gen-arr", "测试布局")]
+public sealed partial class GenTestArrangement : Arrangement {
+    [ModelProperty("spacing", "间距", PropertyKind.Length)]
+    public partial double Spacing { get; set; } = 8;
+}
+
 public sealed class ModelPropertyGeneratorTests {
     sealed class GenTestPlugin : IPlugin {
         public string Id => "test.gen";
         public void Register(PluginBuilder builder) {
             builder.Modifier<GenDerivedModel>("derived");
-            builder.Element<GenTestElement>("elem");
+            builder.Element<GenTestElement>("elem")
+                .Editor(GenTestElement.CaptionField, static (_, _) => new Avalonia.Controls.TextBlock { Text = "custom-editor" });
             builder.Model<GenChildModel>();
             builder.Element<GenOwnedElement, Avalonia.Controls.Border>()
                 .Icon(static () => new Avalonia.Controls.Border());
+            builder.Driver<GenGenericDriver<double>>("gen-generic-num")
+                .Catalog("泛型测试", "测试")
+                .Output(DriverValueKind.Number)
+                .Runtime(static (_, _) => new DummyDriverRuntime());
+            builder.Arrangement<GenTestArrangement>()
+                .Presenter(static _ => new DummyPresenter());
         }
+    }
+
+    sealed class DummyPresenter : Desuwa.Framework.Runtime.IArrangementPresenter {
+        public Avalonia.Controls.Panel Panel { get; } = new Avalonia.Controls.Canvas();
+        public void Attach(Desuwa.Framework.Runtime.ElementHost child) { }
+        public void Detach(Desuwa.Framework.Runtime.ElementHost child) { }
+        public void Dispose() { }
+    }
+
+    sealed class DummyDriverRuntime : IDriverRuntime {
+        public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
+            needsMore = false;
+            return DriverValue.FromNumber(0);
+        }
+        public void Dispose() { }
     }
 
     sealed class FakeDriverValues(IDrivable model, Dictionary<string, DriverValue>? overrides = null) : IDriverValues {
@@ -378,5 +442,55 @@ public sealed class ModelPropertyGeneratorTests {
         Assert.NotNull(rtElem.Secondary.Value);
         Assert.Equal(77, rtElem.Secondary.Value!.Value);
         Assert.Equal([1.0, 2.0], rtElem.Items.Items.Select(i => i.Value));
+    }
+
+    [Fact]
+    public void Stage15ErgonomicFeatures_WorkEndToEnd() {
+        var registry = CreateRegistry();
+
+        // 1. Generic ModelNode + DriverSlot amount hints + UseSlotUnits + int DragStep + EnabledDefault
+        var genDriverReg = Assert.IsType<DriverRegistration>(registry[typeof(GenGenericDriver<double>)]);
+        Assert.Equal(["amount", "alwaysUnits", "delayMs", "optWidth", "tag"], genDriverReg.GetFields().Select(f => f.Id));
+
+        var amountSlot = Assert.Single(genDriverReg.GetDriverSlots());
+        Assert.Equal(-50, amountSlot.MinAmount);
+        Assert.Equal(50, amountSlot.MaxAmount);
+        Assert.Equal(5, amountSlot.DefaultAmount);
+
+        var drv = new GenGenericDriver<double> { Amount = 2 };
+        Assert.True(GenGenericDriver<double>.AmountField.UseSlotUnits!(drv));
+        drv.Amount = -1;
+        Assert.False(GenGenericDriver<double>.AmountField.UseSlotUnits!(drv));
+        Assert.True(GenGenericDriver<double>.AlwaysUnitsField.UseSlotUnits!(drv));
+
+        Assert.Equal(2.5, GenGenericDriver<double>.DelayMsField.Hints.Number!.DragStep);
+        Assert.Equal(128.0, GenGenericDriver<double>.OptWidthField.Hints.EnabledDefault);
+
+        // 2. 2-arg OnChanging/OnChanged + NotifyAlso
+        var notified = new List<string?>();
+        drv.PropertyChanged += (_, e) => notified.Add(e.PropertyName);
+        drv.Tag = "next";
+        Assert.Equal(("init", "next"), drv.LastTagChanging);
+        Assert.Equal(("init", "next"), drv.LastTagChanged);
+        Assert.Contains(nameof(GenGenericDriver<double>.Tag), notified);
+        Assert.Contains(nameof(GenGenericDriver<double>.TagDisplay), notified);
+
+        // 3. [Arrangement] + builder.Arrangement<T>()
+        var arrReg = Assert.IsType<ArrangementRegistration>(registry[typeof(GenTestArrangement)]);
+        Assert.Equal("test.gen:gen-arr", arrReg.Id);
+        Assert.Equal("测试布局", arrReg.ArrangementName);
+        Assert.Equal(["spacing"], arrReg.GetFields().Select(f => f.Id));
+
+        // 4. [Display(Name = ...)] on enum values
+        var choices = GenDerivedModel.ModeField.Choices;
+        Assert.Equal("阿尔法", choices[0].Label);
+        Assert.Equal("贝塔", choices[1].Label);
+        Assert.Equal("Gamma", choices[2].Label);
+
+        // 5. Registration-side builder.Editor(field, ...) attaches EditorKey without polluting model
+        var elemReg = registry[typeof(GenTestElement)];
+        var regCaptionField = Assert.Single(elemReg.GetFields());
+        Assert.NotNull(regCaptionField.Type.Hints.EditorKey);
+        Assert.Null(GenTestElement.CaptionField.Type.Hints.EditorKey);
     }
 }

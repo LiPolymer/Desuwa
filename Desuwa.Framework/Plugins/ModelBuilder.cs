@@ -116,6 +116,16 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
             useSlotUnits: useSlotUnits == null ? null : model => useSlotUnits((T)model), slot: slot),
             get, set, visible: visible, active: active, persist: persist, when: when);
 
+    /// <summary>Attaches a custom Avalonia property editor to a registered field, keeping the model class UI-free.</summary>
+    public TBuilder Editor<TValue>(ModelField<TValue> field, PropertyEditorFactory<TValue> factory) {
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(factory);
+        var key = new PropertyEditorKey<TValue>();
+        EditorRegistry.Register(key, factory);
+        Entry.SetFieldEditor(field.Id, key);
+        return (TBuilder)this;
+    }
+
     /// <summary>Declare a derived binding without introducing a second editable or persisted property.</summary>
     public TBuilder Drive(DriverSlot slot) {
         ArgumentNullException.ThrowIfNull(slot);

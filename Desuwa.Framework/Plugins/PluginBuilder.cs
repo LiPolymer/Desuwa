@@ -139,6 +139,16 @@ public sealed class PluginBuilder {
     public ArrangementBuilder<T> Arrangement<T>(string id) where T : Arrangement, new() =>
         new(Add(new ArrangementRegistration(Qualify(id), typeof(T), static () => new T())));
 
+    /// <summary>Registers an <see cref="Arrangement"/> using its <see cref="ArrangementAttribute"/> metadata.</summary>
+    public ArrangementBuilder<T> Arrangement<T>() where T : Arrangement, new() {
+        var attr = typeof(T).GetCustomAttribute<ArrangementAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Arrangement(\"id\")] to use Arrangement<T>().");
+        var builder = Arrangement<T>(attr.Id);
+        if (!string.IsNullOrWhiteSpace(attr.Name))
+            builder.Catalog(attr.Name);
+        return builder;
+    }
+
     public ModifierBuilder<T> Modifier<T>(string id) where T : Modifier, new() =>
         new(Add(new ModifierRegistration(Qualify(id), typeof(T), static () => new T())));
 

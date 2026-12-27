@@ -18,8 +18,7 @@ internal static class Layouts {
     internal static void Register(PluginBuilder builder) {
         FreeLayout.Register(builder);
 
-        builder.Arrangement<GridArrangement>("grid")
-            .Catalog("网格布局")
+        builder.Arrangement<GridArrangement>()
             .Presenter(static (layout, context) => new GridPanel(layout, context))
             .Inspector("网格设置", static ui => {
                 ui.Row(static r => {
@@ -35,8 +34,7 @@ internal static class Layouts {
             .Placement(static (layout, child) => layout.GetPlacement(child))
             .Inspector<GridPlacementInspector>("位置 · 网格布局");
 
-        builder.Arrangement<StackArrangement>("stack")
-            .Catalog("堆叠布局")
+        builder.Arrangement<StackArrangement>()
             .Presenter(static (layout, context) => new StackArrangementPresenter(layout, context))
             .Inspector("堆叠设置", static ui => {
                 ui.Row(static r => {
