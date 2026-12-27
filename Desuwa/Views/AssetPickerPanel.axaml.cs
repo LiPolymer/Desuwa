@@ -1,6 +1,7 @@
 using System;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.Views;
 
@@ -13,9 +14,8 @@ internal sealed partial class AssetPickerPanel : UserControl {
         get => _selectedIndex;
         set {
             var next = value == 1 ? 1 : 0;
-            if (_selectedIndex == next &&
-                FilesTab.IsChecked == (next == 0) &&
-                CollectionsTab.IsChecked == (next == 1))
+            var targetItem = next == 1 ? CollectionsTab : FilesTab;
+            if (_selectedIndex == next && ReferenceEquals(ModeNav.SelectedItem, targetItem))
                 return;
             _selectedIndex = next;
             ApplySelection();
@@ -29,34 +29,28 @@ internal sealed partial class AssetPickerPanel : UserControl {
         _files = files;
         _collections = collections;
         InitializeComponent();
-        CollectionsLabel.Text = collectionsLabel;
+        CollectionsTab.Content = collectionsLabel;
+        AutomationProperties.SetName(FilesTab, "文件");
         AutomationProperties.SetName(CollectionsTab, collectionsLabel);
         ContentHost.Children.Add(files);
         ContentHost.Children.Add(collections);
         _selectedIndex = initialIndex == 1 ? 1 : 0;
         ApplySelection();
-        FilesTab.IsCheckedChanged += (_, _) => {
-            if (FilesTab.IsChecked == true)
-                SetIndex(0);
-        };
-        CollectionsTab.IsCheckedChanged += (_, _) => {
-            if (CollectionsTab.IsChecked == true)
-                SetIndex(1);
-        };
+        ModeNav.SelectionChanged += OnNavSelectionChanged;
     }
 
-    void SetIndex(int index) {
-        if (_selectedIndex == index)
+    void OnNavSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
+        int next = ReferenceEquals(e.SelectedItem, CollectionsTab) ? 1 : 0;
+        if (_selectedIndex == next)
             return;
-        _selectedIndex = index;
-        _files.IsVisible = index == 0;
-        _collections.IsVisible = index == 1;
-        SelectionChanged?.Invoke(index);
+        _selectedIndex = next;
+        _files.IsVisible = next == 0;
+        _collections.IsVisible = next == 1;
+        SelectionChanged?.Invoke(next);
     }
 
     void ApplySelection() {
-        FilesTab.IsChecked = _selectedIndex == 0;
-        CollectionsTab.IsChecked = _selectedIndex == 1;
+        ModeNav.SelectedItem = _selectedIndex == 1 ? CollectionsTab : FilesTab;
         _files.IsVisible = _selectedIndex == 0;
         _collections.IsVisible = _selectedIndex == 1;
     }
