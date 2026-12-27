@@ -23,40 +23,26 @@ namespace Desuwa.CorePlugin.Paint;
 
 public enum BrushKind { None, Solid, Linear, Radial, Image, Acrylic }
 
-public sealed class BrushStopModel : OwnedModel {
-    static readonly ModelField<double> OffsetField = new("offset", "色标位置", Properties.Ratio, 0.0,
-        drivable: true, showInInspector: false);
-    static readonly ModelField<Color> ColorField = new("color", "色标颜色", Properties.Color, default,
-        drivable: true, showInInspector: false);
-
+[Model("brush-stop")]
+public sealed partial class BrushStopModel : OwnedModel {
     public BrushStopModel() : base(identified: true) { }
 
-    public double Offset {
-        get;
-        set {
-            if (SetProperty(ref field, value))
-                (Owner as BrushModel)?.StopsChanged();
-        }
-    }
+    [ModelProperty("色标位置", PropertyKind.Ratio, Drivable = true, ShowInInspector = false, Active = nameof(IsGradientOwner))]
+    public partial double Offset { get; set; }
 
-    public Color Color {
-        get;
-        set {
-            if (SetProperty(ref field, value))
-                (Owner as BrushModel)?.StopsChanged();
-        }
-    }
+    [ModelProperty("色标颜色", Drivable = true, ShowInInspector = false, Active = nameof(IsGradientOwner))]
+    public partial Color Color { get; set; }
 
-    internal static void Register(PluginBuilder builder) {
-        builder.Model<BrushStopModel>("brush-stop")
-            .Field(OffsetField, static s => s.Offset, static (s, value) => s.Offset = value,
-                active: static s => s.Owner is BrushModel { IsGradient: true })
-            .Field(ColorField, static s => s.Color, static (s, value) => s.Color = value,
-                active: static s => s.Owner is BrushModel { IsGradient: true });
-    }
+    bool IsGradientOwner => Owner is BrushModel { IsGradient: true };
+
+    partial void OnOffsetChanged(double value) => (Owner as BrushModel)?.StopsChanged();
+    partial void OnColorChanged(Color value) => (Owner as BrushModel)?.StopsChanged();
+
+    internal static void Register(PluginBuilder builder) => builder.Model<BrushStopModel>();
 }
 
-public sealed class BrushModel : OwnedModel {
+[Model("brush")]
+public sealed partial class BrushModel : OwnedModel {
     public override PresentationActivity Activity => Kind == BrushKind.Image &&
         (MediaFiles.MayAnimate(Source) || Drivers.Get("source").Count != 0)
         ? PresentationActivity.Animated : PresentationActivity.Static;
@@ -96,6 +82,7 @@ public sealed class BrushModel : OwnedModel {
         _changed = changed;
     }
 
+    [OwnedCollection("stops")]
     public OwnedList<BrushStopModel> Stops { get; }
 
     public BrushKind Kind {
@@ -374,7 +361,7 @@ public sealed class BrushModel : OwnedModel {
     internal static void Register(PluginBuilder builder) {
         BrushStopModel.Register(builder);
 
-        builder.Model<BrushModel>("brush")
+        builder.Model<BrushModel>()
             .ValueEditor("画刷", static (model, owner, services, context) => {
                 var editor = new BrushEditor {
                     Model = model,
@@ -408,7 +395,6 @@ public sealed class BrushModel : OwnedModel {
                     editor.DetachedFromVisualTree += (_, _) => Unsubscribe();
                 return editor;
             })
-            .OwnedCollection("stops", static m => m.Stops)
             .State(ValidateStops, ValidateStops)
             // Discriminator MUST be registered first so conditional fields read against the decoded kind.
             .Field("kind", "画刷类型", KindType, BrushKind.None,

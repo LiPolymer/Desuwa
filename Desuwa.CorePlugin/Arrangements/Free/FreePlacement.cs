@@ -1,5 +1,4 @@
 using Avalonia;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Plugins;
 
@@ -29,35 +28,54 @@ public sealed partial class FreePlacement : Placement {
     static readonly PropertyType<double?> DimensionType = Properties.OptionalStruct(
         Properties.Number.WithRange(MinDimension, MaxDimension).WithUnit("DIP"));
 
-    internal static readonly ModelField<HorizontalPin> HorizontalPinField = new(
-        "hPin", "水平锚点", Properties.Enum<HorizontalPin>(), HorizontalPin.Left, showInInspector: false);
-    internal static readonly ModelField<VerticalPin> VerticalPinField = new(
-        "vPin", "垂直锚点", Properties.Enum<VerticalPin>(), VerticalPin.Top, showInInspector: false);
-    internal static readonly ModelField<double> LeftField = new("left", "左", FiniteCoord, 0.0, showInInspector: false);
-    internal static readonly ModelField<double> RightField = new("right", "右", FiniteCoord, 0.0, showInInspector: false);
-    internal static readonly ModelField<double> OffsetXField = new("offsetX", "水平偏移", FiniteCoord, 0.0, showInInspector: false);
-    internal static readonly ModelField<double> RelativeXField = new("relativeX", "水平比例", Properties.Ratio, 0.5, showInInspector: false);
-    internal static readonly ModelField<double?> WidthField = new("width", "宽度", DimensionType, null, showInInspector: false);
-    internal static readonly ModelField<double> TopField = new("top", "上", FiniteCoord, 0.0, showInInspector: false);
-    internal static readonly ModelField<double> BottomField = new("bottom", "下", FiniteCoord, 0.0, showInInspector: false);
-    internal static readonly ModelField<double> OffsetYField = new("offsetY", "垂直偏移", FiniteCoord, 0.0, showInInspector: false);
-    internal static readonly ModelField<double> RelativeYField = new("relativeY", "垂直比例", Properties.Ratio, 0.5, showInInspector: false);
-    internal static readonly ModelField<double?> HeightField = new("height", "高度", DimensionType, null, showInInspector: false);
+    [ModelProperty("hPin", "水平锚点", ShowInInspector = false)]
+    public partial HorizontalPin HorizontalPin { get; set; } = HorizontalPin.Left;
 
-    [ObservableProperty] public partial HorizontalPin HorizontalPin { get; set; } = HorizontalPin.Left;
-    [ObservableProperty] public partial VerticalPin VerticalPin { get; set; } = VerticalPin.Top;
+    [ModelProperty("vPin", "垂直锚点", ShowInInspector = false)]
+    public partial VerticalPin VerticalPin { get; set; } = VerticalPin.Top;
+
+    [ModelProperty("左", Type = nameof(FiniteCoord), ShowInInspector = false, When = nameof(UsesLeft))]
+    public partial double Left { get; set; }
+
+    [ModelProperty("右", Type = nameof(FiniteCoord), ShowInInspector = false, When = nameof(UsesRight))]
+    public partial double Right { get; set; }
+
+    [ModelProperty("水平偏移", Type = nameof(FiniteCoord), ShowInInspector = false, When = nameof(UsesOffsetX))]
+    public partial double OffsetX { get; set; }
+
     // Fractions of the available travel (parent extent minus item extent). Both
     // ends stay flush to the corresponding edge even when the item auto-sizes.
-    [ObservableProperty] public partial double RelativeX { get; set; } = .5;
-    [ObservableProperty] public partial double RelativeY { get; set; } = .5;
-    [ObservableProperty] public partial double Left { get; set; }
-    [ObservableProperty] public partial double Right { get; set; }
-    [ObservableProperty] public partial double OffsetX { get; set; }
-    [ObservableProperty] public partial double Top { get; set; }
-    [ObservableProperty] public partial double Bottom { get; set; }
-    [ObservableProperty] public partial double OffsetY { get; set; }
-    [ObservableProperty] public partial double? Width { get; set; }
-    [ObservableProperty] public partial double? Height { get; set; }
+    [ModelProperty("水平比例", PropertyKind.Ratio, ShowInInspector = false, When = nameof(UsesRelativeX))]
+    public partial double RelativeX { get; set; } = .5;
+
+    [ModelProperty("宽度", Type = nameof(DimensionType), ShowInInspector = false, When = nameof(UsesWidth))]
+    public partial double? Width { get; set; }
+
+    [ModelProperty("上", Type = nameof(FiniteCoord), ShowInInspector = false, When = nameof(UsesTop))]
+    public partial double Top { get; set; }
+
+    [ModelProperty("下", Type = nameof(FiniteCoord), ShowInInspector = false, When = nameof(UsesBottom))]
+    public partial double Bottom { get; set; }
+
+    [ModelProperty("垂直偏移", Type = nameof(FiniteCoord), ShowInInspector = false, When = nameof(UsesOffsetY))]
+    public partial double OffsetY { get; set; }
+
+    [ModelProperty("垂直比例", PropertyKind.Ratio, ShowInInspector = false, When = nameof(UsesRelativeY))]
+    public partial double RelativeY { get; set; } = .5;
+
+    [ModelProperty("高度", Type = nameof(DimensionType), ShowInInspector = false, When = nameof(UsesHeight))]
+    public partial double? Height { get; set; }
+
+    bool UsesLeft => HorizontalPin is HorizontalPin.Left or HorizontalPin.Stretch;
+    bool UsesRight => HorizontalPin is HorizontalPin.Right or HorizontalPin.Stretch;
+    bool UsesOffsetX => HorizontalPin == HorizontalPin.Center;
+    bool UsesRelativeX => HorizontalPin == HorizontalPin.Relative;
+    bool UsesWidth => HorizontalPin != HorizontalPin.Stretch;
+    bool UsesTop => VerticalPin is VerticalPin.Top or VerticalPin.Stretch;
+    bool UsesBottom => VerticalPin is VerticalPin.Bottom or VerticalPin.Stretch;
+    bool UsesOffsetY => VerticalPin == VerticalPin.Center;
+    bool UsesRelativeY => VerticalPin == VerticalPin.Relative;
+    bool UsesHeight => VerticalPin != VerticalPin.Stretch;
 
     public bool IsFill => HorizontalPin == HorizontalPin.Stretch && VerticalPin == VerticalPin.Stretch;
 

@@ -1,4 +1,3 @@
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -7,26 +6,24 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Sources.Audio;
 
+[Driver("audio", "音频", "信号")]
 public sealed partial class AudioDriver : Driver {
-    [ObservableProperty] public partial double Bass { get; set; }
-    [ObservableProperty] public partial double Threshold { get; set; }
-    [ObservableProperty] public partial double Gain { get; set; } = 1;
+    [ModelProperty("低频占比 (%)", PropertyKind.Ratio, Drivable = true)]
+    public partial double Bass { get; set; }
+
+    [ModelProperty("触发阈值 (%)", PropertyKind.Ratio, Drivable = true)]
+    public partial double Threshold { get; set; }
+
+    [ModelProperty("增益 (倍)", Min = 0, Max = 20, Step = .1, Drivable = true)]
+    public partial double Gain { get; set; } = 1;
 }
 
 internal static class AudioDriverSources {
-    static readonly ModelField<double> Bass = new("bass", "低频占比 (%)", Properties.Ratio, 0, drivable: true);
-    static readonly ModelField<double> Threshold = new("threshold", "触发阈值 (%)", Properties.Ratio, 0, drivable: true);
-    static readonly ModelField<double> Gain = new("gain", "增益 (倍)",
-        Properties.Number.WithRange(0, 20).WithStep(.1), 1, drivable: true);
-
     internal static void Register(PluginBuilder builder) {
-        builder.Driver<AudioDriver>("audio")
-            .Catalog("音频", "信号", static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 14 })
+        builder.Driver<AudioDriver>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 14 })
             .Output(DriverValueKind.Number)
             .Activity(PresentationActivity.Animated, liveOnly: true)
-            .Field(Bass, static d => d.Bass, static (d, v) => d.Bass = v)
-            .Field(Threshold, static d => d.Threshold, static (d, v) => d.Threshold = v)
-            .Field(Gain, static d => d.Gain, static (d, v) => d.Gain = v)
             .Preview(SignalPreview.Envelope)
             .Runtime(static (_, context) => new AudioSourceInstance(
                 context.Services.Get<AudioCaptureService>()));
@@ -79,9 +76,9 @@ internal static class AudioDriverSources {
 
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = _active;
-            var mix = context.Parameter(Bass);
-            var threshold = context.Parameter(Threshold);
-            var gain = context.Parameter(Gain);
+            var mix = context.Parameter(AudioDriver.BassField);
+            var threshold = context.Parameter(AudioDriver.ThresholdField);
+            var gain = context.Parameter(AudioDriver.GainField);
             var level = double.Lerp(_energy, _bass, mix);
             var response = level <= threshold ? 0 : (level - threshold) / (1 - threshold);
             return DriverValue.FromNumber(Math.Min(response * gain, 1));

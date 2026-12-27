@@ -1,9 +1,7 @@
 using System.ComponentModel;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
@@ -20,29 +18,25 @@ public enum StackCrossAlignment {
 }
 
 public sealed partial class StackArrangement : Arrangement {
-    internal static readonly ModelField<Orientation> OrientationField = new(
-        "orientation", "排列方向",
-        Properties.Enum(
-            (Orientation.Vertical, "垂直"),
-            (Orientation.Horizontal, "水平")),
-        Orientation.Vertical);
-    internal static readonly ModelField<double> SpacingField = new(
-        "spacing", "间距",
-        Properties.Length.WithRange(0, Layouts.MaxSpacing).WithUnit("DIP"), 8.0,
-        drivable: true);
-    internal static readonly ModelField<StackCrossAlignment> CrossAlignmentField = new(
-        "crossAlignment", "交叉轴对齐",
-        Properties.Enum(
-            (StackCrossAlignment.Stretch, "拉伸"),
-            (StackCrossAlignment.Start, "起点"),
-            (StackCrossAlignment.Center, "居中"),
-            (StackCrossAlignment.End, "终点")),
-        StackCrossAlignment.Stretch);
+    static readonly PropertyType<Orientation> OrientationType = Properties.Enum(
+        (Orientation.Vertical, "垂直"),
+        (Orientation.Horizontal, "水平"));
+    static readonly PropertyType<StackCrossAlignment> CrossAlignmentType = Properties.Enum(
+        (StackCrossAlignment.Stretch, "拉伸"),
+        (StackCrossAlignment.Start, "起点"),
+        (StackCrossAlignment.Center, "居中"),
+        (StackCrossAlignment.End, "终点"));
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ScrollAxes))]
+    [ModelProperty("排列方向", Type = nameof(OrientationType))]
     public partial Orientation Orientation { get; set; } = Orientation.Vertical;
-    [ObservableProperty] public partial double Spacing { get; set; } = 8;
-    [ObservableProperty] public partial StackCrossAlignment CrossAlignment { get; set; } = StackCrossAlignment.Stretch;
+
+    [ModelProperty("间距", PropertyKind.Length, Min = 0, Max = Layouts.MaxSpacing, Unit = "DIP", Drivable = true)]
+    public partial double Spacing { get; set; } = 8;
+
+    [ModelProperty("交叉轴对齐", Type = nameof(CrossAlignmentType))]
+    public partial StackCrossAlignment CrossAlignment { get; set; } = StackCrossAlignment.Stretch;
+
+    partial void OnOrientationChanged(Orientation value) => OnPropertyChanged(nameof(ScrollAxes));
 
     public override ScrollAxes ScrollAxes =>
         Orientation == Orientation.Vertical ? ScrollAxes.Vertical : ScrollAxes.Horizontal;
