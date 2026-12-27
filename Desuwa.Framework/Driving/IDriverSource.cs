@@ -44,12 +44,14 @@ public readonly ref struct DriverSampleContext {
     public bool HasInput => _input.HasValue;
     public DriverValue Input => _input ?? throw new InvalidOperationException("This operation declares no input.");
     public DriverValue? Previous { get; }
+    public Assets.ResourceConstraint? TargetConstraint { get; }
     public double DeltaSeconds { get; }
     public bool IsHovered { get; }
     public Point? NormalizedPointer { get; }
 
     internal DriverSampleContext(IDriverInvocation invocation, object owner, Driver operation, DriverValue? input,
-        DriverValue? previous, double dt, bool hovered, Point? pointer) {
+        DriverValue? previous, double dt, bool hovered, Point? pointer, Assets.ResourceConstraint? targetConstraint) {
+        TargetConstraint = targetConstraint;
         _invocation = invocation;
         Owner = owner;
         Operation = operation;

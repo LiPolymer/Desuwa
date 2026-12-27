@@ -14,7 +14,7 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.Framework.Editing;
 
 public sealed class FilePicker : UserControl {
-    public static readonly StyledProperty<FileReference?> ValueProperty = AvaloniaProperty.Register<FilePicker, FileReference?>(
+    public static readonly StyledProperty<ResourceReference?> ValueProperty = AvaloniaProperty.Register<FilePicker, ResourceReference?>(
         nameof(Value), defaultBindingMode: BindingMode.TwoWay);
     public static readonly StyledProperty<bool> IsMixedProperty = AvaloniaProperty.Register<FilePicker, bool>(
         nameof(IsMixed), false);
@@ -183,7 +183,7 @@ public sealed class FilePicker : UserControl {
         };
     }
 
-    public FileReference? Value {
+    public ResourceReference? Value {
         get => GetValue(ValueProperty);
         set => SetCurrentValue(ValueProperty, value);
     }
@@ -193,7 +193,7 @@ public sealed class FilePicker : UserControl {
         set => SetCurrentValue(IsMixedProperty, value);
     }
 
-    public event Action<FileReference?>? ValueChanged;
+    public event Action<ResourceReference?>? ValueChanged;
 
     public void Bind(IServiceProvider services, FileSlotType type, CancellationToken lifetime) {
         _services = services;
@@ -254,7 +254,7 @@ public sealed class FilePicker : UserControl {
         _thumbBitmap = null;
     }
 
-    void Commit(FileReference? source) {
+    void Commit(ResourceReference? source) {
         if (_lifetime.IsCancellationRequested)
             return;
         bool wasMixed = IsMixed;
@@ -283,9 +283,18 @@ public sealed class FilePicker : UserControl {
             ToolTip.SetTip(_pickButton, "多个选中项引用了不同素材");
             return;
         }
-        var source = Value;
-        var path = source.Resolve(_services);
         SetButtonsEnabled(true);
+        if (Value is ResourceCollection collection) {
+            _clear.IsEnabled = true;
+            _copy.IsVisible = false;
+            _glyph.Data = FolderGlyph;
+            _name.Text = _services.Get<ICollectionPickerService>()?.Describe(collection) ?? "集合";
+            _status.Text = $"{_type.Constraint?.CollectionMember?.Name}集合";
+            ToolTip.SetTip(_pickButton, _name.Text);
+            return;
+        }
+        var source = Value as FileReference;
+        var path = source.Resolve(_services);
         _clear.IsEnabled = source != null;
         _copy.IsVisible = source is FileReference.External && Picker(_services) != null;
         var name = source.DisplayName(_services);
@@ -330,7 +339,7 @@ public sealed class FilePicker : UserControl {
     void Browse(bool local) {
         if (TopLevel.GetTopLevel(this) is { } owner)
             Start("正在选择并检查素材…", async token => local
-                ? await PickLocalAsync(owner, _type, token) : await PickAsync(owner, _services, _type, token), showCancel: false);
+                ? await PickLocalAsync(owner, _type, token) : await PickAsync(owner, _services, _type, token, Value as ResourceCollection), showCancel: false);
     }
 
     void OnDragLeave(object? sender, DragEventArgs e) => SetDragHighlight(false);
@@ -397,7 +406,7 @@ public sealed class FilePicker : UserControl {
         Notice(null);
     }
 
-    async void Start(string progress, Func<CancellationToken, Task<FileReference?>> action, bool showCancel = true) {
+    async void Start(string progress, Func<CancellationToken, Task<ResourceReference?>> action, bool showCancel = true) {
         if (_pending != null || _lifetime.IsCancellationRequested)
             return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
@@ -405,7 +414,7 @@ public sealed class FilePicker : UserControl {
         SetButtonsEnabled(false);
         _cancel.IsVisible = showCancel;
         Notice(progress);
-        FileReference? result;
+        ResourceReference? result;
         string? error = null;
         try {
             result = await action(request.Token);
@@ -430,9 +439,9 @@ public sealed class FilePicker : UserControl {
     static IFilePickerService? Picker(IServiceProvider services) =>
         services.Get<IFilePickerService>();
 
-    public static async Task<FileReference?> PickAsync(TopLevel owner, IServiceProvider services, FileSlotType type, CancellationToken token) {
+    public static async Task<ResourceReference?> PickAsync(TopLevel owner, IServiceProvider services, FileSlotType type, CancellationToken token, ResourceCollection? current = null) {
         token.ThrowIfCancellationRequested();
-        return Picker(services) is { } picker ? await picker.PickAsync(owner, type, token) : await PickLocalAsync(owner, type, token);
+        return Picker(services) is { } picker ? await picker.PickAsync(owner, type, token, current) : await PickLocalAsync(owner, type, token);
     }
 
     public static async Task<FileReference.External?> PickLocalAsync(TopLevel owner, FileSlotType type, CancellationToken token) {

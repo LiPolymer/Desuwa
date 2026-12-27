@@ -21,7 +21,7 @@ public sealed class PluginPrefab {
         Info = builder.Info;
         if (builder.Category is { } category) {
             if (Info.Kind == PrefabKind.Element)
-                ElementCatalog = new PrefabCatalogEntry(Info, category, builder.IconFactory);
+                ElementCatalog = new PrefabCatalogEntry(Info, category, builder.IconFactory, builder.ConfigureInstance);
             else
                 ModifierCatalog = new ModifierCatalogEntry(Info.Name, category, builder.IconFactory);
         }
@@ -48,12 +48,17 @@ public sealed class PluginPrefab {
     public PrefabDocument Load(PrefabSerializer serializer) => serializer.Deserialize(_snapshot.Value.Data);
 }
 
-internal sealed class PrefabCatalogEntry(PrefabEntryInfo info, string category, Func<Avalonia.Controls.Control>? icon)
+internal sealed class PrefabCatalogEntry(PrefabEntryInfo info, string category, Func<Avalonia.Controls.Control>? icon,
+    Func<ElementCreationContext, PrefabElement, ValueTask<bool>>? configureInstance)
     : ElementCatalogEntry(info.Name, category, icon) {
     public override string? Description => info.Description;
     public override Guid? PrefabId => info.Id;
-    public override ValueTask<Element?> CreateAsync(ElementCreationContext context) {
+    public override async ValueTask<Element?> CreateAsync(ElementCreationContext context) {
         context.Lifetime.ThrowIfCancellationRequested();
-        return ValueTask.FromResult<Element?>(new PrefabElement { PrefabId = info.Id });
+        var instance = new PrefabElement { PrefabId = info.Id };
+        if (configureInstance == null) return instance;
+        bool created = await configureInstance(context, instance);
+        context.Lifetime.ThrowIfCancellationRequested();
+        return created ? instance : null;
     }
 }

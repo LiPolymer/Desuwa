@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using Desuwa.Framework.Assets;
 using SkiaSharp;
 
 namespace Desuwa.CorePlugin.Sources.Media;
@@ -12,16 +11,6 @@ internal static class PreviewFrame {
     internal static Task<Bitmap> ImageAsync(string path, CancellationToken token) =>
         Task.Run(() => MediaFiles.DecodeImage(path, token, preview: true)!, token);
 
-    internal static async Task<Bitmap> SlideshowAsync(Desuwa.Framework.Assets.ResourceCollection source,
-        IServiceProvider services, CancellationToken token) {
-        foreach (var file in await source.ResolveAsync(MediaFiles.Image, services, token)) {
-            if (file.Resolve(services) is not { } path) continue;
-            try {
-                return await ImageAsync(path, token);
-            } catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
-        }
-        throw new InvalidDataException("集合中没有可读取的图片。");
-    }
     static (int Width, int Height) Fit(double width, double height) {
         var scale = Math.Min(1, MaxDimension / Math.Max(width, height));
         return (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));

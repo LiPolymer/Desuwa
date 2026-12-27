@@ -214,7 +214,10 @@ public sealed record ModelField<T> : ModelField {
 
     public override bool AcceptsSignal(DriverValue value) {
         if (TypedType.Signal is not { } signal || value.Kind != signal.Kind) return false;
-        if (value.Kind == DriverValueKind.Resource && value.Constraint != Hints.File?.SlotType.Constraint) return false;
+        if (value.Kind == DriverValueKind.Resource) {
+            var constraint = Hints.Collection is { } member ? ResourceConstraint.CollectionOf(member) : Hints.File?.SlotType.Constraint;
+            if (value.Constraint != constraint || constraint?.MayAccept(value.AsResource()) != true) return false;
+        }
         return TypedType.IsValid(signal.FromSignal(value));
     }
 

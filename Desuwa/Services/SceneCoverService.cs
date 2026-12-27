@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -10,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -100,8 +102,9 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
                     // The thumbnail is sampled once, before its clock can run. Resolve dynamic
                     // sources on this private document so the fingerprint and first sample agree.
                     await ResolveCoverCollectionsAsync(scene, scoped, token);
-                    var prefabPayloads = CollectPrefabBytesForCover(scene, scoped);
-                    var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, scoped), token, overrideBytes, prefabPayloads);
+                    var media = new List<MediaReference>(MediaReference.Collect(Registry, scene, scoped));
+                    var prefabPayloads = await CollectPrefabBytesForCoverAsync(scene, scoped, media, token);
+                    var key = CoverCache.Identify(id, bytes!, media, token, overrideBytes, prefabPayloads);
                     return (scene, overrideMap, scoped, key, _cache.Read(key));
                 } catch {
                     scoped.Dispose();
@@ -131,21 +134,30 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
         }
     }
 
-    static async Task ResolveCoverCollectionsAsync(SceneDocument scene, ScopedAssetServices scoped, CancellationToken token) {
-        List<(ModelNode Model, ModelField Field, ResourceCollection Source)>? pending = null;
+    static async Task<bool> ResolveCoverCollectionsAsync(SceneDocument scene, ScopedAssetServices scoped, CancellationToken token) {
+        List<(ResourceConstraint Rule, ResourceCollection Source, Action<ResourceCollection.Snapshot> Write)>? pending = null;
         ContentGraph.Walk(scene, Registry, node => {
+            void ResolveSignal(DriverValue value, Action<DriverValue> replace) {
+                if (value.AsResource() is ResourceCollection source and not ResourceCollection.Snapshot &&
+                    value.Constraint is { } constraint && Registry.FindConstraint(constraint.Id) is { CollectionMember: { } rule } type)
+                    (pending ??= []).Add((rule, source, snapshot => replace(DriverValue.FromResource(type, snapshot))));
+            }
+            if (node.Model is SceneVariable variable) ResolveSignal(variable.Value, value => variable.Value = value);
             if (node.Registration == null) return;
+            if (node.Model is IPrefabInstance instance) {
+                foreach (var (key, value) in instance.Overrides)
+                    if (value.TryGetSignal(out var signal)) ResolveSignal(signal, next => instance.SetOverride(key, next));
+            }
             var fields = node.Model is Driver driver ? driver.GetFields() : node.Registration.GetFields();
             foreach (var field in fields)
-                if (field.Hints.Collection != null && field.IsBound && field.IsWritable &&
+                if (field.Hints.CollectionMember is { } constraint && field.IsBound && field.IsWritable &&
                     field.ReadObject(node.Model) is ResourceCollection source and not ResourceCollection.Snapshot)
-                    (pending ??= []).Add((node.Model, field, source));
+                    (pending ??= []).Add((constraint, source, snapshot => field.WriteObject(node.Model, snapshot)));
         });
-        if (pending == null) return;
-        foreach (var (model, field, source) in pending) {
-            var items = await source.ResolveAsync(field.Hints.Collection!, scoped, token);
-            field.WriteObject(model, new ResourceCollection.Snapshot(items));
-        }
+        if (pending == null) return false;
+        foreach (var (rule, source, write) in pending)
+            write(new ResourceCollection.Snapshot(await source.ResolveAsync(rule, scoped, token)));
+        return true;
     }
 
     internal async Task<GalleryPreview> AnimateAsync(string id, CancellationToken token) {
@@ -157,7 +169,8 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
         return await GalleryPreview.CreateAsync(scene, Registry, scoped, ScenePurpose.Preview, token, overrides, scoped);
     }
 
-    static List<byte[]> CollectPrefabBytesForCover(SceneDocument document, ScopedAssetServices scoped) {
+    static async Task<List<byte[]>> CollectPrefabBytesForCoverAsync(SceneDocument document, ScopedAssetServices scoped,
+        List<MediaReference> media, CancellationToken token) {
         var result = new List<byte[]>();
         var seen = new HashSet<Guid>();
         var queue = new Queue<Guid>();
@@ -178,9 +191,13 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
             var bytes = scoped.ReadPrefabRawBytes(id);
             if (bytes == null)
                 continue;
-            result.Add(bytes);
-            if (scoped.Resolve(id) is Desuwa.Framework.Prefabs.ElementPrefabDocument doc)
+            if (scoped.Resolve(id) is ElementPrefabDocument doc) {
+                if (await ResolveCoverCollectionsAsync(doc.Content, scoped, token))
+                    bytes = scoped.FreezeCoverPrefab(doc);
+                media.AddRange(MediaReference.Collect(Registry, doc.Content, scoped));
                 Scan(doc.Content.Root);
+            }
+            result.Add(bytes);
         }
         return result;
     }

@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Desuwa.CorePlugin.Elements.Media;
-using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -27,9 +26,18 @@ public sealed class PreviewMedia : IDisposable {
     internal static Control Media(MediaElement element, ElementContext context) {
         var preview = For(context.Services);
         var source = element.Source;
-        if (context.Purpose == ScenePurpose.Preview && element.DynamicSource) return new MediaView();
+        if (context.Purpose == ScenePurpose.Preview && (element.DynamicSource || source is ResourceCollection)) return new MediaView();
         if (element.DynamicSource)
             context.BindDrivers(values => source = values.Get(MediaElement.SourceField, element.Source));
+        if (source is ResourceCollection collection) {
+            var still = new Still(async token => {
+                var items = await collection.ResolveAsync(MediaFiles.Image, context.Services, token);
+                return items.FirstOrDefault().Resolve(context.Services) is { } path
+                    ? await PreviewFrame.ImageAsync(path, token) : null;
+            }, element.Stretch, element.AlignmentX, element.AlignmentY);
+            preview._stills.Add(still);
+            return still;
+        }
         bool video = MediaFiles.UsesVideo(source);
         if (context.Purpose == ScenePurpose.Preview && (video ? !preview._playingVideo : MediaFiles.MayAnimate(source))) {
             if (video) preview._playingVideo = true;
@@ -40,19 +48,9 @@ public sealed class PreviewMedia : IDisposable {
             : PreviewFrame.ImageAsync, path, element.Stretch, element.AlignmentX, element.AlignmentY, element.InterpolationMode);
     }
 
-    internal static Control Slideshow(SlideshowElement slideshow, ElementContext context) =>
-        context.Purpose == ScenePurpose.Preview ? new SlideshowView() : For(context.Services).Add(
-            slideshow.Source is { } source ? token => PreviewFrame.SlideshowAsync(source, context.Services, token) : null,
-            slideshow.Stretch, slideshow.AlignmentX, slideshow.AlignmentY);
-
     Control Add(Func<string, CancellationToken, Task<Bitmap>> load, string? path, Stretch stretch, AlignmentX x, AlignmentY y,
-        BitmapInterpolationMode interpolation = BitmapInterpolationMode.Unspecified) =>
-        Add(string.IsNullOrWhiteSpace(path) ? null : token => load(path, token), stretch, x, y, interpolation);
-
-    Control Add(Func<CancellationToken, Task<Bitmap>>? load, Stretch stretch, AlignmentX x, AlignmentY y,
-        BitmapInterpolationMode interpolation = BitmapInterpolationMode.Unspecified) {
-        var still = new Still(load, stretch, x, y);
-        RenderOptions.SetBitmapInterpolationMode(still, interpolation);
+        BitmapInterpolationMode interpolation) {
+        var still = new Still(string.IsNullOrWhiteSpace(path) ? null : async token => await load(path, token), stretch, x, y);
         _stills.Add(still);
         return still;
     }
@@ -77,7 +75,7 @@ public sealed class PreviewMedia : IDisposable {
         _brushes.Clear();
     }
 
-    sealed class Still(Func<CancellationToken, Task<Bitmap>>? load,
+    sealed class Still(Func<CancellationToken, Task<Bitmap?>>? load,
         Stretch stretch, AlignmentX x, AlignmentY y) : Control {
         internal Bitmap? Frame { get; private set; }
 

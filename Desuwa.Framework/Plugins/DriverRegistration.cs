@@ -14,6 +14,7 @@ public sealed class DriverRegistration : ModelRegistration<Driver> {
     internal DriverRegistration(string id, Type type, Func<Driver> factory) : base(id, type, factory) { }
 
     public string Label { get; internal set; } = "";
+    public Assets.ResourceConstraint? InputConstraint { get; internal set; }
     public Func<Control>? IconFactory { get; internal set; }
     public string? Category { get; internal set; }
     public DriverSourceScope Scope { get; internal set; }

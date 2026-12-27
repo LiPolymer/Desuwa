@@ -15,6 +15,14 @@ using Desuwa.CorePlugin.Elements.Video;
 namespace Desuwa.CorePlugin.Elements.Media;
 
 internal static class MediaInspector {
+    internal static Control BuildNext(MediaElement target, InspectorContext context) {
+        var button = new Button { Content = "下一项", Command = target.Slides.Next, IsVisible = target.CanSequence };
+        void Update(object? sender, PropertyChangedEventArgs args) => button.IsVisible = target.CanSequence;
+        target.PropertyChanged += Update;
+        context.Lifetime.Register(() => target.PropertyChanged -= Update);
+        return button;
+    }
+
     internal static Control BuildStatus(MediaElement target, CancellationToken lifetime) {
         var info = new TextBlock { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
         var notice = new TextBlock {

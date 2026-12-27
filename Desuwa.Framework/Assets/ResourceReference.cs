@@ -7,9 +7,16 @@ namespace Desuwa.Framework.Assets;
 public abstract record ResourceReference {
     private protected ResourceReference() { }
 
-    internal static JsonNode? EncodePersistent(ResourceReference? reference) =>
-        reference is null or FileReference ? FileReference.Encode((FileReference?)reference)
-            : throw new JsonException("Published resources cannot be persisted. Save the source driver instead.");
+    public static JsonNode? EncodePersistent(ResourceReference? reference) => EncodePersistent(reference, null);
+
+    internal static JsonNode? EncodePersistent(ResourceReference? reference, ResourceConstraint? type) => reference switch {
+        null or FileReference => FileReference.Encode((FileReference?)reference),
+        ResourceCollection collection => collection.EncodeMember(type?.CollectionMember?.Id ?? "*"),
+        _ => throw new JsonException("Published resources cannot be persisted. Save the source driver instead.")
+    };
+
+    public static ResourceReference? DecodePersistent(JsonNode? node) =>
+        node is JsonObject obj && obj.ContainsKey("$collection") ? ResourceCollection.DecodeMember(obj, null) : FileReference.Decode(node);
 
     /// <summary>Publish once per revision. The immutable snapshot lives exactly as long as its references or readers.</summary>
     public static PublishedResourceReference Publish(ReadOnlySpan<byte> encoded, string name, ResourceMetadata metadata = default) =>

@@ -57,7 +57,9 @@ public sealed record PropertyHints(
     bool IsOptional = false,
     PropertyType? InnerType = null,
     object? EnabledDefault = null,
-    ResourceConstraint? Collection = null);
+    ResourceConstraint? Collection = null) {
+    public ResourceConstraint? CollectionMember => Collection ?? File?.SlotType.Constraint?.CollectionMember;
+}
 
 /// <summary>Bridges a signal-compatible <see cref="PropertyType{T}"/> to <see cref="DriverValue"/> and <see cref="DriverSlot"/>.</summary>
 public sealed record SignalAdapter<T>(

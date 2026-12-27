@@ -310,7 +310,8 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
 
     bool HasLayers(DriverSlot slot) => _model.Drivers.Get(slot.Id).Count != 0;
     bool Compatible(DriverSlot slot, SceneVariable variable) => Compatible(slot.Kind, variable) &&
-        (slot.Kind != DriverValueKind.Resource || CanConnect(slot.Constraint, variable.Value.Constraint));
+        (slot.Kind != DriverValueKind.Resource || CanConnect(slot.Constraint, variable.Value.Constraint) ||
+            ResourceConverters(variable.Value.Constraint, slot.Constraint).Any());
     static bool CanConnect(ResourceConstraint? target, ResourceConstraint? source) =>
         target != null && source != null && target.AcceptsOutput(source) != ResourceCompatibility.Incompatible;
     bool Compatible(DriverValueKind target, SceneVariable variable) =>
@@ -412,6 +413,12 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     IEnumerable<DriverRegistration> Converters(DriverValueKind input, DriverValueKind output) =>
         Available.Where(d => d.Input.Kind == input && d.OutputKind == output && input != output && d.Stacks.Length == 0);
 
+    IEnumerable<DriverRegistration> ResourceConverters(ResourceConstraint? source, ResourceConstraint? target) =>
+        Available.Where(d => d.InputConstraint != null && CanConnect(d.InputConstraint, source) && CanConnect(target, d.OutputConstraint));
+
+    ResourceConstraint? ResourceTarget(DriverSlot slot, Branch branch) => ParamOf(branch) is { } field
+        ? field.Type.CreateDriverSlot(field.Id, field.Label)?.Constraint : slot.Constraint;
+
     StackPanel Picker(DriverSlot slot, int replace = -1, bool inStack = false, Branch branch = default, bool insert = false) {
         var panel = new StackPanel { Spacing = 2 };
         var input = InputAt(slot, replace, branch);
@@ -423,15 +430,24 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         TextBlock? limitWarning = null;
         var choices = new List<(Button Button, string Name, TextBlock Group)>();
         var sections = new Dictionary<string, TextBlock>();
-        void Offer(string source, string name, DriverValueKind kind, string category, Guid? variable = null) {
-            var conversions = kind == target ? [] : Converters(kind, target).ToArray();
+        var resource = (next == null ? null : Descriptor(next)?.InputConstraint) ?? ResourceTarget(slot, branch);
+        var upstream = ResourceTarget(slot, branch);
+        for (int i = 0; i < list.Count && (replace < 0 || i < replace); i++) {
+            if (!list[i].IsEnabled) continue;
+            if (list[i] is VariableDriver variable) upstream = _variables.FirstOrDefault(v => v.Id == variable.VariableId)?.Value.Constraint;
+            else if (Descriptor(list[i]) is { OutputConstraint: { } output }) upstream = output;
+        }
+        void Offer(string source, string name, DriverValueKind kind, string category, Guid? variable = null, ResourceConstraint? output = null) {
+            bool convertResource = target == DriverValueKind.Resource && output != null && !CanConnect(resource, output);
+            var conversions = convertResource ? ResourceConverters(output, resource).ToArray() : kind == target ? [] : Converters(kind, target).ToArray();
+            if (convertResource && conversions.Length == 0) return;
             if (kind != target && conversions.Length == 0 && !inStack) return;
             if (!sections.TryGetValue(category, out var header)) {
                 header = SectionCaption(category);
                 sections.Add(category, header);
                 panel.Children.Add(header);
             }
-            var hint = kind == target ? DriverMath.KindLabel(kind) : conversions.Length == 0
+            var hint = convertResource ? $"{output!.Name} → {resource!.Name}" : kind == target ? output?.Name ?? DriverMath.KindLabel(kind) : conversions.Length == 0
                 ? $"{DriverMath.KindLabel(kind)} · 类型不匹配" : $"{DriverMath.KindLabel(kind)} → {DriverMath.KindLabel(target)}";
             var button = ActionRow(CreateSourceIcon(source, 15), name, () => {
                 void Apply(DriverRegistration? conversion) {
@@ -443,6 +459,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
                     }
                 }
                 if (conversions.Length == 0) { Apply(null); return; }
+                if (convertResource && conversions.Length == 1 && !inStack) { Apply(conversions[0]); return; }
                 panel.Children.Clear();
                 panel.Children.Add(ActionRow(FluentGlyph.ChevronLeft, $"{name} · {hint}", () => {
                     if (inStack) ShowStackPicker(branch, replace, insert);
@@ -458,19 +475,19 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         }
 
         var category = _workspace.EditingPrefab || _section?.ParameterVariables != null ? "预置变量" : "场景变量";
-        var resource = ParamOf(branch)?.Slot?.Constraint ?? slot.Constraint;
         foreach (var v in _variables)
-            if ((target != DriverValueKind.Resource || CanConnect(resource, v.Value.Constraint)) &&
+            if ((target != DriverValueKind.Resource || v.Value.Constraint != null) &&
                 (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, v.Id)))
-                Offer(DriverSources.Variable, v.Name, v.Kind, category, v.Id);
+                Offer(DriverSources.Variable, v.Name, v.Kind, category, v.Id, v.Value.Constraint);
         foreach (var group in Available.GroupBy(d => d.Category ?? "操作")) {
             foreach (var d in group) {
                 if (!Accepts(d, input)) continue;
-                if (d.OutputConstraint != null && !CanConnect(resource, d.OutputConstraint)) continue;
+                if (d.InputConstraint != null && !CanConnect(d.InputConstraint, upstream)) continue;
+                if (d.OutputConstraint != null && target != DriverValueKind.Resource) continue;
                 if (target == DriverValueKind.Resource && d.TransparentStack == null && d.OutputKind != target) continue;
                 if (d.Stacks.Length != 0 && Nesting(branch) + 1 >= DriverTree.MaxDepth) continue;
                 if (d.OutputKind != target && group.Any(other => other.Label == d.Label && other.OutputKind == target && Accepts(other, input))) continue;
-                Offer(d.Id, d.Label, d.TransparentStack != null ? input : d.OutputKind, group.Key);
+                Offer(d.Id, d.Label, d.TransparentStack != null ? input : d.OutputKind, group.Key, output: d.OutputConstraint);
             }
         }
         var empty = Label("没有匹配的操作", secondary: true);
@@ -502,7 +519,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         var operation = variable is { } reference ? new VariableDriver(reference) : _surface.Registry.FindDriver(source)!.Create(context);
         ImmutableList<Driver> items = [operation];
         if (conversion != null) items = items.Add(conversion.Create(context));
-        bool configureConversion = conversion != null && (items[^1].GetFields().Count > 0 || _surface.Registry[conversion.Id].GetInspector(false) != null);
+        bool configureConversion = conversion != null && (variable != null || conversion.InputConstraint == null) && (items[^1].GetFields().Count > 0 || _surface.Registry[conversion.Id].GetInspector(false) != null);
         int removed = replaceAll ? DriverTree.Walk(list).Count() : 0;
         if (index < 0) index = current.Count;
         else if (!insert) {
@@ -530,11 +547,13 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             if (!inStack) _flyout.Hide();
             Choose(slot, DriverSources.Variable, -1, variable.Id, replace, inStack, branch, false, conversion);
         }
-        if (variable.Kind == target) {
+        var constraint = ResourceTarget(slot, branch);
+        if (variable.Kind == target && (target != DriverValueKind.Resource || CanConnect(constraint, variable.Value.Constraint))) {
             Apply(null);
             return;
         }
-        var choices = Converters(variable.Kind, target).ToArray();
+        var choices = target == DriverValueKind.Resource ? ResourceConverters(variable.Value.Constraint, constraint).ToArray()
+            : Converters(variable.Kind, target).ToArray();
         if (choices.Length == 1) Apply(choices[0]);
         else if (choices.Length > 1) {
             var panel = inStack ? _stack!.Inspector : _panel;

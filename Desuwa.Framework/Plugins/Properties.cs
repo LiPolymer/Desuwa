@@ -276,6 +276,9 @@ public static class Properties {
     public static PropertyType<ResourceCollection?> Collection(ResourceConstraint constraint) => new(
         new(value => value?.Encode(constraint), node => node == null ? null : ResourceCollection.Decode(node, constraint)),
         new PropertyHints(Collection: constraint),
+        signal: new(DriverValueKind.Resource, value => DriverValue.FromResource(ResourceConstraint.CollectionOf(constraint), value),
+            value => (ResourceCollection?)value.AsResource(),
+            (id, label, _) => DriverSlot.Resource(id, label, ResourceConstraint.CollectionOf(constraint))),
         references: new(Collect: (value, visit) => {
             if (value is ResourceCollection.Snapshot snapshot)
                 foreach (var item in snapshot.Items)
@@ -286,16 +289,28 @@ public static class Properties {
             ? new FileReference.Managed(new AssetId(id), file.Extension) : item),
             RemapFiles: static (value, map) => value?.Remap(map)));
 
-    /// <summary>Persistent file base with a typed runtime resource signal.</summary>
     public static PropertyType<ResourceReference?> Resource(ResourceConstraint type) {
         var file = File(type.Files);
-        return new(new(ResourceReference.EncodePersistent, FileReference.Decode), file.Hints,
+        var collection = type.CollectionMember is { } member ? Collection(member) : null;
+        return new(new(value => ResourceReference.EncodePersistent(value, type),
+                node => collection != null && node is JsonObject obj && obj.ContainsKey("$collection")
+                    ? collection.Decode(node) : FileReference.Decode(node)),
+            type.Member != null ? collection!.Hints : file.Hints,
             validator: type.MayAccept,
             signal: new(DriverValueKind.Resource, value => DriverValue.FromResource(type, value),
                 value => value.AsResource(), (id, label, _) => DriverSlot.Resource(id, label, type)),
-            references: new((value, visit) => file.References!.Collect(value as FileReference, visit),
-                (value, remap) => value is FileReference f ? file.References!.RemapIds!(f, remap) : value,
-                (value, remap) => value is FileReference f ? remap(f) : value));
+            references: new((value, visit) => {
+                if (value is ResourceCollection list) collection!.References!.Collect(list, visit);
+                else file.References!.Collect(value as FileReference, visit);
+            }, (value, remap) => value switch {
+                ResourceCollection list => collection!.References!.RemapIds!(list, remap),
+                FileReference item => file.References!.RemapIds!(item, remap),
+                _ => value
+            }, (value, remap) => value switch {
+                ResourceCollection list => list.Remap(remap),
+                FileReference item => remap(item),
+                _ => value
+            }));
     }
 
     public static PropertyType<AssetId?> Asset(string slotName = "asset") {

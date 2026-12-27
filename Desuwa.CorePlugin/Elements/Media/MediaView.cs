@@ -13,7 +13,7 @@ using System.ComponentModel;
 
 namespace Desuwa.CorePlugin.Elements.Media;
 
-public sealed class MediaView : Control, IElementView<MediaElement> {
+public sealed partial class MediaView : Control, IElementView<MediaElement> {
     static readonly Size DefaultSize = new(480, 270);
     static readonly IBrush PlaceholderFill = new SolidColorBrush(Color.FromArgb(90, 28, 30, 38));
     static readonly Pen PlaceholderBorder = new(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 1);
@@ -25,13 +25,17 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
     VideoPlaybackService? _service;
     IDriverValues? _drivers;
     ResourceReference? _source;
+    SequencePlayback? _slides;
     ImagePresentation? _image;
     internal ImagePlayback? ImagePlayback => _image?.Playback;
     internal bool IsVideo => _playback != null;
     VideoPlayback? _playback;
     VideoImage? _frame;
 
-    public MediaView() => _present = Present;
+    public MediaView() {
+        _present = Present;
+        _advance = AdvanceTransition;
+    }
     internal long PresentedFrames { get; private set; }
     internal double OutputDivisor { get; private set; } = 1;
     internal VideoPlaybackMetrics? Playback => _playback?.Metrics;
@@ -44,6 +48,9 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
         _element = element;
         _context = context;
         RenderOptions.SetBitmapInterpolationMode(this, element.InterpolationMode);
+        context.PresentationChanged += RefreshDemand;
+        element.Transition.PropertyChanged += OnTransitionChanged;
+        _transitionValues = context.BindDrivers(element.Transition, ApplyTransition, out _transitionBinding);
         _drivers = context.BindDrivers(Apply);
         if (_image == null && _playback == null) Apply(_drivers);
         element.PropertyChanged += OnChanged;
@@ -51,8 +58,13 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
 
     void OnChanged(object? sender, PropertyChangedEventArgs e) {
         if (e.PropertyName is nameof(MediaElement.Source) or nameof(MediaElement.IsPlaying) or nameof(MediaElement.IsLooping)
+            or nameof(MediaElement.Interval) or nameof(MediaElement.Shuffle)
             or nameof(MediaElement.PlaybackSpeed) or nameof(MediaElement.IsMuted) or nameof(MediaElement.Volume))
             Apply(_drivers!);
+    }
+
+    void SlideChanged() {
+        if (_drivers != null) Apply(_drivers);
     }
 
     void Apply(IDriverValues values) {
@@ -61,14 +73,32 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
         var options = new PlaybackOptions(values.Get(MediaElement.IsPlayingField, model.IsPlaying),
             values.Get(MediaElement.IsLoopingField, model.IsLooping), values.Get(MediaElement.PlaybackSpeedField, model.PlaybackSpeed),
             values.Get(MediaElement.IsMutedField, model.IsMuted), values.Get(MediaElement.VolumeField, model.Volume));
-        if (_source != source || _image == null && _playback == null) {
+        model.SetDrivenCollection(source is ResourceCollection);
+        if (source is ResourceCollection collection) {
+            if (_slides == null) {
+                _slides = new SequencePlayback(context, model.Slides);
+                _slides.Changed += SlideChanged;
+                _slides.SetActive(Demand > 0);
+            }
+            _slides.Configure(collection, MediaFiles.Image, MediaFiles.Image,
+                values.Get(SequenceControls.IntervalField, model.Interval),
+                values.Get(SequenceControls.ShuffleField, model.Shuffle), options.Playing);
+            source = _slides.Current;
+            if (source == null && _slides.Loading && _source != null) return;
+        } else {
+            ReleaseSlides();
+        }
+        // Coalesce interruptions without reading GPU frames back or retaining a tree of old transitions.
+        _interrupted = _transitioning && source != null && _source != source && Demand > 0;
+        if (!_interrupted && (_source != source || _image == null && _playback == null)) {
+            if (source == null) EndTransition();
+            else RetainCurrent();
             ReleaseBackend();
             _source = source;
             if (MediaFiles.UsesVideo(source)) {
                 model.SetFrameCount(0);
                 _service = context.Services.Require<VideoPlaybackService>();
                 _playback = _service.Acquire(model, source, context, this);
-                context.PresentationChanged += RefreshDemand;
                 _playback.Configure(options);
                 RefreshDemand();
                 return;
@@ -85,11 +115,15 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
         _playback?.Configure(options);
     }
 
+    void ReleaseSlides() {
+        _slides?.Dispose();
+        _slides = null;
+    }
+
     void ReleaseBackend() {
         _image?.Dispose();
         _image = null;
         if (_playback == null) return;
-        _context!.PresentationChanged -= RefreshDemand;
         SourceChanged();
         _service!.Release(_element!, _playback, this);
         _service = null;
@@ -99,6 +133,13 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
     public void Unmount() {
         if (_element == null) return;
         _element.PropertyChanged -= OnChanged;
+        _element.Transition.PropertyChanged -= OnTransitionChanged;
+        _context!.PresentationChanged -= RefreshDemand;
+        _transitionBinding?.Dispose();
+        _transitionBinding = null;
+        _transitionValues = null;
+        ReleaseSlides();
+        EndTransition();
         ReleaseBackend();
         _drivers = null;
         _source = null;
@@ -117,11 +158,23 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
     }
 
     void RefreshDemand() {
+        if (_slides != null) {
+            _slides.SetActive(Demand > 0);
+            if (Demand > 0) SlideChanged();
+        }
         _playback?.UpdateDemand();
-        if (Demand > 0)
+        if (Demand > 0) {
             FrameAvailable();
-        else
+            if (_transitioning) {
+                _lastTick = _context!.Clock.Elapsed;
+                _context.RequestFrame(_advance);
+            } else if (_image?.Frame != null) {
+                StartTransition();
+            }
+        } else {
             _context?.CancelFrame(_present);
+            _context?.CancelFrame(_advance);
+        }
     }
 
     internal void SourceChanged() {
@@ -156,6 +209,7 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
         next.Acquire();
         _frame?.Release();
         _frame = next;
+        StartTransition();
         PresentedFrames++;
         InvalidateVisual();
         _context!.InvalidatePresentation();
@@ -188,7 +242,7 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
         var infH = double.IsInfinity(availableSize.Height);
         if (!infW && !infH)
             return availableSize;
-        var natural = NaturalSize;
+        var natural = _outgoing != null && !_transitioning ? _outgoingSize : NaturalSize;
         if (natural.Width > 0 && natural.Height > 0) {
             var aspect = natural.Width / natural.Height;
             if (infW && infH) {
@@ -207,7 +261,8 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
             infH ? DefaultSize.Height : availableSize.Height);
     }
 
-    Size NaturalSize => _image?.Frame.Current?.Size ?? (_playback is { } video ? new Size(video.Width, video.Height) : default);
+    Size NaturalSize => _image?.Frame?.Size ?? (_playback is { Width: > 0, Height: > 0 } video
+        ? new Size(video.Width, video.Height) : _frame?.Bitmap.Size ?? default);
 
     public override void Render(DrawingContext context) {
         var bounds = new Rect(Bounds.Size);
@@ -215,25 +270,24 @@ public sealed class MediaView : Control, IElementView<MediaElement> {
             return;
         using var clip = context.PushClip(bounds);
 
-        if ((_image?.Frame.Current ?? _frame?.Bitmap) is { } bitmap && _element is { } element) {
-            var natural = NaturalSize;
-            var fitted = element.Stretch.CalculateSize(bounds.Size, natural);
-            var x = element.AlignmentX switch {
-                AlignmentX.Left => 0,
-                AlignmentX.Right => bounds.Width - fitted.Width,
-                _ => (bounds.Width - fitted.Width) / 2
-            };
-            var y = element.AlignmentY switch {
-                AlignmentY.Top => 0,
-                AlignmentY.Bottom => bounds.Height - fitted.Height,
-                _ => (bounds.Height - fitted.Height) / 2
-            };
-            context.DrawImage(bitmap, new Rect(x, y, fitted.Width, fitted.Height));
-            return;
+        if (_element is { } element) {
+            var current = _image?.Frame ?? _frame?.Bitmap;
+            if (_outgoing != null) {
+                if (current != null && _transitioning)
+                    DrawTransition(context, bounds, element, current);
+                else
+                    context.DrawImage(_outgoing, Fit(element, bounds, _outgoingSize));
+                return;
+            }
+            if (current != null) {
+                context.DrawImage(current, Fit(element, bounds, NaturalSize));
+                return;
+            }
         }
 
         context.DrawRectangle(PlaceholderFill, PlaceholderBorder, new RoundedRect(bounds.Deflate(0.5), 8));
-        var label = _source == null ? "尚未选择媒体" : _image != null
+        var label = _source == null ? _slides == null ? "尚未选择媒体" : _slides.Loading ? "正在加载集合…" : "集合中没有可用图片"
+            : _image != null
             ? _image.Playback.Loading ? "正在加载图片…" : "无法读取图片"
             : HasError ? "无法播放该视频" : "正在加载视频…";
         var formatted = new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,

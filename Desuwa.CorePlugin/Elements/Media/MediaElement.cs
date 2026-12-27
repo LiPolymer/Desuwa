@@ -16,7 +16,7 @@ public sealed partial class MediaElement : Element {
     internal const double MaxSpeed = 4.0;
 
     internal static readonly ModelField<ResourceReference?> SourceField = new(
-        "source", "媒体来源", Properties.Resource(MediaFiles.Visual), null, drivable: true);
+        "source", "媒体来源", Properties.Resource(MediaFiles.Media), null, drivable: true);
     internal static readonly ModelField<Stretch> StretchField = new(
         "stretch", "缩放模式", CoreProperties.Stretch, Stretch.Uniform);
     internal static readonly ModelField<BitmapInterpolationMode> InterpolationField = new(
@@ -41,16 +41,32 @@ public sealed partial class MediaElement : Element {
     internal static readonly ModelField<bool> DisableAlphaField = new(
         "disableAlpha", "禁用透明通道", Properties.Boolean, false);
 
-    public MediaElement() => Drivers.Changed += NotifyCapabilities;
+    public MediaTransition Transition { get; }
+    internal SequenceControls Slides => field ??= new();
+    [ObservableProperty] public partial double Interval { get; set; } = 30;
+    [ObservableProperty] public partial bool Shuffle { get; set; }
+    bool _drivenCollection;
+    internal bool CanSequence => DynamicSource ? _drivenCollection : Source is ResourceCollection;
+    internal void SetDrivenCollection(bool value) {
+        if (_drivenCollection == value) return;
+        _drivenCollection = value;
+        NotifyCapabilities();
+    }
 
-    internal static MediaElement FromSource(ResourceReference source) => MediaFiles.UsesVideo(source)
+    public MediaElement() {
+        Transition = new MediaTransition(this);
+        Drivers.Changed += NotifyCapabilities;
+    }
+
+    internal static MediaElement FromSource(ResourceReference source) => source is ResourceCollection || MediaFiles.UsesVideo(source)
         ? new() { Source = source, Stretch = Stretch.UniformToFill }
         : new() { Source = source, InterpolationMode = BitmapInterpolationMode.None };
 
     internal bool DynamicSource => Drivers.Get(SourceField.Id).Count != 0;
-    internal bool CanVideo => DynamicSource || MediaFiles.UsesVideo(Source);
-    internal bool CanPlay => CanVideo || FrameCount > 1 || FrameCount == 0 && MediaFiles.MayAnimate(Source);
-    internal bool CanAudio => DynamicSource || CanVideo && HasAudio != false;
+    internal bool CanVideo => !CanSequence && (DynamicSource || MediaFiles.UsesVideo(Source));
+    internal bool CanAnimate => CanVideo || FrameCount > 1 || FrameCount == 0 && MediaFiles.MayAnimate(Source);
+    internal bool CanPlay => CanSequence || CanAnimate;
+    internal bool CanAudio => CanVideo && (DynamicSource || HasAudio != false);
     internal bool CanChangeSpeed => !MediaFiles.UsesVideo(Source) || DynamicSource || SyncGroup.Length == 0;
     public override PresentationActivity Activity => CanPlay && (IsPlaying || Drivers.Get(IsPlayingField.Id).Count != 0)
         ? PresentationActivity.Animated : PresentationActivity.Static;

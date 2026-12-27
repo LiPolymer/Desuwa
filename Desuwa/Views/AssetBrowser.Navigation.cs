@@ -39,7 +39,8 @@ internal sealed partial class AssetBrowser {
         bool Docked, double Width, double Scroll, string? Kind);
 
     string ViewPath => Path.Combine(_library.BaseDirectory,
-        _manager != null ? "browser.json" : _filter == null ? "browser-editor.json" : "browser-picker.json");
+        _manager != null ? "browser.json" : _filter != null ? "browser-picker.json" :
+        _picking ? "browser-members.json" : "browser-editor.json");
 
     BrowserView ReadView() {
         try {
@@ -48,7 +49,7 @@ internal sealed partial class AssetBrowser {
         } catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) {
             // Preferences are disposable; never prevent access to the catalog.
         }
-        return new(false, _filter == null ? 144 : 112, _filter == null ? 0 : 1, 0, null, [], _manager != null, 180, 0, null);
+        return new(false, _picking ? 112 : 144, _picking ? 1 : 0, 0, null, [], _manager != null, 180, 0, null);
     }
 
     void SaveView() {
@@ -83,7 +84,7 @@ internal sealed partial class AssetBrowser {
         _sort = Math.Clamp(_view.Sort, 0, SortNames.Length - 1);
         _sidebarWidth = Math.Clamp(_view.Width, 152, 320);
         _docked = _view.Docked;
-        int count = _manager != null ? 5 : _filter == null ? 4 : 3;
+        int count = _manager != null ? 5 : _picking ? 3 : 4;
         bool hasSceneBundle = _filter == null && _prefabs?.Bundle != null;
         _category = _view.Category >= -1 && (_view.Category < count || hasSceneBundle && _view.Category == 5) ? _view.Category : 0;
         _group = _category == -1 ? _view.Group : null;
@@ -133,7 +134,7 @@ internal sealed partial class AssetBrowser {
             Kind.IsVisible = _filter == null;
             Kind.Width = width < 365 ? 86 : 112;
             Search.PlaceholderText = width < 460 ? "搜索素材" : "搜索名称、标签或分组";
-            bool compact = _filter != null || width < 500;
+            bool compact = _picking || width < 500;
             if (compact != _compact || e.PreviousSize.Width == 0) {
                 _compact = compact;
                 SetPane(!compact && _docked);

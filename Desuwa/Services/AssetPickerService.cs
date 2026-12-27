@@ -32,20 +32,42 @@ internal sealed partial class AssetPickerService(AssetLibrary library) : IFilePi
         }
     }
 
-    public async Task<FileReference?> PickAsync(TopLevel owner, FileSlotType type, CancellationToken token) {
+    public async Task<ResourceReference?> PickAsync(TopLevel owner, FileSlotType type, CancellationToken token, ResourceCollection? current = null) {
         token.ThrowIfCancellationRequested();
         var browser = new AssetBrowser(library, type) {
             Width = Math.Clamp(owner.Bounds.Width - 112, 280, 464),
             Height = Math.Clamp(owner.Bounds.Height - 232, 180, 448)
         };
         var dialog = new FAContentDialog {
-            Title = $"从素材库选择{type.Name}", Content = browser,
+            Title = $"从素材库选择{type.Name}",
             PrimaryButtonText = "选择", IsPrimaryButtonEnabled = false, DefaultButton = FAContentDialogButton.Primary,
             SecondaryButtonText = type.IsDirectory ? "浏览文件夹…" : "浏览本地…", CloseButtonText = "取消"
         };
-        browser.SelectionChanged += () => dialog.IsPrimaryButtonEnabled = browser.Selection.Count == 1;
+        AssetBrowserCollections? collections = null;
+        TabControl? tabs = null;
+        bool PickingCollection() => tabs?.SelectedIndex == 1;
+        void UpdateSelection() => dialog.IsPrimaryButtonEnabled = PickingCollection()
+            ? collections?.Selected != null : browser.Selection.Count == 1;
+        browser.SelectionChanged += UpdateSelection;
         browser.Invoked += _ => dialog.Hide(FAContentDialogResult.Primary);
+        if (type.Constraint?.CollectionMember is { } member) {
+            collections = new AssetBrowserCollections(library, current, member);
+            collections.SelectionChanged += UpdateSelection;
+            collections.Invoked += () => dialog.Hide(FAContentDialogResult.Primary);
+            tabs = new TabControl {
+                Width = browser.Width, Height = browser.Height,
+                Items = {
+                    new TabItem { Header = "文件", Content = browser },
+                    new TabItem { Header = $"{member.Name}集合", Content = collections }
+                },
+                SelectedIndex = current == null ? 0 : 1
+            };
+            browser.Width = browser.Height = double.NaN;
+            tabs.SelectionChanged += (_, _) => UpdateSelection();
+            dialog.Content = tabs;
+        }
 
+        dialog.Content ??= browser;
         FAContentDialogResult result;
         try {
             result = await dialog.ShowAsync(owner).WaitAsync(token);
@@ -56,6 +78,7 @@ internal sealed partial class AssetPickerService(AssetLibrary library) : IFilePi
         token.ThrowIfCancellationRequested();
         if (result == FAContentDialogResult.Secondary)
             return await FilePicker.PickLocalAsync(owner, type, token);
+        if (result == FAContentDialogResult.Primary && PickingCollection()) return collections!.Selected;
         if (result != FAContentDialogResult.Primary || browser.Selection is not [var selected])
             return null;
 

@@ -22,6 +22,7 @@ internal sealed partial class AssetBrowser : UserControl {
     readonly ScopedAssetServices? _prefabs;
     readonly Action<Guid>? _editPrefab;
     readonly FileSlotType? _filter;
+    readonly bool _picking;
     readonly HashSet<AssetId> _selected = [];
     AssetThumbnails? _thumbnails;
     AssetThumbnails? _bundleThumbnails;
@@ -56,11 +57,12 @@ internal sealed partial class AssetBrowser : UserControl {
     internal new event Action? ContextRequested;
 
     internal AssetBrowser(AssetLibrary library, FileSlotType? filter = null, AssetPageViewModel? manager = null,
-        ScopedAssetServices? prefabs = null, Action<Guid>? editPrefab = null) {
+        ScopedAssetServices? prefabs = null, Action<Guid>? editPrefab = null, bool pickMembers = false) {
         _library = library;
         _prefabs = prefabs;
         _editPrefab = editPrefab;
         _filter = filter;
+        _picking = filter != null || pickMembers;
         _manager = manager;
         InitializeComponent();
         _tree = new AssetGroupTree(library, manager);
@@ -187,7 +189,7 @@ internal sealed partial class AssetBrowser : UserControl {
                         continue;
                     var kind = _library.Kind(entry);
                     var missing = !File.Exists(path);
-                    if (_filter != null && missing)
+                    if (_picking && missing)
                         continue;
                     if (_filter?.Constraint is { } constraint) {
                         try {

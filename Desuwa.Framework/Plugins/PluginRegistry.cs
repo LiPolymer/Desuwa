@@ -18,7 +18,7 @@ public sealed class PluginRegistry {
     readonly Dictionary<string, ResourceConstraint> _constraints = new(StringComparer.Ordinal);
     public IReadOnlyCollection<ResourceConstraint> ResourceConstraints => _constraints.Values;
     public ResourceConstraint? FindConstraint(string id) => _constraints.GetValueOrDefault(id);
-    public FileSlotType? ResourceSlot(ResourceConstraint constraint) => FindConstraint(constraint.Id)?.Files;
+    public FileSlotType? ResourceSlot(ResourceConstraint constraint) => FindConstraint(constraint.Id) is { Member: null } type ? type.Files : null;
     readonly List<FileSceneFactory> _fileScenes = [];
     readonly List<CollectionSceneFactory> _collectionScenes = [];
     public IReadOnlyList<CollectionSceneFactory> CollectionScenes => _collectionScenes;

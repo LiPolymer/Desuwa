@@ -9,13 +9,14 @@ public enum ResourceCompatibility { Conditional, Guaranteed, Incompatible }
 /// <summary>Facts, not a classification. Missing facts are distinct from a known negative.</summary>
 public readonly record struct ResourceMetadata(string? Extension = null, long? Size = null,
     int? Width = null, int? Height = null, TimeSpan? Duration = null,
-    ImmutableHashSet<string>? Capabilities = null, ImmutableHashSet<string>? Traits = null, bool Published = false) {
+    ImmutableHashSet<string>? Capabilities = null, ImmutableHashSet<string>? Traits = null, bool Published = false, bool IsCollection = false) {
     public ConstraintResult Has(string capability) => Capabilities == null ? ConstraintResult.Unknown :
         Capabilities.Contains(capability) ? ConstraintResult.Accepted : ConstraintResult.Rejected;
 
     public static ResourceMetadata Describe(ResourceReference reference) => reference switch {
         PublishedResourceReference snapshot => snapshot.Metadata,
         FileReference file => new(file.FileExtension),
+        ResourceCollection => new(IsCollection: true),
         _ => throw new ArgumentException(nameof(reference))
     };
 }
@@ -33,6 +34,34 @@ public sealed class ResourceConstraint : IEquatable<ResourceConstraint> {
     ImmutableHashSet<string>? ExtensionsSet { get; init; }
     bool UsesPublishedTrait { get; init; }
     bool AcceptsPublications { get; init; } = true;
+    public ResourceConstraint? Member { get; private init; }
+    const string CollectionPrefix = "collection:";
+    const string Alternative = "+" + CollectionPrefix;
+    // Member denotes a collection-only slot. A mixed slot also accepts individual files.
+    public ResourceConstraint? CollectionMember => Member ?? _alternative;
+    readonly ResourceConstraint? _alternative;
+
+    public ResourceConstraint WithCollection(ResourceConstraint member, string name) {
+        if (CollectionMember != null || member.CollectionMember != null)
+            throw new ArgumentException("Expected two leaf constraints.");
+        return new ResourceConstraint(this, member, name);
+    }
+
+    ResourceConstraint(ResourceConstraint files, ResourceConstraint member, string name)
+        : this(files.Id + Alternative + member.Id, name, files._evaluate, files._probe, files.Files.Filter, files._validate) {
+        _alternative = member;
+        _left = files;
+        _right = CollectionOf(member);
+        _operation = '|';
+    }
+    public static ResourceConstraint CollectionOf(ResourceConstraint member) {
+        ArgumentNullException.ThrowIfNull(member);
+        if (member.CollectionMember != null) throw new ArgumentException("Collections resolve to leaf resources.", nameof(member));
+        return member.CollectionType;
+    }
+    ResourceConstraint CollectionType => field ??= new ResourceConstraint(CollectionPrefix + Id, Name + "集合",
+        static facts => facts.IsCollection ? ConstraintResult.Accepted : ConstraintResult.Rejected) { Member = this };
+
     public string Id { get; }
     public string Name { get; }
     public FileSlotType Files { get; }
@@ -54,7 +83,14 @@ public sealed class ResourceConstraint : IEquatable<ResourceConstraint> {
     }
 
     // Only the stable key travels in a scene. An unavailable plugin must not make the scene unreadable.
-    internal static ResourceConstraint Unresolved(string id) => new(id, id, static _ => ConstraintResult.Unknown) { IsUnresolved = true };
+    internal static ResourceConstraint Unresolved(string id) {
+        int split = id.IndexOf(Alternative, StringComparison.Ordinal);
+        if (split > 0) return new ResourceConstraint(Unresolved(id[..split]), Unresolved(id[(split + Alternative.Length)..]), id) { IsUnresolved = true };
+        var member = id.StartsWith(CollectionPrefix, StringComparison.Ordinal) ? id[CollectionPrefix.Length..] : null;
+        return new(id, id, static _ => ConstraintResult.Unknown) {
+            IsUnresolved = true, Member = member == null ? null : new ResourceConstraint(member, member, static _ => ConstraintResult.Unknown) { IsUnresolved = true }
+        };
+    }
     internal bool IsUnresolved { get; private init; }
     public bool Equals(ResourceConstraint? other) => other != null && Id == other.Id;
     public override bool Equals(object? obj) => obj is ResourceConstraint other && Equals(other);
@@ -62,7 +98,8 @@ public sealed class ResourceConstraint : IEquatable<ResourceConstraint> {
     public static bool operator ==(ResourceConstraint? a, ResourceConstraint? b) => Equals(a, b);
     public static bool operator !=(ResourceConstraint? a, ResourceConstraint? b) => !Equals(a, b);
 
-    public ConstraintResult Evaluate(ResourceMetadata facts) => _evaluate(facts);
+    public ConstraintResult Evaluate(ResourceMetadata facts) => !facts.IsCollection ? _evaluate(facts)
+        : CollectionMember != null ? ConstraintResult.Accepted : IsUnresolved ? ConstraintResult.Unknown : ConstraintResult.Rejected;
     public bool MayAccept(ResourceReference? reference) => reference == null || Evaluate(ResourceMetadata.Describe(reference)) != ConstraintResult.Rejected;
 
     public static ResourceConstraint Extensions(params string[] extensions) {
@@ -135,6 +172,10 @@ public sealed class ResourceConstraint : IEquatable<ResourceConstraint> {
 
     public ResourceCompatibility AcceptsOutput(ResourceConstraint source) {
         if (this == source) return ResourceCompatibility.Guaranteed;
+        if (_alternative != null && source.Member != null) return _alternative.AcceptsOutput(source.Member);
+        if (source._alternative != null && Member != null) return ResourceCompatibility.Incompatible;
+        if (Member != null || source.Member != null)
+            return Member != null && source.Member != null ? Member.AcceptsOutput(source.Member) : ResourceCompatibility.Incompatible;
         if (_operation == '!' && _left == source || source._operation == '!' && source._left == this)
             return ResourceCompatibility.Incompatible;
         if (ExtensionsSet != null && source.ExtensionsSet != null) {

@@ -45,6 +45,8 @@ public partial class AssetPage : UserControl {
         _browser.Invoked += Preview;
         _browser.ContextRequested += ShowContextMenu;
         BrowserHost.Child = _browser;
+        if (CollectionsToggle.IsChecked == true)
+            CollectionHost.Child = new AssetBrowserCollections(model.Library, manager: model);
         model.Dependencies.Changed += RefreshDependencies;
         model.Dependencies.Start();
         RefreshDependencies();
@@ -65,6 +67,7 @@ public partial class AssetPage : UserControl {
             BrowserHost.Child = null;
             _browser = null;
         }
+        CollectionHost.Child = null;
         _preview?.Close();
         _preview = null;
         _scoped?.Dispose();
@@ -85,6 +88,14 @@ public partial class AssetPage : UserControl {
     }
 
     void SwitchSource(object? sender, RoutedEventArgs e) {
+        if (sender == CollectionsToggle)
+            ExternalToggle.IsChecked = false;
+        else
+            CollectionsToggle.IsChecked = false;
+        if (CollectionsToggle.IsChecked == true && _model is { } model)
+            CollectionHost.Child = new AssetBrowserCollections(model.Library, manager: model);
+        else
+            CollectionHost.Child = null;
         LayoutPanes();
         if (ExternalPanel.IsVisible && _model != null)
             ShowExternal(_model.Dependencies);
@@ -98,7 +109,9 @@ public partial class AssetPage : UserControl {
     void LayoutPanes() {
         var external = ExternalToggle.IsChecked == true;
         ExternalPanel.IsVisible = external;
-        Managed.IsVisible = DetailToggle.IsVisible = !external;
+        CollectionHost.IsVisible = CollectionsToggle.IsChecked == true;
+        ImportActions.IsVisible = !CollectionHost.IsVisible;
+        Managed.IsVisible = DetailToggle.IsVisible = !external && !CollectionHost.IsVisible;
         if (_model != null)
             _model.IsManagedVisible = Managed.IsVisible;
         Details.Width = _wide ? 320 : double.NaN;
@@ -212,6 +225,11 @@ public partial class AssetPage : UserControl {
         var favorite = entries.Any(e => !e.IsFavorite);
         Add(favorite ? "加入收藏" : "取消收藏", () => model.FavoriteAsync(entries, favorite));
         Add("编辑标签…", () => model.TagsAsync(entries));
+        Add("用所选素材新建集合…", async () => {
+            var editor = new AssetCollectionEditor(model.Owner, model.Library, null,
+                entries.Select(entry => (ResourceReference)entry.Reference).ToArray(), null);
+            await editor.ShowAsync();
+        });
         Add("移动到分组…", () => model.GroupAsync(entries));
         Add("导出…", () => model.ExportAsync(entries));
         menu.Items.Add(new FAMenuFlyoutSeparator());

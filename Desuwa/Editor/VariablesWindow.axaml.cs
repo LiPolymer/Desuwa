@@ -252,7 +252,7 @@ public partial class VariablesWindow : Window {
         }, DispatcherPriority.Loaded);
     }
 
-    static FluentGlyph ResourceIcon(ResourceConstraint? constraint) => constraint?.Id switch {
+    static FluentGlyph ResourceIcon(ResourceConstraint? constraint) => constraint?.Member != null ? FluentGlyph.Folder : constraint?.Id switch {
         "image" => FluentGlyph.Image, "video" => FluentGlyph.Video, _ => FluentGlyph.Document
     };
 
@@ -805,6 +805,11 @@ public partial class VariablesWindow : Window {
                     colorRow.Children.Add(colorHex);
                     return colorRow;
                 case DriverValueKind.Resource:
+                    if (_variable.Value.Constraint is { Member: { } member } collectionType) {
+                        var collections = new CollectionPicker(_window._surface.Services, member);
+                        collections.ValueChanged += value => _variable.Value = DriverValue.FromResource(collectionType, value);
+                        return collections;
+                    }
                     if (_variable.Value.Constraint is not { } type || _window._surface.Registry.ResourceSlot(type) is not { } slot)
                         return new TextBlock { Text = "资源约束不可用" };
                     var picker = new FilePicker();
@@ -845,7 +850,8 @@ public partial class VariablesWindow : Window {
             try {
                 var value = _variable.Value;
                 switch (_editor) {
-                    case FilePicker picker: picker.Value = value.AsResource() as FileReference; break;
+                    case CollectionPicker collections: collections.SetValue(value.AsResource() as ResourceCollection); break;
+                    case FilePicker picker: picker.Value = value.AsResource(); break;
                     case VectorField pair: pair.Value = value.AsVector(); break;
                     case ScrubNumber number:
                         number.Value = value.AsNumber() * _variable.DisplayScale;

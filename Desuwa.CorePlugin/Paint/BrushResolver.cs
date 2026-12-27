@@ -154,7 +154,7 @@ public sealed class BrushResolver : IDisposable {
             ImageFailed = brush.Source == null;
         } else if (_context != null) {
             _presentation = ImagePlaybackService.Acquire(_context, _view!, spec.Source, _model, OnFrame);
-            brush.Source = _presentation.Frame.Current;
+            brush.Source = _presentation.Frame;
             ImageFailed = _presentation.Active && !_presentation.Playback.Loading && brush.Source == null;
         } else {
             LoadPreview(spec.Source, brush);
@@ -163,10 +163,10 @@ public sealed class BrushResolver : IDisposable {
         return brush;
     }
 
-    void OnFrame(ImageFrame frame) {
+    void OnFrame(Bitmap? frame) {
         if (_presentation == null || _brush is not ImageBrush brush || _value is not ImageSpec spec) return;
-        ImageFailed = !_presentation.Playback.Loading && frame.Current == null;
-        brush.Source = frame.Current;
+        ImageFailed = !_presentation.Playback.Loading && frame == null;
+        brush.Source = frame;
         Position(brush, spec, _size);
         ImageChanged?.Invoke();
     }

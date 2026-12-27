@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Desuwa.CorePlugin.Elements.Media;
-using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Sources.Media;
@@ -14,11 +13,7 @@ internal sealed class ImageDiagnosticsProbe : IDiagnosticsProbe {
         bool comparable = elapsedSeconds > 0;
         foreach (var surface in surfaces) {
             foreach (var host in surface.Hosts) {
-                var playback = host.View switch {
-                    MediaView image => image.ImagePlayback,
-                    SlideshowView slides => slides.Playback,
-                    _ => null
-                };
+                var playback = (host.View as MediaView)?.ImagePlayback;
                 if (playback is not { Animated: true } || !_current.TryAdd(playback,
                     new Counters(playback.Published, playback.DecodeTicks)))
                     continue;

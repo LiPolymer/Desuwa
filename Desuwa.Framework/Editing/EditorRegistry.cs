@@ -167,7 +167,7 @@ public static class EditorRegistry {
             try {
                 picker.IsMixed = binding.IsMixed;
                 if (!binding.IsMixed)
-                    picker.Value = binding.ValueObject as FileReference;
+                    picker.Value = binding.ValueObject as ResourceReference;
             } finally {
                 syncing = false;
             }

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -22,7 +23,7 @@ internal sealed record AssetEntry(FileReference.Managed Reference, string Name, 
 
 internal sealed record AssetEdit(string? Name = null, bool? IsFavorite = null, string[]? Tags = null);
 
-internal sealed class AssetLibrary : IFileResolver, IResourceCatalog {
+internal sealed partial class AssetLibrary : IFileResolver, IResourceCatalog {
     public IEnumerable<FileReference> Query(ResourceCollection.Query query) =>
         Query(query.GroupId, query.Recursive, query.Tag, query.Search).Select(entry => entry.Reference);
     const int CatalogVersion = 1;
@@ -45,6 +46,7 @@ internal sealed class AssetLibrary : IFileResolver, IResourceCatalog {
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     sealed record Catalog(int Version, List<AssetGroup> Groups, List<Row> Assets) {
+        public List<CollectionRow> Collections { get; init; } = [];
         internal readonly Dictionary<Guid, string> Paths = [];
         internal bool Damaged;
 
@@ -107,6 +109,8 @@ internal sealed class AssetLibrary : IFileResolver, IResourceCatalog {
         internal readonly IReadOnlyList<AssetEntry> Entries;
         internal readonly IReadOnlyList<AssetGroup> Groups;
         internal readonly Dictionary<Guid, string> Paths;
+        internal readonly IReadOnlyList<AssetCollection> Collections;
+        internal readonly Dictionary<Guid, AssetCollection> ByCollection;
         internal readonly bool HasRows;
         internal volatile bool Complete;
 
@@ -114,7 +118,9 @@ internal sealed class AssetLibrary : IFileResolver, IResourceCatalog {
             Entries = Items.AsReadOnly();
             Groups = catalog.Groups.AsReadOnly();
             Paths = catalog.Paths;
-            HasRows = catalog.Assets.Count != 0;
+            ByCollection = DecodeCollections(catalog.Collections);
+            Collections = Array.AsReadOnly(ByCollection.Values.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray());
+            HasRows = catalog.Assets.Count != 0 || Collections.Count != 0;
             Complete = !catalog.Damaged;
         }
     }
@@ -399,7 +405,7 @@ internal sealed class AssetLibrary : IFileResolver, IResourceCatalog {
             Directory.CreateDirectory(_store.Root);
             using var lease = await AcquireLeaseAsync(token);
             var catalog = ReadIndex();
-            if (catalog.Assets.Count == 0 && _snapshot.HasRows)
+            if (catalog.Assets.Count == 0 && catalog.Collections.Count == 0 && _snapshot.HasRows)
                 throw new JsonException();
             var changed = update(catalog);
             var snapshot = BuildSnapshot(catalog, allowDamaged: false);
@@ -439,7 +445,7 @@ internal sealed class AssetLibrary : IFileResolver, IResourceCatalog {
             } while (first is 0xef or 0xbb or 0xbf or ' ' or '\t' or '\r' or '\n');
             input.Position = 0;
             var catalog = first == '[' ? Migrate(input) : JsonSerializer.Deserialize<Catalog>(input);
-            if (catalog == null || catalog.Version != CatalogVersion || catalog.Groups == null || catalog.Assets == null)
+            if (catalog == null || catalog.Version != CatalogVersion || catalog.Groups == null || catalog.Assets == null || catalog.Collections == null)
                 throw new JsonException();
             try {
                 catalog.IndexGroups();

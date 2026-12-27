@@ -116,6 +116,10 @@ public readonly record struct DriverValue {
             PublishedResourceReference published => published.Name,
             FileReference.External external => Path.GetFileName(external.Path),
             FileReference.Managed => "素材库资源",
+            ResourceCollection.Folder folder => Path.GetFileName(Path.TrimEndingDirectorySeparator(folder.Path)),
+            ResourceCollection.Snapshot snapshot => $"集合 · {snapshot.Items.Length} 项",
+            ResourceCollection.Query => "素材分组",
+            ResourceCollection.Named => "素材集合",
             _ => "未选择"
         },
         DriverValueKind.Number => _number.ToString("0.##", CultureInfo.InvariantCulture),

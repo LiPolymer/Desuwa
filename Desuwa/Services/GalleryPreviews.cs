@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -86,13 +87,24 @@ internal sealed class GalleryPreview : IDisposable {
             session.VariableOverrides.ReplaceAll(overrides);
         try {
             var preview = new GalleryPreview(session, ownedServices);
-            await registry.PreparePreviewAsync(session, token);
+            await PrepareAsync(session, preview.Surface, token);
             token.ThrowIfCancellationRequested();
             return preview;
         } catch {
             session.Dispose();
             ownedServices?.Dispose();
             throw;
+        }
+    }
+
+    // Each mounted prefab owns a scene scope, including its own still-frame loaders.
+    static async Task PrepareAsync(SceneSession session, SceneSurface surface, CancellationToken token) {
+        await session.Registry.PreparePreviewAsync(session, token);
+        foreach (var host in surface.Hosts) {
+            token.ThrowIfCancellationRequested();
+            if (host.Context.Element is PrefabElement instance &&
+                surface.TryGetPrefabTarget(instance.Id, out var nested, out var child, out _))
+                await PrepareAsync(nested!, child!, token);
         }
     }
 

@@ -25,8 +25,7 @@ internal sealed record AssetMove(AssetLibrary Library, AssetId[] Ids) {
 }
 
 internal sealed partial class AssetBrowser {
-    internal bool AllowMultiple { get; init; }
-    bool CanSelectMultiple => _filter == null || AllowMultiple;
+    bool CanSelectMultiple => _filter == null;
 
     AssetTile? _pressedTile;
     Point _marqueePoint;
@@ -107,14 +106,14 @@ internal sealed partial class AssetBrowser {
             return;
         }
         // A plain press on a multi-selection may be the start of a batch drag.
-        if (_filter != null || !tile.Selected || Selection.Count == 1 || e.KeyModifiers != KeyModifiers.None || e.ClickCount == 2)
+        if (_picking || !tile.Selected || Selection.Count == 1 || e.KeyModifiers != KeyModifiers.None || e.ClickCount == 2)
             Choose(index, e.KeyModifiers);
         if (e.ClickCount == 2 && Selection.Count == 1 && tile.Selected) {
             if (tile.IsPrefab)
                 InvokePrefab(tile);
             else
                 Invoked?.Invoke(tile.Entry);
-        } else if (_filter == null && tile.Selected) {
+        } else if (!_picking && tile.Selected) {
             BeginSelectionGesture(e, tile);
         }
     }

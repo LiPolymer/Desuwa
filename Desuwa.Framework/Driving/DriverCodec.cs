@@ -159,16 +159,19 @@ public static class DriverCodec {
         DriverValueKind.String => JsonValue.Create(value.AsString()),
         DriverValueKind.Resource => new JsonObject {
             ["constraint"] = value.Constraint?.Id ?? throw new JsonException("Missing resource constraint."),
-            ["file"] = ResourceReference.EncodePersistent(value.AsResource())
+            ["file"] = ResourceReference.EncodePersistent(value.AsResource(), value.Constraint)
         },
         _ => throw new JsonException($"Unknown value kind '{kind}'.")
     };
 
     internal static DriverValue ReadValue(JsonNode? node, DriverValueKind kind) {
         if (kind == DriverValueKind.Resource) {
-            if (node is not JsonObject obj || obj["constraint"] is not JsonValue type || !type.TryGetValue<string>(out var id) ||
+            if (node is not JsonObject obj || obj["constraint"] is not JsonValue key || !key.TryGetValue<string>(out var id) ||
                 string.IsNullOrWhiteSpace(id) || !obj.ContainsKey("file")) throw new JsonException("Invalid resource signal.");
-            return DriverValue.FromResource(ResourceConstraint.Unresolved(id), FileReference.Decode(obj["file"]));
+            var type = ResourceConstraint.Unresolved(id);
+            var reference = type.CollectionMember is { } member && obj["file"] is JsonObject collection && collection.ContainsKey("$collection")
+                ? (ResourceReference)ResourceCollection.Decode(collection, member) : FileReference.Decode(obj["file"]);
+            return DriverValue.FromResource(type, reference);
         }
         if (kind == DriverValueKind.Vector2) {
             var pair = Object(node);

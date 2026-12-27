@@ -4,6 +4,7 @@ using Desuwa.CorePlugin.Arrangements;
 using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Scene;
@@ -21,7 +22,6 @@ using Desuwa.CorePlugin.Elements.Pattern;
 using Desuwa.CorePlugin.Elements.Shape;
 using Desuwa.CorePlugin.Elements.Shortcut;
 using Desuwa.CorePlugin.Elements.SkiaShader;
-using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.CorePlugin.Elements.SystemStats;
 using Desuwa.CorePlugin.Elements.Typography;
 using Desuwa.CorePlugin.Elements.Video;
@@ -148,6 +148,10 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.ResourceConstraint(MediaFiles.Image);
         builder.ResourceConstraint(MediaFiles.Video);
         builder.ResourceConstraint(MediaFiles.Visual);
+        builder.ResourceConstraint(MediaFiles.Media);
+        builder.ResourceConstraint(ResourceConstraint.CollectionOf(MediaFiles.Image));
+        builder.ResourceConstraint(ResourceConstraint.CollectionOf(MediaFiles.Video));
+        builder.ResourceConstraint(ResourceConstraint.CollectionOf(MediaFiles.Visual));
         builder.FileAsset("image", MediaFiles.ImageSlot, PreviewFrame.ImageAsync,
             MediaElement.FromSource,
             createPreview: static path => new ImageAssetPreview(path));
@@ -158,23 +162,40 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             Wallpaper(new MediaElement { Source = source, Stretch = Stretch.UniformToFill, InterpolationMode = Avalonia.Media.Imaging.BitmapInterpolationMode.None }, name));
         builder.FileScene(MediaFiles.VideoSlot, static (source, name) =>
             Wallpaper(MediaElement.FromSource(source), name));
-        builder.CollectionScene(MediaFiles.Image, static (source, name) =>
-            Wallpaper(new SlideshowElement { Source = source, Stretch = Stretch.UniformToFill }, name));
+        var slideshowId = builder.ElementPrefab("slideshow", "幻灯片壁纸", Slideshow)
+            .Catalog("壁纸", static () => new FluentIcon { Icon = FluentGlyph.SlidePlay, FontSize = 16 },
+                static async (context, instance) => {
+                    var source = await CollectionPicker.PickAsync(context.Owner, context.Services, MediaFiles.Image, context.Lifetime);
+                    if (source == null) return false;
+                    SetSlideshowSource(instance, source);
+                    return true;
+                }).Id;
+        builder.CollectionScene(MediaFiles.Image, (source, name) => {
+            var instance = new PrefabElement { PrefabId = slideshowId };
+            SetSlideshowSource(instance, source);
+            return Wallpaper(instance, name);
+        });
         builder.Service(ServiceScope.Workspace, static () => new VideoSyncGroups());
         builder.Service(static () => new VideoPlaybackService());
         builder.Service<IImageResourceService>(static services => new ImageResourceService(services));
         builder.Service(static () => new ImagePlaybackService());
         builder.Diagnostics(static () => new VideoDiagnosticsProbe());
         builder.Diagnostics(static () => new ImageDiagnosticsProbe());
+        MediaTransition.Register(builder);
         builder.Element<MediaElement>("media")
+            .Owned("transition", static m => m.Transition)
             .Catalog("媒体", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Video, FontSize = 16 },
                 creator: static async context => {
-                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.Visual.Files, context.Lifetime);
+                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.Media.Files, context.Lifetime);
                     return source == null ? null : MediaElement.FromSource(source);
                 })
             .View<MediaView>()
             .Preview(PreviewMedia.Media)
             .Field(MediaElement.SourceField, static m => m.Source, static (m, v) => m.Source = v)
+            .Field(SequenceControls.IntervalField, static m => m.Interval, static (m, v) => m.Interval = v,
+                visible: static m => m.CanSequence)
+            .Field(SequenceControls.ShuffleField, static m => m.Shuffle, static (m, v) => m.Shuffle = v,
+                visible: static m => m.CanSequence)
             .Field(MediaElement.StretchField, static m => m.Stretch, static (m, v) => m.Stretch = v)
             .Field(MediaElement.InterpolationField, static m => m.InterpolationMode, static (m, v) => m.InterpolationMode = v)
             .Field(MediaElement.AlignmentXField, static m => m.AlignmentX, static (m, v) => m.AlignmentX = v)
@@ -182,9 +203,9 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             .Field(MediaElement.IsPlayingField, static m => m.IsPlaying, static (m, v) => m.IsPlaying = v,
                 visible: static m => m.CanPlay)
             .Field(MediaElement.IsLoopingField, static m => m.IsLooping, static (m, v) => m.IsLooping = v,
-                visible: static m => m.CanPlay)
+                visible: static m => m.CanAnimate)
             .Field(MediaElement.PlaybackSpeedField, static m => m.PlaybackSpeed, static (m, v) => m.PlaybackSpeed = v,
-                visible: static m => m.CanPlay && m.CanChangeSpeed)
+                visible: static m => m.CanAnimate && m.CanChangeSpeed)
             .Field(MediaElement.IsMutedField, static m => m.IsMuted, static (m, v) => m.IsMuted = v,
                 visible: static m => m.CanAudio)
             .Field(MediaElement.VolumeField, static m => m.Volume, static (m, v) => m.Volume = v,
@@ -195,6 +216,9 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 visible: static m => m.CanVideo)
             .Inspector("媒体设置", static ui => {
                 ui.Field(MediaElement.SourceField);
+                ui.Field(SequenceControls.IntervalField);
+                ui.Field(SequenceControls.ShuffleField);
+                ui.Custom(MediaInspector.BuildNext);
                 ui.Custom(static (target, context) => MediaInspector.BuildStatus(target, context.Lifetime));
                 ui.Row(static r => {
                     r.Field(MediaElement.StretchField);
@@ -213,6 +237,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 ui.Field(MediaElement.VolumeField);
                 ui.Field(MediaElement.DisableAlphaField);
                 ui.Custom(MediaInspector.BuildSyncGroupEditor);
+                ui.Owned(static m => m.Transition);
             });
         builder.Element<ShortcutElement>("shortcut")
             .Catalog("快捷方式", "文件", static () => new FluentIcon { Icon = FluentGlyph.Link, FontSize = 16 })
@@ -228,35 +253,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 ui.Row(static r => {
                     r.Field(ShortcutElement.IconSizeField);
                     r.Field(ShortcutElement.LayoutField);
-                });
-            });
-        builder.Element<SlideshowElement>("slideshow")
-            .Catalog("幻灯片壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.SlidePlay, FontSize = 16 },
-                creator: static async context => {
-                    var source = await CollectionPicker.PickAsync(context.Owner, context.Services, MediaFiles.Image, context.Lifetime);
-                    return source == null ? null : new SlideshowElement { Source = source };
-                })
-            .Field(SlideshowElement.SourceField, static m => m.Source, static (m, v) => m.Source = v)
-            .Field(SlideshowElement.IntervalSecondsField, static m => m.IntervalSeconds, static (m, v) => m.IntervalSeconds = v)
-            .Field(SlideshowElement.TransitionMsField, static m => m.TransitionMs, static (m, v) => m.TransitionMs = v)
-            .View<SlideshowView>()
-            .Preview(PreviewMedia.Slideshow)
-            .Field(SlideshowElement.ShuffleField, static m => m.Shuffle, static (m, v) => m.Shuffle = v)
-            .Field(SlideshowElement.StretchField, static m => m.Stretch, static (m, v) => m.Stretch = v)
-            .Field(SlideshowElement.AlignmentXField, static m => m.AlignmentX, static (m, v) => m.AlignmentX = v)
-            .Field(SlideshowElement.AlignmentYField, static m => m.AlignmentY, static (m, v) => m.AlignmentY = v)
-            .Inspector("幻灯片壁纸设置", static ui => {
-                ui.Field(SlideshowElement.SourceField);
-                ui.Custom(static (target, context) => SlideshowInspector.BuildStatusBar(target, context));
-                ui.Row(static r => {
-                    r.Field(SlideshowElement.IntervalSecondsField);
-                    r.Field(SlideshowElement.TransitionMsField);
-                });
-                ui.Field(SlideshowElement.ShuffleField);
-                ui.Field(SlideshowElement.StretchField);
-                ui.Row(static r => {
-                    r.Field(SlideshowElement.AlignmentXField);
-                    r.Field(SlideshowElement.AlignmentYField);
                 });
             });
         builder.Service(ServiceScope.Application, static () => new SystemStatsService());
@@ -582,6 +578,30 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 ui.Field(NowPlayingElement.UseCoverAccentField, "封面主题色");
                 ui.Field(NowPlayingElement.HideWhenIdleField, "空闲时隐藏");
             });
+    }
+
+    static readonly Guid SlideshowSource = new("2ded9447-9419-457f-b02e-5644ed57b058");
+
+    static void SetSlideshowSource(PrefabElement instance, ResourceCollection source) =>
+        instance.SetOverride(SlideshowSource, DriverValue.FromResource(MediaFiles.Media, source));
+
+    static SceneDocument Slideshow(PluginRegistry _) {
+        var media = new MediaElement {
+            Stretch = Stretch.UniformToFill,
+            Transition = { Kind = TransitionKind.CrossFade, Duration = 1.2 }
+        };
+        var document = Wallpaper(media, "幻灯片");
+        var element = $"element:{media.Id:D}";
+        document.Parameters = [
+            new(SlideshowSource, "媒体来源", "", $"{element}/field:{MediaElement.SourceField.Id}"),
+            new(new Guid("63ddff05-bd2f-4ebd-92f2-f3db6c234cbc"), "切换间隔（秒）", "", $"{element}/field:{SequenceControls.IntervalField.Id}"),
+            new(new Guid("fff6709f-644a-42df-98d5-7ce225249919"), "过渡时长（秒）", "", $"{element}/owned:transition/field:{MediaTransition.DurationField.Id}"),
+            new(new Guid("efa47d84-0b32-473f-ac17-36c95b4fc032"), "随机播放", "", $"{element}/field:{SequenceControls.ShuffleField.Id}"),
+            new(new Guid("7dcb9f65-800c-46c1-b60e-a506d922d024"), "缩放模式", "", $"{element}/field:{MediaElement.StretchField.Id}"),
+            new(new Guid("59613d1d-3037-4126-99b6-75acdf71adeb"), "水平对齐", "", $"{element}/field:{MediaElement.AlignmentXField.Id}"),
+            new(new Guid("41c7c5df-f858-4c2d-8673-e2658260de09"), "垂直对齐", "", $"{element}/field:{MediaElement.AlignmentYField.Id}")
+        ];
+        return document;
     }
 
     static SceneDocument FloatingClock() {

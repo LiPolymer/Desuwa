@@ -12,35 +12,55 @@ public interface ICollectionPickerService {
     Task<ResourceCollection?> PickCollectionAsync(TopLevel owner, ResourceConstraint constraint, ResourceCollection? current, CancellationToken token);
 }
 
-public static class CollectionPicker {
+public sealed class CollectionPicker : StackPanel {
+    readonly TextBlock _label = new() { TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly TextBlock _error = new() { IsVisible = false, TextWrapping = TextWrapping.Wrap };
+    readonly Button _button;
+    readonly ICollectionPickerService? _picker;
+    readonly ResourceConstraint _constraint;
+    readonly CancellationToken _lifetime;
+    ResourceCollection? _value;
+    public event Action<ResourceCollection>? ValueChanged;
+
+    public CollectionPicker(IServiceProvider? services, ResourceConstraint constraint, CancellationToken lifetime = default) {
+        _constraint = constraint;
+        _lifetime = lifetime;
+        _picker = services?.Get<ICollectionPickerService>();
+        _button = new Button { Content = _label, HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = _picker != null };
+        _button.Click += Pick;
+        Spacing = 4;
+        Children.Add(_button);
+        Children.Add(_error);
+        SetValue(null);
+    }
+
+    public void SetValue(ResourceCollection? source, bool mixed = false) {
+        _value = source;
+        _label.Text = mixed ? "— 混合值 —" : source != null && _picker != null ? _picker.Describe(source) : $"选择{_constraint.Name}集合…";
+        ToolTip.SetTip(_button, _label.Text);
+        _error.IsVisible = false;
+    }
+
+    async void Pick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) {
+        if (TopLevel.GetTopLevel(this) is not { } owner || _picker == null) return;
+        try {
+            if (await _picker.PickCollectionAsync(owner, _constraint, _value, _lifetime) is { } source && !_lifetime.IsCancellationRequested)
+                ValueChanged?.Invoke(source);
+        } catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) {
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) {
+            _error.Text = ex.Message;
+            _error.IsVisible = true;
+        }
+    }
     public static Task<ResourceCollection?> PickAsync(TopLevel owner, IServiceProvider services, ResourceConstraint constraint,
         CancellationToken token) => services.Require<ICollectionPickerService>().PickCollectionAsync(owner, constraint, null, token);
 
     internal static Control Create(IPropertyBinding binding, ResourceConstraint constraint, EditorBuildContext context) {
-        var picker = context.Services?.Get<ICollectionPickerService>();
-        var label = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
-        var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch,
-            IsEnabled = !binding.IsReadOnly && picker != null };
-        var error = new TextBlock { IsVisible = false, TextWrapping = TextWrapping.Wrap };
-        void Sync() {
-            label.Text = binding.IsMixed ? "— 混合值 —" : binding.ValueObject is ResourceCollection current
-                ? picker?.Describe(current) : $"选择{constraint.Name}集合…";
-            ToolTip.SetTip(button, label.Text);
-            error.IsVisible = false;
-        }
-        button.Click += async (_, _) => {
-            if (TopLevel.GetTopLevel(button) is not { } owner || picker == null) return;
-            try {
-                if (await picker.PickCollectionAsync(owner, constraint, binding.ValueObject as ResourceCollection, context.Lifetime) is { } source
-                    && !context.Lifetime.IsCancellationRequested) binding.SetObject(source);
-            } catch (OperationCanceledException) when (context.Lifetime.IsCancellationRequested) {
-            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) {
-                error.Text = ex.Message;
-                error.IsVisible = true;
-            }
-        };
+        var picker = new CollectionPicker(context.Services, constraint, context.Lifetime) { IsEnabled = !binding.IsReadOnly };
+        void Sync() => picker.SetValue(binding.ValueObject as ResourceCollection, binding.IsMixed);
+        picker.ValueChanged += source => binding.SetObject(source);
         binding.Changed += Sync;
         Sync();
-        return new StackPanel { Spacing = 4, Children = { button, error } };
+        return picker;
     }
 }

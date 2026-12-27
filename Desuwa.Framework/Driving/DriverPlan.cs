@@ -104,6 +104,7 @@ internal sealed partial class DriverEngine {
             internal bool HasParameters;
             internal DriverResult? Result;
             internal ResourceCheck? Check;
+            internal ResourceConstraint? Consumer;
             internal bool Sampled;
             internal DriverSignature Signature;
             internal DriverInput Input;
@@ -262,6 +263,15 @@ internal sealed partial class DriverEngine {
                     }
                     kind = node.Output;
                 }
+                // A resource conversion can deliberately change shape (collection -> file).
+                // Validate the intermediate value against its consumer, not the final property.
+                ResourceConstraint? consumer = null;
+                for (int i = steps.Count - 1; i >= 0; i--) {
+                    var step = steps[i];
+                    if (step.Skip) continue;
+                    step.Consumer = consumer;
+                    consumer = step.Source?.InputConstraint;
+                }
                 return new(input, output ?? kind, steps.ToArray()) { Invalid = output != null && kind != output };
             }
         }
@@ -394,6 +404,9 @@ internal sealed partial class DriverEngine {
                 if (stack.Invalid) node.Issue ??= "栈输出类型不匹配";
                 else if (!node.Input.Accepts(current.Kind))
                     node.Issue ??= "输入类型不匹配";
+                else if (node.Source?.InputConstraint is { } required && (current.Constraint == null ||
+                    required.AcceptsOutput(current.Constraint) == ResourceCompatibility.Incompatible || !required.MayAccept(current.AsResource())))
+                    node.Issue ??= $"需要{required.Name}输入";
                 if (node.HasParameters && node.Issue == null) node.ResolveParameters();
                 if (node.Issue == null && !Pending) {
                     if (d is VariableDriver && d.VariableId is { } id) {
@@ -404,7 +417,7 @@ internal sealed partial class DriverEngine {
                         var runtime = _engine.Runtime(d, source, _dt, out var delta);
                         var context = new DriverSampleContext(node, _owner, d, node.Input.ReadsInput ? current : null,
                             runtime.Previous is { } last && last.Kind == node.Output ? last : null,
-                            delta, _hovered, _engine._surface.NormalizedPointer);
+                            delta, _hovered, _engine._surface.NormalizedPointer, node.Consumer ?? input.Constraint);
                         output = runtime.Instance.Sample(context, out var more);
                         if (!Pending)
                             runtime.Previous = node.Issue == null && output.Kind == node.Output ? output : null;
@@ -413,13 +426,13 @@ internal sealed partial class DriverEngine {
                     if (output.Kind != node.Output) node.Issue ??= "输出类型不匹配";
                     else if (!Pending && node.Issue == null && output.Kind == DriverValueKind.Resource) {
                         var sourceRule = node.Source?.OutputConstraint ?? output.Constraint;
-                        var targetRule = input.Constraint ?? sourceRule;
+                        var targetRule = node.Consumer ?? input.Constraint ?? sourceRule;
                         if (sourceRule == null || targetRule == null) node.Issue = "缺少资源约束";
                         else {
                             if (sourceRule.IsUnresolved) sourceRule = _engine._registry.FindConstraint(sourceRule.Id) ?? sourceRule;
                             if (targetRule.IsUnresolved) targetRule = _engine._registry.FindConstraint(targetRule.Id) ?? targetRule;
                             node.Issue = (node.Check ??= new()).Check(_engine, sourceRule, targetRule, output.AsResource());
-                            if (node.Issue == null) output = DriverValue.FromResource(targetRule, output.AsResource());
+                            if (node.Issue == null) output = DriverValue.FromResource(node.Consumer != null ? sourceRule : targetRule, output.AsResource());
                         }
                     }
                 }
@@ -434,7 +447,7 @@ internal sealed partial class DriverEngine {
                 node.Sampled = true;
                 current = output;
             }
-            if (current.Kind == stack.OutputKind) return current;
+            if (current.Kind == stack.OutputKind && (input.Constraint == null || current.Constraint == input.Constraint)) return current;
             stack.Issue ??= "栈输出类型不匹配";
             return input;
         }

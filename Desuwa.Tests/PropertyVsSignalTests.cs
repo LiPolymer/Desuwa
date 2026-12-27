@@ -112,7 +112,7 @@ public sealed class PropertyVsSignalTests {
         Assert.False(exposed.DefaultValue.TryGetSignal(out _));
         Assert.True(exposed.Accepts(exposed.DefaultValue));
 
-        Assert.Contains(registry[typeof(MediaElement)].GetDriverSlots(), s => s.Id == "source" && s.Constraint == MediaFiles.Visual);
+        Assert.Contains(registry[typeof(MediaElement)].GetDriverSlots(), s => s.Id == "source" && s.Constraint == MediaFiles.Media);
         Assert.DoesNotContain(registry[typeof(BackgroundModifier)].GetDriverSlots(), s => s.Id == "brush");
     }
 
