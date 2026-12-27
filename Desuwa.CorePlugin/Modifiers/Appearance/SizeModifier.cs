@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
@@ -10,6 +9,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
+[Modifier("size", "尺寸约束", "布局")]
 public sealed partial class SizeModifier : Modifier {
     internal const double MinDimension = 1;
     internal const double MaxDimension = 16_384;
@@ -21,24 +21,22 @@ public sealed partial class SizeModifier : Modifier {
     static readonly PropertyType<double?> OptionalMaxSizeType =
         Properties.OptionalStruct(CoreProperties.Dip.WithRange(MinDimension, MaxDimension), enabledDefault: 480.0);
 
-    internal static readonly ModelField<double?> WidthField = new("width", "宽（DIP）", OptionalSizeType, null, showInInspector: false);
-    internal static readonly ModelField<double?> HeightField = new("height", "高（DIP）", OptionalSizeType, null, showInInspector: false);
-    internal static readonly ModelField<double?> MinWidthField = new("minWidth", "最小宽", OptionalMinSizeType, null, showInInspector: false);
-    internal static readonly ModelField<double?> MinHeightField = new("minHeight", "最小高", OptionalMinSizeType, null, showInInspector: false);
-    internal static readonly ModelField<double?> MaxWidthField = new("maxWidth", "最大宽", OptionalMaxSizeType, null, showInInspector: false);
-    internal static readonly ModelField<double?> MaxHeightField = new("maxHeight", "最大高", OptionalMaxSizeType, null, showInInspector: false);
-
-    [ObservableProperty] public partial double? Width { get; set; }
-    [ObservableProperty] public partial double? Height { get; set; }
-    [ObservableProperty] public partial double? MinWidth { get; set; }
-    [ObservableProperty] public partial double? MinHeight { get; set; }
-    [ObservableProperty] public partial double? MaxWidth { get; set; }
-    [ObservableProperty] public partial double? MaxHeight { get; set; }
+    [ModelProperty("width", "宽（DIP）", Type = nameof(OptionalSizeType), ShowInInspector = false)]
+    public partial double? Width { get; set; }
+    [ModelProperty("height", "高（DIP）", Type = nameof(OptionalSizeType), ShowInInspector = false)]
+    public partial double? Height { get; set; }
+    [ModelProperty("minWidth", "最小宽", Type = nameof(OptionalMinSizeType), ShowInInspector = false)]
+    public partial double? MinWidth { get; set; }
+    [ModelProperty("minHeight", "最小高", Type = nameof(OptionalMinSizeType), ShowInInspector = false)]
+    public partial double? MinHeight { get; set; }
+    [ModelProperty("maxWidth", "最大宽", Type = nameof(OptionalMaxSizeType), ShowInInspector = false)]
+    public partial double? MaxWidth { get; set; }
+    [ModelProperty("maxHeight", "最大高", Type = nameof(OptionalMaxSizeType), ShowInInspector = false)]
+    public partial double? MaxHeight { get; set; }
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<SizeModifier>("size")
-            .Catalog("尺寸约束", "布局", static () => new FluentIcon { Icon = FluentGlyph.ArrowAutofitWidth, FontSize = 16 })
-            .Runtime<SizeRuntime>()
+        builder.Modifier<SizeModifier, SizeRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.ArrowAutofitWidth, FontSize = 16 })
             .Gizmo<SizeGizmo>(GizmoActivation.Focused)
             .Inspector("尺寸约束", static ui => {
                 ui.Row(static row => {
@@ -59,13 +57,7 @@ public sealed partial class SizeModifier : Modifier {
                     Opacity = 0.75,
                     TextWrapping = TextWrapping.Wrap
                 });
-            })
-            .Field(WidthField, static m => m.Width, static (m, v) => m.Width = v)
-            .Field(HeightField, static m => m.Height, static (m, v) => m.Height = v)
-            .Field(MinWidthField, static m => m.MinWidth, static (m, v) => m.MinWidth = v)
-            .Field(MinHeightField, static m => m.MinHeight, static (m, v) => m.MinHeight = v)
-            .Field(MaxWidthField, static m => m.MaxWidth, static (m, v) => m.MaxWidth = v)
-            .Field(MaxHeightField, static m => m.MaxHeight, static (m, v) => m.MaxHeight = v);
+            });
     }
 }
 

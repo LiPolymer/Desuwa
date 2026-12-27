@@ -11,6 +11,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Hover;
 
+[Modifier("hover-opacity", "悬浮不透明度", "交互")]
 public sealed partial class HoverOpacityModifier : Modifier {
     static readonly PropertyType<int> DurationMsType =
         Properties.Integer.WithRange(0, 60_000).WithHints(static h => h with {
@@ -35,10 +36,9 @@ public sealed partial class HoverOpacityModifier : Modifier {
 
 internal static class HoverModifiers {
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<HoverOpacityModifier>("hover-opacity")
-            .Catalog("悬浮不透明度", "交互", static () => new FluentIcon { Icon = FluentGlyph.CursorHover, FontSize = 16 })
+        builder.Modifier<HoverOpacityModifier, HoverOpacityRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.CursorHover, FontSize = 16 })
             .SingleInstance()
-            .Runtime<HoverOpacityRuntime>()
             .Inspector("悬浮不透明度", static ui => {
                 ui.Field(HoverOpacityModifier.RestOpacityField, "静止不透明度（%）");
                 ui.Field(HoverOpacityModifier.HoverOpacityField, "悬浮不透明度（%）");

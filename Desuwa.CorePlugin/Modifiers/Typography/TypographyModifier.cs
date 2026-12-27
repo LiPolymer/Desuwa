@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
@@ -12,6 +11,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Typography;
 
+[Modifier("typography", "字体与排版", "文本")]
 public sealed partial class TypographyModifier : Modifier {
     internal const double MinFontSize = 6;
     internal const double MaxFontSize = 512;
@@ -23,30 +23,25 @@ public sealed partial class TypographyModifier : Modifier {
     static readonly PropertyType<bool?> OptionalItalicType =
         Properties.OptionalStruct(Properties.Boolean, enabledDefault: true);
 
-    internal static readonly ModelField<string?> FontFamilyField = new("fontFamily", "字体",
-        CoreProperties.FontFamily, null, showInInspector: false);
-    internal static readonly ModelField<double?> FontSizeField = new("fontSize", "字号（DIP）",
-        OptionalFontSizeType, null, showInInspector: false);
-    internal static readonly ModelField<FontWeight?> FontWeightField = new("fontWeight", "字重",
-        OptionalFontWeightType, null, showInInspector: false);
-    internal static readonly ModelField<bool?> ItalicField = new("italic", "斜体",
-        OptionalItalicType, null, showInInspector: false);
+    [ModelProperty("fontFamily", "字体", Type = "CoreProperties.FontFamily", ShowInInspector = false)]
+    public partial string? FontFamily { get; set; }
+    [ModelProperty("fontSize", "字号（DIP）", Type = nameof(OptionalFontSizeType), ShowInInspector = false)]
+    public partial double? FontSize { get; set; }
+    [ModelProperty("fontWeight", "字重", Type = nameof(OptionalFontWeightType), ShowInInspector = false)]
+    public partial FontWeight? FontWeight { get; set; }
+    [ModelProperty("italic", "斜体", Type = nameof(OptionalItalicType), ShowInInspector = false)]
+    public partial bool? Italic { get; set; }
 
-    [ObservableProperty] public partial string? FontFamily { get; set; }
-    [ObservableProperty] public partial double? FontSize { get; set; }
-    [ObservableProperty] public partial FontWeight? FontWeight { get; set; }
-    [ObservableProperty] public partial bool? Italic { get; set; }
+    [Owned("foreground")]
     public BrushModel ForegroundModel { get; }
     public BrushSpec? Foreground { get => ForegroundModel.Value; set => ForegroundModel.Value = value; }
 
     public TypographyModifier() => ForegroundModel = new(this, () => OnPropertyChanged(nameof(Foreground)));
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<TypographyModifier>("typography")
-            .Catalog("字体与排版", "文本", static () => new FluentIcon { Icon = FluentGlyph.TextFont, FontSize = 16 })
+        builder.Modifier<TypographyModifier, TypographyRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.TextFont, FontSize = 16 })
             .Requires<ITextElement>("仅适用于支持文本样式的组件。")
-            .Runtime<TypographyRuntime>()
-            .Owned("foreground", static model => model.ForegroundModel)
             .Inspector("字体与排版", static ui => {
                 ui.Field(FontFamilyField, "字体");
                 ui.Row(static row => {
@@ -55,11 +50,7 @@ public sealed partial class TypographyModifier : Modifier {
                 });
                 ui.Field(ItalicField, "斜体");
                 ui.Owned(static m => m.ForegroundModel, "文字颜色");
-            })
-            .Field(FontFamilyField, static m => m.FontFamily, static (m, v) => m.FontFamily = v)
-            .Field(FontSizeField, static m => m.FontSize, static (m, v) => m.FontSize = v)
-            .Field(FontWeightField, static m => m.FontWeight, static (m, v) => m.FontWeight = v)
-            .Field(ItalicField, static m => m.Italic, static (m, v) => m.Italic = v);
+            });
     }
 }
 

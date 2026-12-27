@@ -9,6 +9,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Motion;
 
+[Modifier("float", "呼吸漂浮", "动效")]
 public sealed partial class FloatModifier : Modifier {
     internal const double MaxAmplitude = 200;
     internal const double MinPeriod = 0.2;
@@ -43,9 +44,8 @@ public sealed partial class FloatModifier : Modifier {
     public partial double PhaseOffset { get; set; }
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<FloatModifier>("float")
-            .Catalog("呼吸漂浮", "动效", static () => new FluentIcon { Icon = FluentGlyph.ArrowMove, FontSize = 16 })
-            .Runtime<FloatRuntime>()
+        builder.Modifier<FloatModifier, FloatRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.ArrowMove, FontSize = 16 })
             .Inspector("呼吸漂浮", static ui => {
                 ui.Row(static row => {
                     row.Field(AmplitudeXField, "水平幅度（DIP）");

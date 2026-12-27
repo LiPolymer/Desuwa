@@ -12,6 +12,7 @@ namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public enum ClipShape { RoundedRect, Ellipse, Capsule }
 
+[Modifier("clip", "裁切", "外观")]
 public sealed partial class ClipModifier : Modifier {
     static readonly PropertyType<ClipShape> ShapeType = Properties.Enum<ClipShape>(
         (ClipShape.RoundedRect, "圆角矩形"),
@@ -30,9 +31,8 @@ public sealed partial class ClipModifier : Modifier {
     public partial double CornerRadius { get; set; } = 12;
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<ClipModifier>("clip")
-            .Catalog("裁切", "外观", static () => new FluentIcon { Icon = FluentGlyph.Crop, FontSize = 16 })
-            .Runtime<ClipRuntime>()
+        builder.Modifier<ClipModifier, ClipRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.Crop, FontSize = 16 })
             .Inspector("裁切", static ui => ui.Row(static row => {
                 row.Field(ShapeField, "形状");
                 row.Field(CornerRadiusField, "圆角（DIP）");

@@ -9,6 +9,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Motion;
 
+[Modifier("parallax", "鼠标视差", "动效")]
 public sealed partial class ParallaxModifier : Modifier {
     internal const double MaxStrength = 200;
     internal const double MinSmoothness = 0.05;
@@ -37,9 +38,8 @@ public sealed partial class ParallaxModifier : Modifier {
     public partial bool Invert { get; set; }
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<ParallaxModifier>("parallax")
-            .Catalog("鼠标视差", "动效", static () => new FluentIcon { Icon = FluentGlyph.LayerDiagonal, FontSize = 16 })
-            .Runtime<ParallaxRuntime>()
+        builder.Modifier<ParallaxModifier, ParallaxRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.LayerDiagonal, FontSize = 16 })
             .Inspector("鼠标视差", static ui => {
                 ui.Row(static row => {
                     row.Field(StrengthXField, "水平幅度（DIP）");

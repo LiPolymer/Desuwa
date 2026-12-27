@@ -12,6 +12,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Hover;
 
+[Modifier("hover-transform", "悬浮微动与 3D 倾角", "交互")]
 public sealed partial class HoverTransformModifier : Modifier {
     internal const double DefaultScale = 1.04;
     internal const double MinScale = 0.5;
@@ -56,10 +57,9 @@ public sealed partial class HoverTransformModifier : Modifier {
     public partial double Smoothness { get; set; } = DefaultSmoothness;
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<HoverTransformModifier>("hover-transform")
-            .Catalog("悬浮微动与 3D 倾角", "交互", static () => new FluentIcon { Icon = FluentGlyph.CubeRotate, FontSize = 16 })
+        builder.Modifier<HoverTransformModifier, HoverTransformRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.CubeRotate, FontSize = 16 })
             .SingleInstance()
-            .Runtime<HoverTransformRuntime>()
             .Inspector("悬浮微动与 3D 倾角", static ui => {
                 ui.Row(static row => {
                     row.Field(ScaleField, "缩放（%）");

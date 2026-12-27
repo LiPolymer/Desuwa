@@ -12,6 +12,7 @@ namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public enum VignetteMode { Tint, Vignette, Top, Bottom, Left, Right }
 
+[Modifier("vignette", "压暗与暗角", "外观")]
 public sealed partial class VignetteModifier : Modifier {
     internal const double MinSoftness = 0.05;
 
@@ -42,9 +43,8 @@ public sealed partial class VignetteModifier : Modifier {
     public partial double Softness { get; set; } = 0.6;
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<VignetteModifier>("vignette")
-            .Catalog("压暗与暗角", "外观", static () => new FluentIcon { Icon = FluentGlyph.BrightnessLow, FontSize = 16 })
-            .Runtime<VignetteRuntime>()
+        builder.Modifier<VignetteModifier, VignetteRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.BrightnessLow, FontSize = 16 })
             .Inspector("压暗与暗角", static ui => {
                 ui.Field(ModeField);
                 ui.Field(ColorField);

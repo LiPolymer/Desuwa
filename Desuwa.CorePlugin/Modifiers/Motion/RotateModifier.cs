@@ -10,6 +10,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Motion;
 
+[Modifier("rotate", "旋转", "动效")]
 public sealed partial class RotateModifier : Modifier {
     internal const double MaxAngle = 360;
     internal const double MaxSpeed = 360;
@@ -33,9 +34,8 @@ public sealed partial class RotateModifier : Modifier {
     public partial double SpeedDegPerSec { get; set; } = 12;
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<RotateModifier>("rotate")
-            .Catalog("旋转", "动效", static () => new FluentIcon { Icon = FluentGlyph.ArrowRotateClockwise, FontSize = 16 })
-            .Runtime<RotateRuntime>()
+        builder.Modifier<RotateModifier, RotateRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.ArrowRotateClockwise, FontSize = 16 })
             .Inspector("旋转", static ui => {
                 ui.Row(static row => {
                     row.Field(AngleField, "初始角度（°）");

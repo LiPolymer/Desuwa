@@ -11,6 +11,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Motion;
 
+[Modifier("spotlight", "鼠标光晕", "动效")]
 public sealed partial class CursorSpotlightModifier : Modifier {
     internal const double MinRadius = 20;
     internal const double MaxRadius = 1200;
@@ -39,9 +40,8 @@ public sealed partial class CursorSpotlightModifier : Modifier {
     public partial double Opacity { get; set; } = 0.7;
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<CursorSpotlightModifier>("spotlight")
-            .Catalog("鼠标光晕", "动效", static () => new FluentIcon { Icon = FluentGlyph.CircleHintCursor, FontSize = 16 })
-            .Runtime<CursorSpotlightRuntime>()
+        builder.Modifier<CursorSpotlightModifier, CursorSpotlightRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.CircleHintCursor, FontSize = 16 })
             .Inspector("鼠标光晕", static ui => {
                 ui.Field(ColorField);
                 ui.Row(static row => {

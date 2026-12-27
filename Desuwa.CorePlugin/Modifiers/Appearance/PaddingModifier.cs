@@ -7,6 +7,7 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
+[Modifier("padding", "内边距", "外观")]
 public sealed partial class PaddingModifier : Modifier {
     static readonly DriverSlot LeftSlot = DriverSlot.Number("left", "左内边距", 0, AppearanceModifiers.MaxDip, "DIP",
         minAmount: -512, maxAmount: 512, defaultAmount: 16, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#");

@@ -9,6 +9,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
+[Modifier("blur", "高斯模糊", "外观")]
 public sealed partial class BlurModifier : Modifier {
     internal const double MaxRadius = 64;
     static readonly DriverSlot RadiusSlot = DriverSlot.Number("radius", "模糊半径", 0, MaxRadius, "px",
@@ -20,9 +21,8 @@ public sealed partial class BlurModifier : Modifier {
     public partial double Radius { get; set; } = 8;
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<BlurModifier>("blur")
-            .Catalog("高斯模糊", "外观", static () => new FluentIcon { Icon = FluentGlyph.Blur, FontSize = 16 })
-            .Runtime<BlurRuntime>()
+        builder.Modifier<BlurModifier, BlurRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.Blur, FontSize = 16 })
             .Inspector("高斯模糊", static ui => ui.Field(RadiusField, "模糊半径（px）"));
     }
 }

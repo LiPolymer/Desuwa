@@ -15,6 +15,7 @@ using SkiaSharp;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
+[Modifier("color-adjust", "色彩调整", "外观")]
 public sealed partial class ColorAdjustModifier : Modifier {
     static readonly PropertyType<double> BipolarRatioType =
         Properties.Ratio.WithRange(-1, 1);
@@ -42,9 +43,8 @@ public sealed partial class ColorAdjustModifier : Modifier {
     public partial double Hue { get; set; }
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<ColorAdjustModifier>("color-adjust")
-            .Catalog("色彩调整", "外观", static () => new FluentIcon { Icon = FluentGlyph.Color, FontSize = 16 })
-            .Runtime<ColorAdjustRuntime>()
+        builder.Modifier<ColorAdjustModifier, ColorAdjustRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.Color, FontSize = 16 })
             .Inspector("色彩调整", static ui => {
                 ui.Field(BrightnessField, "亮度（%）");
                 ui.Field(ContrastField, "对比度（%）");

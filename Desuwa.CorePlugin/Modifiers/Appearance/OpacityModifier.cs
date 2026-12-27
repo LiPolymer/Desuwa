@@ -6,6 +6,7 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
+[Modifier("opacity", "不透明度", "外观")]
 public sealed partial class OpacityModifier : Modifier {
     static readonly DriverSlot OpacitySlot = DriverSlot.Number("opacity", "不透明度", 0, 1, "%", displayScale: 100,
         minAmount: -100, maxAmount: 100, defaultAmount: -0.3,

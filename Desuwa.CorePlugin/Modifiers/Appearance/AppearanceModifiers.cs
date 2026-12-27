@@ -9,9 +9,8 @@ internal static class AppearanceModifiers {
     internal const double MaxDip = CoreProperties.MaxDip;
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<PaddingModifier>("padding")
-            .Catalog("内边距", "外观", static () => Icon(FluentGlyph.ArrowMoveInward))
-            .Runtime<PaddingRuntime>()
+        builder.Modifier<PaddingModifier, PaddingRuntime>()
+            .Icon(static () => Icon(FluentGlyph.ArrowMoveInward))
             .Gizmo<PaddingGizmo>(GizmoActivation.Focused)
             .Inspector("内边距", static ui => {
                 ui.Row(static row => {
@@ -29,9 +28,8 @@ internal static class AppearanceModifiers {
         ClipModifier.Register(builder);
         ShadowModifier.Register(builder);
         BackgroundModifier.Register(builder);
-        builder.Modifier<OpacityModifier>("opacity")
-            .Catalog("不透明度", "外观", static () => Icon(FluentGlyph.TransparencySquare))
-            .Runtime<OpacityRuntime>()
+        builder.Modifier<OpacityModifier, OpacityRuntime>()
+            .Icon(static () => Icon(FluentGlyph.TransparencySquare))
             .Inspector("不透明度", static ui => ui.Field(OpacityModifier.OpacityField, "不透明度（%）"));
         FadeMaskModifier.Register(builder);
         BlurModifier.Register(builder);
