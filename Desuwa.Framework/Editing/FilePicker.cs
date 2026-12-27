@@ -338,7 +338,7 @@ public sealed class FilePicker : UserControl {
 
     void Browse(bool local) {
         if (TopLevel.GetTopLevel(this) is { } owner)
-            Start("正在选择并检查素材…", async token => local
+            Start(null, async token => local
                 ? await PickLocalAsync(owner, _type, token) : await PickAsync(owner, _services, _type, token, Value as ResourceCollection), showCancel: false);
     }
 
@@ -406,7 +406,7 @@ public sealed class FilePicker : UserControl {
         Notice(null);
     }
 
-    async void Start(string progress, Func<CancellationToken, Task<ResourceReference?>> action, bool showCancel = true) {
+    async void Start(string? progress, Func<CancellationToken, Task<ResourceReference?>> action, bool showCancel = true) {
         if (_pending != null || _lifetime.IsCancellationRequested)
             return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
