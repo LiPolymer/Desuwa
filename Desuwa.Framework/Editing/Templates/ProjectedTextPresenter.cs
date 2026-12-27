@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Editing;
 
@@ -93,28 +94,118 @@ internal sealed class ProjectedSource : ITextSource {
 }
 
 internal sealed class AtomicRun : DrawableTextRun {
+    const double OuterMarginX = 2;
+    const double InnerPadX = 6;
+    const double InnerPadY = 1;
+    const double MarkerSize = 6;
+    const double MarkerGap = 4.5;
+    const double DetailGap = 3;
+
+    readonly TemplateTokenTone _tone;
+    readonly bool _selected;
     readonly FormattedText _label;
-    readonly IBrush _background;
+    readonly FormattedText? _detail;
+    readonly IBrush _accent;
+    readonly Pen _borderPen;
+
     public override int Length { get; }
     public override TextRunProperties Properties { get; }
     public override Size Size { get; }
-    public override double Baseline => _label.Baseline + 3;
+    public override double Baseline => _label.Baseline + InnerPadY;
 
     internal AtomicRun(Atom atom, TextRunProperties properties, TextPresenter presenter, bool selected) {
         Length = atom.Length;
         Properties = properties;
-        string key = atom.Missing ? "SystemFillColorCriticalBrush" : "AccentTextFillColorPrimaryBrush";
-        var ink = !selected && presenter.TryFindResource(key, presenter.ActualThemeVariant, out var resource) && resource is IBrush accent
-            ? accent : properties.ForegroundBrush ?? Brushes.Gray;
-        _background = selected ? Brushes.Transparent : ink;
-        _label = new FormattedText((atom.Missing ? "!  " : "{}  ") + atom.Label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            properties.Typeface, properties.FontRenderingEmSize * .94, ink);
-        Size = new Size(Math.Ceiling(_label.Width) + 16, Math.Ceiling(_label.Height) + 6);
+        _tone = atom.Tone;
+        _selected = selected;
+
+        var fallbackInk = properties.ForegroundBrush ?? Brushes.Gray;
+        IBrush ResolveBrush(string key, IBrush fallback) =>
+            presenter.TryFindResource(key, presenter.ActualThemeVariant, out var res) && res is IBrush b ? b : fallback;
+
+        IBrush labelInk;
+        if (selected) {
+            _accent = labelInk = fallbackInk;
+        } else if (atom.Tone == TemplateTokenTone.Critical) {
+            _accent = labelInk = ResolveBrush("SystemFillColorCriticalBrush", fallbackInk);
+        } else if (atom.Tone == TemplateTokenTone.Neutral) {
+            labelInk = ResolveBrush("TextFillColorPrimaryBrush", fallbackInk);
+            _accent = ResolveBrush("TextFillColorSecondaryBrush", labelInk);
+        } else {
+            _accent = labelInk = ResolveBrush("AccentTextFillColorPrimaryBrush", fallbackInk);
+        }
+
+        double em = properties.FontRenderingEmSize * 0.88;
+        _label = new FormattedText(atom.Label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            properties.Typeface, em, labelInk);
+
+        double contentWidth = MarkerSize + MarkerGap + Math.Ceiling(_label.Width);
+        if (!string.IsNullOrEmpty(atom.Detail)) {
+            _detail = new FormattedText("· " + atom.Detail, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                properties.Typeface, em * 0.92, labelInk);
+            contentWidth += DetailGap + Math.Ceiling(_detail.Width);
+        }
+
+        _borderPen = atom.Tone == TemplateTokenTone.Critical && !selected
+            ? new Pen(_accent, 1, DashStyle.Dash)
+            : new Pen(_accent, 1);
+
+        Size = new Size(
+            OuterMarginX * 2 + InnerPadX * 2 + contentWidth,
+            Math.Ceiling(_label.Height) + InnerPadY * 2);
     }
 
     public override void Draw(DrawingContext context, Point origin) {
-        using (context.PushOpacity(.12))
-            context.DrawRectangle(_background, null, new Rect(origin.X + 1, origin.Y, Size.Width - 2, Size.Height), 4, 4);
-        context.DrawText(_label, origin + new Vector(8, 3));
+        var pillRect = new Rect(
+            origin.X + OuterMarginX + 0.5,
+            origin.Y + 0.5,
+            Math.Max(0, Size.Width - OuterMarginX * 2 - 1),
+            Math.Max(0, Size.Height - 1));
+
+        double fillOpacity = _selected ? 0.24 : _tone == TemplateTokenTone.Neutral ? 0.08 : 0.13;
+        double borderOpacity = _selected ? 0.65 : _tone == TemplateTokenTone.Critical ? 0.55 : _tone == TemplateTokenTone.Neutral ? 0.24 : 0.30;
+
+        using (context.PushOpacity(fillOpacity))
+            context.DrawRectangle(_accent, null, pillRect, 4.5, 4.5);
+        using (context.PushOpacity(borderOpacity))
+            context.DrawRectangle(null, _borderPen, pillRect, 4.5, 4.5);
+
+        double markerX = origin.X + OuterMarginX + InnerPadX;
+        double centerY = origin.Y + Size.Height * 0.5;
+        DrawToneMarker(context, markerX, centerY);
+
+        double textX = markerX + MarkerSize + MarkerGap;
+        context.DrawText(_label, new Point(textX, origin.Y + InnerPadY));
+
+        if (_detail != null) {
+            double detailX = textX + Math.Ceiling(_label.Width) + DetailGap;
+            double detailY = origin.Y + InnerPadY + (_label.Baseline - _detail.Baseline);
+            using (context.PushOpacity(_selected ? 0.85 : 0.68))
+                context.DrawText(_detail, new Point(detailX, detailY));
+        }
+    }
+
+    // Domain-agnostic geometric tone markers (Accent = filled diamond, Neutral = ring, Critical = !).
+    void DrawToneMarker(DrawingContext context, double x, double cy) {
+        double cx = x + MarkerSize * 0.5;
+        if (_tone == TemplateTokenTone.Accent) {
+            double r = 2.6;
+            var geom = new StreamGeometry();
+            using (var g = geom.Open()) {
+                g.BeginFigure(new Point(cx, cy - r), true);
+                g.LineTo(new Point(cx + r, cy));
+                g.LineTo(new Point(cx, cy + r));
+                g.LineTo(new Point(cx - r, cy));
+                g.EndFigure(true);
+            }
+            context.DrawGeometry(_accent, null, geom);
+        } else if (_tone == TemplateTokenTone.Neutral) {
+            var pen = new Pen(_accent, 1.25);
+            context.DrawEllipse(null, pen, new Point(cx, cy), 2.5, 2.5);
+        } else {
+            var pen = new Pen(_accent, 1.35, lineCap: PenLineCap.Round);
+            context.DrawLine(pen, new Point(cx, cy - 2.6), new Point(cx, cy + 0.4));
+            context.DrawEllipse(_accent, null, new Point(cx, cy + 2.4), 0.9, 0.9);
+        }
     }
 }

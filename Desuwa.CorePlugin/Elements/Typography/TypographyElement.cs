@@ -20,10 +20,21 @@ public sealed partial class TypographyElement : Element, ITextElement {
 
     static readonly string[] WeekdayNames = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
+    internal static readonly TemplateDialect ClockDialect = new(
+        [
+            new("问候", "{greeting}", () => EvaluateText("{greeting}", DateTimeOffset.UtcNow)),
+            new("日期", "{date:MM.dd}", () => EvaluateText("{date:MM.dd}", DateTimeOffset.UtcNow)),
+            new("星期", "{weekday}", () => EvaluateText("{weekday}", DateTimeOffset.UtcNow)),
+            new("时间", "{time:HH:mm}", () => EvaluateText("{time:HH:mm}", DateTimeOffset.UtcNow)),
+            new("年", "{year}", () => EvaluateText("{year}", DateTimeOffset.UtcNow)),
+            new("月", "{month}", () => EvaluateText("{month}", DateTimeOffset.UtcNow)),
+            new("日", "{day}", () => EvaluateText("{day}", DateTimeOffset.UtcNow))
+        ],
+        ParseDynamicTokens,
+        Category: "日期与时间");
+
     internal static readonly ModelField<string> TextField = new("text", "文本内容",
-        Properties.TemplateText(new("问候", "{greeting}"), new("日期", "{date:MM.dd}"),
-            new("星期", "{weekday}"), new("时间", "{time:HH:mm}"), new("年", "{year}"),
-            new("月", "{month}"), new("日", "{day}"))
+        Properties.TemplateText(ClockDialect)
             .WithMultiline().WithPlaceholder("输入 { 插入变量、日期或时间…"),
         "DESUWA", drivable: true, showInInspector: false);
     internal static readonly ModelField<TextAlignment> TextAlignmentField = new("textAlignment", "对齐方式",
@@ -77,6 +88,42 @@ public sealed partial class TypographyElement : Element, ITextElement {
 
     internal static bool ContainsDynamicTokens(string? text) =>
         !string.IsNullOrEmpty(text) && TokenRegex().IsMatch(text);
+
+    internal static IEnumerable<TemplateToken> ParseDynamicTokens(string source) {
+        if (string.IsNullOrEmpty(source)) yield break;
+        foreach (Match match in TokenRegex().Matches(source)) {
+            var key = match.Groups[1].Value.ToLowerInvariant();
+            var argGroup = match.Groups[2];
+            var arg = argGroup.Success ? argGroup.Value : null;
+            int editStart = -1, editLen = 0;
+            if (key is "time" or "date") {
+                if (argGroup.Success) {
+                    editStart = argGroup.Index;
+                    editLen = argGroup.Length;
+                } else {
+                    editStart = match.Index + match.Length - 1;
+                    editLen = 0;
+                }
+            }
+            var (label, detail) = key switch {
+                "time" => ("时间", string.IsNullOrWhiteSpace(arg) ? "HH:mm" : arg),
+                "date" => ("日期", string.IsNullOrWhiteSpace(arg) ? "yyyy.MM.dd" : arg),
+                "weekday" => ("星期", (string?)null),
+                "greeting" => ("问候", (string?)null),
+                "year" => ("年", (string?)null),
+                "month" => ("月", (string?)null),
+                "day" => ("日", (string?)null),
+                _ => ((string?)null, (string?)null)
+            };
+            if (label != null) {
+                yield return new TemplateToken(
+                    match.Index, match.Length, label, detail,
+                    Tone: TemplateTokenTone.Neutral,
+                    EditableStart: editStart,
+                    EditableLength: editLen);
+            }
+        }
+    }
 
     internal static string EvaluateText(string? rawText, DateTimeOffset utcNow) {
         var text = rawText ?? string.Empty;

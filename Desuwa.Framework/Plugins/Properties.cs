@@ -140,6 +140,13 @@ public static class Properties {
             References = Plugins.TemplateText.References
         };
 
+    /// <summary>String signal with scene-variable references and one or more reusable token dialects.</summary>
+    public static PropertyType<string> TemplateText(params ImmutableArray<TemplateDialect> dialects) =>
+        Text with {
+            Hints = new PropertyHints(Text: new TextHints { Dialects = dialects }),
+            References = Plugins.TemplateText.References
+        };
+
     public static PropertyType<Color> Color { get; } = new(
         ColorCodec,
         signal: ColorSignal);

@@ -12,7 +12,24 @@
             <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="0,0,0,2" />
         </Style>
-        <Style Selector="TextBox:disabled /template/ Grid#Container"><Setter Property="Opacity" Value="0.55" /></Style>
+        <Style Selector="TextBox:disabled /template/ Grid#Container">
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <Style Selector="Button#PART_InsertButton">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <Style Selector="TextBox:pointerover /template/ Button#PART_InsertButton, TextBox:focus /template/ Button#PART_InsertButton">
+            <Setter Property="Opacity" Value="0.9" />
+        </Style>
+        <Style Selector="Button#PART_InsertButton:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Button#PART_InsertButton:pressed">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+        </Style>
     </TextBox.Styles>
     <TextBox.Template>
         <ControlTemplate TargetType="local:TemplateTextBox">
@@ -21,38 +38,69 @@
                         BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" />
                 <Border Name="Underline" IsHitTestVisible="False" CornerRadius="{TemplateBinding CornerRadius}"
                         BorderBrush="{DynamicResource ControlStrokeColorSecondaryBrush}" BorderThickness="0,0,0,1" />
-                <TextBlock Margin="{TemplateBinding Padding}" Text="{TemplateBinding PlaceholderText}" IsVisible="{Binding !Text.Length, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=True}"
-                           TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <ScrollViewer Name="PART_ScrollViewer" Margin="{TemplateBinding Padding}" HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
-                              VerticalScrollBarVisibility="Auto">
-                    <local:ProjectedTextPresenter Name="PART_TextPresenter" VerticalAlignment="Top"
-                        Text="{TemplateBinding Text}" CaretIndex="{TemplateBinding CaretIndex}" LineHeight="{TemplateBinding LineHeight}"
-                        TextWrapping="{TemplateBinding TextWrapping}" TextAlignment="{TemplateBinding TextAlignment}"
-                        SelectionStart="{TemplateBinding SelectionStart}" SelectionEnd="{TemplateBinding SelectionEnd}"
-                        SelectionBrush="{TemplateBinding SelectionBrush}" SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
-                        CaretBrush="{TemplateBinding CaretBrush}" />
-                </ScrollViewer>
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Margin="{TemplateBinding Padding}" Text="{TemplateBinding PlaceholderText}"
+                               IsVisible="{Binding !Text.Length, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=True}"
+                               TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <ScrollViewer Name="PART_ScrollViewer"
+                                  HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                  VerticalScrollBarVisibility="Auto">
+                        <local:ProjectedTextPresenter Name="PART_TextPresenter" VerticalAlignment="Top"
+                            Margin="{TemplateBinding Padding}"
+                            Text="{TemplateBinding Text}" CaretIndex="{TemplateBinding CaretIndex}" LineHeight="{TemplateBinding LineHeight}"
+                            TextWrapping="{TemplateBinding TextWrapping}" TextAlignment="{TemplateBinding TextAlignment}"
+                            SelectionStart="{TemplateBinding SelectionStart}" SelectionEnd="{TemplateBinding SelectionEnd}"
+                            SelectionBrush="{TemplateBinding SelectionBrush}" SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                            CaretBrush="{TemplateBinding CaretBrush}" />
+                    </ScrollViewer>
+                    <Button Name="PART_InsertButton" Grid.Column="1" Width="24" Height="24" Padding="0" Margin="0,3,4,3"
+                            CornerRadius="4" VerticalAlignment="Top" Focusable="False" Cursor="Hand"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            IsVisible="{Binding !IsReadOnly, RelativeSource={RelativeSource TemplatedParent}}"
+                            ToolTip.Tip="插入变量或动态内容 (Ctrl+Space)"
+                            AutomationProperties.Name="插入变量或动态内容">
+                        <TextBlock Text="{}{+}" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    </Button>
+                </Grid>
                 <Popup Name="Suggestions" Placement="Bottom" WindowManagerAddShadowHint="True" IsLightDismissEnabled="False">
                     <Border Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" CornerRadius="8" Padding="4"
                             BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1">
-                        <ListBox Name="Choices" Width="298" MaxHeight="238" Focusable="False" Background="Transparent" BorderThickness="0" Padding="0"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="模板补全">
-                            <ListBox.Styles>
-                                <Style Selector="ListBoxItem">
-                                    <Setter Property="Focusable" Value="False" /><Setter Property="MinHeight" Value="32" />
-                                    <Setter Property="Padding" Value="10,4" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                </Style>
-                            </ListBox.Styles>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="local:TemplateChoice">
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="1" Text="{Binding Detail}" MaxWidth="132" FontSize="12" VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                        <StackPanel>
+                            <TextBlock Name="EmptyHint" Text="暂无可插入的变量或动态内容" IsVisible="False"
+                                       Padding="10,8" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <ListBox Name="Choices" MinWidth="220" MaxWidth="340" MaxHeight="248" Focusable="False" Background="Transparent"
+                                     BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     AutomationProperties.Name="模板补全">
+                                <ListBox.Styles>
+                                    <Style Selector="ListBoxItem">
+                                        <Setter Property="Focusable" Value="False" />
+                                        <Setter Property="MinHeight" Value="30" />
+                                        <Setter Property="Padding" Value="8,4" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    </Style>
+                                </ListBox.Styles>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="local:TemplateChoice">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                            <Border Width="6" Height="6" CornerRadius="3" VerticalAlignment="Center"
+                                                    IsVisible="{Binding IsAccent}"
+                                                    Background="{DynamicResource AccentFillColorDefaultBrush}" />
+                                            <Border Width="6" Height="6" CornerRadius="3" VerticalAlignment="Center"
+                                                    IsVisible="{Binding !IsAccent}"
+                                                    BorderThickness="1.2"
+                                                    BorderBrush="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Detail}" MaxWidth="136" FontSize="11.5"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
                     </Border>
                 </Popup>
             </Grid>

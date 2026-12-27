@@ -34,6 +34,8 @@ public sealed record TextHints(
     string? Placeholder = null,
     bool Monospace = false) {
     public ImmutableArray<TemplateSuggestion> Suggestions { get; init; }
+    public ImmutableArray<TemplateDialect> Dialects { get; init; }
+    public bool IsTemplate => !Suggestions.IsDefault || !Dialects.IsDefaultOrEmpty;
 }
 
 public sealed record FileHints(FileSlotType SlotType);
@@ -485,6 +487,13 @@ public static class PropertyTypeExtensions {
 
     public static PropertyType<string> WithMonospace(this PropertyType<string> type, bool monospace = true) =>
         type with { Hints = type.Hints with { Text = (type.Hints.Text ?? new TextHints()) with { Monospace = monospace } } };
+
+    public static PropertyType<string> WithTemplateDialect(this PropertyType<string> type, TemplateDialect dialect) {
+        ArgumentNullException.ThrowIfNull(dialect);
+        var text = type.Hints.Text ?? new TextHints();
+        var next = text.Dialects.IsDefault ? [dialect] : text.Dialects.Add(dialect);
+        return type with { Hints = type.Hints with { Text = text with { Dialects = next } } };
+    }
 
     public static PropertyType<string> NonEmpty(this PropertyType<string> type) =>
         type.WithValidator(static s => !string.IsNullOrWhiteSpace(s));

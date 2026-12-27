@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -11,7 +12,9 @@ using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Editing;
 
-internal sealed record TemplateChoice(string Label, string Detail, string Source);
+internal sealed record TemplateChoice(string Label, string Detail, string Source, TemplateTokenTone Tone) {
+    public bool IsAccent => Tone == TemplateTokenTone.Accent;
+}
 
 public sealed partial class TemplateTextBox {
     readonly Dictionary<Guid, string> _names = [];
@@ -19,6 +22,8 @@ public sealed partial class TemplateTextBox {
     IReadOnlyList<SceneVariable> _variables = [];
     Popup? _popup;
     ListBox _choices = null!;
+    TextBlock? _emptyHint;
+    Button? _insertButton;
     int _start, _end;
     bool _filtering;
 
@@ -82,9 +87,13 @@ public sealed partial class TemplateTextBox {
 
     void AttachCompletion(INameScope scope) {
         CloseCompletion();
+        if (_insertButton != null) _insertButton.Click -= OnInsertButtonClick;
         _popup = scope.Get<Popup>("Suggestions");
         _popup.PlacementTarget = this;
         _choices = scope.Get<ListBox>("Choices");
+        _emptyHint = scope.Find<TextBlock>("EmptyHint");
+        _insertButton = scope.Find<Button>("PART_InsertButton");
+        if (_insertButton != null) _insertButton.Click += OnInsertButtonClick;
         _choices.AddHandler(PointerPressedEvent, (_, e) => {
             if (!e.GetCurrentPoint(_choices).Properties.IsLeftButtonPressed || e.Source is not Visual visual ||
                 visual.FindAncestorOfType<ListBoxItem>(true)?.DataContext is not TemplateChoice choice) return;
@@ -93,12 +102,23 @@ public sealed partial class TemplateTextBox {
         }, RoutingStrategies.Tunnel);
     }
 
+    void OnInsertButtonClick(object? sender, RoutedEventArgs e) {
+        if (IsReadOnly || !IsEnabled) return;
+        if (_popup?.IsOpen == true) {
+            CloseCompletion();
+            return;
+        }
+        Focus();
+        Suggest(manual: true);
+    }
+
     internal void CloseCompletion() {
         if (_popup?.IsOpen == true) _popup.IsOpen = false;
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e) {
         CloseCompletion();
+        EndEditToken();
         base.OnLostFocus(e);
     }
 
@@ -133,6 +153,7 @@ public sealed partial class TemplateTextBox {
         switch (e.Key) {
             case Key.Escape: CloseCompletion(); return true;
             case Key.Down: case Key.Up: case Key.PageDown: case Key.PageUp:
+                if (_choices.ItemCount == 0) return true;
                 int delta = e.Key is Key.PageUp or Key.PageDown ? 6 : 1;
                 int index = _choices.SelectedIndex + (e.Key is Key.Up or Key.PageUp ? -delta : delta);
                 _choices.SelectedIndex = delta == 1 ? (index + _choices.ItemCount) % _choices.ItemCount : Math.Clamp(index, 0, _choices.ItemCount - 1);
@@ -148,6 +169,7 @@ public sealed partial class TemplateTextBox {
 
     void Complete(TemplateChoice choice) {
         CloseCompletion();
+        _editStart = _editEnd = -1;
         Replace(_start, _end, choice.Source);
     }
 
@@ -157,6 +179,7 @@ public sealed partial class TemplateTextBox {
     }
 
     bool ShowMatches(bool manual) {
+        if (_editStart >= 0 && !manual) return false;
         _start = Math.Min(SelectionStart, SelectionEnd);
         _end = Math.Max(SelectionStart, SelectionEnd);
         var source = Map.Source;
@@ -171,35 +194,80 @@ public sealed partial class TemplateTextBox {
             } else if (!manual) return false;
         } else if (!manual) return false;
 
-        var matches = new List<(int Rank, TemplateChoice Entry)>();
+        var matches = new List<(int Rank, int Group, TemplateChoice Entry)>();
         int Rank(string label) {
             int index = label.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
             return index < 0 ? 3 : index > 0 ? 2 : label.Length == prefix.Length ? 0 : 1;
         }
+
         foreach (var v in _variables) {
             if (v.Kind == DriverValueKind.Resource) continue;
             int rank = Rank(v.Name);
             if (rank == 3) continue;
-            string kind = v.Kind switch {
-                DriverValueKind.Number => "数值", DriverValueKind.Bool => "布尔", DriverValueKind.String => "文本",
-                DriverValueKind.Vector2 => "向量", _ => "颜色"
-            };
-            matches.Add((rank, new(v.Name, kind, TemplateText.Token(v.Id))));
+            matches.Add((rank, 0, new(v.Name, FormatVariableDetail(v), TemplateText.Token(v.Id), TemplateTokenTone.Accent)));
         }
-        foreach (var item in Suggestions) {
-            int rank = Math.Min(Rank(item.Label), Rank(item.Text.Trim('{', '}')));
-            if (rank < 3) matches.Add((rank, new(item.Label, item.Text, item.Text)));
+
+        void CollectSuggestions(IEnumerable<TemplateSuggestion> items, int group) {
+            foreach (var item in items) {
+                int rank = Math.Min(Rank(item.Label), Rank(item.Text.Trim('{', '}')));
+                if (rank >= 3) continue;
+                string detail = item.Preview?.Invoke() is { Length: > 0 } preview ? preview : item.Text;
+                matches.Add((rank, group, new(item.Label, detail, item.Text, TemplateTokenTone.Neutral)));
+            }
         }
-        if (matches.Count == 0) return false;
-        _choices.ItemsSource = matches.OrderBy(m => m.Rank).Select(m => m.Entry).ToArray();
-        _choices.SelectedIndex = 0;
+
+        for (int i = 0; i < _dialects.Count; i++) {
+            var dialect = _dialects[i];
+            if (!dialect.Suggestions.IsDefaultOrEmpty)
+                CollectSuggestions(dialect.Suggestions, i + 1);
+        }
+        if (Suggestions.Count > 0)
+            CollectSuggestions(Suggestions, _dialects.Count + 1);
+
+        double popupWidth = Math.Clamp(Bounds.Width > 0 ? Bounds.Width : 260, 220, 320);
+        _choices.Width = popupWidth;
+
+        if (matches.Count == 0) {
+            if (!manual || _emptyHint == null) return false;
+            _choices.ItemsSource = Array.Empty<TemplateChoice>();
+            _choices.IsVisible = false;
+            _emptyHint.IsVisible = true;
+        } else {
+            if (_emptyHint != null) _emptyHint.IsVisible = false;
+            _choices.IsVisible = true;
+            _choices.ItemsSource = matches
+                .OrderBy(m => m.Rank)
+                .ThenBy(m => m.Group)
+                .Select(m => m.Entry)
+                .ToArray();
+            _choices.SelectedIndex = 0;
+        }
+
         UpdateLayout();
         var caret = Presenter.CursorRectangle;
         var anchor = Presenter.TextLayout.HitTestTextPosition(_start);
         var point = Presenter.TranslatePoint(new Point(anchor.Y < caret.Top - 1 ? caret.X : anchor.X, caret.Bottom), this) ?? default;
         _popup!.PlacementRect = new Rect(point, new Size(1, 4));
         _popup.IsOpen = true;
-        _choices.ScrollIntoView(0);
+        if (matches.Count > 0) _choices.ScrollIntoView(0);
         return true;
+    }
+
+    static string FormatVariableDetail(SceneVariable v) {
+        string kind = v.Kind switch {
+            DriverValueKind.Number => "数值",
+            DriverValueKind.Bool => "布尔",
+            DriverValueKind.String => "文本",
+            DriverValueKind.Vector2 => "向量",
+            _ => "颜色"
+        };
+        string? preview = v.Kind switch {
+            DriverValueKind.Number => v.Value.AsNumber().ToString("0.##", CultureInfo.InvariantCulture),
+            DriverValueKind.Bool => v.Value.AsBool() ? "开" : "关",
+            DriverValueKind.String => v.Value.AsString() is { Length: > 0 } s ? (s.Length > 12 ? s[..12] + "…" : s) : null,
+            DriverValueKind.Color => v.Value.AsColor().ToString(),
+            _ => null
+        };
+        return preview != null ? $"{kind} · {preview}" : kind;
     }
 }

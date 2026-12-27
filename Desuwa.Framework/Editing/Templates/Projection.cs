@@ -1,9 +1,21 @@
 using System.Text;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Editing;
 
-internal readonly record struct Atom(int Start, int Length, string Label, bool Missing = false) {
+internal readonly record struct Atom(
+    int Start,
+    int Length,
+    string Label,
+    TemplateTokenTone Tone = TemplateTokenTone.Accent,
+    string? Detail = null,
+    int EditableStart = -1,
+    int EditableLength = 0,
+    bool PreserveRawOnCopy = false,
+    string? Description = null) {
     public int End => Start + Length;
+    public bool IsEditable =>
+        EditableStart >= Start && EditableLength >= 0 && EditableStart + EditableLength <= End;
 }
 
 // All indices are UTF-16 offsets into the unmodified source, including during edits.
@@ -43,4 +55,3 @@ internal sealed class Projection(string source, IReadOnlyList<Atom> atoms) {
         return result.Append(Source, pos, end - pos).ToString();
     }
 }
-

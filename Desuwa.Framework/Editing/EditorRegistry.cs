@@ -542,13 +542,14 @@ public static class EditorRegistry {
 
     static Control CreateTextEditor(IPropertyBinding<string> binding, TextHints? hints, EditorBuildContext context) {
         TextBox text;
-        if (hints is { Suggestions.IsDefault: false }) {
+        if (hints is { IsTemplate: true }) {
             text = new TemplateTextBox {
                 Variables = context.Inspector?.Variables ?? [],
-                Suggestions = hints.Suggestions,
+                Suggestions = hints.Suggestions.IsDefault ? [] : hints.Suggestions,
+                Dialects = hints.Dialects.IsDefault ? [] : hints.Dialects,
                 MaxHeight = 240
             };
-            ToolTip.SetTip(text, "输入 { 或按 Ctrl+空格 插入引用 · 双击选中后可替换");
+            ToolTip.SetTip(text, "输入 { 或点击右上角 {+} 插入变量与动态内容 · 双击胶囊可编辑格式或替换");
         } else text = new TextBox();
         text.MinWidth = 0;
         text.AcceptsReturn = hints?.Multiline == true;
