@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 
@@ -195,5 +196,56 @@ public sealed class PluginSdkTests {
         }));
         Assert.Equal(PluginLoadStatus.Failed, missingContent.Status);
         Assert.Null(loader.Registry.FindPage("p.bad:empty"));
+    }
+
+    [Fact]
+    public void PendingUninstallAndZipInstallAndExtPlugDirArgParsing_WorkCleanly() {
+        var root = Path.Combine(Path.GetTempPath(), "desuwa-pkg-test-" + Guid.NewGuid().ToString("N"));
+        var pluginsDir = Path.Combine(root, "plugins");
+        var zipPath = Path.Combine(root, "sample.zip");
+        try {
+            Directory.CreateDirectory(pluginsDir);
+
+            // 1. Create a plugin zip with a nested root folder
+            using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create)) {
+                var mfEntry = zip.CreateEntry("my-plugin/plugin.json");
+                using (var w = new StreamWriter(mfEntry.Open())) {
+                    w.Write(new PluginManifest {
+                        Id = "acme.zipped",
+                        Name = "Zipped Plugin",
+                        Version = "1.0.0",
+                        Url = "https://example.com"
+                    }.ToJson());
+                }
+                var readmeEntry = zip.CreateEntry("my-plugin/README.md");
+                using (var w = new StreamWriter(readmeEntry.Open()))
+                    w.Write("# Hello");
+            }
+
+            var preview = PluginLoader.ReadManifestFromZip(zipPath);
+            Assert.Equal("acme.zipped", preview.Id);
+
+            var installed = PluginLoader.InstallFromZip(zipPath, pluginsDir);
+            Assert.Equal("acme.zipped", installed.Id);
+            var installedDir = Path.Combine(pluginsDir, "acme.zipped");
+            Assert.True(File.Exists(Path.Combine(installedDir, "plugin.json")));
+            Assert.True(File.Exists(Path.Combine(installedDir, "README.md")));
+
+            // 2. Mark for deferred uninstall and process on next startup
+            Assert.False(PluginLoader.IsMarkedForUninstall(installedDir));
+            PluginLoader.SetMarkedForUninstall(installedDir, true);
+            Assert.True(PluginLoader.IsMarkedForUninstall(installedDir));
+
+            int removed = PluginLoader.ProcessPendingUninstalls(pluginsDir);
+            Assert.Equal(1, removed);
+            Assert.False(Directory.Exists(installedDir));
+
+            // 3. Parse --extPlugDir CLI arguments
+            var parsed = App.ParseExternalPluginDirectories(["Desuwa.exe", "--extPlugDir", @"C:\dev\p1", "--silent", @"--extPlugDir=C:\dev\p2"]);
+            Assert.Equal([@"C:\dev\p1", @"C:\dev\p2"], parsed);
+        } finally {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
     }
 }

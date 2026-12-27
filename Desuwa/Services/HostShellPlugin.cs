@@ -34,7 +34,7 @@ internal sealed class HostShellPlugin : IPlugin {
         builder.Page("plugins", "插件")
             .Placement(PagePlacement.Footer, order: 10)
             .Icon(static selected => MakeIcon(Icon.PlugConnected, selected))
-            .Content(static ctx => new PluginsPage { DataContext = ((MainViewModel)ctx.Owner.DataContext!).Plugins });
+            .Content(static ctx => new PluginsPage(ctx) { DataContext = ((MainViewModel)ctx.Owner.DataContext!).Plugins });
 
         builder.Page("diagnostics", "运行诊断")
             .Placement(PagePlacement.Footer, order: 20)

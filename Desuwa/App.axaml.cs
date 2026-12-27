@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -32,11 +33,30 @@ public partial class App : Application {
     }
 
     public override void Initialize() {
+        PluginLoader.ProcessPendingUninstalls(AppSettings.PluginsDirectory);
         LoadBuiltIns(Plugins);
         Plugins.Load(new HostShellPlugin());
         var settings = AppSettings.Load();
-        Plugins.LoadFromDirectory(AppSettings.PluginsDirectory, settings.DisabledPlugins);
+        var extPlugDirs = ParseExternalPluginDirectories(Environment.GetCommandLineArgs());
+        Plugins.LoadFromDirectory(AppSettings.PluginsDirectory, settings.DisabledPlugins, extPlugDirs);
         AvaloniaXamlLoader.Load(this);
+    }
+
+    internal static IReadOnlyList<string> ParseExternalPluginDirectories(IReadOnlyList<string> args) {
+        var dirs = new List<string>();
+        for (int i = 0; i < args.Count; i++) {
+            var arg = args[i];
+            if (arg.Equals("--extPlugDir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count) {
+                var next = args[++i];
+                if (!string.IsNullOrWhiteSpace(next))
+                    dirs.Add(next.Trim());
+            } else if (arg.StartsWith("--extPlugDir=", StringComparison.OrdinalIgnoreCase)) {
+                var val = arg["--extPlugDir=".Length..].Trim();
+                if (!string.IsNullOrWhiteSpace(val))
+                    dirs.Add(val);
+            }
+        }
+        return dirs;
     }
 
     public override void OnFrameworkInitializationCompleted() {

@@ -5,12 +5,12 @@
              xmlns:vm="using:Desuwa.ViewModels"
              x:Class="Desuwa.Views.PluginsPage" x:DataType="vm:PluginsViewModel">
     <UserControl.Styles>
-        <Style Selector="Border.plugin-card">
+        <Style Selector="Border.surface-card">
             <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="Padding" Value="14,12" />
         </Style>
         <Style Selector="TextBlock.detail">
             <Setter Property="FontSize" Value="12" />
@@ -19,7 +19,7 @@
         </Style>
         <Style Selector="Border.badge">
             <Setter Property="CornerRadius" Value="4" />
-            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="Padding" Value="7,2" />
             <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
@@ -32,110 +32,309 @@
         <Style Selector="Border.badge.err">
             <Setter Property="Background" Value="{DynamicResource SystemFillColorCriticalBackgroundBrush}" />
         </Style>
+        <Style Selector="Button.tab-pill">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0,0,0,2" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="4,4,0,0" />
+            <Setter Property="Padding" Value="12,6" />
+        </Style>
+        <Style Selector="Button.tab-pill.active">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.filter-pill">
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="Button.filter-pill.active">
+            <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+        </Style>
     </UserControl.Styles>
 
-    <ScrollViewer Classes="page">
-        <StackPanel MaxWidth="1080" Spacing="8">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <StackPanel Spacing="2">
-                    <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="插件" />
-                    <TextBlock Classes="detail" Text="{Binding OverviewText}" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Classes="detail" Text="{Binding ApiVersionText}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                    <Button Command="{Binding OpenPluginsDirectoryCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <ui:FAIconSourceElement Width="16" Height="16"
-                                                    IconSource="{icx:FluentIconSource Icon=FolderOpen}" />
-                            <TextBlock Text="打开插件目录" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
-            </Grid>
+    <Grid RowDefinitions="Auto,Auto,*" Margin="28,20,28,20" RowSpacing="12">
+        <!-- Top header bar -->
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Spacing="2">
+                <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="插件" />
+                <TextBlock Classes="detail" Text="{Binding OverviewText}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Classes="detail" Text="{Binding ApiVersionText}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                <Button Classes="accent" Click="OnInstallZipClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ui:FAIconSourceElement Width="15" Height="15"
+                                                IconSource="{icx:FluentIconSource Icon=ArrowDownload}" />
+                        <TextBlock Text="从本地安装…" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Command="{Binding OpenPluginsDirectoryCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ui:FAIconSourceElement Width="15" Height="15"
+                                                IconSource="{icx:FluentIconSource Icon=FolderOpen}" />
+                        <TextBlock Text="打开目录" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
 
+        <!-- Restart InfoBar -->
+        <StackPanel Grid.Row="1" Spacing="6">
             <ui:FAInfoBar IsOpen="{Binding RestartRequired}"
                           IsClosable="False"
                           Severity="Informational"
                           Title="需要重启以应用更改"
-                          Message="插件启用或禁用状态已保存，重启 Desuwa 后生效。">
+                          Message="插件启用、禁用、安装或移除状态已保存，重启 Desuwa 后生效。">
                 <ui:FAInfoBar.ActionButton>
                     <Button Classes="accent" Content="立即重启" Command="{Binding RestartAppCommand}" />
                 </ui:FAInfoBar.ActionButton>
             </ui:FAInfoBar>
+            <TextBlock Classes="detail" Text="{Binding StatusMessage}"
+                       IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
 
-            <TextBlock Classes="section" Text="外部插件" />
-            <Border Classes="plugin-card" IsVisible="{Binding ShowEmptyExternal}">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="尚未安装外部插件" FontWeight="SemiBold" />
-                    <TextBlock Classes="detail"
-                               Text="将包含 plugin.json 与插件程序集的文件夹放入插件目录，重启 Desuwa 即可自动加载。" />
-                    <TextBlock Classes="detail" Text="{Binding PluginsDirectory}" Opacity="0.8" />
-                </StackPanel>
+        <!-- Master-Detail Split -->
+        <Grid Grid.Row="2" ColumnDefinitions="310,*" ColumnSpacing="16">
+            <!-- Left Master List -->
+            <Border Classes="surface-card" Padding="10">
+                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+                    <TextBox PlaceholderText="搜索插件名称、ID 或作者…" Text="{Binding SearchText, Mode=TwoWay}" />
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
+                        <Button Classes="filter-pill" Classes.active="{Binding IsFilterAll}"
+                                Content="全部" Command="{Binding SetFilterAllCommand}" />
+                        <Button Classes="filter-pill" Classes.active="{Binding IsFilterExternal}"
+                                Content="外部" Command="{Binding SetFilterExternalCommand}" />
+                        <Button Classes="filter-pill" Classes.active="{Binding IsFilterBuiltIn}"
+                                Content="内置" Command="{Binding SetFilterBuiltInCommand}" />
+                    </StackPanel>
+                    <Panel Grid.Row="2">
+                        <ListBox ItemsSource="{Binding FilteredPlugins}"
+                                 SelectedItem="{Binding SelectedPlugin, Mode=TwoWay}"
+                                 Background="Transparent"
+                                 IsVisible="{Binding !HasNoResults}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PluginItemViewModel">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="2,4">
+                                        <Border Width="34" Height="34" CornerRadius="6" ClipToBounds="True"
+                                                Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                                                VerticalAlignment="Center">
+                                            <Panel>
+                                                <Image Source="{Binding IconBitmap}" Stretch="UniformToFill"
+                                                       IsVisible="{Binding HasCustomIcon}" />
+                                                <ui:FAIconSourceElement Width="18" Height="18"
+                                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                        IsVisible="{Binding !HasCustomIcon}"
+                                                                        IconSource="{icx:FluentIconSource Icon=PlugConnected}" />
+                                            </Panel>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"
+                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                <Border Grid.Column="1" Classes="badge"
+                                                        Classes.ok="{Binding IsHealthy}"
+                                                        Classes.warn="{Binding IsWarning}"
+                                                        Classes.err="{Binding IsFailed}">
+                                                    <TextBlock Text="{Binding StatusLabel}" FontSize="10" />
+                                                </Border>
+                                            </Grid>
+                                            <TextBlock Classes="detail" Text="{Binding MetaLine}"
+                                                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Classes="detail" Text="没有匹配的插件，可将插件 .zip 拖入此处安装。"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   TextAlignment="Center" Margin="12"
+                                   IsVisible="{Binding HasNoResults}" />
+                    </Panel>
+                </Grid>
             </Border>
 
-            <ItemsControl ItemsSource="{Binding ExternalPlugins}" IsVisible="{Binding HasExternalPlugins}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <StackPanel Spacing="6" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:PluginItemViewModel">
-                        <Border Classes="plugin-card">
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                                <StackPanel Spacing="3">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        <Border Classes="badge"
-                                                Classes.ok="{Binding IsHealthy}"
-                                                Classes.warn="{Binding IsWarning}"
-                                                Classes.err="{Binding IsFailed}">
-                                            <TextBlock Text="{Binding StatusLabel}" FontSize="11" />
-                                        </Border>
-                                    </StackPanel>
-                                    <TextBlock Classes="detail" Text="{Binding MetaLine}" />
-                                    <TextBlock Classes="detail" Text="{Binding Description}"
-                                               IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                    <TextBlock Classes="detail" Text="{Binding Summary}" Opacity="0.85" />
-                                    <TextBlock Classes="detail" Text="{Binding Error}"
-                                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                                               IsVisible="{Binding HasError}" />
-                                </StackPanel>
-                                <ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                              OnContent="启用" OffContent="禁用"
-                                              IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <!-- Right Detail Pane -->
+            <Border Grid.Column="1" Classes="surface-card" Padding="20,16">
+                <Panel>
+                    <TextBlock Classes="detail" Text="在左侧选择一个插件以查看详情。"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               IsVisible="{Binding SelectedPlugin, Converter={x:Static ObjectConverters.IsNull}}" />
+                    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="12"
+                          IsVisible="{Binding SelectedPlugin, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <!-- Detail Header -->
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                            <Border Width="54" Height="54" CornerRadius="10" ClipToBounds="True"
+                                    Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                                    VerticalAlignment="Top">
+                                <Panel>
+                                    <Image Source="{Binding SelectedPlugin.IconBitmap}" Stretch="UniformToFill"
+                                           IsVisible="{Binding SelectedPlugin.HasCustomIcon}" />
+                                    <ui:FAIconSourceElement Width="26" Height="26"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                            IsVisible="{Binding !SelectedPlugin.HasCustomIcon}"
+                                                            IconSource="{icx:FluentIconSource Icon=PlugConnected}" />
+                                </Panel>
+                            </Border>
 
-            <TextBlock Classes="section" Text="内置插件" />
-            <ItemsControl ItemsSource="{Binding BuiltInPlugins}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <StackPanel Spacing="6" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:PluginItemViewModel">
-                        <Border Classes="plugin-card">
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                                <StackPanel Spacing="3">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        <Border Classes="badge ok">
-                                            <TextBlock Text="内置" FontSize="11" />
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding SelectedPlugin.Name}" FontSize="20" FontWeight="SemiBold"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <Border Classes="badge"
+                                            Classes.ok="{Binding SelectedPlugin.IsHealthy}"
+                                            Classes.warn="{Binding SelectedPlugin.IsWarning}"
+                                            Classes.err="{Binding SelectedPlugin.IsFailed}">
+                                        <TextBlock Text="{Binding SelectedPlugin.StatusLabel}" FontSize="11" />
+                                    </Border>
+                                    <Border Classes="badge warn" IsVisible="{Binding SelectedPlugin.IsPendingUninstall}">
+                                        <TextBlock Text="重启后移除" FontSize="11" />
+                                    </Border>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Classes="detail" Text="{Binding SelectedPlugin.MetaLine}" VerticalAlignment="Center" />
+                                    <HyperlinkButton Content="项目主页" Padding="2,0" FontSize="12"
+                                                     IsVisible="{Binding SelectedPlugin.HasUrl}"
+                                                     Command="{Binding SelectedPlugin.OpenHomepageCommand}" />
+                                </StackPanel>
+
+                                <!-- Actions row -->
+                                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+                                    <ToggleSwitch OnContent="启用" OffContent="禁用"
+                                                  IsVisible="{Binding SelectedPlugin.CanToggle}"
+                                                  IsChecked="{Binding SelectedPlugin.IsEnabled, Mode=TwoWay}" />
+                                    <Button Content="{Binding SelectedPlugin.UninstallButtonText}"
+                                            IsVisible="{Binding SelectedPlugin.CanUninstall}"
+                                            Command="{Binding SelectedPlugin.ToggleUninstallCommand}"
+                                            VerticalAlignment="Center" />
+                                    <TextBlock Classes="detail" Text="通过 --extPlugDir 加载（开发覆盖模式）"
+                                               VerticalAlignment="Center"
+                                               IsVisible="{Binding SelectedPlugin.IsDevOverride}" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <Button Grid.Column="2" VerticalAlignment="Top" ToolTip.Tip="更多操作…">
+                                <ui:FAIconSourceElement Width="16" Height="16"
+                                                        IconSource="{icx:FluentIconSource Icon=MoreHorizontal}" />
+                                <Button.Flyout>
+                                    <MenuFlyout>
+                                        <MenuItem Header="打开插件目录"
+                                                  IsEnabled="{Binding SelectedPlugin.HasPluginDirectory}"
+                                                  Command="{Binding SelectedPlugin.OpenPluginFolderCommand}" />
+                                        <MenuItem Header="打开数据目录"
+                                                  Command="{Binding SelectedPlugin.OpenDataFolderCommand}" />
+                                        <Separator />
+                                        <MenuItem Header="复制插件 ID" Click="OnCopyPluginIdClick" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                        </Grid>
+
+                        <!-- Detail Tabs -->
+                        <Border Grid.Row="1" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Button Classes="tab-pill" Classes.active="{Binding IsOverviewTab}"
+                                        Content="概览" Command="{Binding SelectOverviewTabCommand}" />
+                                <Button Classes="tab-pill" Classes.active="{Binding IsSettingsTab}"
+                                        Content="设置" IsVisible="{Binding SelectedPlugin.HasSettings}"
+                                        Command="{Binding SelectSettingsTabCommand}" />
+                                <Button Classes="tab-pill" Classes.active="{Binding IsDependenciesTab}"
+                                        Content="依赖项" Command="{Binding SelectDependenciesTabCommand}" />
+                                <Button Classes="tab-pill" Classes.active="{Binding IsErrorTab}"
+                                        Content="错误信息" IsVisible="{Binding SelectedPlugin.HasError}"
+                                        Command="{Binding SelectErrorTabCommand}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Tab Content -->
+                        <Panel Grid.Row="2">
+                            <!-- Tab 0: Overview -->
+                            <ScrollViewer IsVisible="{Binding IsOverviewTab}" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Spacing="12" Margin="0,4,4,8">
+                                    <TextBlock Text="{Binding SelectedPlugin.Description}" TextWrapping="Wrap"
+                                               IsVisible="{Binding SelectedPlugin.Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+                                    <StackPanel Spacing="6" IsVisible="{Binding SelectedPlugin.HasContributions}">
+                                        <TextBlock Text="注册内容" FontWeight="SemiBold" />
+                                        <ItemsControl ItemsSource="{Binding SelectedPlugin.Contributions}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Spacing="4" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:PluginContributionItem">
+                                                    <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="8">
+                                                        <Border Classes="badge" HorizontalAlignment="Left">
+                                                            <TextBlock Text="{Binding Kind}" FontSize="11" />
+                                                        </Border>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="2" Classes="detail" Text="{Binding Id}" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="6" IsVisible="{Binding SelectedPlugin.HasReadme}">
+                                        <TextBlock Text="自述文档" FontWeight="SemiBold" />
+                                        <Border Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                                                CornerRadius="6" Padding="12">
+                                            <SelectableTextBlock Text="{Binding SelectedPlugin.ReadmeText}"
+                                                                 TextWrapping="Wrap" FontSize="12.5" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Classes="detail" Text="{Binding MetaLine}" />
-                                    <TextBlock Classes="detail" Text="{Binding Summary}" Opacity="0.85" />
                                 </StackPanel>
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </StackPanel>
-    </ScrollViewer>
+                            </ScrollViewer>
+
+                            <!-- Tab 1: Plugin Settings -->
+                            <ScrollViewer IsVisible="{Binding IsSettingsTab}" HorizontalScrollBarVisibility="Disabled">
+                                <ContentControl x:Name="PluginSettingsHost" Margin="0,4,4,8" />
+                            </ScrollViewer>
+
+                            <!-- Tab 2: Dependencies -->
+                            <ScrollViewer IsVisible="{Binding IsDependenciesTab}" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Spacing="8" Margin="0,4,4,8">
+                                    <TextBlock Classes="detail" Text="此插件不依赖其他插件。"
+                                               IsVisible="{Binding !SelectedPlugin.HasDependencies}" />
+                                    <ItemsControl ItemsSource="{Binding SelectedPlugin.Dependencies}"
+                                                  IsVisible="{Binding SelectedPlugin.HasDependencies}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Spacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PluginDependencyItem">
+                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                    <TextBlock Text="{Binding Id}" VerticalAlignment="Center" />
+                                                    <Border Grid.Column="1" Classes="badge"
+                                                            Classes.ok="{Binding IsLoaded}"
+                                                            Classes.err="{Binding IsMissing}">
+                                                        <TextBlock Text="{Binding StatusLabel}" FontSize="11" />
+                                                    </Border>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <!-- Tab 3: Error Details -->
+                            <ScrollViewer IsVisible="{Binding IsErrorTab}" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Spacing="8" Margin="0,4,4,8">
+                                    <Border Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}"
+                                            CornerRadius="6" Padding="12">
+                                        <SelectableTextBlock Text="{Binding SelectedPlugin.ErrorDetails}"
+                                                             TextWrapping="Wrap" FontFamily="Consolas,monospace" FontSize="12" />
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Panel>
+                    </Grid>
+                </Panel>
+            </Border>
+        </Grid>
+    </Grid>
 </UserControl>

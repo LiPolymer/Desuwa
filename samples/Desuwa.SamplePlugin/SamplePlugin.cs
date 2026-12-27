@@ -20,5 +20,12 @@ public sealed class SamplePlugin : IPlugin {
                     new TextBlock { Text = $"已注册页面数：{ctx.Registry.Pages.Count}" }
                 }
             });
+        builder.Settings(static ctx => new StackPanel {
+            Spacing = 6,
+            Children = {
+                new TextBlock { Text = "Sample Greeting Plugin 设置", FontSize = 15 },
+                new TextBlock { Text = $"框架 API 版本：v{PluginApiVersion.Current}" }
+            }
+        });
     }
 }

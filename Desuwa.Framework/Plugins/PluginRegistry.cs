@@ -26,6 +26,7 @@ public sealed class PluginRegistry {
     readonly List<Func<IDiagnosticsProbe>> _diagnosticsProbes = [];
     readonly List<PageRegistration> _pages = [];
     readonly Dictionary<string, PageRegistration> _pagesById = new(StringComparer.Ordinal);
+    readonly Dictionary<string, Func<PageContext, Avalonia.Controls.Control>> _pluginSettings = new(StringComparer.Ordinal);
     readonly Dictionary<string, DriverRegistration> _drivers = new(StringComparer.Ordinal);
 
     readonly Dictionary<Guid, PluginPrefab> _prefabs = [];
@@ -53,6 +54,7 @@ public sealed class PluginRegistry {
     public IReadOnlyList<FileSceneFactory> FileScenes => _fileScenes;
     public IReadOnlyList<PageRegistration> Pages => _pages;
     public PageRegistration? FindPage(string id) => _pagesById.GetValueOrDefault(id);
+    public Func<PageContext, Avalonia.Controls.Control>? FindPluginSettings(string pluginId) => _pluginSettings.GetValueOrDefault(pluginId);
     public IReadOnlyDictionary<string, DriverRegistration> Drivers => _drivers;
     public DriverRegistration? FindDriver(string id) => _drivers.GetValueOrDefault(id);
 
@@ -225,6 +227,8 @@ public sealed class PluginRegistry {
         _collectionScenes.AddRange(builder.CollectionScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);
         _diagnosticsProbes.AddRange(builder.DiagnosticsProbes);
+        if (builder.SettingsFactory != null)
+            _pluginSettings[builder.PluginId] = builder.SettingsFactory;
         if (builder.Pages.Count > 0) {
             foreach (var page in builder.Pages) {
                 page.Published = true;

@@ -13,7 +13,9 @@ public sealed record PluginLoadResult(
     PluginManifest? Manifest = null,
     string? Error = null,
     Exception? Exception = null,
-    bool IsBuiltIn = false);
+    bool IsBuiltIn = false,
+    string? PluginDirectory = null,
+    bool IsDevOverride = false);
 
 public sealed partial class PluginLoader {
     readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
@@ -48,34 +50,35 @@ public sealed partial class PluginLoader {
         IPlugin plugin,
         PluginManifest? manifest = null,
         string? pluginDirectory = null,
-        bool isBuiltIn = false) {
+        bool isBuiltIn = false,
+        bool isDevOverride = false) {
         ArgumentNullException.ThrowIfNull(plugin);
         string id = plugin.Id;
 
         if (_loaded.Contains(id)) {
             var ex = new InvalidOperationException($"Plugin '{id}' is already loaded.");
-            return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn));
+            return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn, pluginDirectory, isDevOverride));
         }
 
         if (manifest != null) {
             try {
                 manifest.Validate();
             } catch (Exception ex) {
-                return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn));
+                return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn, pluginDirectory, isDevOverride));
             }
 
             if (!string.Equals(manifest.Id, id, StringComparison.Ordinal)) {
                 var ex = new InvalidOperationException($"Manifest ID '{manifest.Id}' does not match plugin ID '{id}'.");
-                return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn));
+                return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn, pluginDirectory, isDevOverride));
             }
 
             if (!PluginApiVersion.IsCompatible(manifest.ParsedMinApiVersion, out var reason))
-                return AddResult(new(id, PluginLoadStatus.Incompatible, manifest, reason, null, isBuiltIn));
+                return AddResult(new(id, PluginLoadStatus.Incompatible, manifest, reason, null, isBuiltIn, pluginDirectory, isDevOverride));
 
             foreach (var dep in manifest.Dependencies) {
                 if (!_loaded.Contains(dep)) {
                     var msg = $"Plugin '{id}' requires unloaded dependency '{dep}'.";
-                    return AddResult(new(id, PluginLoadStatus.Failed, manifest, msg, null, isBuiltIn));
+                    return AddResult(new(id, PluginLoadStatus.Failed, manifest, msg, null, isBuiltIn, pluginDirectory, isDevOverride));
                 }
             }
         }
@@ -91,9 +94,9 @@ public sealed partial class PluginLoader {
             plugin.Register(builder);
             Registry.Register(builder);
             _loaded.Add(id);
-            return AddResult(new(id, PluginLoadStatus.Loaded, manifest, IsBuiltIn: isBuiltIn));
+            return AddResult(new(id, PluginLoadStatus.Loaded, manifest, IsBuiltIn: isBuiltIn, PluginDirectory: pluginDirectory, IsDevOverride: isDevOverride));
         } catch (Exception ex) {
-            return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn));
+            return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn, pluginDirectory, isDevOverride));
         }
     }
 

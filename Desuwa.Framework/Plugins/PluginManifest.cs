@@ -27,6 +27,9 @@ public sealed record PluginManifest {
     public string? EntryAssembly { get; init; }
     public string? EntryType { get; init; }
     public string? MinApiVersion { get; init; }
+    public string? Icon { get; init; }
+    public string? Readme { get; init; }
+    public string? Url { get; init; }
     public IReadOnlyList<string> Dependencies { get; init; } = [];
 
     /// <summary>Parsed <see cref="MinApiVersion"/>, or <see langword="null"/> when omitted.</summary>
@@ -54,6 +57,8 @@ public sealed record PluginManifest {
                 EntryAssembly.IndexOfAny(['/', '\\']) >= 0)
                 throw new ArgumentException($"Plugin '{Id}' entryAssembly '{EntryAssembly}' must be a simple file name inside the plugin directory.", nameof(EntryAssembly));
         }
+        ValidateRelativeAssetPath(Icon, nameof(Icon));
+        ValidateRelativeAssetPath(Readme, nameof(Readme));
         if (Dependencies != null && Dependencies.Count > 0) {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var dep in Dependencies) {
@@ -107,5 +112,13 @@ public sealed record PluginManifest {
         var trimmed = version.Trim();
         var core = trimmed.Split(['-', '+'], 2)[0];
         return System.Version.TryParse(core, out _);
+    }
+
+    void ValidateRelativeAssetPath(string? relative, string paramName) {
+        if (relative == null) return;
+        if (string.IsNullOrWhiteSpace(relative) ||
+            Path.IsPathRooted(relative) ||
+            relative.Contains("..", StringComparison.Ordinal))
+            throw new ArgumentException($"Plugin '{Id}' {paramName} '{relative}' must be a safe relative path inside the plugin directory.", paramName);
     }
 }

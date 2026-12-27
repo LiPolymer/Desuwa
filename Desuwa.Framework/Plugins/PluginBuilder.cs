@@ -29,6 +29,7 @@ public sealed class PluginBuilder {
     /// <summary>Read-only environment information for this plugin (directories, manifest, host API version).</summary>
     public PluginEnvironment Environment { get; }
 
+    internal string PluginId => _pluginId;
     internal bool Published { get; set; }
 
     internal IReadOnlyList<ModelRegistration> Registrations => _registrations;
@@ -85,6 +86,20 @@ public sealed class PluginBuilder {
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
     internal List<Func<IDiagnosticsProbe>> DiagnosticsProbes { get; } = [];
     internal List<PageRegistration> Pages { get; } = [];
+    internal Func<PageContext, Control>? SettingsFactory { get; private set; }
+
+    /// <summary>Registers a plugin-scoped settings view rendered inside the Plugin Manager's Settings tab.</summary>
+    public void Settings(Func<PageContext, Control> factory) {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(factory);
+        if (SettingsFactory != null)
+            throw new InvalidOperationException($"Settings view is already registered for plugin '{_pluginId}'.");
+        SettingsFactory = factory;
+    }
+
+    /// <summary>Registers a parameterless plugin-scoped settings control rendered inside the Plugin Manager's Settings tab.</summary>
+    public void Settings<TControl>() where TControl : Control, new() =>
+        Settings(static _ => new TControl());
 
     /// <summary>Registers a main-window navigation page contributed by this plugin.</summary>
     public PageBuilder Page(string id, string title) {

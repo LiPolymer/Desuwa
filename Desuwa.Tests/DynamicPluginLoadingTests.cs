@@ -96,12 +96,42 @@ public sealed class DynamicPluginLoadingTests {
             var toneField = reg.GetFields().Single(f => f.Id == "tone");
             Assert.Equal(["柔和", "醒目"], toneField.Choices.Select(c => c.Label));
 
-            // 4b. Verify external plugin contributed a main-window page
+            // 4b. Verify external plugin contributed a main-window page and settings view
             var samplePage = loader.Registry.FindPage("desuwa.sample:overview");
             Assert.NotNull(samplePage);
             Assert.Equal("示例面板", samplePage!.Title);
             Assert.Equal(PagePlacement.Primary, samplePage.Placement);
             Assert.Equal(120, samplePage.Order);
+            Assert.NotNull(loader.Registry.FindPluginSettings("desuwa.sample"));
+
+            // 4c. Verify --extPlugDir overrides an installed plugin with the same ID (without duplicate-ID error)
+            var devDir = Path.Combine(tempRoot, "dev-sample");
+            Directory.CreateDirectory(devDir);
+            foreach (var file in Directory.GetFiles(builtPluginDir))
+                File.Copy(file, Path.Combine(devDir, Path.GetFileName(file)), overwrite: true);
+            File.WriteAllText(Path.Combine(devDir, PluginManifest.FileName), new PluginManifest {
+                Id = "desuwa.sample",
+                Name = "Sample Dev Override",
+                Version = "9.9.9-dev",
+                EntryAssembly = "Desuwa.SamplePlugin.dll",
+                MinApiVersion = "1.0.0",
+                Dependencies = ["desuwa.core"]
+            }.ToJson());
+
+            var devLoader = new PluginLoader(dataDir);
+            devLoader.Load(new CorePlugin.CorePlugin());
+            devLoader.Load(new MissingContentPlugin());
+            devLoader.Load(new PrefabPlugin());
+            var devResults = devLoader.LoadFromDirectory(
+                pluginsDir,
+                disabledPluginIds: new HashSet<string>(StringComparer.Ordinal) { "desuwa.sample" },
+                externalPluginDirectories: [devDir]);
+
+            var devSample = Assert.Single(devResults, r => r.PluginId == "desuwa.sample");
+            Assert.Equal(PluginLoadStatus.Loaded, devSample.Status);
+            Assert.True(devSample.IsDevOverride);
+            Assert.Equal("9.9.9-dev", devSample.Manifest!.Version);
+            Assert.Equal(Path.GetFullPath(devDir), devSample.PluginDirectory);
 
             // 5. Instantiate, mutate, serialize, and roundtrip the dynamically loaded element
             var element = reg.Create();

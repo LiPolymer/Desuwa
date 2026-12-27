@@ -1,7 +1,156 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Desuwa.Framework.Plugins;
+using Desuwa.Services;
+using Desuwa.ViewModels;
+using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.Views;
 
 public partial class PluginsPage : UserControl {
-    public PluginsPage() => InitializeComponent();
+    readonly PageContext? _pageContext;
+    readonly Dictionary<string, Control> _settingsCache = new(StringComparer.Ordinal);
+    PluginsViewModel? _vm;
+
+    public PluginsPage() : this(null) { }
+
+    internal PluginsPage(PageContext? pageContext) {
+        _pageContext = pageContext;
+        InitializeComponent();
+        DragDrop.SetAllowDrop(this, true);
+        DragDrop.AddDragOverHandler(this, OnDragOver);
+        DragDrop.AddDropHandler(this, OnDrop);
+    }
+
+    protected override void OnDataContextChanged(EventArgs e) {
+        base.OnDataContextChanged(e);
+        if (_vm != null)
+            _vm.PropertyChanged -= OnVmPropertyChanged;
+        _vm = DataContext as PluginsViewModel;
+        if (_vm != null) {
+            _vm.PropertyChanged += OnVmPropertyChanged;
+            SyncPluginSettingsHost();
+        }
+    }
+
+    void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e) {
+        if (e.PropertyName is nameof(PluginsViewModel.SelectedPlugin) or nameof(PluginsViewModel.DetailTabIndex))
+            SyncPluginSettingsHost();
+    }
+
+    void SyncPluginSettingsHost() {
+        if (_vm?.SelectedPlugin is not { HasSettings: true } plugin || !_vm.IsSettingsTab || _pageContext == null) {
+            PluginSettingsHost.Content = null;
+            return;
+        }
+        if (_settingsCache.TryGetValue(plugin.Id, out var cached)) {
+            PluginSettingsHost.Content = cached;
+            return;
+        }
+        var factory = _pageContext.Registry.FindPluginSettings(plugin.Id);
+        if (factory == null) {
+            PluginSettingsHost.Content = null;
+            return;
+        }
+        try {
+            var control = factory(_pageContext);
+            _settingsCache[plugin.Id] = control;
+            PluginSettingsHost.Content = control;
+        } catch (Exception ex) {
+            PluginSettingsHost.Content = new TextBlock {
+                Text = $"无法加载插件设置界面：{ex.Message}",
+                TextWrapping = TextWrapping.Wrap
+            };
+        }
+    }
+
+    async void OnInstallZipClick(object? sender, RoutedEventArgs e) {
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel?.StorageProvider == null)
+            return;
+        var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
+            Title = "选择插件压缩包 (.zip)",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Desuwa 插件包") { Patterns = ["*.zip"] }]
+        });
+        var path = files.FirstOrDefault()?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(path))
+            await InstallZipWithConfirmationAsync(path);
+    }
+
+    void OnDragOver(object? sender, DragEventArgs e) {
+        e.Handled = true;
+        e.DragEffects = e.DataTransfer.Contains(DataFormat.File)
+            ? e.DragEffects & DragDropEffects.Copy
+            : DragDropEffects.None;
+    }
+
+    async void OnDrop(object? sender, DragEventArgs e) {
+        e.Handled = true;
+        var path = e.DataTransfer.TryGetFiles()?
+            .Select(static f => f.TryGetLocalPath())
+            .FirstOrDefault(static p => !string.IsNullOrWhiteSpace(p) && p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(path))
+            await InstallZipWithConfirmationAsync(path);
+    }
+
+    async Task InstallZipWithConfirmationAsync(string zipPath) {
+        if (_vm == null || _pageContext?.Owner is not { } owner)
+            return;
+        PluginManifest manifest;
+        try {
+            manifest = PluginLoader.ReadManifestFromZip(zipPath);
+        } catch (Exception ex) {
+            _vm.StatusMessage = $"无法读取插件包：{ex.Message}";
+            return;
+        }
+
+        var dialog = new FAContentDialog {
+            Title = $"安装插件「{manifest.Name}」？",
+            Content = new StackPanel {
+                Spacing = 8,
+                MaxWidth = 420,
+                Children = {
+                    new TextBlock { Text = $"ID：{manifest.Id} · 版本：v{manifest.Version}", FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = manifest.Description ?? "无描述", TextWrapping = TextWrapping.Wrap, Opacity = 0.85 },
+                    new TextBlock {
+                        Text = "注意：外部插件将运行在 Desuwa 进程内，请仅安装来自可信来源的插件。",
+                        TextWrapping = TextWrapping.Wrap,
+                        FontSize = 12,
+                        Opacity = 0.75
+                    }
+                }
+            },
+            PrimaryButtonText = "安装",
+            CloseButtonText = "取消",
+            DefaultButton = FAContentDialogButton.Primary
+        };
+        if (await dialog.ShowAsync(owner) != FAContentDialogResult.Primary)
+            return;
+
+        try {
+            var installed = PluginLoader.InstallFromZip(zipPath, AppSettings.PluginsDirectory);
+            _vm.MarkPackageInstalled(installed);
+        } catch (Exception ex) {
+            _vm.StatusMessage = $"安装插件失败：{ex.Message}";
+        }
+    }
+
+    async void OnCopyPluginIdClick(object? sender, RoutedEventArgs e) {
+        if (_vm?.SelectedPlugin is not { } plugin)
+            return;
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard != null)
+            await clipboard.SetTextAsync(plugin.Id);
+    }
 }
