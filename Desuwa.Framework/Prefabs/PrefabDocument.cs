@@ -246,14 +246,14 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         }
 
         var addedVariables = new List<SceneVariable>();
-        var varIdRemap = new Dictionary<Guid, Guid>();
+        var idMap = new Dictionary<Guid, Guid>();
         var usedNames = targetDocument.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // Clone prefab variables with fresh IDs and baked overrides.
         var varSources = new List<(SceneVariable Clone, SceneVariable Source)>();
         foreach (var src in content.Variables) {
             var newId = Guid.NewGuid();
-            varIdRemap[src.Id] = newId;
+            idMap[src.Id] = newId;
             var unique = UniqueVariableName(prefab.Name, src.Name, usedNames);
 
             var clone = new SceneVariable {
@@ -272,12 +272,9 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             addedVariables.Add(clone);
         }
 
-        // Remap variable references inside cloned variable driver stacks and the root element.
-        var prefabBytes = _sceneSerializer.Serialize(content);
-        var prefabJson = JsonNode.Parse(prefabBytes) as JsonObject
-            ?? throw new JsonException("Failed to serialize prefab content for unpack.");
-        RemapVariableIds(prefabJson["root"], varIdRemap, externalRoots);
-
+        // Clone variable driver stacks and the root element, recording all old->new IDs in idMap.
+        // Snapshot the root directly instead of re-serializing the whole document so migrated external
+        // drivers that share a GUID with a local variable cannot trip a false variable-cycle error.
         var driverIds = new HashSet<Guid>();
         foreach (var (clone, src) in varSources) {
             if (src.Drivers.Count == 0)
@@ -286,15 +283,23 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             var tempObj = new JsonObject();
             tempCtx.BeginOwner(clone.Id);
             tempCtx.WriteDrivers(tempObj, src);
-            if (tempObj.ContainsKey("drivers")) {
-                RemapVariableIds(tempObj["drivers"], varIdRemap, externalRoots);
-                DriverCodec.ReadDrivers(tempObj, clone.Drivers, registry, driverIds, clone: true);
-            }
+            if (tempObj.ContainsKey("drivers"))
+                new DriverStateContext(registry, driverIds, idMap: idMap).ReadDrivers(tempObj, clone.Drivers);
         }
 
-        var rootNode = prefabJson["root"] as JsonObject
-            ?? throw new JsonException("Prefab content is missing root element.");
-        var element = _sceneSerializer.CloneElementInto(targetDocument, rootNode);
+        var rootNode = _sceneSerializer.WriteElementSnapshot(content, content.Root);
+        var element = _sceneSerializer.CloneElementInto(targetDocument, rootNode, idMap);
+
+        // Remap all internal references (VariableDriver, TemplateText {var:<guid>}, resources, nested prefabs),
+        // skipping migrated external driver subtrees whose variable refs belong to the parent document.
+        var cloner = new CloneContext(registry) { TargetDocument = targetDocument };
+        foreach (var (oldId, newId) in idMap)
+            cloner.MapId(oldId, newId);
+        HashSet<Guid>? skip = externalRoots.Count == 0 ? null
+            : externalRoots.Where(idMap.ContainsKey).Select(id => idMap[id]).ToHashSet();
+        foreach (var clone in addedVariables)
+            cloner.RemapReferences(clone, skip);
+        cloner.RemapReferences(element, skip);
         return (element, addedVariables);
     }
 
@@ -305,27 +310,5 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         var unique = candidate;
         for (int i = 2; !usedNames.Add(unique); i++) unique = $"{candidate} {i}";
         return unique;
-    }
-
-    static void RemapVariableIds(JsonNode? node, Dictionary<Guid, Guid> remap, HashSet<Guid> externalRoots) {
-        if (remap.Count == 0 || node == null)
-            return;
-        if (node is JsonArray array) {
-            foreach (var item in array)
-                RemapVariableIds(item, remap, externalRoots);
-            return;
-        }
-        if (node is not JsonObject obj)
-            return;
-        if (externalRoots.Count != 0 && obj["id"] is JsonValue key && key.TryGetValue<Guid>(out var id) && externalRoots.Contains(id))
-            return;
-        if (obj["operation"] is JsonValue op && op.TryGetValue<string>(out var opId) &&
-            opId == DriverSources.Variable &&
-            obj["variableId"] is JsonValue idVal && idVal.TryGetValue<string>(out var idText) &&
-            Guid.TryParse(idText, out var oldId) && remap.TryGetValue(oldId, out var newId)) {
-            obj["variableId"] = newId.ToString("D");
-        }
-        foreach (var pair in obj)
-            RemapVariableIds(pair.Value, remap, externalRoots);
     }
 }

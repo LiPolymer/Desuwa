@@ -188,14 +188,7 @@ public sealed class GalleryParameterEditor : StackPanel {
 
         IServiceProvider? services = _scoped ?? gallery.ParameterServices;
         Control editor;
-        if (!item.Parameter.Source.IsOwned) {
-            var binding = gallery.CreateExposedParameterOverrideBinding(preset, item);
-            _cleanup.Add(binding.Dispose);
-            binding.Changed += () => SyncResetButton(resetButton, binding.IsOverridden);
-            resetButton.Click += (_, _) => binding.Reset();
-            var buildCtx = new EditorBuildContext(services, item.Parameter.Source.Field?.Slot);
-            editor = new FieldHost(EditorRegistry.Create(binding, buildCtx));
-        } else {
+        if (item.Parameter.Source.IsOwned) {
             resetButton.Click += (_, _) => gallery.ResetExposedParameter(preset, item);
             var (ownedEditor, sync) = item.Parameter.CreateEditor(item.EffectiveValue,
                 value => gallery.SetExposedParameterValue(preset, item, value), services);
@@ -206,6 +199,25 @@ public sealed class GalleryParameterEditor : StackPanel {
             }
             item.OverrideStateChanged += SyncOwned;
             _cleanup.Add(() => item.OverrideStateChanged -= SyncOwned);
+        } else if (item.Parameter.PropertyType != null) {
+            var binding = gallery.CreateExposedParameterOverrideBinding(preset, item);
+            _cleanup.Add(binding.Dispose);
+            binding.Changed += () => SyncResetButton(resetButton, binding.IsOverridden);
+            resetButton.Click += (_, _) => binding.Reset();
+            var buildCtx = new EditorBuildContext(services, item.Parameter.Source.Field?.Slot);
+            editor = new FieldHost(EditorRegistry.Create(binding, buildCtx));
+        } else {
+            resetButton.Click += (_, _) => gallery.ResetExposedParameter(preset, item);
+            void SyncUnavailable() => SyncResetButton(resetButton, item.IsOverridden);
+            item.OverrideStateChanged += SyncUnavailable;
+            _cleanup.Add(() => item.OverrideStateChanged -= SyncUnavailable);
+            var missing = new TextBlock {
+                Text = "当前资源类型不可用（可能缺少对应插件）",
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap
+            };
+            missing.Bind(TextBlock.ForegroundProperty, missing.GetResourceObservable("TextFillColorTertiaryBrush"));
+            editor = missing;
         }
 
         var card = new Border {

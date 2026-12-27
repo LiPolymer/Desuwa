@@ -36,10 +36,11 @@ public sealed class ExposedParameter {
 
         var name = Group.Length == 0 ? Name : $"{Group}/{Name}";
         if (source.Model is SceneVariable variable) {
+            var scale = NormalizeDisplayScale(variable.DisplayScale);
             DefaultValue = ParameterValue.FromSignal(variable.Value);
-            Descriptor = new(Id, name, DefaultValue, variable.Unit, variable.DisplayScale,
+            Descriptor = new(Id, name, DefaultValue, variable.Unit, scale,
                 variable.Min, variable.Max, variable.Clamp);
-            _editorField = BuildVariableField(variable, Name);
+            _editorField = BuildVariableField(variable, Name, scale);
         } else if (source.Field is { } field) {
             DefaultValue = ReadFieldAsParameter(field, source.Model);
             var num = field.Hints.Number;
@@ -64,16 +65,19 @@ public sealed class ExposedParameter {
         return ParameterValue.FromJson(value);
     }
 
-    ModelField? BuildVariableField(SceneVariable variable, string label) {
+    static double NormalizeDisplayScale(double scale) =>
+        double.IsFinite(scale) && scale > 0 ? scale : 1;
+
+    ModelField? BuildVariableField(SceneVariable variable, string label, double scale) {
         double min = variable.Clamp ? variable.Min : -DriverMath.MaxAmount;
         double max = variable.Clamp ? variable.Max : DriverMath.MaxAmount;
-        double step = 0.1 / (variable.DisplayScale > 0 ? variable.DisplayScale : 1);
+        double step = 0.1 / scale;
         return variable.Kind switch {
             DriverValueKind.Number => new ModelField<double>("value", label,
-                Properties.Number.WithRange(min, max, variable.Clamp).WithStep(step).WithDisplayScale(variable.DisplayScale).WithUnit(variable.Unit),
+                Properties.Number.WithRange(min, max, variable.Clamp).WithStep(step).WithDisplayScale(scale).WithUnit(variable.Unit),
                 variable.Value.AsNumber()),
             DriverValueKind.Vector2 => new ModelField<Avalonia.Vector>("value", label,
-                Properties.Vector2.WithRange(min, max, variable.Clamp).WithStep(step).WithDisplayScale(variable.DisplayScale).WithUnit(variable.Unit),
+                Properties.Vector2.WithRange(min, max, variable.Clamp).WithStep(step).WithDisplayScale(scale).WithUnit(variable.Unit),
                 variable.Value.AsVector()),
             DriverValueKind.Bool => new ModelField<bool>("value", label, Properties.Boolean, variable.Value.AsBool()),
             DriverValueKind.Color => new ModelField<Avalonia.Media.Color>("value", label, Properties.Color, variable.Value.AsColor()),
@@ -148,7 +152,9 @@ public sealed class ExposedParameter {
         IPropertyEditSession? editSession = null,
         bool isReadOnly = false) {
         if (_editorField == null)
-            throw new InvalidOperationException("Use OwnedModel editor for composite owned parameters.");
+            throw new InvalidOperationException(Source.IsOwned
+                ? "Use OwnedModel editor for composite owned parameters."
+                : "Parameter editor is unavailable because its resource constraint is not registered.");
         var defaultObj = DecodeToObject(DefaultValue);
         return _editorField.CreateOverrideBinding(
             defaultObj,
@@ -168,7 +174,9 @@ public sealed class ExposedParameter {
     /// <summary>Creates a UI-independent <see cref="IPropertyBinding"/> for ephemeral preview editing.</summary>
     public IPropertyBinding CreatePreviewBinding(ParameterValue initial, Action<ParameterValue>? onChanged = null, bool isReadOnly = false) {
         if (_editorField == null)
-            throw new InvalidOperationException("Use OwnedModel editor for composite owned parameters.");
+            throw new InvalidOperationException(Source.IsOwned
+                ? "Use OwnedModel editor for composite owned parameters."
+                : "Parameter editor is unavailable because its resource constraint is not registered.");
         var initObj = Accepts(initial) ? DecodeToObject(initial) : DecodeToObject(DefaultValue);
         return _editorField.CreatePreviewBinding(
             initObj,
