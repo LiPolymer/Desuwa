@@ -164,6 +164,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             Wallpaper(new SlideshowElement { Source = source, Stretch = Stretch.UniformToFill }, name));
         builder.Service(ServiceScope.Workspace, static () => new VideoSyncGroups());
         builder.Service(static () => new VideoPlaybackService());
+        builder.Service<IImageResourceService>(static services => new ImageResourceService(services));
         builder.Service(static () => new ImagePlaybackService());
         builder.Diagnostics(static () => new VideoDiagnosticsProbe());
         builder.Diagnostics(static () => new ImageDiagnosticsProbe());

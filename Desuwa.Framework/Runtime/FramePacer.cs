@@ -4,7 +4,7 @@ using Avalonia.VisualTree;
 
 namespace Desuwa.Framework.Runtime;
 
-internal sealed class FramePacer(SceneScheduler scheduler, bool paused, Action presentationChanged) : IDisposable {
+internal sealed class FramePacer(SceneScheduler scheduler, Action presentationChanged) : IDisposable {
     const int MinTargetFps = 5;
     const int MaxTargetFps = 240;
     const int DefaultTargetFps = 60;
@@ -28,7 +28,7 @@ internal sealed class FramePacer(SceneScheduler scheduler, bool paused, Action p
     int _targetFps = DefaultTargetFps;
     FrameRateMode _frameRateMode = FrameRateMode.Fixed;
     double _displayRefreshRateHz = DefaultDisplayRefreshRateHz;
-    bool _isPaused = paused;
+    bool _isPaused;
 
     internal TopLevel? TopLevel { get; private set; }
     internal long DeliveredFrames { get; private set; }

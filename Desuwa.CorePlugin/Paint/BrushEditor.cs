@@ -236,7 +236,8 @@ public sealed class BrushEditor : UserControl {
     void UpdateGizmo() {
         if (_window is null || Context is not { } context || context.Lifetime.IsCancellationRequested)
             return;
-        if (Value is GradientSpec or ImageSpec { Source: not null } && ResolveTarget is { } resolve)
+        if (ResolveTarget is { } resolve && (Value is GradientSpec or ImageSpec { Source: not null } ||
+            Value is ImageSpec && Model?.Drivers.Get("source").Count > 0))
             _gizmo ??= context.RequestGizmo<BrushEditor, BrushGizmo>(this, resolve);
         else {
             _gizmo?.Dispose();

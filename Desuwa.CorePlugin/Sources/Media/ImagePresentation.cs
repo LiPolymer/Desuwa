@@ -16,11 +16,13 @@ internal sealed class ImagePresentation : IDisposable {
     readonly ElementContext _context;
     readonly Control _view;
     readonly Action _present;
+    readonly Action<ImageFrame>? _changed;
     ImageFrame? _frozen;
     bool _measure;
     bool _disposed;
 
-    internal ImagePresentation(ImagePlaybackService service, ImagePlayback playback, ElementContext context, Control view) {
+    internal ImagePresentation(ImagePlaybackService service, ImagePlayback playback, ElementContext context, Control view, Action<ImageFrame>? changed) {
+        _changed = changed;
         _service = service;
         _playback = playback;
         _context = context;
@@ -59,21 +61,24 @@ internal sealed class ImagePresentation : IDisposable {
     }
 
     internal void OptionsChanged() {
-        if (_context.Element is ImageElement image)
+        if (_playback.Owner is ImageElement image)
             RenderOptions.SetBitmapInterpolationMode(_view, image.InterpolationMode);
         _view.InvalidateVisual();
     }
 
     internal void SourceChanged() {
         _context.CancelFrame(_present);
-        _measure = true;
+        _measure = _changed == null;
+        _changed?.Invoke(Frame);
         Present();
     }
 
     internal void Request(bool measure) {
+        // A brush must stop referencing the old bitmap before the decoder releases it.
+        _changed?.Invoke(Frame);
         if (!Active)
             return;
-        _measure |= measure;
+        _measure |= measure && _changed == null;
         _context.RequestFrame(_present);
     }
 
@@ -96,6 +101,7 @@ internal sealed class ImagePresentation : IDisposable {
         var frame = _playback.Frame;
         _frozen = new ImageFrame(frame.Current == null ? null : FrameSnapshot.Copy(frame.Current),
             frame.Previous == null ? null : FrameSnapshot.Copy(frame.Previous), frame.Progress, frame.HasSource);
+        _changed?.Invoke(Frame);
         // Replace retained drawing commands, too: a shared WriteableBitmap can still change.
         _view.InvalidateVisual();
         _context.InvalidatePresentation();
@@ -116,6 +122,6 @@ internal sealed class ImagePresentation : IDisposable {
         _view.DetachedFromVisualTree -= AttachmentChanged;
         _context.CancelFrame(_present);
         Thaw();
-        _service.Release(_context.Element, this);
+        _service.Release(this);
     }
 }

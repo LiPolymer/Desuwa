@@ -15,6 +15,10 @@ namespace Desuwa.CorePlugin.Sources.Media;
 // A gallery session owns its still frames. No decoder or frame buffer is shared with the desktop.
 public sealed class PreviewMedia : IDisposable {
     readonly List<Still> _stills = [];
+    readonly Dictionary<ResourceReference, IImagePlayback?> _brushes = [];
+
+    internal void IncludeBrush(ResourceReference source) => _brushes.TryAdd(source, null);
+    internal Bitmap? BrushFrame(ResourceReference source) => _brushes.GetValueOrDefault(source)?.Bitmap;
     bool _playingVideo;
 
     internal PreviewMedia() { }
@@ -59,7 +63,12 @@ public sealed class PreviewMedia : IDisposable {
     }
 
     public static async Task LoadAsync(SceneSession session, CancellationToken token) {
-        foreach (var still in For(session.Services)._stills) {
+        var media = For(session.Services);
+        foreach (var source in media._brushes.Keys.ToArray()) {
+            if (media._brushes[source] != null) continue;
+            media._brushes[source] = await session.Services.Require<IImageResourceService>().OpenAsync(source, token);
+        }
+        foreach (var still in media._stills) {
             token.ThrowIfCancellationRequested();
             await still.LoadAsync(token);
         }
@@ -69,6 +78,8 @@ public sealed class PreviewMedia : IDisposable {
         foreach (var still in _stills)
             still.Frame?.Dispose();
         _stills.Clear();
+        foreach (var player in _brushes.Values) player?.Dispose();
+        _brushes.Clear();
     }
 
     sealed class Still(Func<string, CancellationToken, Task<Bitmap>> load, string? path,

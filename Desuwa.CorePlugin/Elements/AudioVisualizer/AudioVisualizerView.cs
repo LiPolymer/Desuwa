@@ -43,7 +43,8 @@ public sealed class AudioVisualizerView : Control, IElementView<AudioVisualizerE
     public void Mount(AudioVisualizerElement element, ElementContext context) {
         _element = element;
         _context = context;
-        _fillResolver.Services = _peakResolver.Services = context.Services;
+        _fillResolver.Mount(element.FillModel, context, this);
+        _peakResolver.Mount(element.PeakFillModel, context, this);
         _fill = new(element.FillModel, context, InvalidateVisual);
         _peak = new(element.PeakFillModel, context, InvalidateVisual);
         if (IsLivePurpose(context.Purpose))

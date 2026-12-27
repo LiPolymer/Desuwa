@@ -4,12 +4,13 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using SkiaSharp;
+using Desuwa.Framework.Assets;
 
 namespace Desuwa.CorePlugin.Sources.Media;
 
 // The UI owns the timeline and the published image. Only one worker at a time
 // touches the codec and its private, undisposed previous frame.
-internal sealed class AnimatedBitmapPlayer : IDisposable, IThreadPoolWorkItem {
+internal sealed class AnimatedBitmapPlayer : IImagePlayback, IThreadPoolWorkItem {
     readonly SKCodec? _codec;
     readonly SKBitmap? _pixels;
     readonly SKCodecFrameInfo[] _frames = [];
@@ -20,13 +21,14 @@ internal sealed class AnimatedBitmapPlayer : IDisposable, IThreadPoolWorkItem {
     Bitmap? _result;
     bool _busy, _disposed, _failed;
 
-    internal Bitmap Bitmap { get; private set; }
-    internal bool IsAnimated => _codec != null && !_failed;
-    internal int FrameCount => Math.Max(1, _frames.Length);
+    public Bitmap Bitmap { get; private set; }
+    public bool IsAnimated => _codec != null && !_failed && !_disposed;
+    public int FrameCount => Math.Max(1, _frames.Length);
     long _decodeTicks;
-    internal event Action<long>? FrameReady;
+    public event Action<long>? FrameReady;
+    internal Action<AnimatedBitmapPlayer>? Released;
 
-    AnimatedBitmapPlayer(Bitmap bitmap) => Bitmap = bitmap;
+    internal AnimatedBitmapPlayer(Bitmap bitmap) => Bitmap = bitmap;
 
     AnimatedBitmapPlayer(SKCodec codec, SKCodecFrameInfo[] frames, SKBitmap pixels, Bitmap first) {
         _codec = codec;
@@ -38,46 +40,39 @@ internal sealed class AnimatedBitmapPlayer : IDisposable, IThreadPoolWorkItem {
             _cycleMs += FrameDurationMs(i);
     }
 
-    // Called only on a worker. SKCodec retains the encoded data, not the file handle.
-    internal static AnimatedBitmapPlayer? Load(string path) =>
-        Load(() => File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+    // Standalone asset previews have no scene service.
+    internal static AnimatedBitmapPlayer? Load(string path) {
+        var data = ImageData.Load(() => File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        if (data == null) return null;
+        var player = data.CreatePlayer();
+        if (player == null) data.Dispose();
+        else player.Released = _ => data.Dispose();
+        return player;
+    }
 
-    internal static AnimatedBitmapPlayer? Load(Func<Stream> open) {
+    internal static AnimatedBitmapPlayer? Create(SKData data, SKCodecFrameInfo[] frames) {
+        var codec = SKCodec.Create(data);
+        if (codec == null) return null;
+        SKBitmap? pixels = null;
         try {
-            using var stream = open();
-            if (stream.Length is 0 || stream.Length > Array.MaxLength)
-                return null;
-            using var data = SKData.Create(stream);
-            var codec = SKCodec.Create(data);
-            SKBitmap? pixels = null;
-            try {
-                if (codec is { FrameCount: > 1 } && codec.FrameInfo is { Length: > 1 } frames) {
-                    var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
-                    pixels = new SKBitmap();
-                    if ((long)info.Width * info.Height > Array.MaxLength / 4 || !pixels.TryAllocPixels(info) ||
-                        Decode(codec, pixels, 0, -1) is not { } first)
-                        return null;
-                    var player = new AnimatedBitmapPlayer(codec, frames, pixels, first);
-                    codec = null;
-                    pixels = null;
-                    return player;
-                }
-                using var encoded = data.AsStream();
-                return new AnimatedBitmapPlayer(new Bitmap(encoded));
-            } finally {
-                codec?.Dispose();
-                pixels?.Dispose();
-            }
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
-                                    InvalidOperationException or NotSupportedException) {
-            return null;
+            var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            pixels = new SKBitmap();
+            if ((long)info.Width * info.Height > Array.MaxLength / 4 || !pixels.TryAllocPixels(info) ||
+                Decode(codec, pixels, 0, -1) is not { } first) return null;
+            var player = new AnimatedBitmapPlayer(codec, frames, pixels, first);
+            codec = null;
+            pixels = null;
+            return player;
+        } finally {
+            codec?.Dispose();
+            pixels?.Dispose();
         }
     }
 
-    internal TimeSpan Remaining(double speed) => TimeSpan.FromTicks(
+    public TimeSpan Remaining(double speed) => !IsAnimated || speed <= 0 ? TimeSpan.MaxValue : TimeSpan.FromTicks(
         (long)Math.Ceiling((FrameDurationMs(_target) - _elapsedMs) * TimeSpan.TicksPerMillisecond / speed));
 
-    internal void Advance(TimeSpan delta, double speed) {
+    public void Advance(TimeSpan delta, double speed) {
         if (!IsAnimated || speed <= 0)
             return;
         _elapsedMs += delta.TotalMilliseconds * speed;
@@ -159,8 +154,10 @@ internal sealed class AnimatedBitmapPlayer : IDisposable, IThreadPoolWorkItem {
             return;
         _disposed = true;
         FrameReady = null;
-        Bitmap.Dispose();
+        if (_codec != null) Bitmap.Dispose();
         if (!_busy && !_failed)
             ReleaseDecoder();
+        Released?.Invoke(this);
+        Released = null;
     }
 }

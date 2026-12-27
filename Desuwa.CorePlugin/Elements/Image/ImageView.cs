@@ -23,8 +23,8 @@ public sealed class ImageView : Control, IElementView<ImageElement> {
         _element = element;
         _source = new(context, ImageElement.SourceField, () => element.Source, source => {
             _presentation?.Dispose();
-            element.SetFrameCount(0);
             _presentation = ImagePlaybackService.Acquire(context, this, source);
+            element.SetFrameCount(_presentation.Playback.FrameCount);
             _presentation.SourceChanged();
         });
     }

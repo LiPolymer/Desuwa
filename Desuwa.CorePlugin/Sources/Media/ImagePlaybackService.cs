@@ -3,7 +3,7 @@ using Avalonia.Controls;
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.Framework.Assets;
-using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
@@ -11,24 +11,26 @@ namespace Desuwa.CorePlugin.Sources.Media;
 
 internal sealed class ImagePlaybackService : IDisposable {
     // Two components never share a timeline. Mirrors of one component may resolve different driven sources.
-    readonly Dictionary<(Element, ResourceReference?), ImagePlayback> _players = [];
+    readonly Dictionary<(ModelNode, ResourceReference?), ImagePlayback> _players = [];
 
-    internal static ImagePresentation Acquire(ElementContext context, Control view, ResourceReference? source = null) {
+    internal static ImagePresentation Acquire(ElementContext context, Control view, ResourceReference? source = null,
+        ModelNode? owner = null, Action<ImageFrame>? changed = null) {
         var service = context.Services.Require<ImagePlaybackService>();
-        var key = (context.Element, source);
+        owner ??= context.Element;
+        var key = (owner, source);
         if (!service._players.TryGetValue(key, out var playback)) {
-            playback = new ImagePlayback(context, source);
+            playback = new ImagePlayback(context, owner, source);
             service._players.Add(key, playback);
         }
-        var presentation = new ImagePresentation(service, playback, context, view);
+        var presentation = new ImagePresentation(service, playback, context, view, changed);
         playback.Attach(presentation);
         return presentation;
     }
 
-    internal void Release(Element element, ImagePresentation presentation) {
+    internal void Release(ImagePresentation presentation) {
         var playback = presentation.Playback;
         if (playback.Detach(presentation)) {
-            _players.Remove((element, playback.Source));
+            _players.Remove((playback.Owner, playback.Source));
             playback.Dispose();
         }
     }
@@ -42,20 +44,23 @@ internal sealed class ImagePlaybackService : IDisposable {
 
 // One content timeline per model, independent of every surface's frame rate and attachment order.
 internal sealed class ImagePlayback : IDisposable {
-    readonly Element _model;
+    readonly ModelNode _model;
+    internal ModelNode Owner => _model;
+    readonly IImageResourceService _images;
     readonly IServiceProvider _services;
     readonly SceneClock _clock;
     readonly bool _preview;
     readonly List<ImagePresentation> _views = [];
     SceneWakeup? _wakeup;
-    AnimatedBitmapPlayer? _current;
-    AnimatedBitmapPlayer? _previous;
+    IImagePlayback? _current;
+    IImagePlayback? _previous;
     string? _slidePath;
     bool _multiple;
     bool _loaded;
     CancellationTokenSource? _load;
     TimeSpan _minimumInterval;
     internal bool Loading => _load != null;
+    internal int FrameCount => _current?.FrameCount ?? 0;
     internal bool Animated => _current?.IsAnimated == true || _previous?.IsAnimated == true;
     internal long Published { get; private set; }
     internal long DecodeTicks { get; private set; }
@@ -69,13 +74,14 @@ internal sealed class ImagePlayback : IDisposable {
 
     internal ResourceReference? Source { get; }
 
-    internal ImagePlayback(ElementContext context, ResourceReference? source) {
+    internal ImagePlayback(ElementContext context, ModelNode owner, ResourceReference? source) {
         Source = source;
-        _model = context.Element;
+        _model = owner;
+        _images = context.Services.Require<IImageResourceService>();
         _services = context.Services;
         _clock = context.Clock;
         _preview = context.Purpose == ScenePurpose.Preview;
-        _model.PropertyChanged += OnChanged;
+        if (owner is ImageElement or SlideshowElement) owner.PropertyChanged += OnChanged;
         if (_model is SlideshowElement slideshow)
             slideshow.SkipRequested += Skip;
     }
@@ -196,10 +202,10 @@ internal sealed class ImagePlayback : IDisposable {
             BeginLoad();
     }
 
-    readonly record struct LoadedImage(AnimatedBitmapPlayer? Player, string? Path, bool Multiple);
+    readonly record struct LoadedImage(IImagePlayback? Player, string? Path, bool Multiple);
 
-    static LoadedImage LoadSlide(string folder, string? previous, bool shuffle, CancellationToken token) {
-        var files = MediaFiles.ScanImages(folder);
+    async Task<LoadedImage> LoadSlide(string folder, string? previous, bool shuffle, CancellationToken token) {
+        var files = await Task.Run(() => MediaFiles.ScanImages(folder), token);
         if (files.Length == 0)
             return default;
         // A rescan can reorder the list. Exclude the current path, not its old index.
@@ -213,11 +219,11 @@ internal sealed class ImagePlayback : IDisposable {
         for (int i = 0; i < files.Length; i++) {
             token.ThrowIfCancellationRequested();
             int candidate = (start + i) % files.Length;
-            if (candidate != index && AnimatedBitmapPlayer.Load(files[candidate]) is { } player)
+            if (candidate != index && await _images.OpenAsync(new FileReference.External(files[candidate]), token) is { } player)
                 return new(player, files[candidate], files.Length > 1);
         }
         token.ThrowIfCancellationRequested();
-        return index >= 0 ? new(AnimatedBitmapPlayer.Load(files[index]), files[index], files.Length > 1)
+        return index >= 0 ? new(await _images.OpenAsync(new FileReference.External(files[index]), token), files[index], files.Length > 1)
             : new(null, null, files.Length > 1);
     }
 
@@ -226,8 +232,7 @@ internal sealed class ImagePlayback : IDisposable {
         _load = null;
         var slide = _model as SlideshowElement;
         var path = slide?.Source.Resolve(_services);
-        var reader = Source.ResolveReader(_services);
-        if (reader == null && string.IsNullOrEmpty(path)) {
+        if (Source == null && string.IsNullOrEmpty(path)) {
             _multiple = false;
             return;
         }
@@ -237,9 +242,9 @@ internal sealed class ImagePlayback : IDisposable {
         var token = request.Token;
         LoadedImage result;
         try {
-            result = await Task.Run(() => reader != null
-                ? new LoadedImage(AnimatedBitmapPlayer.Load(reader), null, false)
-                : LoadSlide(path!, previous, shuffle, token), token);
+            result = Source != null
+                ? new LoadedImage(await _images.OpenAsync(Source, token), null, false)
+                : await LoadSlide(path!, previous, shuffle, token);
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             return;
         }
@@ -345,7 +350,7 @@ internal sealed class ImagePlayback : IDisposable {
     }
 
     public void Dispose() {
-        _model.PropertyChanged -= OnChanged;
+        if (_model is ImageElement or SlideshowElement) _model.PropertyChanged -= OnChanged;
         if (_model is SlideshowElement slideshow)
             slideshow.SkipRequested -= Skip;
         _wakeup?.Dispose();

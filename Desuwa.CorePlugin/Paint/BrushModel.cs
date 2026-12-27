@@ -17,6 +17,7 @@ using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Paint;
 
@@ -56,6 +57,10 @@ public sealed class BrushStopModel : OwnedModel {
 }
 
 public sealed class BrushModel : OwnedModel {
+    public override PresentationActivity Activity => Kind == BrushKind.Image &&
+        (MediaFiles.MayAnimate(Source) || Drivers.Get("source").Count != 0)
+        ? PresentationActivity.Animated : PresentationActivity.Static;
+
     static readonly PropertyType<BrushKind> KindType = Properties.Enum<BrushKind>(
         (BrushKind.None, "无"),
         (BrushKind.Solid, "纯色"),
@@ -67,7 +72,7 @@ public sealed class BrushModel : OwnedModel {
     static readonly PropertyType<double> RadiusType = Percent(.001, 10);
     static readonly PropertyType<double> ZoomType = Percent(.05, 20);
     static readonly PropertyType<double> OffsetType = Percent(-10, 10);
-    static readonly PropertyType<FileReference?> SourceType = Properties.File(MediaFiles.ImageSlot);
+    static readonly PropertyType<ResourceReference?> SourceType = Properties.Resource(MediaFiles.Image);
 
     static PropertyType<double> Percent(double min, double max) =>
         Properties.Number.WithRange(min, max).WithStep(.01, largeStep: .1, dragStep: .01)
@@ -144,7 +149,7 @@ public sealed class BrushModel : OwnedModel {
         set => SetBrushProperty(ref field, value);
     } = .5;
 
-    public FileReference? Source {
+    public ResourceReference? Source {
         get;
         set => SetBrushProperty(ref field, value);
     }
@@ -434,7 +439,7 @@ public sealed class BrushModel : OwnedModel {
                 drivable: true, showInInspector: false, when: static m => m.Kind == BrushKind.Radial)
             .Field("source", "图片", SourceType, null,
                 static m => m.Kind == BrushKind.Image ? m.Source : null, static (m, v) => m.Source = v,
-                showInInspector: false, when: static m => m.Kind == BrushKind.Image)
+                drivable: true, showInInspector: false, when: static m => m.Kind == BrushKind.Image)
             .Field("stretch", "拉伸方式", CoreProperties.Stretch, Stretch.UniformToFill,
                 static m => m.Stretch, static (m, v) => m.Stretch = v,
                 showInInspector: false, when: static m => m.Kind == BrushKind.Image)

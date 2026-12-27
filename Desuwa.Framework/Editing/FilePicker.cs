@@ -330,7 +330,7 @@ public sealed class FilePicker : UserControl {
     void Browse(bool local) {
         if (TopLevel.GetTopLevel(this) is { } owner)
             Start("正在选择并检查素材…", async token => local
-                ? await PickLocalAsync(owner, _type, token) : await PickAsync(owner, _services, _type, token));
+                ? await PickLocalAsync(owner, _type, token) : await PickAsync(owner, _services, _type, token), showCancel: false);
     }
 
     void OnDragLeave(object? sender, DragEventArgs e) => SetDragHighlight(false);
@@ -397,13 +397,13 @@ public sealed class FilePicker : UserControl {
         Notice(null);
     }
 
-    async void Start(string progress, Func<CancellationToken, Task<FileReference?>> action) {
+    async void Start(string progress, Func<CancellationToken, Task<FileReference?>> action, bool showCancel = true) {
         if (_pending != null || _lifetime.IsCancellationRequested)
             return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _pending = request;
         SetButtonsEnabled(false);
-        _cancel.IsVisible = true;
+        _cancel.IsVisible = showCancel;
         Notice(progress);
         FileReference? result;
         string? error = null;

@@ -42,10 +42,7 @@ public sealed partial class ImageElement : Element {
         get {
             if (!IsPlaying || PlaybackSpeed <= 0)
                 return PresentationActivity.Static;
-            if (FrameCount > 1) return PresentationActivity.Animated;
-            var extension = (Source as FileReference)?.FileExtension;
-            return string.Equals(extension, ".gif", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(extension, ".webp", StringComparison.OrdinalIgnoreCase)
+            return FrameCount > 1 || MediaFiles.MayAnimate(Source) || Drivers.Get(SourceField.Id).Count != 0
                 ? PresentationActivity.Animated : PresentationActivity.Static;
         }
     }

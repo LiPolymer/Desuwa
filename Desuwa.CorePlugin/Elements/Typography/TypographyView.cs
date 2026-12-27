@@ -45,7 +45,8 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
     public void Mount(TypographyElement element, ElementContext context) {
         _element = element;
         _context = context;
-        _fillResolver.Services = _strokeResolver.Services = context.Services;
+        _fillResolver.Mount(element.FillModel, context, this);
+        _strokeResolver.Mount(element.StrokeModel, context, this);
         _fill = new(element.FillModel, context, OnPaintChanged);
         _stroke = new(element.StrokeModel, context, OnPaintChanged);
         _clock = context.Services.Get<ClockService>();

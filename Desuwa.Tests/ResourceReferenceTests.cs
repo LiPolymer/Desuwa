@@ -1,6 +1,9 @@
 using System.Text.Json;
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Elements.Video;
+using Desuwa.CorePlugin.Elements.Shape;
+using Desuwa.CorePlugin.Paint;
+using Desuwa.Framework.Runtime;
 using Desuwa.CorePlugin.Sources;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Plugins;
@@ -150,6 +153,37 @@ public sealed class ResourceReferenceTests {
         Assert.True(parameter.Accepts(DriverValue.FromResource(MediaFiles.Image, null)));
         Assert.False(parameter.Accepts(DriverValue.FromResource(MediaFiles.Video, null)));
         Assert.False(parameter.Accepts(DriverValue.FromResource(MediaFiles.Image, new FileReference.External("bad.mp4"))));
+    }
+
+    [Fact]
+    public void BrushSourceIsAnImageSignalAndRetainsItsBaseWhenDrivenOrInactive() {
+        var registry = TestRegistry.CreateCore();
+        var basis = new FileReference.External("fallback.gif");
+        var shape = new ShapeElement { Fill = new ImageSpec(basis) };
+        var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(shape));
+        Assert.Equal(PresentationActivity.Animated, SceneActivity.Get(doc, registry));
+        var image = new SceneVariable { Kind = DriverValueKind.Resource,
+            Value = DriverValue.FromResource(MediaFiles.Image, new FileReference.External("cover.png")) };
+        doc.Variables.Add(image);
+        var read = new VariableDriver(image.Id);
+        shape.FillModel.Drivers.For("source").Operations = [read];
+        var codec = new SceneSerializer(registry);
+        var restored = codec.Deserialize(codec.Serialize(doc));
+        var copy = Assert.IsType<ShapeElement>(Assert.Single(Assert.IsAssignableFrom<Desuwa.Framework.Elements.IContainer>(restored.Root).Children));
+        var field = TestRegistry.FindField<ResourceReference?>(registry, typeof(BrushModel), "source");
+        Assert.True(field.AcceptsSignal(image.Value));
+        Assert.False(field.AcceptsSignal(DriverValue.FromResource(MediaFiles.Video, new FileReference.External("x.mp4"))));
+        using var session = new SceneSession(restored, registry, ScenePurpose.Editor);
+        using var surface = session.CreateSurface();
+        Assert.True(surface.TryGetDriverResult(copy.FillModel, read.Id, out var result));
+        Assert.Null(result.Issue);
+        Assert.Equal(image.Value.AsResource(), result.Output.AsResource());
+        Assert.Equal(basis, Assert.IsType<ImageSpec>(copy.Fill).Source);
+        copy.FillModel.Kind = BrushKind.Solid;
+        Assert.Equal(PresentationActivity.Static, SceneActivity.Get(restored, registry));
+        copy.FillModel.Kind = BrushKind.Image;
+        Assert.Equal(basis, copy.FillModel.Source);
+        Assert.Single(copy.FillModel.Drivers.Get("source"));
     }
 
     [Fact]

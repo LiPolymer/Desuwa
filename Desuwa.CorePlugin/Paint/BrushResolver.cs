@@ -1,4 +1,9 @@
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Assets;
@@ -15,6 +20,23 @@ public sealed class BrushResolver : IDisposable {
     BrushSpec? _value;
     Brush? _brush;
     Size _size;
+    ElementContext? _context;
+    BrushModel? _model;
+    Control? _view;
+    ImagePresentation? _presentation;
+    CancellationTokenSource? _request;
+    IImagePlayback? _previewPlayer;
+    DispatcherTimer? _timer;
+    long _lastTick;
+
+    public event Action? ImageChanged;
+    internal event Action? ImageSourceChanged;
+    internal ImageSpec? RequestedImage => _requested as ImageSpec;
+
+    internal void Mount(BrushModel model, ElementContext context, Control view) {
+        Services = context.Services;
+        (_model, _context, _view) = (model, context, view);
+    }
 
     public IServiceProvider? Services {
         get;
@@ -22,12 +44,12 @@ public sealed class BrushResolver : IDisposable {
             if (ReferenceEquals(field, value))
                 return;
             field = value;
-            if (_value is ImageSpec { Source: FileReference.Managed })
+            if (_value is ImageSpec)
                 Resolve(null, default);
         }
     }
 
-    public bool ImageFailed => _value is ImageSpec { Source: not null } && _brush == null;
+    public bool ImageFailed { get; private set; }
 
     /// <summary>
     /// Resolve again when the specification or the image target size in DIPs changes.
@@ -39,8 +61,11 @@ public sealed class BrushResolver : IDisposable {
         if (_preview != null && (_preview.GetType() != value?.GetType() ||
             _preview is ImageSpec image && value is ImageSpec next && image.Source != next.Source))
             _preview = null;
+        var previous = RequestedImage?.Source;
         _requested = value;
-        return ResolveCurrent(_preview ?? value, targetSize);
+        var result = ResolveCurrent(_preview ?? value, targetSize);
+        if (previous != RequestedImage?.Source) ImageSourceChanged?.Invoke();
+        return result;
     }
 
     // A gesture only moves stops, coordinates or image transforms. Reusing
@@ -48,8 +73,10 @@ public sealed class BrushResolver : IDisposable {
     internal void Preview(BrushSpec? value) {
         if (value != null && value.GetType() != _requested?.GetType())
             return;
-        _preview = value;
-        ResolveCurrent(value ?? _requested, _size);
+        // A transform gesture edits the base coordinates, never the driven source.
+        _preview = value is ImageSpec image && RequestedImage is { } current && image.Source != current.Source
+            ? image with { Source = current.Source } : value;
+        ResolveCurrent(_preview ?? _requested, _size);
     }
 
     IBrush? ResolveCurrent(BrushSpec? value, Size targetSize) {
@@ -116,23 +143,79 @@ public sealed class BrushResolver : IDisposable {
     }
 
     ImageBrush? Image(ImageSpec spec, Size target) {
-        ImageBrush? brush;
-        if (_value is ImageSpec previous && previous.Source == spec.Source) {
-            // Remember unsuccessful loads too: a pan or resize must not retry the file.
-            brush = _brush as ImageBrush;
-        } else {
-            var path = spec.Source.Resolve(Services);
-            if (string.IsNullOrWhiteSpace(path))
-                return null;
-            try {
-                using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                brush = new ImageBrush(new Bitmap(stream)) { Stretch = Stretch.Fill };
-            } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
-                return null;
-            }
+        if (spec.Source == null) return null;
+        if (_value is ImageSpec previous && previous.Source == spec.Source && _brush is ImageBrush current) {
+            Position(current, spec, target);
+            return current;
         }
+        var brush = new ImageBrush { Stretch = Stretch.Fill };
+        if (_context is { Purpose: ScenePurpose.Thumbnail }) {
+            brush.Source = _context.Services.Require<PreviewMedia>().BrushFrame(spec.Source);
+            ImageFailed = brush.Source == null;
+        } else if (_context != null) {
+            _presentation = ImagePlaybackService.Acquire(_context, _view!, spec.Source, _model, OnFrame);
+            brush.Source = _presentation.Frame.Current;
+            ImageFailed = _presentation.Active && !_presentation.Playback.Loading && brush.Source == null;
+        } else {
+            LoadPreview(spec.Source, brush);
+        }
+        Position(brush, spec, target);
+        return brush;
+    }
 
-        if (brush?.Source is Bitmap bitmap && target.Width > 0 && target.Height > 0) {
+    void OnFrame(ImageFrame frame) {
+        if (_presentation == null || _brush is not ImageBrush brush || _value is not ImageSpec spec) return;
+        ImageFailed = !_presentation.Playback.Loading && frame.Current == null;
+        brush.Source = frame.Current;
+        Position(brush, spec, _size);
+        ImageChanged?.Invoke();
+    }
+
+    // Swatches and parameter editors can run outside a scene. Their lifetime is the attached brush.
+    async void LoadPreview(ResourceReference source, ImageBrush brush) {
+        using var request = _request = new CancellationTokenSource();
+        var images = Services?.Get<IImageResourceService>() ?? new ImageResourceService(Services);
+        try {
+            var player = await images.OpenAsync(source, request.Token);
+            if (_request != request) {
+                player?.Dispose();
+                return;
+            }
+            _request = null;
+            _previewPlayer = player;
+            ImageFailed = player == null;
+            brush.Source = player?.Bitmap;
+            if (player is { IsAnimated: true }) {
+                player.FrameReady += PreviewFrameReady;
+                _lastTick = System.Diagnostics.Stopwatch.GetTimestamp();
+                _timer = new DispatcherTimer { Interval = player.Remaining() };
+                _timer.Tick += PreviewTick;
+                _timer.Start();
+            }
+            if (_value is ImageSpec spec && _brush == brush) {
+                Position(brush, spec, _size);
+                ImageChanged?.Invoke();
+            }
+        } catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+    }
+
+    void PreviewFrameReady(long _) {
+        if (_brush is not ImageBrush brush) return;
+        brush.Source = _previewPlayer!.Bitmap;
+        ImageChanged?.Invoke();
+    }
+
+    void PreviewTick(object? sender, EventArgs e) {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var player = _previewPlayer!;
+        player.Advance(System.Diagnostics.Stopwatch.GetElapsedTime(_lastTick, now));
+        _lastTick = now;
+        if (!player.IsAnimated) _timer!.Stop();
+        else _timer!.Interval = TimeSpan.FromMilliseconds(Math.Max(16, player.Remaining().TotalMilliseconds));
+    }
+
+    static void Position(ImageBrush brush, ImageSpec spec, Size target) {
+        if (brush.Source is Bitmap bitmap && target.Width > 0 && target.Height > 0) {
             // Place the full, uncut image. Transforming a fitted ImageBrush would pan a tile
             // already cropped to the viewport, exposing empty edges in UniformToFill mode.
             var fitted = spec.Stretch.CalculateSize(target, bitmap.Size);
@@ -144,14 +227,19 @@ public sealed class BrushResolver : IDisposable {
                 (x - .5) * spec.Zoom + .5 + spec.OffsetX, (y - .5) * spec.Zoom + .5 + spec.OffsetY,
                 width * spec.Zoom, height * spec.Zoom, RelativeUnit.Relative);
         }
-        return brush;
     }
 
     void ReleaseImage() {
-        if (_brush is ImageBrush { Source: Bitmap bitmap } image) {
-            image.Source = null;
-            bitmap.Dispose();
-        }
+        if (_brush is ImageBrush image) image.Source = null;
+        _presentation?.Dispose();
+        _presentation = null;
+        _request?.Cancel();
+        _request = null;
+        _timer?.Stop();
+        _timer = null;
+        _previewPlayer?.Dispose();
+        _previewPlayer = null;
+        ImageFailed = false;
     }
 
     public void Dispose() => Resolve(null, default);

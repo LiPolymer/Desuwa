@@ -69,7 +69,7 @@ internal sealed class TypographyRuntime : Decorator, IModifierRuntime<Typography
     BrushBinding? _binding;
 
     public Decorator Mount(TypographyModifier model, ModifierContext context) {
-        _resolver.Services = context.Services;
+        _resolver.Mount(model.ForegroundModel, context.Element, this);
         _binding = new(model.ForegroundModel, context.Element, UpdateForeground, this);
         return this;
     }

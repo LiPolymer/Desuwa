@@ -95,8 +95,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
         IReadOnlyList<Modifier>? originals = null, Element? draft = null) {
         Session = session;
         DisplayName = displayName;
-        IsExplicitlyPaused = session.Purpose == ScenePurpose.Thumbnail;
-        Pacer = new FramePacer(session.Scheduler, IsExplicitlyPaused, OnPresentationChanged);
+        Pacer = new FramePacer(session.Scheduler, OnPresentationChanged);
         if (session.IsPreview)
             IsHitTestVisible = false;
         ClipToBounds = true;
@@ -117,6 +116,8 @@ public sealed class SceneSurface : Decorator, IDisposable {
         Drivers = new DriverEngine(this);
         _root = new ElementHost(this, Document.Root, null);
         Child = _root;
+        // Mount samples preview-safe drivers at t=0 before freezing the still. No surface is presenting yet.
+        if (session.Purpose == ScenePurpose.Thumbnail) SetPaused(true);
     }
 
     internal void Remount() {

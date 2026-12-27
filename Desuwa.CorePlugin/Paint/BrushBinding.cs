@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.ComponentModel;
 using Avalonia;
+using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Scene;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -126,6 +128,8 @@ internal sealed class BrushBinding : IDisposable {
             : _basis is GradientSpec g && g.Stops != _stops ? g with { Stops = _stops } : _basis;
         if (Value == next) return;
         Value = next;
+        if (_context.Purpose == ScenePurpose.Thumbnail && next is ImageSpec { Source: { } source })
+            _context.Services.Require<PreviewMedia>().IncludeBrush(source);
         if (notify) _changed();
     }
 
@@ -177,6 +181,7 @@ internal sealed class BrushBinding : IDisposable {
                 RadiusX = values.GetNumber("radiusX", r.RadiusX), RadiusY = values.GetNumber("radiusY", r.RadiusY)
             },
             ImageSpec i => i with {
+                Source = values.GetResource("source", DriverValue.FromResource(MediaFiles.Image, i.Source)).AsResource(),
                 Opacity = opacity, Zoom = values.GetNumber("zoom", i.Zoom),
                 OffsetX = values.GetNumber("offsetX", i.OffsetX), OffsetY = values.GetNumber("offsetY", i.OffsetY)
             },

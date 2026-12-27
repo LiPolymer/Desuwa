@@ -171,7 +171,9 @@
                         </editing:DriverField>
                     </Grid>
                     <StackPanel x:Name="ImageFields" Spacing="8">
-                        <editing:FilePicker x:Name="ImagePicker" AutomationProperties.Name="选择图片" />
+                        <editing:DriverField x:Name="ImageSourceField" Slot="source">
+                            <editing:FilePicker x:Name="ImagePicker" AutomationProperties.Name="选择图片" />
+                        </editing:DriverField>
                         <Grid ColumnDefinitions="64,*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
                             <TextBlock Classes="caption" Text="适配" />
                             <ComboBox x:Name="Fit" Grid.Column="1" Grid.ColumnSpan="2" AutomationProperties.Name="拉伸方式" />

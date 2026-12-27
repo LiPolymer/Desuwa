@@ -41,7 +41,7 @@ internal sealed class BackgroundRuntime : BrushSurface, IModifierRuntime<Backgro
     IDriverValues? _values;
 
     public Decorator Mount(BackgroundModifier model, ModifierContext context) {
-        Services = context.Services;
+        Resolver.Mount(model.BrushModel, context.Element, this);
         _values = context.BindDrivers(_ => Update(model));
         _binding = new(model.BrushModel, context.Element, UpdateBrush, this);
         UpdateBrush();

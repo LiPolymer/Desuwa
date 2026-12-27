@@ -41,6 +41,13 @@ public static class MediaFiles {
             Duration = info.Duration > 0 ? TimeSpan.FromSeconds(info.Duration) : null });
     }
 
+    internal static bool MayAnimate(ResourceReference? source) {
+        if (source is PublishedResourceReference snapshot) return snapshot.Metadata.Has("timeline") != ConstraintResult.Rejected;
+        var extension = (source as FileReference)?.FileExtension;
+        return string.Equals(extension, ".gif", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(extension, ".webp", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool IsImage(string path) => Matches(path, ImagePatterns);
     public static bool IsVideo(string path) => Matches(path, VideoPatterns);
 

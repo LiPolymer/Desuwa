@@ -56,7 +56,7 @@ internal sealed class BorderRuntime : Decorator, IModifierRuntime<BorderModifier
     double _cornerRadius;
 
     public Decorator Mount(BorderModifier model, ModifierContext context) {
-        _resolver.Services = context.Services;
+        _resolver.Mount(model.BrushModel, context.Element, this);
         _binding = new(model.BrushModel, context.Element, UpdateBrush, this);
         return this;
     }

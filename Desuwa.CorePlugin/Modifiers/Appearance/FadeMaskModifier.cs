@@ -89,7 +89,7 @@ internal sealed class FadeMaskRuntime : Decorator, IModifierRuntime<FadeMaskModi
     BrushBinding? _binding;
 
     public Decorator Mount(FadeMaskModifier model, ModifierContext context) {
-        PaintSlot.Services = context.Services;
+        PaintSlot.Mount(model.MaskModel, context.Element, this);
         _binding = new(model.MaskModel, context.Element, UpdateMask, this);
         return this;
     }
