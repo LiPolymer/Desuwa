@@ -135,16 +135,15 @@ public sealed class CloneContext(PluginRegistry registry) {
                 if (ResolveId(prefab.PrefabId) is { } nextPrefabId && nextPrefabId != prefab.PrefabId)
                     prefab.PrefabId = nextPrefabId;
                 if (!prefab.Overrides.IsEmpty) {
-                    ImmutableDictionary<Guid, ParameterValue>.Builder? updated = null;
+                    bool changed = false;
+                    var updated = ImmutableDictionary.CreateBuilder<Guid, ParameterValue>();
                     foreach (var (key, value) in prefab.Overrides) {
                         var nextKey = ResolveId(key) ?? key;
                         var next = SnapshotReferences.Remap(value, ResolveId, FileRemap);
-                        if (nextKey == key && next == value) continue;
-                        updated ??= prefab.Overrides.ToBuilder();
-                        updated.Remove(key);
+                        changed |= nextKey != key || next != value;
                         updated.Add(nextKey, next);
                     }
-                    if (updated != null) prefab.Overrides = updated.ToImmutable();
+                    if (changed) prefab.Overrides = updated.ToImmutable();
                 }
             }
         });

@@ -113,11 +113,14 @@ public sealed class ModelBinding<T> : IPropertyBinding<T> {
         _hasEditSnapshot = false;
         _editSnapshot = default!;
         _editDepth = 0;
-        if (!_disposed && !IsReadOnly && hasSnapshot)
-            Set(snapshot);
         var edit = _activeEdit;
         _activeEdit = null;
-        edit?.Dispose();
+        try {
+            if (!_disposed && !IsReadOnly && hasSnapshot)
+                Set(snapshot);
+        } finally {
+            edit?.Dispose();
+        }
     }
 
     void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) {
@@ -451,22 +454,25 @@ public sealed class OverrideBinding<T> : IPropertyBinding<T> {
         _hasEditSnapshot = false;
         _editSnapshot = default;
         _editDepth = 0;
-        bool restored = false;
-        if (!_disposed && !IsReadOnly && hasSnapshot) {
-            var current = _read();
-            if (!snapshot.HadOverride) {
-                if (current.HasOverride) {
-                    RunWrite(_clear);
-                    restored = true;
-                }
-            } else if (!current.HasOverride || !Field.TypedType.ValuesEqual(current.Value, snapshot.Value)) {
-                RunWrite(() => _write(snapshot.Value));
-                restored = true;
-            }
-        }
         var edit = _activeEdit;
         _activeEdit = null;
-        edit?.Dispose();
+        bool restored = false;
+        try {
+            if (!_disposed && !IsReadOnly && hasSnapshot) {
+                var current = _read();
+                if (!snapshot.HadOverride) {
+                    if (current.HasOverride) {
+                        RunWrite(_clear);
+                        restored = true;
+                    }
+                } else if (!current.HasOverride || !Field.TypedType.ValuesEqual(current.Value, snapshot.Value)) {
+                    RunWrite(() => _write(snapshot.Value));
+                    restored = true;
+                }
+            }
+        } finally {
+            edit?.Dispose();
+        }
         if (restored && !_disposed)
             Changed?.Invoke();
     }
