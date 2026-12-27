@@ -5,6 +5,7 @@ namespace Desuwa.CorePlugin.Elements.Shortcut;
 
 public enum ShortcutLayout { Vertical, Horizontal, IconOnly }
 
+[Element("shortcut", "快捷方式", "文件")]
 public sealed partial class ShortcutElement : Element, ITextElement {
     internal const int MinIconSize = 16;
     internal const int MaxIconSize = 128;

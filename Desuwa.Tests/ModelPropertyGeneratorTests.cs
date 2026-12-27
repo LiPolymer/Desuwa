@@ -3,10 +3,12 @@ using Avalonia;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Elements.Calendar;
 using Desuwa.CorePlugin.Elements.Clock;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.CorePlugin.Elements.NowPlaying;
 using Desuwa.CorePlugin.Elements.Pattern;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Motion;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
@@ -82,6 +84,24 @@ public sealed partial class GenDerivedModel : GenBaseModel {
     partial void OnAngleChanged(double value) => AngleChangedCount++;
 }
 
+[Model("gen-child")]
+public sealed partial class GenChildModel : OwnedModel {
+    [ModelProperty("值", Min = 0, Max = 100)]
+    public partial double Value { get; set; } = 10;
+}
+
+[Element("gen-owned-elem", "测试组件", "测试")]
+public sealed partial class GenOwnedElement : Element {
+    [Owned]
+    public partial GenChildModel Primary { get; }
+
+    [Owned("alt")]
+    public partial OwnedSlot<GenChildModel> Secondary { get; }
+
+    [OwnedCollection]
+    public partial OwnedList<GenChildModel> Items { get; }
+}
+
 public sealed partial class GenTestElement : Element {
     [ModelProperty("caption", "Caption")]
     public partial string Caption { get; set; } = "cap";
@@ -93,6 +113,9 @@ public sealed class ModelPropertyGeneratorTests {
         public void Register(PluginBuilder builder) {
             builder.Modifier<GenDerivedModel>("derived");
             builder.Element<GenTestElement>("elem");
+            builder.Model<GenChildModel>();
+            builder.Element<GenOwnedElement, Avalonia.Controls.Border>()
+                .Icon(static () => new Avalonia.Controls.Border());
         }
     }
 
@@ -315,5 +338,45 @@ public sealed class ModelPropertyGeneratorTests {
         var clock = registry[typeof(ClockElement)];
         Assert.Equal(["format", "timeZoneId"], clock.GetFields().Select(f => f.Id));
         Assert.False(ClockElement.TimeZoneIdField.Accepts("Bad/Zone"));
+
+        // Verify dogfooded MediaTransition ([Model] + [ModelProperty]) and MediaElement ([Owned])
+        var transition = registry[typeof(MediaTransition)];
+        Assert.Equal(["kind", "duration", "easing", "direction", "scale"], transition.GetFields().Select(f => f.Id));
+        var media = new MediaElement();
+        Assert.Same(media, media.Transition.Owner);
+
+        // Verify dogfooded ResourceSequenceDriver ([Driver] + [ModelProperty])
+        var seq = registry[typeof(ResourceSequenceDriver)];
+        Assert.Equal(["interval", "shuffle"], seq.GetFields().Select(f => f.Id));
+    }
+
+    [Fact]
+    public void OwnedAndOwnedCollectionAttributes_AttachOwnershipAndRoundtripJson() {
+        var registry = CreateRegistry();
+        var reg = Assert.IsType<ElementRegistration>(registry[typeof(GenOwnedElement)]);
+        Assert.NotNull(reg.Catalog);
+        Assert.Equal("测试组件", reg.Catalog!.Name);
+        Assert.Equal("测试", reg.Catalog.Category);
+        Assert.NotNull(reg.Catalog.IconFactory);
+
+        var elem = new GenOwnedElement();
+        elem.Primary.Value = 42;
+        elem.Secondary.Value = new GenChildModel { Value = 77 };
+        elem.Items.Items = [new GenChildModel { Value = 1 }, new GenChildModel { Value = 2 }];
+
+        Assert.Same(elem, elem.Primary.Owner);
+        Assert.Same(elem, elem.Secondary.Value!.Owner);
+        Assert.All(elem.Items.Items, item => Assert.Same(elem, item.Owner));
+
+        var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(elem));
+        var serializer = new SceneSerializer(registry);
+        var rt = serializer.Deserialize(serializer.Serialize(doc));
+        var rtElem = Assert.IsType<GenOwnedElement>(Assert.Single(((IContainer)rt.Root).Children));
+
+        Assert.Equal(42, rtElem.Primary.Value);
+        Assert.Same(rtElem, rtElem.Primary.Owner);
+        Assert.NotNull(rtElem.Secondary.Value);
+        Assert.Equal(77, rtElem.Secondary.Value!.Value);
+        Assert.Equal([1.0, 2.0], rtElem.Items.Items.Select(i => i.Value));
     }
 }

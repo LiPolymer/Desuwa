@@ -7,6 +7,7 @@ namespace Desuwa.CorePlugin.Elements.Pattern;
 
 public enum PatternKind { Dots, Crosses, Grid, Rules }
 
+[Element("pattern", "平铺图案", "图形")]
 public sealed partial class PatternElement : Element {
     internal const int MinPitch = 4, MaxPitch = 256;
     internal const int MinWeight = 1, MaxWeight = 50;

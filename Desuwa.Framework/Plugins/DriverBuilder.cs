@@ -22,6 +22,16 @@ public sealed class DriverBuilder<T> : ModelBuilder<T, DriverBuilder<T>> where T
         (d.Label, d.Category, d.IconFactory) = (label, category, icon);
         return this;
     }
+
+    /// <summary>Sets the catalog icon on an already-declared catalog entry (e.g. from <see cref="DriverAttribute"/>).</summary>
+    public DriverBuilder<T> Icon(Func<Control> icon) {
+        ArgumentNullException.ThrowIfNull(icon);
+        var d = Registration;
+        if (string.IsNullOrEmpty(d.Label))
+            throw new InvalidOperationException($"Declare Catalog (or [Driver] Label/Category) before Icon on '{Entry.Id}'.");
+        d.IconFactory = icon;
+        return this;
+    }
     public DriverBuilder<T> Input(Assets.ResourceConstraint constraint) {
         ArgumentNullException.ThrowIfNull(constraint);
         Input(DriverValueKind.Resource);

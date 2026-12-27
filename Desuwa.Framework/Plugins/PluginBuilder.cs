@@ -1,3 +1,5 @@
+using System.Reflection;
+using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Assets;
@@ -108,12 +110,53 @@ public sealed class PluginBuilder {
     public OwnedBuilder<T> Model<T>(string id) where T : OwnedModel, new() =>
         new(Add(new OwnedRegistration(Qualify(id), typeof(T), static () => new T())));
 
+    /// <summary>Registers an <see cref="OwnedModel"/> using its <see cref="ModelAttribute"/> metadata.</summary>
+    public OwnedBuilder<T> Model<T>() where T : OwnedModel, new() {
+        var attr = typeof(T).GetCustomAttribute<ModelAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Model(\"id\")] to use Model<T>().");
+        return Model<T>(attr.Id);
+    }
+
     public ElementBuilder<T> Element<T>(string id) where T : Element, new() =>
         new(Add(new ElementRegistration(Qualify(id), typeof(T), static () => new T())));
+
+    /// <summary>Registers an <see cref="Element"/> using its <see cref="ElementAttribute"/> metadata.</summary>
+    public ElementBuilder<T> Element<T>() where T : Element, new() {
+        var attr = typeof(T).GetCustomAttribute<ElementAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Element(\"id\")] to use Element<T>().");
+        var builder = Element<T>(attr.Id);
+        if (!string.IsNullOrWhiteSpace(attr.Name) && !string.IsNullOrWhiteSpace(attr.Category))
+            builder.Catalog(attr.Name, attr.Category);
+        return builder;
+    }
+
+    /// <summary>Registers an <see cref="Element"/> and its <typeparamref name="TView"/> using <see cref="ElementAttribute"/> metadata.</summary>
+    public ElementBuilder<TElement> Element<TElement, TView>()
+        where TElement : Element, new()
+        where TView : Control, new() =>
+        Element<TElement>().View<TView>();
+
     public ArrangementBuilder<T> Arrangement<T>(string id) where T : Arrangement, new() =>
         new(Add(new ArrangementRegistration(Qualify(id), typeof(T), static () => new T())));
+
     public ModifierBuilder<T> Modifier<T>(string id) where T : Modifier, new() =>
         new(Add(new ModifierRegistration(Qualify(id), typeof(T), static () => new T())));
+
+    /// <summary>Registers a <see cref="Modifier"/> using its <see cref="ModifierAttribute"/> metadata.</summary>
+    public ModifierBuilder<T> Modifier<T>() where T : Modifier, new() {
+        var attr = typeof(T).GetCustomAttribute<ModifierAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Modifier(\"id\")] to use Modifier<T>().");
+        var builder = Modifier<T>(attr.Id);
+        if (!string.IsNullOrWhiteSpace(attr.Name) && !string.IsNullOrWhiteSpace(attr.Category))
+            builder.Catalog(attr.Name, attr.Category);
+        return builder;
+    }
+
+    /// <summary>Registers a <see cref="Modifier"/> and its <typeparamref name="TRuntime"/> using <see cref="ModifierAttribute"/> metadata.</summary>
+    public ModifierBuilder<TModifier> Modifier<TModifier, TRuntime>()
+        where TModifier : Modifier, new()
+        where TRuntime : class, IModifierRuntime<TModifier>, new() =>
+        Modifier<TModifier>().Runtime<TRuntime>();
 
     public void Service<T>(Func<T> factory) where T : class =>
         Service(ServiceScope.Scene, factory);
@@ -137,6 +180,16 @@ public sealed class PluginBuilder {
 
     public DriverBuilder<T> Driver<T>(string id) where T : Driver, new() =>
         new(Add(new DriverRegistration(Qualify(id), typeof(T), static () => new T())));
+
+    /// <summary>Registers a <see cref="Driver"/> using its <see cref="DriverAttribute"/> metadata.</summary>
+    public DriverBuilder<T> Driver<T>() where T : Driver, new() {
+        var attr = typeof(T).GetCustomAttribute<DriverAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Driver(\"id\")] to use Driver<T>().");
+        var builder = Driver<T>(attr.Id);
+        if (!string.IsNullOrWhiteSpace(attr.Label) && !string.IsNullOrWhiteSpace(attr.Category))
+            builder.Catalog(attr.Label, attr.Category);
+        return builder;
+    }
 
     string Qualify(string id) {
         EnsureMutable();

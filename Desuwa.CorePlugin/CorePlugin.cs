@@ -175,14 +175,12 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Diagnostics(static () => new VideoDiagnosticsProbe());
         builder.Diagnostics(static () => new ImageDiagnosticsProbe());
         MediaTransition.Register(builder);
-        builder.Element<MediaElement>("media")
-            .Owned("transition", static m => m.Transition)
-            .Catalog("媒体", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Video, FontSize = 16 },
-                creator: static async context => {
-                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.Media.Files, context.Lifetime);
-                    return source == null ? null : MediaElement.FromSource(source);
-                })
-            .View<MediaView>()
+        builder.Element<MediaElement, MediaView>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.Video, FontSize = 16 })
+            .Creator(static async context => {
+                var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.Media.Files, context.Lifetime);
+                return source == null ? null : MediaElement.FromSource(source);
+            })
             .Preview(PreviewMedia.Media)
             .Field(MediaElement.SourceField, static m => m.Source, static (m, v) => m.Source = v)
             .Field(SequenceControls.IntervalField, static m => m.Interval, static (m, v) => m.Interval = v,
@@ -232,9 +230,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 ui.Custom(MediaInspector.BuildSyncGroupEditor);
                 ui.Owned(static m => m.Transition);
             });
-        builder.Element<ShortcutElement>("shortcut")
-            .Catalog("快捷方式", "文件", static () => new FluentIcon { Icon = FluentGlyph.Link, FontSize = 16 })
-            .View<ShortcutView>()
+        builder.Element<ShortcutElement, ShortcutView>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.Link, FontSize = 16 })
             .Inspector("快捷方式设置", static ui => {
                 ui.Field(ShortcutElement.TargetField);
                 ui.Custom(static (target, context) => ShortcutInspector.BuildPickButtons(target, context.Lifetime));
@@ -245,10 +242,9 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 });
             });
         builder.Service(ServiceScope.Application, static () => new SystemStatsService());
-        builder.Element<SystemStatsElement>("system-stats")
-            .Catalog("系统状态", "信息", static () => new FluentIcon { Icon = FluentGlyph.DataLine, FontSize = 16 },
-                creator: static _ => ValueTask.FromResult<SystemStatsElement?>(SystemStatsElement.CreateDefault()))
-            .View<SystemStatsView>()
+        builder.Element<SystemStatsElement, SystemStatsView>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.DataLine, FontSize = 16 })
+            .Creator(static _ => ValueTask.FromResult<SystemStatsElement?>(SystemStatsElement.CreateDefault()))
             .Inspector("系统状态设置", static ui => {
                 ui.Field(SystemStatsElement.ShowCpuField, "显示 CPU 占用");
                 ui.Field(SystemStatsElement.ShowMemoryField, "显示内存占用");
@@ -311,9 +307,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 ui.Custom(ShapeInspectorHelpers.CreatePathDataEditor);
                 ui.Field(ShapeElement.PathStretchField);
             });
-        builder.Element<PatternElement>("pattern")
-            .Catalog("平铺图案", "图形", static () => new FluentIcon { Icon = FluentGlyph.GridDots, FontSize = 16 })
-            .View<PatternView>()
+        builder.Element<PatternElement, PatternView>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.GridDots, FontSize = 16 })
             .Preview()
             .Gizmo<PatternGizmo>()
             .Inspector("平铺图案设置", static ui => {
@@ -364,10 +359,9 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 });
                 ui.Field(TypographyElement.StrokeThicknessField, "描边宽度（DIP）");
             });
-        builder.Element<CalendarElement>("calendar")
-            .Catalog("日历", "时间", static () => new FluentIcon { Icon = FluentGlyph.CalendarMonth, FontSize = 16 },
-                creator: static _ => ValueTask.FromResult<CalendarElement?>(CalendarElement.CreateDefault()))
-            .View<CalendarView>()
+        builder.Element<CalendarElement, CalendarView>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.CalendarMonth, FontSize = 16 })
+            .Creator(static _ => ValueTask.FromResult<CalendarElement?>(CalendarElement.CreateDefault()))
             .Preview()
             .Inspector("日历设置", static ui => {
                 ui.Field(CalendarElement.LayoutField);

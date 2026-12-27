@@ -41,6 +41,30 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    static readonly DiagnosticDescriptor DuplicatePersistedId = new(
+        "DSW004",
+        "Duplicate persisted ModelProperty ID",
+        "Persisted [ModelProperty] ID '{0}' on '{1}' conflicts with another property in the same type or a base class",
+        "Desuwa.SourceGenerators",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    static readonly DiagnosticDescriptor UnresolvedPredicateMember = new(
+        "DSW005",
+        "Unresolved ModelProperty predicate member",
+        "Predicate '{0}' on [ModelProperty] '{1}' does not match an accessible bool property, field, or method on '{2}'",
+        "Desuwa.SourceGenerators",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    static readonly DiagnosticDescriptor UnsupportedPropertyType = new(
+        "DSW006",
+        "Unsupported ModelProperty type without explicit Type",
+        "Property '{0}' of type '{1}' cannot infer a built-in Properties.* descriptor; specify Type = nameof(...) explicitly",
+        "Desuwa.SourceGenerators",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public void Initialize(IncrementalGeneratorInitializationContext context) {
         var candidates = context.SyntaxProvider.ForAttributeWithMetadataName(
             AttributeMetadataName,
@@ -89,15 +113,15 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         bool hasGet = prop.GetMethod != null;
         bool hasSet = prop.SetMethod != null;
         if (prop.IsStatic || !isPartial || !hasGet || !hasSet)
-            diagnostics.Add(new(MustBePartialProperty, location, prop.Name));
+            diagnostics.Add(new(MustBePartialProperty, location, [prop.Name]));
 
         if (!IsPartialType(containing) || !InheritsFromModelNode(containing))
-            diagnostics.Add(new(ContainingTypeMustBePartialModelNode, containing.Locations.FirstOrDefault() ?? location, containing.Name));
+            diagnostics.Add(new(ContainingTypeMustBePartialModelNode, containing.Locations.FirstOrDefault() ?? location, [containing.Name]));
 
         bool hasObservable = prop.GetAttributes().Any(static a =>
             a.AttributeClass?.ToDisplayString() == ObservablePropertyMetadataName);
         if (hasObservable)
-            diagnostics.Add(new(ConflictsWithObservableProperty, location, prop.Name));
+            diagnostics.Add(new(ConflictsWithObservableProperty, location, [prop.Name]));
 
         var attr = ctx.Attributes[0];
         var (id, label, kind) = ReadConstructorArgs(attr, prop.Name);
@@ -114,6 +138,10 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             propertyTypeExpr = ApplyTypeDerivations(named.TypeExpr, named, underlying);
         } else {
             var innerExpr = InferInnerPropertyTypeExpr(kind, underlying);
+            if (innerExpr == null) {
+                diagnostics.Add(new(UnsupportedPropertyType, location, [prop.Name, prop.Type.ToDisplayString()]));
+                innerExpr = "global::Desuwa.Framework.Plugins.Properties.Text";
+            }
             innerExpr = ApplyTypeDerivations(innerExpr, named, underlying);
             propertyTypeExpr = WrapOptional(innerExpr, underlying, isNullable);
         }
@@ -126,10 +154,14 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         var defaultExpr = initializerExpr
             ?? (named.HasDefault ? FormatConstant(named.DefaultValue, prop.Type) : DefaultLiteralFor(prop.Type, isNullable));
 
-        var visibleExpr = ResolvePredicate(containing, named.Visible);
-        var activeExpr = ResolvePredicate(containing, named.Active);
-        var persistExpr = ResolvePredicate(containing, named.Persist);
-        var whenExpr = ResolvePredicate(containing, named.When);
+        var visibleExpr = ResolvePredicate(containing, named.Visible, prop.Name, location, diagnostics);
+        var activeExpr = ResolvePredicate(containing, named.Active, prop.Name, location, diagnostics);
+        var persistExpr = ResolvePredicate(containing, named.Persist, prop.Name, location, diagnostics);
+        var whenExpr = ResolvePredicate(containing, named.When, prop.Name, location, diagnostics);
+
+        // Check if this persisted ID shadows an inherited [ModelProperty] persisted ID in a base class.
+        if (!named.Transient && HasInheritedPersistedId(containing, id))
+            diagnostics.Add(new(DuplicatePersistedId, location, [id, containing.Name]));
 
         var usings = CollectUsings(syntax);
         var typeChain = BuildTypeChain(containing);
@@ -174,15 +206,21 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             ActiveExpr: activeExpr,
             PersistExpr: persistExpr,
             WhenExpr: whenExpr,
+            Location: location,
             Diagnostics: diagnostics);
     }
 
     static void EmitGroup(SourceProductionContext spc, ModelGroup group) {
         bool hasError = false;
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var prop in group.Properties) {
+            if (!prop.Transient && !seenIds.Add(prop.Id)) {
+                hasError = true;
+                spc.ReportDiagnostic(Diagnostic.Create(DuplicatePersistedId, prop.Location, prop.Id, group.TypeInfo.ClassName));
+            }
             foreach (var diag in prop.Diagnostics) {
                 hasError = true;
-                spc.ReportDiagnostic(Diagnostic.Create(diag.Descriptor, diag.Location, diag.MessageArg));
+                spc.ReportDiagnostic(Diagnostic.Create(diag.Descriptor, diag.Location, diag.MessageArgs));
             }
         }
         if (hasError)
@@ -396,7 +434,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         return (false, type);
     }
 
-    static string InferInnerPropertyTypeExpr(int kind, ITypeSymbol underlying) {
+    static string? InferInnerPropertyTypeExpr(int kind, ITypeSymbol underlying) {
         const string P = "global::Desuwa.Framework.Plugins.Properties";
         return kind switch {
             1 => $"{P}.Number",
@@ -425,7 +463,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             : $"{P}.Optional({inner})";
     }
 
-    static string InferAutoTypeExpr(ITypeSymbol type) {
+    static string? InferAutoTypeExpr(ITypeSymbol type) {
         const string P = "global::Desuwa.Framework.Plugins.Properties";
         return type.SpecialType switch {
             SpecialType.System_Double => $"{P}.Number",
@@ -437,7 +475,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
                 "Avalonia.Media.Color" => $"{P}.Color",
                 "Avalonia.Vector" => $"{P}.Vector2",
                 "Avalonia.Point" => $"{P}.Point",
-                _ => $"{P}.Text"
+                _ => null
             }
         };
     }
@@ -503,25 +541,53 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         return sb.ToString();
     }
 
-    static string? ResolvePredicate(INamedTypeSymbol containing, string? memberName) {
+    static string? ResolvePredicate(
+        INamedTypeSymbol containing,
+        string? memberName,
+        string propName,
+        Location location,
+        List<DiagnosticSpec> diagnostics) {
         if (string.IsNullOrWhiteSpace(memberName))
             return null;
 
+        if (memberName!.Contains("=>"))
+            return memberName;
+
         for (INamedTypeSymbol? cur = containing; cur != null; cur = cur.BaseType) {
-            foreach (var member in cur.GetMembers(memberName!)) {
+            foreach (var member in cur.GetMembers(memberName)) {
                 switch (member) {
-                    case IPropertySymbol p when !p.IsStatic:
+                    case IPropertySymbol p when !p.IsStatic && p.Type.SpecialType == SpecialType.System_Boolean:
                         return $"static m => m.{memberName}";
-                    case IFieldSymbol f when !f.IsStatic:
+                    case IFieldSymbol f when !f.IsStatic && f.Type.SpecialType == SpecialType.System_Boolean:
                         return $"static m => m.{memberName}";
-                    case IMethodSymbol method when !method.IsStatic && method.Parameters.Length == 0:
+                    case IMethodSymbol method when !method.IsStatic && method.Parameters.Length == 0 && method.ReturnType.SpecialType == SpecialType.System_Boolean:
                         return $"static m => m.{memberName}()";
-                    case IMethodSymbol method when method.IsStatic && method.Parameters.Length == 1:
+                    case IMethodSymbol method when method.IsStatic && method.Parameters.Length == 1 && method.ReturnType.SpecialType == SpecialType.System_Boolean:
                         return memberName;
                 }
             }
         }
-        return memberName;
+        diagnostics.Add(new(UnresolvedPredicateMember, location, [memberName, propName, containing.Name]));
+        return null;
+    }
+
+    static bool HasInheritedPersistedId(INamedTypeSymbol containing, string id) {
+        for (INamedTypeSymbol? cur = containing.BaseType; cur != null; cur = cur.BaseType) {
+            foreach (var member in cur.GetMembers()) {
+                if (member is not IPropertySymbol baseProp)
+                    continue;
+                foreach (var attr in baseProp.GetAttributes()) {
+                    if (attr.AttributeClass?.ToDisplayString() != AttributeMetadataName)
+                        continue;
+                    var (baseId, _, _) = ReadConstructorArgs(attr, baseProp.Name);
+                    var baseNamed = ReadNamedArgs(attr);
+                    if (baseNamed.Id != null) baseId = baseNamed.Id;
+                    if (!baseNamed.Transient && string.Equals(baseId, id, StringComparison.Ordinal))
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     static string NormalizeInitializer(ExpressionSyntax expr, string fullType) {
@@ -651,7 +717,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         string ClassFullName,
         ImmutableArray<string> TypeChain);
 
-    sealed record DiagnosticSpec(DiagnosticDescriptor Descriptor, Location Location, string MessageArg);
+    sealed record DiagnosticSpec(DiagnosticDescriptor Descriptor, Location Location, object[] MessageArgs);
 
     sealed class NamedArgs {
         public string? Id;
@@ -709,5 +775,6 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         string? ActiveExpr,
         string? PersistExpr,
         string? WhenExpr,
+        Location Location,
         List<DiagnosticSpec> Diagnostics);
 }

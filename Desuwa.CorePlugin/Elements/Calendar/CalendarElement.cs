@@ -7,6 +7,7 @@ namespace Desuwa.CorePlugin.Elements.Calendar;
 
 public enum CalendarLayout { MonthGrid, WeekStrip }
 
+[Element("calendar", "日历", "时间")]
 public sealed partial class CalendarElement : Element, ITextElement {
     static readonly PropertyType<CalendarLayout> LayoutType = Properties.Enum(
         (CalendarLayout.MonthGrid, "月历网格"),

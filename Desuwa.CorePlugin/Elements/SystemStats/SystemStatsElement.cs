@@ -3,6 +3,7 @@ using Desuwa.Framework.Plugins;
 
 namespace Desuwa.CorePlugin.Elements.SystemStats;
 
+[Element("system-stats", "系统状态", "信息")]
 public sealed partial class SystemStatsElement : Element, ITextElement {
     [ModelProperty("showCpu", "显示 CPU", ShowInInspector = false)]
     public partial bool ShowCpu { get; set; } = true;

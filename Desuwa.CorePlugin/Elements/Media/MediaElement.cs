@@ -11,6 +11,7 @@ namespace Desuwa.CorePlugin.Elements.Media;
 
 internal readonly record struct PlaybackOptions(bool Playing, bool Loop, double Speed, bool Muted, double Volume);
 
+[Element("media", "媒体", "媒体")]
 public sealed partial class MediaElement : Element {
     internal const double MinSpeed = 0.1;
     internal const double MaxSpeed = 4.0;
@@ -41,7 +42,8 @@ public sealed partial class MediaElement : Element {
     internal static readonly ModelField<bool> DisableAlphaField = new(
         "disableAlpha", "禁用透明通道", Properties.Boolean, false);
 
-    public MediaTransition Transition { get; }
+    [Owned]
+    public partial MediaTransition Transition { get; }
     internal SequenceControls Slides => field ??= new();
     [ObservableProperty] public partial double Interval { get; set; } = 30;
     [ObservableProperty] public partial bool Shuffle { get; set; }
@@ -54,7 +56,6 @@ public sealed partial class MediaElement : Element {
     }
 
     public MediaElement() {
-        Transition = new MediaTransition(this);
         Drivers.Changed += NotifyCapabilities;
     }
 

@@ -13,5 +13,5 @@ public sealed class ModifierCatalogEntry {
 
     public string Name { get; }
     public string Category { get; }
-    public Func<Control>? IconFactory { get; }
+    public Func<Control>? IconFactory { get; internal set; }
 }
