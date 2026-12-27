@@ -23,7 +23,7 @@ public partial class App : Application {
     bool _crashWindowOpen;
     bool _restartAfterExit;
     bool _noticeShowing;
-    public PluginLoader Plugins { get; } = new();
+    public PluginLoader Plugins { get; } = new(AppSettings.PluginDataDirectory);
 
     internal static void LoadBuiltIns(PluginLoader loader) {
         loader.Load(new BuiltInPlugin());
@@ -33,6 +33,8 @@ public partial class App : Application {
 
     public override void Initialize() {
         LoadBuiltIns(Plugins);
+        var settings = AppSettings.Load();
+        Plugins.LoadFromDirectory(AppSettings.PluginsDirectory, settings.DisabledPlugins);
         AvaloniaXamlLoader.Load(this);
     }
 

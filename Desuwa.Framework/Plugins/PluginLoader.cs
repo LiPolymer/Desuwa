@@ -15,7 +15,7 @@ public sealed record PluginLoadResult(
     Exception? Exception = null,
     bool IsBuiltIn = false);
 
-public sealed class PluginLoader {
+public sealed partial class PluginLoader {
     readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
     readonly List<PluginLoadResult> _results = [];
     readonly string _pluginDataRoot;

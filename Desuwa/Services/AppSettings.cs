@@ -27,6 +27,7 @@ public sealed class AppSettings {
     public string? ActiveSceneId { get; set; }
     public Dictionary<string, string> WallpaperAssignments { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, int> DisplayTargetFps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> DisabledPlugins { get; set; } = new(StringComparer.Ordinal);
 
     public static string DefaultDirectory => Path.Combine(
         Environment.GetEnvironmentVariable("LOCALAPPDATA")
@@ -34,6 +35,8 @@ public sealed class AppSettings {
         "Desuwa");
 
     public static string DefaultPath => Path.Combine(DefaultDirectory, "settings.json");
+    public static string PluginsDirectory => Path.Combine(DefaultDirectory, "plugins");
+    public static string PluginDataDirectory => Path.Combine(DefaultDirectory, "plugin-data");
 
     public static AppSettings Load(string? path = null) {
         var target = Path.GetFullPath(path ?? DefaultPath);
@@ -102,6 +105,15 @@ public sealed class AppSettings {
             }
         }
         DisplayTargetFps = normalizedDisplayFps;
+
+        var normalizedDisabled = new HashSet<string>(StringComparer.Ordinal);
+        if (DisabledPlugins is not null) {
+            foreach (var id in DisabledPlugins) {
+                if (!string.IsNullOrWhiteSpace(id))
+                    normalizedDisabled.Add(id.Trim());
+            }
+        }
+        DisabledPlugins = normalizedDisabled;
     }
 
     public static bool GetLaunchAtStartup() {
