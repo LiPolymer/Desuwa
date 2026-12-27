@@ -84,6 +84,20 @@ public sealed class PluginBuilder {
     }
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
     internal List<Func<IDiagnosticsProbe>> DiagnosticsProbes { get; } = [];
+    internal List<PageRegistration> Pages { get; } = [];
+
+    /// <summary>Registers a main-window navigation page contributed by this plugin.</summary>
+    public PageBuilder Page(string id, string title) {
+        var key = Qualify(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        var entry = new PageRegistration(key, _pluginId, title.Trim());
+        Pages.Add(entry);
+        return new PageBuilder(entry);
+    }
+
+    /// <summary>Registers a main-window navigation page backed by a parameterless <typeparamref name="TControl"/>.</summary>
+    public PageBuilder Page<TControl>(string id, string title) where TControl : Control, new() =>
+        Page(id, title).Content<TControl>();
 
     public void FileAsset(string id, FileSlotType type, Func<string, CancellationToken, Task<Bitmap>> thumbnailAsync,
         Func<FileReference, Element>? createElement = null, bool isPlayable = false,

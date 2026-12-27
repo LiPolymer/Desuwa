@@ -33,6 +33,7 @@ public partial class App : Application {
 
     public override void Initialize() {
         LoadBuiltIns(Plugins);
+        Plugins.Load(new HostShellPlugin());
         var settings = AppSettings.Load();
         Plugins.LoadFromDirectory(AppSettings.PluginsDirectory, settings.DisabledPlugins);
         AvaloniaXamlLoader.Load(this);
@@ -58,8 +59,9 @@ public partial class App : Application {
             var appServices = Plugins.Registry.CreateServiceScope(ServiceScope.Application, assets);
             var displays = new DesktopService(main, library, appServices, settings);
             _displays = displays;
-            var model = new MainViewModel(displays, library, assets, settings, main, RequestExit);
+            var model = new MainViewModel(displays, library, assets, Plugins, settings, main, RequestExit, RequestRestart);
             main.DataContext = model;
+            main.InitializePages(Plugins.Registry, appServices);
             Dispatcher.UIThread.UnhandledException += OnUiThreadException;
 #if !DEBUG
             main.Opened += async (_, _) => await ShowTelemetryNoticeAsync(main, settings);
@@ -176,6 +178,11 @@ public partial class App : Application {
     void ShowMainWindow(object? sender, EventArgs e) => ShowMainWindowInternal();
 
     void ExitApplication(object? sender, EventArgs e) => RequestExit();
+
+    void RequestRestart() {
+        _restartAfterExit = true;
+        RequestExit();
+    }
 
     async void RequestExit() {
         if (_exiting || _displays == null || _mainWindow == null ||

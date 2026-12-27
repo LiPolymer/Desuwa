@@ -24,6 +24,8 @@ public sealed class PluginRegistry {
     public IReadOnlyList<CollectionSceneFactory> CollectionScenes => _collectionScenes;
     readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
     readonly List<Func<IDiagnosticsProbe>> _diagnosticsProbes = [];
+    readonly List<PageRegistration> _pages = [];
+    readonly Dictionary<string, PageRegistration> _pagesById = new(StringComparer.Ordinal);
     readonly Dictionary<string, DriverRegistration> _drivers = new(StringComparer.Ordinal);
 
     readonly Dictionary<Guid, PluginPrefab> _prefabs = [];
@@ -49,6 +51,8 @@ public sealed class PluginRegistry {
 
     public IReadOnlyList<FileAssetKind> FileAssets => _fileAssets;
     public IReadOnlyList<FileSceneFactory> FileScenes => _fileScenes;
+    public IReadOnlyList<PageRegistration> Pages => _pages;
+    public PageRegistration? FindPage(string id) => _pagesById.GetValueOrDefault(id);
     public IReadOnlyDictionary<string, DriverRegistration> Drivers => _drivers;
     public DriverRegistration? FindDriver(string id) => _drivers.GetValueOrDefault(id);
 
@@ -196,6 +200,12 @@ public sealed class PluginRegistry {
             if (!ids.Add(kind.Id) || _fileAssets.Any(existing => existing.Id == kind.Id))
                 throw new InvalidOperationException($"Duplicate asset kind '{kind.Id}'.");
         }
+        ids.Clear();
+        foreach (var page in builder.Pages) {
+            page.Prepare();
+            if (!ids.Add(page.Id) || _pagesById.ContainsKey(page.Id))
+                throw new InvalidOperationException($"Duplicate page ID '{page.Id}'.");
+        }
 
         builder.Published = true;
         foreach (var entry in entries) {
@@ -215,5 +225,20 @@ public sealed class PluginRegistry {
         _collectionScenes.AddRange(builder.CollectionScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);
         _diagnosticsProbes.AddRange(builder.DiagnosticsProbes);
+        if (builder.Pages.Count > 0) {
+            foreach (var page in builder.Pages) {
+                page.Published = true;
+                _pagesById.Add(page.Id, page);
+                _pages.Add(page);
+            }
+            _pages.Sort(static (a, b) => {
+                int c = a.Placement.CompareTo(b.Placement);
+                if (c != 0) return c;
+                c = a.Order.CompareTo(b.Order);
+                if (c != 0) return c;
+                c = StringComparer.CurrentCultureIgnoreCase.Compare(a.Title, b.Title);
+                return c != 0 ? c : StringComparer.Ordinal.Compare(a.Id, b.Id);
+            });
+        }
     }
 }

@@ -165,4 +165,35 @@ public sealed class PluginSdkTests {
         Assert.Contains(unresolved, u => u.Manifest.Id == "p.cycA" && u.Reason.Contains("Circular", StringComparison.Ordinal));
         Assert.Contains(unresolved, u => u.Manifest.Id == "p.cycB" && u.Reason.Contains("Circular", StringComparison.Ordinal));
     }
+
+    sealed class PageTestPlugin(string id, Action<PluginBuilder> register) : IPlugin {
+        public string Id => id;
+        public void Register(PluginBuilder builder) => register(builder);
+    }
+
+    [Fact]
+    public void PageRegistration_SortsByPlacementAndOrder_AndRejectsInvalidOrDuplicatePages() {
+        var loader = new PluginLoader();
+        loader.Load(new PageTestPlugin("p.pages", static b => {
+            b.Page<Avalonia.Controls.Border>("footer-late", "后置底部")
+                .Placement(PagePlacement.Footer, order: 20);
+            b.Page<Avalonia.Controls.Border>("primary-late", "主区二")
+                .Placement(PagePlacement.Primary, order: 50);
+            b.Page<Avalonia.Controls.Border>("footer-early", "前置底部")
+                .Placement(PagePlacement.Footer, order: 10);
+            b.Page<Avalonia.Controls.Border>("primary-early", "主区一")
+                .Placement(PagePlacement.Primary, order: 10);
+        }));
+
+        Assert.Equal(
+            ["p.pages:primary-early", "p.pages:primary-late", "p.pages:footer-early", "p.pages:footer-late"],
+            loader.Registry.Pages.Select(p => p.Id));
+
+        // Missing content factory fails transactionally
+        var missingContent = loader.TryLoad(new PageTestPlugin("p.bad", static b => {
+            b.Page("empty", "空页面");
+        }));
+        Assert.Equal(PluginLoadStatus.Failed, missingContent.Status);
+        Assert.Null(loader.Registry.FindPage("p.bad:empty"));
+    }
 }

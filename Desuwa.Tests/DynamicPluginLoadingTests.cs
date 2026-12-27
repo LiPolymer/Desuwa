@@ -96,6 +96,13 @@ public sealed class DynamicPluginLoadingTests {
             var toneField = reg.GetFields().Single(f => f.Id == "tone");
             Assert.Equal(["柔和", "醒目"], toneField.Choices.Select(c => c.Label));
 
+            // 4b. Verify external plugin contributed a main-window page
+            var samplePage = loader.Registry.FindPage("desuwa.sample:overview");
+            Assert.NotNull(samplePage);
+            Assert.Equal("示例面板", samplePage!.Title);
+            Assert.Equal(PagePlacement.Primary, samplePage.Placement);
+            Assert.Equal(120, samplePage.Order);
+
             // 5. Instantiate, mutate, serialize, and roundtrip the dynamically loaded element
             var element = reg.Create();
             var messageField = reg.GetFields().Single(f => f.Id == "message");
