@@ -104,7 +104,7 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
                 return;
             } else {
                 model.SetMetadata(0, 0, 0, null);
-                _image = ImagePlaybackService.Acquire(context, this, source);
+                _image = ImagePlaybackService.Acquire(context, this, source, ready: StartTransition);
                 model.SetFrameCount(_image.Playback.FrameCount);
                 _image.SourceChanged();
             }

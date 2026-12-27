@@ -16,12 +16,15 @@ internal sealed class ImagePresentation : IDisposable {
     readonly Control _view;
     readonly Action _present;
     readonly Action<Bitmap?>? _changed;
+    readonly Action? _ready;
     Bitmap? _frozen;
     bool _measure;
     bool _disposed, _retired;
 
-    internal ImagePresentation(ImagePlaybackService service, ImagePlayback playback, ElementContext context, Control view, Action<Bitmap?>? changed) {
+    internal ImagePresentation(ImagePlaybackService service, ImagePlayback playback, ElementContext context, Control view,
+        Action<Bitmap?>? changed, Action? ready = null) {
         _changed = changed;
+        _ready = ready;
         _service = service;
         _playback = playback;
         _context = context;
@@ -86,7 +89,7 @@ internal sealed class ImagePresentation : IDisposable {
         if (_disposed || !Active)
             return;
         if (_measure) {
-            if (_view is MediaView media && _changed == null && Frame != null) media.StartTransition();
+            if (Frame != null) _ready?.Invoke();
             _view.InvalidateMeasure();
             _measure = false;
         }

@@ -14,7 +14,7 @@ internal sealed class ImagePlaybackService : IDisposable {
     readonly Dictionary<(ModelNode, ResourceReference?), ImagePlayback> _players = [];
 
     internal static ImagePresentation Acquire(ElementContext context, Control view, ResourceReference? source = null,
-        ModelNode? owner = null, Action<Bitmap?>? changed = null) {
+        ModelNode? owner = null, Action<Bitmap?>? changed = null, Action? ready = null) {
         var service = context.Services.Require<ImagePlaybackService>();
         owner ??= context.Element;
         var key = (owner, source);
@@ -22,7 +22,7 @@ internal sealed class ImagePlaybackService : IDisposable {
             playback = new ImagePlayback(context, owner, source);
             service._players.Add(key, playback);
         }
-        var presentation = new ImagePresentation(service, playback, context, view, changed);
+        var presentation = new ImagePresentation(service, playback, context, view, changed, ready);
         playback.Attach(presentation);
         return presentation;
     }

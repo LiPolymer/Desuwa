@@ -53,7 +53,7 @@ public sealed partial class MediaView {
         }
     }
 
-    internal void StartTransition() {
+    void StartTransition() {
         if (_outgoing == null || _transitioning || Demand <= 0) return;
         if (Duration <= 0) {
             EndTransition();
