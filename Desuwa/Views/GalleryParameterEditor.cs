@@ -71,11 +71,11 @@ public sealed class GalleryParameterEditor : StackPanel {
 
         foreach (var group in _preset.ParameterGroups) {
             var itemsHost = new StackPanel {
-                Spacing = 8,
+                Spacing = 12,
                 IsVisible = group.IsExpanded
             };
             foreach (var item in group.Items)
-                itemsHost.Children.Add(BuildItemCard(_gallery, _preset, item));
+                itemsHost.Children.Add(BuildItemRow(_gallery, _preset, item));
 
             if (!group.HasGroupTitle) {
                 Children.Add(itemsHost);
@@ -132,7 +132,7 @@ public sealed class GalleryParameterEditor : StackPanel {
         }
     }
 
-    Border BuildItemCard(GalleryViewModel gallery, ScenePresetItemViewModel preset, ExposedParameterItemViewModel item) {
+    StackPanel BuildItemRow(GalleryViewModel gallery, ScenePresetItemViewModel preset, ExposedParameterItemViewModel item) {
         var label = new TextBlock {
             Text = item.DisplayName,
             FontSize = 12.5,
@@ -220,18 +220,10 @@ public sealed class GalleryParameterEditor : StackPanel {
             editor = missing;
         }
 
-        var card = new Border {
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10, 8),
-            BorderThickness = new Thickness(1),
-            Child = new StackPanel {
-                Spacing = 6,
-                Children = { headerRow, editor }
-            }
+        return new StackPanel {
+            Spacing = 4,
+            Children = { headerRow, editor }
         };
-        card.Bind(Border.BackgroundProperty, card.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
-        card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("CardStrokeColorDefaultBrush"));
-        return card;
     }
 
     static void SyncResetButton(Button button, bool isOverridden) {

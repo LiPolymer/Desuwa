@@ -247,7 +247,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
                 Children.Add(heading);
             }
             foreach (var parameter in group)
-                Children.Add(BuildParameterCard(parameter));
+                Children.Add(BuildParameterRow(parameter));
         }
     }
 
@@ -327,7 +327,7 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         SyncSummary();
     }
 
-    Border BuildParameterCard(ExposedParameter parameter) {
+    StackPanel BuildParameterRow(ExposedParameter parameter) {
         var variable = parameter.Descriptor;
         var displayName = parameter.Name;
         bool isOverridden = _instance.Overrides.TryGetValue(parameter.Id, out var ov) && parameter.Accepts(ov);
@@ -426,15 +426,10 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         headerRow.Children.Add(label);
         headerRow.Children.Add(trailing);
 
-        var card = new Border {
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10, 8),
-            BorderThickness = new Thickness(1),
-            Child = new StackPanel { Spacing = 6, Children = { headerRow, editor } }
+        return new StackPanel {
+            Spacing = 4,
+            Children = { headerRow, editor }
         };
-        card.Bind(Border.BackgroundProperty, card.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
-        card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("CardStrokeColorDefaultBrush"));
-        return card;
     }
 
     internal void Locate(ParameterSource source) {

@@ -50,7 +50,7 @@
             <TextBlock Grid.Column="1" Text="Desuwa" FontSize="13" VerticalAlignment="Center" IsHitTestVisible="False" />
         </Grid>
         <ui:FANavigationView x:Name="Navigation" Grid.Row="1" OpenPaneLength="216"
-                             CompactModeThresholdWidth="0" ExpandedModeThresholdWidth="840" AlwaysShowHeader="False"
+                             PaneDisplayMode="LeftCompact" IsPaneOpen="False" AlwaysShowHeader="False"
                              IsBackButtonVisible="False" IsSettingsVisible="False"
                              SelectionChanged="OnSelectionChanged" Content="{Binding CurrentPage}">
             <ui:FANavigationView.Styles>
