@@ -12,6 +12,7 @@ namespace Desuwa.CorePlugin.Elements.Folder;
 public enum FolderViewMode { Desktop, ExtraLargeIcons, LargeIcons, MediumIcons, SmallIcons, List, Details, Tiles, Content }
 public enum FolderSort { Manual, Name, Modified, Type, Size }
 
+[Element("folder-view", "文件夹视图", "文件")]
 public sealed partial class FolderViewElement : Element {
     internal static readonly ModelField<string> PathField = new(
         "path", "文件夹路径",

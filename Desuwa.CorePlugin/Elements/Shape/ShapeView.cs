@@ -240,7 +240,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         _drivers?.Get(ShapeElement.CornerRadiusField, baseRadius) ?? baseRadius;
 
     double EffectiveStrokeThickness(double baseThickness) =>
-        _drivers?.Get(ShapeElement.StrokeThicknessField, baseThickness) ?? baseThickness;
+        _drivers?.Get(ShapeElement.StrokeThicknessField) ?? baseThickness;
 
     void OnPaintChanged() {
         if (VisualRoot == null) return;

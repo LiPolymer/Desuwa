@@ -56,7 +56,7 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
             TimeText.Text = "—";
             return;
         }
-        var format = _drivers?.Get(ClockElement.FormatField, _element.Format) ?? _element.Format;
+        var format = _drivers?.Get(ClockElement.FormatField) ?? _element.Format;
         var time = ClockElement.FormatTime(now, _zone, format)
                    ?? (format != _element.Format ? ClockElement.FormatTime(now, _zone, _element.Format) : null);
         _invalidFormat = time is null;

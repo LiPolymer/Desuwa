@@ -4,6 +4,7 @@ using Desuwa.Framework.Plugins;
 
 namespace Desuwa.CorePlugin.Elements.Note;
 
+[Element("note", "便签", "文本")]
 public sealed partial class NoteElement : Element, ITextElement {
     internal const double MinLineHeight = 8;
     internal const double MaxLineHeight = 256;

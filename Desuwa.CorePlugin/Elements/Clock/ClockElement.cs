@@ -4,6 +4,7 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Clock;
 
+[Element("clock", "时钟", "时间")]
 public sealed partial class ClockElement : Element, ITextElement {
     static readonly PropertyType<string> FormatType =
         Properties.Text.WithPlaceholder("HH:mm:ss").WithValidator(IsValidFormat);

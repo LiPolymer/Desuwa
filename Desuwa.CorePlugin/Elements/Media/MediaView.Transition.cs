@@ -49,7 +49,7 @@ public sealed partial class MediaView {
     double Duration {
         get {
             var t = _element!.Transition;
-            return t.Kind == TransitionKind.None ? 0 : _transitionValues!.Get(MediaTransition.DurationField, t.Duration);
+            return t.Kind == TransitionKind.None ? 0 : _transitionValues!.Get(MediaTransition.DurationField);
         }
     }
 
@@ -139,7 +139,7 @@ public sealed partial class MediaView {
             return;
         }
         if (transition.Kind == TransitionKind.ZoomFade) {
-            var scale = _transitionValues!.Get(MediaTransition.ScaleField, transition.Scale);
+            var scale = _transitionValues!.Get(MediaTransition.ScaleField);
             var size = to.Size * (1 + (scale - 1) * (1 - p));
             to = to.CenterRect(new Rect(size));
         }

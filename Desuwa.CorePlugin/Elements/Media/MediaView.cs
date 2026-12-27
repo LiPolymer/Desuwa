@@ -79,10 +79,10 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
 
     void Apply(IDriverValues values) {
         if (_element is not { } model || _context is not { } context) return;
-        var source = values.Get(MediaElement.SourceField, model.Source);
-        var options = new PlaybackOptions(values.Get(MediaElement.IsPlayingField, model.IsPlaying),
-            values.Get(MediaElement.IsLoopingField, model.IsLooping), values.Get(MediaElement.PlaybackSpeedField, model.PlaybackSpeed),
-            values.Get(MediaElement.IsMutedField, model.IsMuted), values.Get(MediaElement.VolumeField, model.Volume));
+        var source = values.Get(MediaElement.SourceField);
+        var options = new PlaybackOptions(values.Get(MediaElement.IsPlayingField),
+            values.Get(MediaElement.IsLoopingField), values.Get(MediaElement.PlaybackSpeedField),
+            values.Get(MediaElement.IsMutedField), values.Get(MediaElement.VolumeField, model.Volume));
         model.SetDrivenCollection(source is ResourceCollection);
         if (source is ResourceCollection collection) {
             if (_slides == null) {

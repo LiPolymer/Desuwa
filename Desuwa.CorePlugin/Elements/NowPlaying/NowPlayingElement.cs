@@ -10,6 +10,7 @@ public enum NowPlayingLayout {
     Vinyl
 }
 
+[Element("now-playing", "正在播放", "信息")]
 public sealed partial class NowPlayingElement : Element, ITextElement {
     internal const double MinCornerRadius = 0;
     internal const double MaxCornerRadius = 64;

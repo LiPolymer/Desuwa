@@ -1,6 +1,5 @@
 using System.Globalization;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -27,55 +26,57 @@ internal readonly record struct CountdownSnapshot(
     string SecondaryText,
     double Progress);
 
+[Element("countdown", "倒计时", "时间")]
 public sealed partial class CountdownElement : Element, ITextElement {
     internal const double MinStrokeThickness = 2;
     internal const double MaxStrokeThickness = 32;
 
-    internal static readonly ModelField<string> TitleField = new("title", "标题",
-        Properties.Text.WithPlaceholder("例如：新年倒计时"), "新年倒计时", showInInspector: false);
-    internal static readonly ModelField<CountdownMode> ModeField = new("mode", "模式",
-        Properties.Enum(
-            (CountdownMode.TargetDate, "目标日期"),
-            (CountdownMode.DailyTime, "每日定时"),
-            (CountdownMode.DayProgress, "今日进度"),
-            (CountdownMode.WeekProgress, "本周进度"),
-            (CountdownMode.MonthProgress, "本月进度"),
-            (CountdownMode.YearProgress, "今年进度")),
-        CountdownMode.YearProgress, showInInspector: false);
-    internal static readonly ModelField<CountdownDisplayStyle> DisplayStyleField = new("displayStyle", "显示样式",
-        Properties.Enum(
-            (CountdownDisplayStyle.Digital, "数字"),
-            (CountdownDisplayStyle.LinearBar, "进度条"),
-            (CountdownDisplayStyle.Ring, "圆环")),
-        CountdownDisplayStyle.Ring, showInInspector: false);
-    internal static readonly ModelField<string> TargetDateIsoField = new("targetDateIso", "目标日期",
-        Properties.Text.WithValidator(static iso => string.IsNullOrWhiteSpace(iso) || TryParseTargetDate(iso, out _)),
-        string.Empty, showInInspector: false);
-    internal static readonly ModelField<string> TargetTimeOfDayField = new("targetTimeOfDay", "目标时间",
-        Properties.Text.WithPlaceholder("18:00").WithValidator(static tod => TryParseTimeOfDay(tod, out _)),
-        "18:00", showInInspector: false);
-    internal static readonly ModelField<bool> RepeatAnnuallyField = new("repeatAnnually", "每年重复", Properties.Boolean, false, showInInspector: false);
-    internal static readonly ModelField<bool> ShowSecondsField = new("showSeconds", "显示秒数", Properties.Boolean, true, showInInspector: false);
-    internal static readonly ModelField<bool> ShowPercentField = new("showPercent", "显示百分比", Properties.Boolean, true, showInInspector: false);
-    internal static readonly ModelField<Color> AccentColorField = new("accentColor", "强调色", Properties.Color, Color.Parse("#0078D4"), showInInspector: false);
-    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "线条粗细",
-        Properties.Number.WithRange(MinStrokeThickness, MaxStrokeThickness).WithStep(0.5, largeStep: 2, dragStep: 0.5).WithUnit("DIP").WithFormat("0.##"),
-        8, showInInspector: false);
-    internal static readonly ModelField<string> TimeZoneIdField = new("timeZoneId", "时区", CoreProperties.TimeZone, TimeZoneInfo.Local.Id, showInInspector: false);
+    static readonly PropertyType<CountdownMode> ModeType = Properties.Enum(
+        (CountdownMode.TargetDate, "目标日期"),
+        (CountdownMode.DailyTime, "每日定时"),
+        (CountdownMode.DayProgress, "今日进度"),
+        (CountdownMode.WeekProgress, "本周进度"),
+        (CountdownMode.MonthProgress, "本月进度"),
+        (CountdownMode.YearProgress, "今年进度"));
+    static readonly PropertyType<CountdownDisplayStyle> DisplayStyleType = Properties.Enum(
+        (CountdownDisplayStyle.Digital, "数字"),
+        (CountdownDisplayStyle.LinearBar, "进度条"),
+        (CountdownDisplayStyle.Ring, "圆环"));
+    static readonly PropertyType<string> TargetDateIsoType = Properties.Text
+        .WithValidator(static iso => string.IsNullOrWhiteSpace(iso) || TryParseTargetDate(iso, out _));
+    static readonly PropertyType<string> TargetTimeOfDayType = Properties.Text
+        .WithPlaceholder("18:00")
+        .WithValidator(static tod => TryParseTimeOfDay(tod, out _));
+
+    bool IsTargetDate => Mode == CountdownMode.TargetDate;
+    bool SupportsShowSeconds => Mode is CountdownMode.TargetDate or CountdownMode.DailyTime || !ShowPercent;
+    bool HasVisualStyle => DisplayStyle != CountdownDisplayStyle.Digital;
 
     public override PresentationActivity Activity => PresentationActivity.OnChange;
 
-    [ObservableProperty] public partial string Title { get; set; } = "新年倒计时";
-    [ObservableProperty] public partial CountdownMode Mode { get; set; } = CountdownMode.YearProgress;
-    [ObservableProperty] public partial CountdownDisplayStyle DisplayStyle { get; set; } = CountdownDisplayStyle.Ring;
-    [ObservableProperty] public partial string TargetDateIso { get; set; } = string.Empty;
-    [ObservableProperty] public partial string TargetTimeOfDay { get; set; } = "18:00";
-    [ObservableProperty] public partial bool RepeatAnnually { get; set; }
-    [ObservableProperty] public partial bool ShowSeconds { get; set; } = true;
-    [ObservableProperty] public partial bool ShowPercent { get; set; } = true;
-    [ObservableProperty] public partial Color AccentColor { get; set; } = Color.Parse("#0078D4");
-    [ObservableProperty] public partial double StrokeThickness { get; set; } = 8;
-    [ObservableProperty] public partial string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
+    [ModelProperty("title", "标题", Placeholder = "例如：新年倒计时", ShowInInspector = false)]
+    public partial string Title { get; set; } = "新年倒计时";
+    [ModelProperty("mode", "模式", Type = nameof(ModeType), ShowInInspector = false)]
+    public partial CountdownMode Mode { get; set; } = CountdownMode.YearProgress;
+    [ModelProperty("displayStyle", "显示样式", Type = nameof(DisplayStyleType), ShowInInspector = false)]
+    public partial CountdownDisplayStyle DisplayStyle { get; set; } = CountdownDisplayStyle.Ring;
+    [ModelProperty("targetDateIso", "目标日期", Type = nameof(TargetDateIsoType), ShowInInspector = false)]
+    public partial string TargetDateIso { get; set; } = string.Empty;
+    [ModelProperty("targetTimeOfDay", "目标时间", Type = nameof(TargetTimeOfDayType), ShowInInspector = false)]
+    public partial string TargetTimeOfDay { get; set; } = "18:00";
+    [ModelProperty("repeatAnnually", "每年重复", ShowInInspector = false, Visible = nameof(IsTargetDate))]
+    public partial bool RepeatAnnually { get; set; }
+    [ModelProperty("showSeconds", "显示秒数", ShowInInspector = false, Visible = nameof(SupportsShowSeconds))]
+    public partial bool ShowSeconds { get; set; } = true;
+    [ModelProperty("showPercent", "显示百分比", ShowInInspector = false)]
+    public partial bool ShowPercent { get; set; } = true;
+    [ModelProperty("strokeThickness", "线条粗细", PropertyKind.Number, Min = MinStrokeThickness, Max = MaxStrokeThickness, Step = 0.5, LargeStep = 2, DragStep = 0.5, Unit = "DIP", Format = "0.##",
+        ShowInInspector = false, Visible = nameof(HasVisualStyle))]
+    public partial double StrokeThickness { get; set; } = 8;
+    [ModelProperty("accentColor", "强调色", ShowInInspector = false, Visible = nameof(HasVisualStyle))]
+    public partial Color AccentColor { get; set; } = Color.Parse("#0078D4");
+    [ModelProperty("timeZoneId", "时区", Type = "CoreProperties.TimeZone", ShowInInspector = false)]
+    public partial string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
 
     internal static CountdownElement CreateDefault() {
         var countdown = new CountdownElement {

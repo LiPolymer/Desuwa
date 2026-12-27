@@ -75,7 +75,7 @@ public sealed class SkiaShaderView : Control, IElementView<SkiaShaderElement> {
     }
 
     double EffectiveSpeed => _element is { } e
-        ? Math.Clamp(_drivers?.Get(SkiaShaderElement.SpeedField, e.Speed) ?? e.Speed,
+        ? Math.Clamp(_drivers?.Get(SkiaShaderElement.SpeedField) ?? e.Speed,
             SkiaShaderElement.MinSpeed, SkiaShaderElement.MaxSpeed)
         : 0;
 
@@ -255,16 +255,16 @@ public sealed class SkiaShaderView : Control, IElementView<SkiaShaderElement> {
             time,
             mouseX,
             mouseY,
-            (float)Math.Clamp(_drivers?.Get(SkiaShaderElement.ScaleField, element.Scale) ?? element.Scale,
+            (float)Math.Clamp(_drivers?.Get(SkiaShaderElement.ScaleField) ?? element.Scale,
                 SkiaShaderElement.MinScale, SkiaShaderElement.MaxScale),
-            (float)Math.Clamp(_drivers?.Get(SkiaShaderElement.IntensityField, element.Intensity) ?? element.Intensity,
+            (float)Math.Clamp(_drivers?.Get(SkiaShaderElement.IntensityField) ?? element.Intensity,
                 SkiaShaderElement.MinIntensity, SkiaShaderElement.MaxIntensity),
-            (float)Math.Clamp(_drivers?.Get(SkiaShaderElement.ComplexityField, element.Complexity) ?? element.Complexity,
+            (float)Math.Clamp(_drivers?.Get(SkiaShaderElement.ComplexityField) ?? element.Complexity,
                 SkiaShaderElement.MinComplexity, SkiaShaderElement.MaxComplexity),
-            _drivers?.Get(SkiaShaderElement.Color1Field, element.Color1) ?? element.Color1,
-            _drivers?.Get(SkiaShaderElement.Color2Field, element.Color2) ?? element.Color2,
-            _drivers?.Get(SkiaShaderElement.Color3Field, element.Color3) ?? element.Color3,
-            _drivers?.Get(SkiaShaderElement.Color4Field, element.Color4) ?? element.Color4);
+            _drivers?.Get(SkiaShaderElement.Color1Field) ?? element.Color1,
+            _drivers?.Get(SkiaShaderElement.Color2Field) ?? element.Color2,
+            _drivers?.Get(SkiaShaderElement.Color3Field) ?? element.Color3,
+            _drivers?.Get(SkiaShaderElement.Color4Field) ?? element.Color4);
 
         using var clip = context.PushClip(bounds);
         context.Custom(new SkiaShaderDrawOperation(bounds, effect, uniforms));
