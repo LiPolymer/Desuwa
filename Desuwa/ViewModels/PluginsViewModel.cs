@@ -51,6 +51,8 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorDetails);
     public string Summary { get; }
     public string MetaLine { get; }
+    public string VersionTag => $"v{Version}";
+    public string ListSubtitle => !string.IsNullOrWhiteSpace(Description) ? Description! : MetaLine;
     public string? ReadmeText { get; }
     public string EffectiveReadme { get; }
     public bool HasReadme => !string.IsNullOrWhiteSpace(EffectiveReadme);
@@ -115,10 +117,9 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
                 _ => "加载失败"
             };
 
-        var parts = new List<string> { $"v{Version}", Id };
-        if (!string.IsNullOrWhiteSpace(Author))
-            parts.Add(Author);
-        MetaLine = string.Join(" · ", parts);
+        MetaLine = !string.IsNullOrWhiteSpace(Author)
+            ? $"{Id}@{Version} by {Author}"
+            : $"{Id}@{Version}";
         Summary = BuildSummary(contributions);
 
         IconBitmap = TryLoadIcon(result.PluginDirectory, result.Manifest?.Icon);
