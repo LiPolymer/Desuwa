@@ -89,7 +89,9 @@ public sealed class BrushEditor : UserControl {
                 field.Drivers.Changed -= UpdateSummary;
             }
             field = value;
-            if (field != null) {
+            if (field == null) FieldHost.ClearTarget(this);
+            else {
+                FieldHost.Identify(this, field, null);
                 field.Stops.PropertyChanged += OnStopsChanged;
                 field.Drivers.Changed += UpdateSummary;
             }
@@ -115,9 +117,9 @@ public sealed class BrushEditor : UserControl {
 
     void UpdateSummary() {
         int count = 0;
-        if (Context is { } context && Model is { BaseValue: not null } model) {
+        if (Context is { } context && Model is { Kind: not BrushKind.None } model) {
             count = context.CountActiveDriverSlots(model);
-            if (model.BaseValue is GradientSpec)
+            if (model.IsGradient)
                 foreach (var stop in _observedStops) count += context.CountActiveDriverSlots(stop);
         }
         if (count == _driverCount) return;
@@ -125,6 +127,14 @@ public sealed class BrushEditor : UserControl {
         _summary.IsVisible = count > 0;
         _summary.Text = $"fx {count}";
         AutomationProperties.SetName(_summary, $"{count} 个已驱动字段");
+    }
+
+    internal IServiceProvider? ParameterServices {
+        get;
+        init {
+            field = value;
+            if (Context == null) _swatch.Services = value;
+        }
     }
 
     public InspectorContext? Context {
@@ -226,7 +236,8 @@ public sealed class BrushEditor : UserControl {
     void UpdateGizmo() {
         if (_window is null || Context is not { } context || context.Lifetime.IsCancellationRequested)
             return;
-        if (Value is GradientSpec or ImageSpec { Source: not null } && ResolveTarget is { } resolve)
+        if (ResolveTarget is { } resolve && (Value is GradientSpec or ImageSpec { Source: not null } ||
+            Value is ImageSpec && Model?.Drivers.Get("source").Count > 0))
             _gizmo ??= context.RequestGizmo<BrushEditor, BrushGizmo>(this, resolve);
         else {
             _gizmo?.Dispose();

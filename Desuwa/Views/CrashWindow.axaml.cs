@@ -39,8 +39,23 @@ public partial class CrashWindow : Window {
         ExitButton.Content = recoverable ? "退出" : "关闭";
         LogsButton.IsEnabled = true;
 
-        if (owner != null)
+        if (owner != null) {
             RequestedThemeVariant = owner.ActualThemeVariant;
+        } else {
+            try {
+                var settings = AppSettings.Load();
+                RequestedThemeVariant = settings.ThemeIndex switch {
+                    1 => Avalonia.Styling.ThemeVariant.Light,
+                    2 => Avalonia.Styling.ThemeVariant.Dark,
+                    _ => null
+                };
+            } catch {
+                // Keep system theme fallback if settings cannot be read during crash reporting.
+            }
+        }
+        var screen = (owner != null ? Screens.ScreenFromWindow(owner) : null) ?? Screens.Primary;
+        if (screen != null && screen.Scaling > 0)
+            MaxHeight = Math.Max(420, screen.WorkingArea.Height / screen.Scaling - 48);
         Closed += (_, _) => _result.TrySetResult(_recoverable ? CrashChoice.Continue : CrashChoice.Exit);
         if (owner is null)
             Show();

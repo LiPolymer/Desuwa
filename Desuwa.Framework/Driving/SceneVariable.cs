@@ -12,7 +12,14 @@ namespace Desuwa.Framework.Driving;
 public sealed partial class SceneVariable : ModelNode {
     public const string ValueTarget = "value";
 
-    public Guid Id { get; internal set; } = Guid.NewGuid();
+    public SceneVariable() : this(Guid.NewGuid()) { }
+
+    public SceneVariable(Guid id) {
+        if (id == Guid.Empty) throw new ArgumentException("Variable ID cannot be empty.", nameof(id));
+        Id = id;
+    }
+
+    public Guid Id { get; internal set; }
     internal SceneDocument? Owner { get; set; }
 
     [ObservableProperty] public partial string Name { get; set; } = "新变量";
@@ -23,6 +30,7 @@ public sealed partial class SceneVariable : ModelNode {
     [ObservableProperty] public partial double Min { get; set; } = -100;
     [ObservableProperty] public partial double Max { get; set; } = 100;
     [ObservableProperty] public partial bool Clamp { get; set; }
+    [ObservableProperty] public partial bool IsExposed { get; set; }
 
     partial void OnKindChanged(DriverValueKind value) {
         if (Value.Kind != value)
@@ -37,6 +45,7 @@ public sealed partial class SceneVariable : ModelNode {
             DriverValueKind.Bool => DriverSlot.Bool(ValueTarget, label),
             DriverValueKind.Color => DriverSlot.Color(ValueTarget, label),
             DriverValueKind.String => DriverSlot.String(ValueTarget, label),
+            DriverValueKind.Resource => DriverSlot.Resource(ValueTarget, label, Value.Constraint!),
             _ => DriverSlot.Number(ValueTarget, label,
                 min: Clamp ? Min : double.NegativeInfinity,
                 max: Clamp ? Max : double.PositiveInfinity,
@@ -66,17 +75,22 @@ public sealed class VariableCollection : OwnedCollection<SceneVariable> {
 
     private protected override void Detach(SceneVariable item) => item.Owner = null;
 
-    public Dictionary<Guid, int> CountReferences() {
+    public Dictionary<Guid, int> CountReferences(PluginRegistry registry) {
         var counts = new Dictionary<Guid, int>();
-        VisitReferences((id, _, _, _, _) => counts[id] = counts.GetValueOrDefault(id) + 1);
+        VisitReferences(registry, (id, _, _, _) => counts[id] = counts.GetValueOrDefault(id) + 1);
         return counts;
     }
 
     // Disabled drivers and inactive layouts are still saved and can be reactivated.
-    public void VisitReferences(Action<Guid, IDrivable, Element?, string, Driver> visit) =>
+    public void VisitReferences(PluginRegistry registry, Action<Guid, IDrivable, Element?, string> visit) {
         VisitDrivers((driver, model, element, slot) => {
-            if (driver.VariableId is { } id) visit(id, model, element, slot, driver);
+            if (driver.VariableId is { } id) visit(id, model, element, slot);
         });
+        ContentGraph.VisitReferences(_owner, registry, hit => {
+            if (hit.Reference is { Kind: ReferenceKind.Variable, TargetId: { } id } && hit.Owner is not VariableDriver)
+                visit(id, hit.Owner, hit.OwningElement, hit.SlotName);
+        });
+    }
 
     public bool HasUnknownReferences() {
         bool unknown = false;

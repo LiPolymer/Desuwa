@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using CommunityToolkit.Mvvm.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Desuwa.Framework.Driving;
@@ -5,7 +7,8 @@ using Desuwa.Framework.Elements;
 
 namespace Desuwa.Framework.Scene;
 
-public sealed class SceneDocument {
+public sealed partial class SceneDocument : ObservableObject {
+    [ObservableProperty] public partial ImmutableList<ParameterDefinition> Parameters { get; set; } = [];
     public Guid Id { get; internal init; } = Guid.NewGuid();
     public IReadOnlyCollection<string> MissingTypes { get; internal init; } = [];
     internal ConditionalWeakTable<object, JsonObject> Extensions { get; init; } = new();

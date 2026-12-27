@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using Desuwa.ViewModels;
 using FluentAvalonia.UI.Controls;
@@ -18,9 +19,13 @@ namespace Desuwa.Views;
 
 internal sealed partial class AssetBrowser : UserControl {
     readonly AssetLibrary _library;
+    readonly ScopedAssetServices? _prefabs;
+    readonly Action<Guid>? _editPrefab;
     readonly FileSlotType? _filter;
+    readonly bool _picking;
     readonly HashSet<AssetId> _selected = [];
     AssetThumbnails? _thumbnails;
+    AssetThumbnails? _bundleThumbnails;
     CancellationTokenSource? _scan;
     AssetTile[] _catalog = [];
     AssetTile[] _items = [];
@@ -34,15 +39,33 @@ internal sealed partial class AssetBrowser : UserControl {
 
     internal IReadOnlyList<AssetEntry> Selection { get; private set; } = [];
     internal IReadOnlyList<AssetEntry> VisibleEntries => Array.ConvertAll(_items, static tile => tile.Entry);
+
+    internal AssetLibrary? ResolveOwnerLibrary(AssetEntry entry) {
+        if (_known.TryGetValue(entry.Reference.AssetId, out var tile)) {
+            if (tile.IsPrefab)
+                return null;
+            return tile.BundleAssetLibrary ?? _library;
+        }
+        return _library.Find(entry.Reference.AssetId) != null ? _library : _prefabs?.Bundle?.Assets.Find(entry.Reference.AssetId) != null ? _prefabs.Bundle.Assets : null;
+    }
+
+    internal bool IsGlobalAsset(AssetEntry entry) =>
+        entry.KindId is not (PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId) &&
+        (!_known.TryGetValue(entry.Reference.AssetId, out var tile) || (!tile.IsPrefab && !tile.IsSceneBundle));
     internal event Action? SelectionChanged;
     internal event Action<AssetEntry>? Invoked;
     internal new event Action? ContextRequested;
 
-    internal AssetBrowser(AssetLibrary library, FileSlotType? filter = null, AssetPageViewModel? manager = null) {
+    internal AssetBrowser(AssetLibrary library, FileSlotType? filter = null, AssetPageViewModel? manager = null,
+        ScopedAssetServices? prefabs = null, Action<Guid>? editPrefab = null, bool pickMembers = false) {
         _library = library;
+        _prefabs = prefabs;
+        _editPrefab = editPrefab;
         _filter = filter;
+        _picking = filter != null || pickMembers;
         _manager = manager;
         InitializeComponent();
+        Footer.IsVisible = !_picking;
         _tree = new AssetGroupTree(library, manager);
         TreeHost.Child = _tree;
         InitializeNavigation();
@@ -68,13 +91,28 @@ internal sealed partial class AssetBrowser : UserControl {
         };
         Loaded += (_, _) => {
             _thumbnails = new AssetThumbnails(library);
+            _bundleThumbnails = _prefabs?.Bundle != null ? new AssetThumbnails(_prefabs.Bundle.Assets) : null;
             library.Changed += Reload;
+            if (_prefabs != null) {
+                _prefabs.GlobalPrefabs.ListChanged += Reload;
+                if (_prefabs.Bundle != null) {
+                    _prefabs.Bundle.Prefabs.ListChanged += Reload;
+                    _prefabs.Bundle.Assets.Changed += Reload;
+                }
+            }
             if (_manager != null)
                 _manager.RefreshRequested += Rescan;
             Rescan();
         };
         Unloaded += (_, _) => {
             library.Changed -= Reload;
+            if (_prefabs != null) {
+                _prefabs.GlobalPrefabs.ListChanged -= Reload;
+                if (_prefabs.Bundle != null) {
+                    _prefabs.Bundle.Prefabs.ListChanged -= Reload;
+                    _prefabs.Bundle.Assets.Changed -= Reload;
+                }
+            }
             if (_manager != null)
                 _manager.RefreshRequested -= Rescan;
             CancelSelectionGesture();
@@ -84,6 +122,8 @@ internal sealed partial class AssetBrowser : UserControl {
             _press = null;
             _thumbnails?.Dispose();
             _thumbnails = null;
+            _bundleThumbnails?.Dispose();
+            _bundleThumbnails = null;
             _known = [];
             Assets.ItemsSource = _items = _catalog = [];
         };
@@ -108,21 +148,13 @@ internal sealed partial class AssetBrowser : UserControl {
         Reload();
     }
 
-    static string DescribeSize(string path, bool directory, CancellationToken token) {
+    static string DescribeSize(string path) {
         try {
-            long bytes = 0;
-            if (directory) {
-                foreach (var file in new DirectoryInfo(path).EnumerateFiles()) {
-                    token.ThrowIfCancellationRequested();
-                    bytes += file.Length;
-                }
-            } else {
-                bytes = new FileInfo(path).Length;
-            }
+            var bytes = new FileInfo(path).Length;
             return bytes switch {
-                >= 1073741824 => $"{bytes / 1073741824d:0.#} GB",
-                >= 1048576 => $"{bytes / 1048576d:0.#} MB",
-                >= 1024 => $"{bytes / 1024d:0.#} KB",
+                >= 1073741824 => $"{bytes / 1073741824d:0.#} GiB",
+                >= 1048576 => $"{bytes / 1048576d:0.#} MiB",
+                >= 1024 => $"{bytes / 1024d:0.#} KiB",
                 _ => $"{bytes} B"
             };
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
@@ -144,12 +176,10 @@ internal sealed partial class AssetBrowser : UserControl {
         try {
             if (_catalog.Length == 0)
                 Empty.Text = "正在读取素材…";
-            var catalog = await Task.Run(() => {
+            var catalog = await Task.Run(async () => {
                 var result = new Dictionary<AssetId, AssetTile>(entries.Count);
                 foreach (var entry in entries) {
                     request.Token.ThrowIfCancellationRequested();
-                    if (_filter != null && _filter.IsDirectory != entry.IsDirectory)
-                        continue;
                     if (known.TryGetValue(entry.Reference.AssetId, out var old) && old.Entry.KindId == entry.KindId &&
                         old.Entry.Reference == entry.Reference) {
                         result.Add(old.Id, new AssetTile(entry, old.Kind, old.Missing, thumbnails, old.FileSize, old.Playable));
@@ -159,14 +189,68 @@ internal sealed partial class AssetBrowser : UserControl {
                     if (_filter != null && (path == null || !_filter.Accepts(path)))
                         continue;
                     var kind = _library.Kind(entry);
-                    var missing = path == null || !((_filter ?? kind?.Type)?.Exists(path) ??
-                        (entry.IsDirectory ? Directory.Exists(path) : File.Exists(path)));
-                    if (_filter != null && missing)
+                    var missing = !File.Exists(path);
+                    if (_picking && missing)
                         continue;
-                    var size = missing ? "缺失" : DescribeSize(path!, entry.IsDirectory, request.Token);
+                    if (_filter?.Constraint is { } constraint) {
+                        try {
+                            if (await constraint.CheckAsync(new FileReference.External(path!), null, request.Token).ConfigureAwait(false) != ConstraintResult.Accepted)
+                                continue;
+                        } catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) {
+                            continue;
+                        }
+                    }
+                    var size = missing ? "缺失" : DescribeSize(path!);
                     result.Add(entry.Reference.AssetId, new AssetTile(entry, kind?.Type.Name ?? entry.KindId ?? "未知类型", missing, thumbnails,
                         size, kind?.IsPlayable == true));
                 }
+
+                // Merge scene-bundle assets and prefabs into the unified asset browser when unfiltered.
+                if (_filter == null && _prefabs != null) {
+                    if (_prefabs.Bundle != null && _bundleThumbnails is { } bundleThumbs) {
+                        var bundleAssets = _prefabs.Bundle.Assets;
+                        foreach (var entry in bundleAssets.Entries) {
+                            request.Token.ThrowIfCancellationRequested();
+                            if (result.ContainsKey(entry.Reference.AssetId))
+                                continue;
+                            var path = bundleAssets.Resolve(entry.Reference);
+                            var kind = bundleAssets.Kind(entry);
+                            var missing = !File.Exists(path);
+                            var size = missing ? "缺失" : DescribeSize(path!);
+                            result.Add(entry.Reference.AssetId, new AssetTile(entry, kind?.Type.Name ?? entry.KindId ?? "未知类型",
+                                missing, bundleThumbs, size, kind?.IsPlayable == true) {
+                                IsSceneBundle = true,
+                                BundleAssetLibrary = bundleAssets
+                            });
+                        }
+                    }
+
+                    foreach (var row in _prefabs.ListPrefabs()) {
+                        request.Token.ThrowIfCancellationRequested();
+                        var assetId = new AssetId(row.Id);
+                        if (result.ContainsKey(assetId))
+                            continue;
+                        var groupName = row.Source switch {
+                            PrefabSource.SceneBundle => "当前壁纸",
+                            PrefabSource.Plugin => "插件预置 · 只读",
+                            _ => "我的预置库"
+                        };
+                        bool modifier = row.Kind == PrefabKind.Modifier;
+                        var synth = new AssetEntry(
+                            new FileReference.Managed(assetId, PrefabSerializer.FileExtension),
+                            row.Name, KindId: modifier ? PrefabPlugin.ModifierTypeId : PrefabPlugin.ElementTypeId, IsFavorite: false,
+                            Tags: ["预置"], GroupId: null, Group: groupName,
+                            AddedAt: row.UpdatedAt ?? DateTimeOffset.UnixEpoch, LastUsedAt: null);
+                        result.Add(assetId, new AssetTile(synth, modifier ? "修饰器预置" : "元素预置", false, thumbnails, "预置", false) {
+                            PrefabId = row.Id,
+                            PrefabSource = row.Source,
+                            PrefabOwner = row.IsReadOnly ? null : row.Source == PrefabSource.SceneBundle
+                                ? _prefabs.Bundle?.Prefabs : _prefabs.GlobalPrefabs,
+                            IsSceneBundle = row.Source == PrefabSource.SceneBundle
+                        });
+                    }
+                }
+
                 return result;
             }, request.Token);
             if (request.IsCancellationRequested)
@@ -235,6 +319,7 @@ internal sealed partial class AssetBrowser : UserControl {
                 2 => entry.LastUsedAt != null,
                 3 => item.Missing,
                 4 => _ownerCount?.Invoke(item.Id) == 0,
+                5 => item.IsSceneBundle,
                 _ => true
             };
         });
@@ -269,7 +354,9 @@ internal sealed partial class AssetBrowser : UserControl {
             if (tile.Selected)
                 selection.Add(tile.Entry);
         }
-        ItemCount.Text = $"{_items.Length} 项";
+        var countText = $"{_items.Length} 项";
+        ItemCount.Text = countText;
+        InlineCount.Text = countText;
         Status.Text = selection.Count == 0 ? SortNames[_sort] : $"已选 {selection.Count} 项";
         if (Selection.SequenceEqual(selection))
             return;
@@ -310,7 +397,8 @@ internal sealed partial class AssetBrowser : UserControl {
         UpdateTable();
         GridLayout.MaximumRowsOrColumns = list ? 1 : int.MaxValue;
         GridLayout.MinItemWidth = list ? 1 : Zoom.Value;
-        GridLayout.MinItemHeight = Math.Round(list ? Zoom.Value * 0.25 + 32 : Zoom.Value * 0.72 + 52);
+        GridLayout.MinItemHeight = Math.Round(list ? Zoom.Value * 0.25 + 32
+            : _picking ? Zoom.Value * 0.58 + 50 : Zoom.Value * 0.72 + 52);
         if (_cursor >= 0)
             Dispatcher.UIThread.Post(Reveal, DispatcherPriority.Loaded);
     }

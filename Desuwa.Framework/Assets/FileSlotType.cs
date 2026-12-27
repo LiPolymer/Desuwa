@@ -8,6 +8,7 @@ public sealed class FileSlotType {
     readonly Func<string, CancellationToken, Task> _validate;
 
     public string Name { get; }
+    public ResourceConstraint? Constraint { get; internal init; }
     public FilePickerFileType Filter { get; }
     public FileSlotType? MemberType { get; }
     public bool IsDirectory => MemberType != null;

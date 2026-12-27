@@ -7,14 +7,21 @@ namespace Desuwa.Framework.Plugins;
 
 public sealed class OwnedRegistration : ModelRegistration<OwnedModel> {
     internal OwnedRegistration(string id, Type type, Func<OwnedModel> factory) : base(id, type, factory) { }
+
+    /// <summary>Display label for exposing this owned model as a single composite value.</summary>
+    public string? Label { get; internal set; }
+
+    /// <summary>True when a composite value editor has been registered for this owned model in <c>Desuwa.Framework.Editing</c>.</summary>
+    public bool IsEditable { get; internal set; }
 }
 
 public sealed class OwnedBuilder<T> : ModelBuilder<T, OwnedBuilder<T>> where T : OwnedModel {
     internal OwnedBuilder(OwnedRegistration entry) : base(entry) { }
+    internal OwnedRegistration Registration => (OwnedRegistration)Entry;
 }
 
 internal sealed record ChildRegistration(string Key, Func<IDrivable, DriverStateContext, JsonNode?> Write,
-    Action<IDrivable, DriverStateContext, JsonNode?> Read);
+    Action<IDrivable, DriverStateContext, JsonNode?> Read, Func<IDrivable, IEnumerable<OwnedModel>> Get);
 
 public abstract partial class ModelBuilder<T, TBuilder> {
     /// <summary>A permanent child created and attached by the parent constructor.</summary>
@@ -26,7 +33,7 @@ public abstract partial class ModelBuilder<T, TBuilder> {
                 var child = get((T)model);
                 if (!ReferenceEquals(child.Owner, model)) throw new InvalidOperationException("Unattached fixed child.");
                 context.ReadChild<TChild>(node, child);
-            }));
+            }, model => [get((T)model)]));
         return (TBuilder)this;
     }
 
@@ -35,7 +42,8 @@ public abstract partial class ModelBuilder<T, TBuilder> {
         ArgumentNullException.ThrowIfNull(get);
         Entry.AddChild(new(key,
             (model, context) => get((T)model).Value is { } child ? context.WriteChild(model, child) : null,
-            (model, context, node) => get((T)model).Value = node == null ? null : context.ReadChild<TChild>(node)));
+            (model, context, node) => get((T)model).Value = node == null ? null : context.ReadChild<TChild>(node),
+            model => get((T)model).Value is { } child ? [child] : []));
         return (TBuilder)this;
     }
 
@@ -50,7 +58,7 @@ public abstract partial class ModelBuilder<T, TBuilder> {
             var items = ImmutableList.CreateBuilder<TChild>();
             foreach (var item in array) items.Add(context.ReadChild<TChild>(item));
             get((T)model).Items = items.ToImmutable();
-        }));
+        }, model => get((T)model).Items));
         return (TBuilder)this;
     }
 }

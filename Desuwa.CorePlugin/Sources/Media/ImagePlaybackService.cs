@@ -1,32 +1,36 @@
 using System.ComponentModel;
 using Avalonia.Controls;
-using Desuwa.CorePlugin.Elements.Image;
-using Desuwa.CorePlugin.Elements.Slideshow;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.Framework.Assets;
-using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
+using Avalonia.Media.Imaging;
 
 namespace Desuwa.CorePlugin.Sources.Media;
 
 internal sealed class ImagePlaybackService : IDisposable {
-    readonly Dictionary<Element, ImagePlayback> _players = new(ReferenceEqualityComparer.Instance);
+    // Two components never share a timeline. Mirrors of one component may resolve different driven sources.
+    readonly Dictionary<(ModelNode, ResourceReference?), ImagePlayback> _players = [];
 
-    internal static ImagePresentation Acquire(ElementContext context, Control view) {
+    internal static ImagePresentation Acquire(ElementContext context, Control view, ResourceReference? source = null,
+        ModelNode? owner = null, Action<Bitmap?>? changed = null, Action? ready = null) {
         var service = context.Services.Require<ImagePlaybackService>();
-        if (!service._players.TryGetValue(context.Element, out var playback)) {
-            playback = new ImagePlayback(context);
-            service._players.Add(context.Element, playback);
+        owner ??= context.Element;
+        var key = (owner, source);
+        if (!service._players.TryGetValue(key, out var playback)) {
+            playback = new ImagePlayback(context, owner, source);
+            service._players.Add(key, playback);
         }
-        var presentation = new ImagePresentation(service, playback, context, view);
+        var presentation = new ImagePresentation(service, playback, context, view, changed, ready);
         playback.Attach(presentation);
         return presentation;
     }
 
-    internal void Release(Element element, ImagePresentation presentation) {
-        var playback = _players[element];
+    internal void Release(ImagePresentation presentation) {
+        var playback = presentation.Playback;
         if (playback.Detach(presentation)) {
-            _players.Remove(element);
+            _players.Remove((playback.Owner, playback.Source));
             playback.Dispose();
         }
     }
@@ -40,48 +44,40 @@ internal sealed class ImagePlaybackService : IDisposable {
 
 // One content timeline per model, independent of every surface's frame rate and attachment order.
 internal sealed class ImagePlayback : IDisposable {
-    readonly Element _model;
-    readonly IServiceProvider _services;
+    readonly ModelNode _model;
+    internal ModelNode Owner => _model;
+    readonly IImageResourceService _images;
     readonly SceneClock _clock;
-    readonly bool _preview;
     readonly List<ImagePresentation> _views = [];
     SceneWakeup? _wakeup;
-    AnimatedBitmapPlayer? _current;
-    AnimatedBitmapPlayer? _previous;
-    string? _slidePath;
-    bool _multiple;
+    IImagePlayback? _current;
     bool _loaded;
     CancellationTokenSource? _load;
     TimeSpan _minimumInterval;
     internal bool Loading => _load != null;
-    internal bool Animated => _current?.IsAnimated == true || _previous?.IsAnimated == true;
+    internal int FrameCount => _current?.FrameCount ?? 0;
+    internal bool Animated => _current?.IsAnimated == true;
     internal long Published { get; private set; }
     internal long DecodeTicks { get; private set; }
     bool _running;
     TimeSpan _stoppedAt;
     TimeSpan _offset;
     TimeSpan _frameTime;
-    TimeSpan _phaseStart;
-    TimeSpan _fadeDuration;
     double _speed = 1;
 
-    internal ImagePlayback(ElementContext context) {
-        _model = context.Element;
-        _services = context.Services;
+    internal ResourceReference? Source { get; }
+
+    internal ImagePlayback(ElementContext context, ModelNode owner, ResourceReference? source) {
+        Source = source;
+        _model = owner;
+        _images = context.Services.Require<IImageResourceService>();
         _clock = context.Clock;
-        _preview = context.Purpose == ScenePurpose.Preview;
-        _model.PropertyChanged += OnChanged;
-        if (_model is SlideshowElement slideshow)
-            slideshow.SkipRequested += Skip;
+        if (owner is MediaElement) owner.PropertyChanged += OnChanged;
     }
 
     // An element (or its parent) can be disabled while the session clock continues.
     TimeSpan Now => _running ? _clock.Elapsed - _offset : _stoppedAt;
-    TimeSpan Interval => TimeSpan.FromSeconds(_preview ? SlideshowElement.MinIntervalSeconds : ((SlideshowElement)_model).IntervalSeconds);
-    double Progress => Fading ? Math.Min(1, (Now - _phaseStart) / _fadeDuration) : 1;
-    internal bool Fading => _previous != null;
-    internal ImageFrame Frame => new(_current?.Bitmap, _previous?.Bitmap, Progress,
-        (_model is ImageElement image ? image.Source : ((SlideshowElement)_model).Source) is not null);
+    internal Bitmap? Frame => _current?.Bitmap;
 
     internal void Attach(ImagePresentation view) {
         _views.Add(view);
@@ -115,13 +111,13 @@ internal sealed class ImagePlayback : IDisposable {
             _offset = _clock.Elapsed - _stoppedAt;
             _running = true;
             if (!_loaded)
-                Reload();
+                BeginLoad();
             else
                 Schedule();
         } else if (rateChanged) {
             Schedule();
         }
-        if (Fading || _current is { IsAnimated: true } && _speed > 0)
+        if (_current is { IsAnimated: true } && _speed > 0)
             FreezePaused();
     }
 
@@ -134,131 +130,55 @@ internal sealed class ImagePlayback : IDisposable {
         if (_views.Count == 0)
             return;
         switch (e.PropertyName) {
-            case nameof(ImageElement.Source):
-                if (_loaded)
-                    FreezePaused();
-                Reload();
-                foreach (var view in _views)
-                    view.SourceChanged();
-                break;
-            case nameof(ImageElement.IsPlaying):
-            case nameof(ImageElement.PlaybackSpeed):
-                // Settle exactly the part of this frame played at the old speed.
-                AdvanceImages(Now);
-                _speed = Speed((ImageElement)_model);
-                if (_running && _speed > 0 && _current is { IsAnimated: true })
-                    FreezePaused();
-                Schedule();
-                break;
-            case nameof(SlideshowElement.IntervalSeconds):
-                Schedule();
-                break;
-            case nameof(SlideshowElement.TransitionMs) when Fading:
-                var duration = TimeSpan.FromMilliseconds(((SlideshowElement)_model).TransitionMs);
-                _phaseStart = Now - duration * Progress;
-                _fadeDuration = duration;
-                if (duration == TimeSpan.Zero)
-                    EndFade();
-                Schedule();
-                Publish();
-                break;
-            case nameof(ImageElement.InterpolationMode):
-            case nameof(ImageElement.Stretch):
-            case nameof(ImageElement.AlignmentX):
-            case nameof(ImageElement.AlignmentY):
+            case nameof(MediaElement.InterpolationMode):
+            case nameof(MediaElement.Stretch):
+            case nameof(MediaElement.AlignmentX):
+            case nameof(MediaElement.AlignmentY):
                 foreach (var view in _views)
                     view.OptionsChanged();
                 break;
         }
     }
 
-    static double Speed(ImageElement image) => image.IsPlaying ? image.PlaybackSpeed : 0;
+    bool _loop = true;
 
-    void Reload() {
-        _wakeup?.Cancel();
-        ReleaseImages();
-        _loaded = _running;
-        if (_model is ImageElement image) {
-            _speed = Speed(image);
-            image.SetFrameCount(0);
-        }
-        if (_running)
-            BeginLoad();
-    }
-
-    void Skip() {
-        if (_loaded && _views.Count != 0)
-            BeginLoad();
-    }
-
-    readonly record struct LoadedImage(AnimatedBitmapPlayer? Player, string? Path, bool Multiple);
-
-    static LoadedImage LoadSlide(string folder, string? previous, bool shuffle, CancellationToken token) {
-        var files = MediaFiles.ScanImages(folder);
-        if (files.Length == 0)
-            return default;
-        // A rescan can reorder the list. Exclude the current path, not its old index.
-        int index = previous == null ? -1 : Array.BinarySearch(files, previous, StringComparer.OrdinalIgnoreCase);
-        int start = index < 0 ? ~index : index + 1;
-        if (shuffle && files.Length > 1) {
-            start = Random.Shared.Next(index < 0 ? files.Length : files.Length - 1);
-            if (start >= index && index >= 0)
-                start++;
-        }
-        for (int i = 0; i < files.Length; i++) {
-            token.ThrowIfCancellationRequested();
-            int candidate = (start + i) % files.Length;
-            if (candidate != index && AnimatedBitmapPlayer.Load(files[candidate]) is { } player)
-                return new(player, files[candidate], files.Length > 1);
-        }
-        token.ThrowIfCancellationRequested();
-        return index >= 0 ? new(AnimatedBitmapPlayer.Load(files[index]), files[index], files.Length > 1)
-            : new(null, null, files.Length > 1);
+    internal void Configure(PlaybackOptions options) {
+        var speed = options.Playing ? options.Speed : 0;
+        if (_speed == speed && _loop == options.Loop) return;
+        AdvanceImages(Now);
+        _speed = speed;
+        _loop = options.Loop;
+        if (_current != null) _current.IsLooping = _loop;
+        if (_running && _speed > 0 && _current is { IsAnimated: true }) FreezePaused();
+        Schedule();
     }
 
     async void BeginLoad() {
-        _load?.Cancel();
-        _load = null;
-        var slide = _model as SlideshowElement;
-        var source = slide != null ? slide.Source : ((ImageElement)_model).Source;
-        if (source.Resolve(_services) is not { Length: > 0 } path) {
-            _multiple = false;
-            return;
-        }
-        var previous = _slidePath;
-        bool shuffle = slide?.Shuffle == true;
+        _loaded = true;
+        if (Source == null) return;
         using var request = _load = new CancellationTokenSource();
         var token = request.Token;
-        LoadedImage result;
+        IImagePlayback? result;
         try {
-            result = await Task.Run(() => slide == null
-                ? new LoadedImage(AnimatedBitmapPlayer.Load(path), path, false)
-                : LoadSlide(path, previous, shuffle, token), token);
+            result = await _images.OpenAsync(Source, token);
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             return;
         }
         if (token.IsCancellationRequested) {
-            result.Player?.Dispose();
+            result?.Dispose();
             return;
         }
         _load = null;
-        FreezePaused();
-        _previous?.Dispose();
-        _previous = null;
-        if (_current != null && result.Player != null && slide is { TransitionMs: > 0 }) {
-            _previous = _current;
-            _fadeDuration = TimeSpan.FromMilliseconds(slide.TransitionMs);
-        } else {
-            _current?.Dispose();
+        _current = result;
+        if (result != null) {
+            result.IsLooping = _loop;
+            result.FrameReady += OnFrameReady;
         }
-        _current = result.Player;
-        if (_current != null)
-            _current.FrameReady += OnFrameReady;
-        _multiple = result.Multiple;
-        _slidePath = result.Path;
-        _frameTime = _phaseStart = Now;
-        if (_model is ImageElement image)
-            image.SetFrameCount(_current?.FrameCount ?? 0);
+        _frameTime = Now;
+        if (_model is MediaElement image) {
+            image.SetFrameCount(FrameCount);
+            if (result == null) image.SetMetadata(0, 0, 0, "无法读取图片");
+        }
         Schedule();
         Publish(measure: true);
     }
@@ -270,55 +190,27 @@ internal sealed class ImagePlayback : IDisposable {
             Publish();
     }
 
-    void EndFade() {
-        _previous!.Dispose();
-        _previous = null;
-        _phaseStart += _fadeDuration;
-    }
-
     void AdvanceImages(TimeSpan now) {
         var elapsed = now - _frameTime;
         _frameTime = now;
         _current?.Advance(elapsed, _speed);
-        _previous?.Advance(elapsed, 1);
     }
 
     void Wake() {
-        var now = Now;
-        AdvanceImages(now);
-        if (Fading && now - _phaseStart >= _fadeDuration) {
-            EndFade();
-            Publish();
-        }
-        if (!Fading && !Loading && _multiple && now - _phaseStart >= Interval)
-            BeginLoad();
+        AdvanceImages(Now);
         Schedule();
     }
 
-    // One alarm covers both GIFs and the next phase boundary. Only the views animate a fade.
     void Schedule() {
-        if (!_running)
-            return;
-        var deadline = Fading ? _phaseStart + _fadeDuration :
-            _multiple && !Loading ? _phaseStart + Interval : TimeSpan.MaxValue;
-        var remaining = _speed > 0 && _current is { IsAnimated: true }
+        var remaining = _running && _speed > 0 && _current is { IsAnimated: true }
             ? _current.Remaining(_speed) : TimeSpan.MaxValue;
-        if (_previous is { IsAnimated: true }) {
-            var previous = _previous.Remaining(1);
-            if (previous < remaining)
-                remaining = previous;
-        }
-        if (remaining != TimeSpan.MaxValue) {
-            var next = _frameTime + (remaining < _minimumInterval ? _minimumInterval : remaining);
-            if (next < deadline)
-                deadline = next;
-        }
-        if (deadline == TimeSpan.MaxValue) {
+        if (remaining == TimeSpan.MaxValue) {
             _wakeup?.Cancel();
             return;
         }
+        var delay = remaining < _minimumInterval ? _minimumInterval : remaining;
         _wakeup ??= _clock.CreateWakeup(Wake);
-        _wakeup.Schedule(deadline - Now);
+        _wakeup.Schedule(_frameTime + delay - Now);
     }
 
     void Publish(bool measure = false) {
@@ -326,23 +218,12 @@ internal sealed class ImagePlayback : IDisposable {
             view.Request(measure);
     }
 
-    void ReleaseImages() {
+    public void Dispose() {
+        if (_model is MediaElement) _model.PropertyChanged -= OnChanged;
+        _wakeup?.Dispose();
         _load?.Cancel();
         _load = null;
-        _multiple = false;
         _current?.Dispose();
         _current = null;
-        _previous?.Dispose();
-        _previous = null;
-        _slidePath = null;
-        _multiple = false;
-    }
-
-    public void Dispose() {
-        _model.PropertyChanged -= OnChanged;
-        if (_model is SlideshowElement slideshow)
-            slideshow.SkipRequested -= Skip;
-        _wakeup?.Dispose();
-        ReleaseImages();
     }
 }

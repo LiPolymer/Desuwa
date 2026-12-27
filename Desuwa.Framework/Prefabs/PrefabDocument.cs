@@ -1,0 +1,314 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Elements;
+using Desuwa.Framework.Modifiers;
+using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Scene;
+
+namespace Desuwa.Framework.Prefabs;
+
+public enum PrefabKind {
+    Element,
+    Modifier
+}
+
+public enum PrefabSource {
+    None,
+    SceneBundle,
+    GlobalLibrary,
+    Plugin
+}
+
+public abstract record PrefabDocument(Guid Id, string Name, string? Description, DateTimeOffset? UpdatedAt) {
+    public abstract PrefabKind Kind { get; }
+    public abstract IReadOnlyList<ExposedParameter> ResolveParameters(PluginRegistry registry);
+}
+
+public sealed record ElementPrefabDocument(Guid Id, string Name, SceneDocument Content,
+    string? Description = null, DateTimeOffset? UpdatedAt = null)
+    : PrefabDocument(Id, Name, Description, UpdatedAt) {
+    public override PrefabKind Kind => PrefabKind.Element;
+    public override IReadOnlyList<ExposedParameter> ResolveParameters(PluginRegistry registry) =>
+        ParameterCatalog.Resolve(Content, registry);
+}
+
+public sealed record PrefabEntryInfo(
+    Guid Id,
+    string Name,
+    PrefabKind Kind,
+    PrefabSource Source,
+    string? Description = null,
+    DateTimeOffset? UpdatedAt = null,
+    string? PluginKey = null) {
+    public bool IsReadOnly => Source is not (PrefabSource.SceneBundle or PrefabSource.GlobalLibrary);
+}
+
+public interface IPrefabResolver {
+    PrefabDocument? Resolve(Guid id);
+    PrefabEntryInfo? Describe(Guid id);
+    event Action<Guid>? PrefabChanged;
+}
+
+/// <summary>
+/// Tracks the active prefab nesting stack on an element context to prevent infinite recursion.
+/// </summary>
+public sealed class PrefabStackGuard {
+    public const int MaxDepth = 8;
+
+    readonly Guid[] _chain;
+
+    public int Depth => _chain.Length;
+
+    public PrefabStackGuard() => _chain = [];
+
+    PrefabStackGuard(Guid[] chain) => _chain = chain;
+
+    public bool Contains(Guid prefabId) => _chain.Contains(prefabId);
+
+    public bool CanEnter(Guid prefabId) => Depth < MaxDepth && !Contains(prefabId);
+
+    public PrefabStackGuard Enter(Guid prefabId) {
+        var next = new Guid[_chain.Length + 1];
+        _chain.CopyTo(next, 0);
+        next[^1] = prefabId;
+        return new PrefabStackGuard(next);
+    }
+}
+
+/// <summary>
+/// Serializes and deserializes <see cref="PrefabDocument"/> files (<c>.prefab.json</c>).
+/// </summary>
+public sealed class PrefabSerializer(PluginRegistry registry) {
+    public const string FormatId = "desuwa.prefab";
+    public const int CurrentFormatVersion = 1;
+    public const string FileExtension = ".prefab.json";
+
+    static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, MaxDepth = 256 };
+    readonly SceneSerializer _sceneSerializer = new(registry);
+
+    public byte[] Serialize(PrefabDocument document) {
+        ArgumentNullException.ThrowIfNull(document);
+        var contentNode = document switch {
+            ElementPrefabDocument element => _sceneSerializer.WriteDocument(element.Content),
+            ModifierPrefabDocument stack => WriteStack(stack),
+            _ => throw new JsonException($"Unsupported prefab kind '{document.Kind}'.")
+        };
+
+        var root = new JsonObject {
+            ["format"] = FormatId,
+            ["formatVersion"] = CurrentFormatVersion,
+            ["kind"] = KindName(document.Kind),
+            ["id"] = document.Id,
+            ["name"] = document.Name,
+            ["sceneSchemaVersion"] = SceneSerializer.CurrentVersion,
+            ["content"] = contentNode
+        };
+        if (!string.IsNullOrWhiteSpace(document.Description))
+            root["description"] = document.Description.Trim();
+        if (document.UpdatedAt is { } updatedAt)
+            root["updatedAt"] = updatedAt;
+
+        return JsonSerializer.SerializeToUtf8Bytes(root, JsonOptions);
+    }
+
+    JsonObject WriteStack(ModifierPrefabDocument stack) {
+        ModifierPrefabs.Validate(stack, registry);
+        var context = new DriverStateContext(registry);
+        var data = new JsonObject {
+            ["schemaVersion"] = SceneSerializer.CurrentVersion,
+            ["modifiers"] = _sceneSerializer.WriteModifiers(stack.Modifiers, context, stack.Extensions)
+        };
+        DriverCodec.WriteVariables(data, stack.Variables, registry, context);
+        ParameterCatalog.Write(stack.Parameters, data);
+        return data;
+    }
+
+    public PrefabDocument Deserialize(ReadOnlyMemory<byte> utf8) {
+        var root = JsonNode.Parse(utf8.Span, documentOptions: new JsonDocumentOptions {
+            MaxDepth = 256, AllowDuplicateProperties = false
+        }) as JsonObject ?? throw new JsonException("Invalid prefab document.");
+
+        var format = RequiredString(root, "format");
+        if (format != FormatId)
+            throw new JsonException($"Invalid prefab format '{format}'.");
+        var version = root["formatVersion"]?.GetValue<int>()
+            ?? throw new JsonException("Prefab is missing formatVersion.");
+        if (version != CurrentFormatVersion)
+            throw new JsonException($"Unsupported prefab format version '{version}'.");
+
+        var kind = ParseKind(RequiredString(root, "kind"));
+        var id = root["id"] is JsonValue idVal && idVal.TryGetValue<string>(out var idText) && Guid.TryParse(idText, out var parsed) && parsed != Guid.Empty
+            ? parsed
+            : throw new JsonException("Invalid prefab ID.");
+        var name = RequiredString(root, "name");
+        var description = root["description"] is JsonValue descVal && descVal.TryGetValue<string>(out var descText)
+            ? descText : null;
+        DateTimeOffset? updatedAt = root["updatedAt"] is JsonValue updVal && updVal.TryGetValue<DateTimeOffset>(out var dto)
+            ? dto : null;
+
+        if (root["content"] is not JsonObject contentNode)
+            throw new JsonException("Prefab is missing content.");
+
+        if (kind == PrefabKind.Modifier) {
+            if (SceneJson.Take<int>(contentNode, "schemaVersion") != SceneSerializer.CurrentVersion)
+                throw new JsonException("Unsupported modifier prefab schema.");
+            var extensions = new System.Runtime.CompilerServices.ConditionalWeakTable<object, JsonObject>();
+            var (models, variables) = _sceneSerializer.ReadModifierContent(contentNode, extensions);
+            if (models.Length == 0 || models.Any(m => m is PrefabModifier))
+                throw new JsonException("Invalid or nested modifier prefab.");
+            var stack = new ModifierPrefabDocument(id, name, models, ParameterCatalog.Read(contentNode, variables), description, updatedAt) {
+                Variables = variables, Extensions = extensions
+            };
+            ModifierPrefabs.ValidateReferences(stack, registry);
+            return stack;
+        }
+        return new ElementPrefabDocument(id, name, _sceneSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(contentNode, JsonOptions)), description, updatedAt);
+    }
+
+    public static string KindName(PrefabKind kind) => kind switch {
+        PrefabKind.Element => "element",
+        PrefabKind.Modifier => "modifier",
+        _ => throw new JsonException($"Unknown prefab kind '{kind}'.")
+    };
+
+    public static PrefabKind ParseKind(string name) => name switch {
+        "element" => PrefabKind.Element,
+        "modifier" => PrefabKind.Modifier,
+        _ => throw new JsonException($"Unknown prefab kind '{name}'.")
+    };
+
+    static string RequiredString(JsonObject obj, string key) =>
+        obj[key] is JsonValue val && val.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
+            ? text : throw new JsonException($"Prefab is missing '{key}'.");
+
+    /// <summary>
+    /// Extracts a subtree from an existing scene document together with all transitively referenced
+    /// scene variables (and their driver DAG dependencies), cloning into a standalone <see cref="SceneDocument"/>.
+    /// </summary>
+    public SceneDocument ExtractContainerDocument(SceneDocument sourceDocument, IContainer container) {
+        ArgumentNullException.ThrowIfNull(sourceDocument);
+        ArgumentNullException.ThrowIfNull(container);
+
+        var sourceElement = (Element)container;
+        var sceneJson = new JsonObject {
+            ["schemaVersion"] = SceneSerializer.CurrentVersion,
+            ["id"] = Guid.NewGuid(),
+            ["root"] = _sceneSerializer.WriteElementSnapshot(sourceDocument, sourceElement)
+        };
+        var variables = ContentGraph.VariableClosure([sourceElement], sourceDocument, registry);
+        DriverCodec.WriteVariables(sceneJson, variables, registry, new DriverStateContext(registry));
+        var extracted = _sceneSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(sceneJson, JsonOptions));
+        if (sourceDocument.Parameters.Count > 0) {
+            var targets = ParameterCatalog.Candidates(extracted, registry).Select(p => p.Target).ToHashSet(StringComparer.Ordinal);
+            extracted.Parameters = sourceDocument.Parameters.FindAll(p => targets.Contains(p.Target));
+        }
+        return extracted;
+    }
+
+    /// <summary>
+    /// Instantiates a fresh copy of a prefab's content into <paramref name="targetDocument"/> for unpacking,
+    /// baking <paramref name="overrides"/> into cloned local variables, migrating external instance
+    /// <paramref name="instanceDrivers"/> so they run before internal drivers, and remapping all IDs.
+    /// </summary>
+    public (Element Element, List<SceneVariable> AddedVariables) UnpackInto(
+        ElementPrefabDocument prefab,
+        IReadOnlyDictionary<Guid, ParameterValue> overrides,
+        SceneDocument targetDocument,
+        DriverStackCollection? instanceDrivers = null) {
+        // Bake into an isolated copy before cloning IDs. External variable references
+        // belong to the parent even when extraction retained the same local GUID.
+        var content = prefab.Content;
+        HashSet<Guid> externalRoots = [];
+        if (instanceDrivers is { Count: > 0 } || overrides.Count > 0) {
+            content = _sceneSerializer.Deserialize(_sceneSerializer.Serialize(content));
+            var targets = ParameterCatalog.Resolve(content, registry).ToDictionary(p => p.Id);
+            const string stale = "实例有失效的覆盖或驱动栈。请先恢复对应的公开参数，或在检查器中清理失效配置。";
+            foreach (var (id, value) in overrides) {
+                if (!targets.TryGetValue(id, out var parameter) || !parameter.Accepts(value))
+                    throw new InvalidOperationException(stale);
+                parameter.Apply(value);
+            }
+            if (instanceDrivers != null) {
+                foreach (var (slot, stack) in instanceDrivers) {
+                    if (!PrefabParameters.TryParseVariableId(slot, out var id) ||
+                        !targets.TryGetValue(id, out var parameter) || !parameter.Drivable)
+                        throw new InvalidOperationException(stale);
+                    foreach (var driver in DriverTree.Walk(stack.Operations))
+                        if (registry.FindDriver(driver.SourceId)?.Scope == DriverSourceScope.Host)
+                            throw new InvalidOperationException($"「{parameter.Name}」的驱动器依赖组件宿主，无法迁移。请先移除或替换该驱动器。");
+                    var copied = DriverTree.Copy(stack.Operations, registry);
+                    foreach (var op in copied) externalRoots.Add(op.Id);
+                    var target = parameter.Source.Stack;
+                    target.Operations = copied.AddRange(target.Operations);
+                }
+            }
+        }
+
+        var addedVariables = new List<SceneVariable>();
+        var idMap = new Dictionary<Guid, Guid>();
+        var usedNames = targetDocument.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Clone prefab variables with fresh IDs and baked overrides.
+        var varSources = new List<(SceneVariable Clone, SceneVariable Source)>();
+        foreach (var src in content.Variables) {
+            var newId = Guid.NewGuid();
+            idMap[src.Id] = newId;
+            var unique = UniqueVariableName(prefab.Name, src.Name, usedNames);
+
+            var clone = new SceneVariable {
+                Id = newId,
+                Name = unique,
+                Kind = src.Kind,
+                Value = src.Value,
+                Unit = src.Unit,
+                DisplayScale = src.DisplayScale,
+                Min = src.Min,
+                Max = src.Max,
+                Clamp = src.Clamp,
+                IsExposed = src.IsExposed
+            };
+            varSources.Add((clone, src));
+            addedVariables.Add(clone);
+        }
+
+        // Clone variable driver stacks and the root element, recording all old->new IDs in idMap.
+        // Snapshot the root directly instead of re-serializing the whole document so migrated external
+        // drivers that share a GUID with a local variable cannot trip a false variable-cycle error.
+        var driverIds = new HashSet<Guid>();
+        foreach (var (clone, src) in varSources) {
+            if (src.Drivers.Count == 0)
+                continue;
+            var tempCtx = new DriverStateContext(registry);
+            var tempObj = new JsonObject();
+            tempCtx.BeginOwner(clone.Id);
+            tempCtx.WriteDrivers(tempObj, src);
+            if (tempObj.ContainsKey("drivers"))
+                new DriverStateContext(registry, driverIds, idMap: idMap).ReadDrivers(tempObj, clone.Drivers);
+        }
+
+        var rootNode = _sceneSerializer.WriteElementSnapshot(content, content.Root);
+        var element = _sceneSerializer.CloneElementInto(targetDocument, rootNode, idMap);
+
+        // Remap all internal references (VariableDriver, TemplateText {var:<guid>}, resources, nested prefabs),
+        // skipping migrated external driver subtrees whose variable refs belong to the parent document.
+        var cloner = new CloneContext(registry) { TargetDocument = targetDocument };
+        foreach (var (oldId, newId) in idMap)
+            cloner.MapId(oldId, newId);
+        HashSet<Guid>? skip = externalRoots.Count == 0 ? null
+            : externalRoots.Where(idMap.ContainsKey).Select(id => idMap[id]).ToHashSet();
+        foreach (var clone in addedVariables)
+            cloner.RemapReferences(clone, skip);
+        cloner.RemapReferences(element, skip);
+        return (element, addedVariables);
+    }
+
+    internal static string UniqueVariableName(string prefabName, string variableName, HashSet<string> usedNames) {
+        var baseName = string.IsNullOrWhiteSpace(variableName) ? "变量" : variableName;
+        if (usedNames.Add(baseName)) return baseName;
+        var candidate = $"{prefabName}/{baseName}";
+        var unique = candidate;
+        for (int i = 2; !usedNames.Add(unique); i++) unique = $"{candidate} {i}";
+        return unique;
+    }
+}

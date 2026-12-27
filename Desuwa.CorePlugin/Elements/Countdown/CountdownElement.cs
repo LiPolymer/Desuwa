@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
@@ -33,13 +31,37 @@ public sealed partial class CountdownElement : Element, ITextElement {
     internal const double MinStrokeThickness = 2;
     internal const double MaxStrokeThickness = 32;
 
-    internal static readonly ModelField<string> TitleField = new("title", "标题", "新年倒计时", ShowInInspector: false);
-    internal static readonly ModelField<bool> RepeatAnnuallyField = new("repeatAnnually", "每年重复", false, ShowInInspector: false);
-    internal static readonly ModelField<bool> ShowSecondsField = new("showSeconds", "显示秒数", true, ShowInInspector: false);
-    internal static readonly ModelField<bool> ShowPercentField = new("showPercent", "显示百分比", true, ShowInInspector: false);
-    internal static readonly ModelField<Color> AccentColorField = new("accentColor", "强调色", Color.Parse("#0078D4"), ShowInInspector: false);
-    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "描边粗细", 8,
-        MinStrokeThickness, MaxStrokeThickness, ShowInInspector: false);
+    internal static readonly ModelField<string> TitleField = new("title", "标题",
+        Properties.Text.WithPlaceholder("例如：新年倒计时"), "新年倒计时", showInInspector: false);
+    internal static readonly ModelField<CountdownMode> ModeField = new("mode", "模式",
+        Properties.Enum(
+            (CountdownMode.TargetDate, "目标日期"),
+            (CountdownMode.DailyTime, "每日定时"),
+            (CountdownMode.DayProgress, "今日进度"),
+            (CountdownMode.WeekProgress, "本周进度"),
+            (CountdownMode.MonthProgress, "本月进度"),
+            (CountdownMode.YearProgress, "今年进度")),
+        CountdownMode.YearProgress, showInInspector: false);
+    internal static readonly ModelField<CountdownDisplayStyle> DisplayStyleField = new("displayStyle", "显示样式",
+        Properties.Enum(
+            (CountdownDisplayStyle.Digital, "数字"),
+            (CountdownDisplayStyle.LinearBar, "进度条"),
+            (CountdownDisplayStyle.Ring, "圆环")),
+        CountdownDisplayStyle.Ring, showInInspector: false);
+    internal static readonly ModelField<string> TargetDateIsoField = new("targetDateIso", "目标日期",
+        Properties.Text.WithValidator(static iso => string.IsNullOrWhiteSpace(iso) || TryParseTargetDate(iso, out _)),
+        string.Empty, showInInspector: false);
+    internal static readonly ModelField<string> TargetTimeOfDayField = new("targetTimeOfDay", "目标时间",
+        Properties.Text.WithPlaceholder("18:00").WithValidator(static tod => TryParseTimeOfDay(tod, out _)),
+        "18:00", showInInspector: false);
+    internal static readonly ModelField<bool> RepeatAnnuallyField = new("repeatAnnually", "每年重复", Properties.Boolean, false, showInInspector: false);
+    internal static readonly ModelField<bool> ShowSecondsField = new("showSeconds", "显示秒数", Properties.Boolean, true, showInInspector: false);
+    internal static readonly ModelField<bool> ShowPercentField = new("showPercent", "显示百分比", Properties.Boolean, true, showInInspector: false);
+    internal static readonly ModelField<Color> AccentColorField = new("accentColor", "强调色", Properties.Color, Color.Parse("#0078D4"), showInInspector: false);
+    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "线条粗细",
+        Properties.Number.WithRange(MinStrokeThickness, MaxStrokeThickness).WithStep(0.5, largeStep: 2, dragStep: 0.5).WithUnit("DIP").WithFormat("0.##"),
+        8, showInInspector: false);
+    internal static readonly ModelField<string> TimeZoneIdField = new("timeZoneId", "时区", CoreProperties.TimeZone, TimeZoneInfo.Local.Id, showInInspector: false);
 
     public override PresentationActivity Activity => PresentationActivity.OnChange;
 
@@ -203,77 +225,5 @@ public sealed partial class CountdownElement : Element, ITextElement {
         return showSeconds
             ? $"{remaining.Hours:00}:{remaining.Minutes:00}:{remaining.Seconds:00}"
             : $"{remaining.Hours:00}:{remaining.Minutes:00}";
-    }
-}
-
-internal static class CountdownState {
-    internal static void Write(CountdownElement countdown, JsonObject data) {
-        ValidateTimeZone(countdown.TimeZoneId);
-        ValidateTargetDate(countdown.TargetDateIso);
-        ValidateTimeOfDay(countdown.TargetTimeOfDay);
-
-        data["mode"] = countdown.Mode switch {
-            CountdownMode.TargetDate => "targetDate",
-            CountdownMode.DailyTime => "dailyTime",
-            CountdownMode.DayProgress => "dayProgress",
-            CountdownMode.WeekProgress => "weekProgress",
-            CountdownMode.MonthProgress => "monthProgress",
-            CountdownMode.YearProgress => "yearProgress",
-            _ => throw new JsonException("Invalid countdown mode.")
-        };
-        data["displayStyle"] = countdown.DisplayStyle switch {
-            CountdownDisplayStyle.Digital => "digital",
-            CountdownDisplayStyle.LinearBar => "linearBar",
-            CountdownDisplayStyle.Ring => "ring",
-            _ => throw new JsonException("Invalid countdown displayStyle.")
-        };
-        data["targetDateIso"] = countdown.TargetDateIso ?? string.Empty;
-        data["targetTimeOfDay"] = countdown.TargetTimeOfDay ?? "18:00";
-        data["timeZoneId"] = countdown.TimeZoneId;
-    }
-
-    internal static void Read(CountdownElement countdown, JsonObject data) {
-        var mode = CorePlugin.Required<string>(data, "mode") switch {
-            "targetDate" => CountdownMode.TargetDate,
-            "dailyTime" => CountdownMode.DailyTime,
-            "dayProgress" => CountdownMode.DayProgress,
-            "weekProgress" => CountdownMode.WeekProgress,
-            "monthProgress" => CountdownMode.MonthProgress,
-            "yearProgress" => CountdownMode.YearProgress,
-            _ => throw new JsonException("Invalid countdown mode.")
-        };
-        var displayStyle = CorePlugin.Required<string>(data, "displayStyle") switch {
-            "digital" => CountdownDisplayStyle.Digital,
-            "linearBar" => CountdownDisplayStyle.LinearBar,
-            "ring" => CountdownDisplayStyle.Ring,
-            _ => throw new JsonException("Invalid countdown displayStyle.")
-        };
-        var targetDateIso = CorePlugin.Required<string>(data, "targetDateIso");
-        ValidateTargetDate(targetDateIso);
-        var targetTimeOfDay = CorePlugin.Required<string>(data, "targetTimeOfDay");
-        ValidateTimeOfDay(targetTimeOfDay);
-        var timeZoneId = CorePlugin.Required<string>(data, "timeZoneId");
-        ValidateTimeZone(timeZoneId);
-
-        countdown.Mode = mode;
-        countdown.DisplayStyle = displayStyle;
-        countdown.TargetDateIso = targetDateIso;
-        countdown.TargetTimeOfDay = targetTimeOfDay;
-        countdown.TimeZoneId = timeZoneId;
-    }
-
-    static void ValidateTargetDate(string? iso) {
-        if (!string.IsNullOrWhiteSpace(iso) && !CountdownElement.TryParseTargetDate(iso, out _))
-            throw new JsonException($"Invalid targetDateIso: '{iso}'.");
-    }
-
-    static void ValidateTimeOfDay(string? tod) {
-        if (!CountdownElement.TryParseTimeOfDay(tod, out _))
-            throw new JsonException($"Invalid targetTimeOfDay: '{tod}'.");
-    }
-
-    static void ValidateTimeZone(string timeZoneId) {
-        if (string.IsNullOrWhiteSpace(timeZoneId))
-            throw new JsonException("A countdown requires a time zone ID.");
     }
 }

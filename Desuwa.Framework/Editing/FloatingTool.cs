@@ -19,6 +19,7 @@ public static class FloatingTool {
         }
 
         var offset = Offset(tool.Position);
+        var lastOwnerScale = owner.RenderScaling;
         bool following = false;
         owner.PositionChanged += Follow;
         tool.PositionChanged += RememberOffset;
@@ -29,8 +30,9 @@ public static class FloatingTool {
         };
 
         Point Offset(PixelPoint position) {
+            var scale = owner.Screens.ScreenFromWindow(owner)?.Scaling ?? owner.RenderScaling;
             var delta = position - owner.Position;
-            return new Point(delta.X / owner.RenderScaling, delta.Y / owner.RenderScaling);
+            return new Point(delta.X / scale, delta.Y / scale);
         }
 
         void RememberOffset(object? sender, PixelPointEventArgs e) {
@@ -42,14 +44,16 @@ public static class FloatingTool {
         void Follow(object? sender, PixelPointEventArgs e) {
             if (!tool.IsVisible)
                 return;
-            var scale = owner.RenderScaling;
+            var scale = owner.Screens.ScreenFromWindow(owner)?.Scaling ?? owner.RenderScaling;
+            if (Math.Abs(scale - lastOwnerScale) > 0.001)
+                lastOwnerScale = scale;
             var target = new PixelPoint(e.Point.X + (int)Math.Round(offset.X * scale),
                 e.Point.Y + (int)Math.Round(offset.Y * scale));
-            var size = PixelSize.FromSize(tool.ClientSize, scale);
+            var toolScale = tool.RenderScaling > 0 ? tool.RenderScaling : scale;
+            var size = PixelSize.FromSize(tool.ClientSize, toolScale);
             var display = owner.Screens.ScreenFromBounds(new PixelRect(target, size)) ?? owner.Screens.ScreenFromWindow(owner);
             if (display != null) {
-                if (display.Scaling != scale)
-                    size = PixelSize.FromSize(tool.ClientSize, display.Scaling);
+                size = PixelSize.FromSize(tool.ClientSize, display.Scaling);
                 var bounds = new PixelRect(target, size);
                 if (display.Bounds.Contains(bounds) || !SpansScreens(owner.Screens, bounds))
                     target = Clamp(target, size, display.WorkingArea);
@@ -79,6 +83,7 @@ public static class FloatingTool {
 
     static void PlaceBeside(Window tool, Window owner, PixelRect area, double scale, bool fallbackBottomLeft) {
         int gap = (int)Math.Round(8 * scale);
+        int cascadeStep = (int)Math.Round(28 * scale);
         var origin = owner.PointToScreen(new Point(0, 0));
         int left = origin.X - gap;
         int right = owner.PointToScreen(new Point(owner.Bounds.Width, 0)).X + gap;
@@ -91,17 +96,43 @@ public static class FloatingTool {
             tool.Height = Math.Clamp(tool.Height, tool.MinHeight, Math.Max(tool.MinHeight, area.Height / scale));
         // Auto-sized tools are re-clamped to their real ClientSize immediately after Show().
         var height = autoHeight ? 0 : tool.Height;
+        var siblings = owner.OwnedWindows.Where(w => w != tool && w.IsVisible).Select(w => w.Position).ToList();
+
+        PixelPoint Cascade(PixelPoint candidate, PixelSize size, bool avoidOwner) {
+            var pos = Clamp(candidate, size, area);
+            for (int i = 0; i < siblings.Count; i++) {
+                if (siblings.Any(s => Math.Abs(s.X - pos.X) < cascadeStep / 2 && Math.Abs(s.Y - pos.Y) < cascadeStep / 2)) {
+                    pos = Clamp(new PixelPoint(pos.X + cascadeStep, pos.Y + cascadeStep), size, area);
+                } else {
+                    break;
+                }
+            }
+            if (avoidOwner) {
+                var ownerSize = PixelSize.FromSize(owner.Bounds.Size, scale);
+                var ownerRect = new PixelRect(origin, ownerSize);
+                if (ownerRect.Intersects(new PixelRect(pos, size))) {
+                    int aboveY = origin.Y - size.Height - gap;
+                    int belowY = origin.Y + ownerSize.Height + gap;
+                    if (belowY + size.Height <= area.Bottom)
+                        pos = new PixelPoint(pos.X, belowY);
+                    else if (aboveY >= area.Y)
+                        pos = new PixelPoint(pos.X, aboveY);
+                }
+            }
+            return pos;
+        }
+
         if (fallbackBottomLeft) {
             tool.Width = Math.Clamp(tool.Width, tool.MinWidth, Math.Max(tool.MinWidth, area.Width / scale));
             var preferred = PixelSize.FromSize(new Size(tool.Width, height), scale);
             if (rightSpace >= preferred.Width || leftSpace >= preferred.Width) {
                 int besideX = rightSpace >= preferred.Width && rightSpace >= leftSpace ? right : left - preferred.Width;
-                tool.Position = Clamp(new PixelPoint(besideX, origin.Y), preferred, area);
+                tool.Position = Cascade(new PixelPoint(besideX, origin.Y), preferred, avoidOwner: true);
             } else {
                 int inset = (int)Math.Round(16 * scale);
                 int bottom = Math.Min(owner.PointToScreen(new Point(0, owner.Bounds.Height)).Y, area.Bottom);
                 int fallbackX = Math.Max(origin.X, area.X) + inset;
-                tool.Position = Clamp(new PixelPoint(fallbackX, bottom - preferred.Height - inset), preferred, area);
+                tool.Position = Cascade(new PixelPoint(fallbackX, bottom - preferred.Height - inset), preferred, avoidOwner: false);
             }
             return;
         }
@@ -109,7 +140,7 @@ public static class FloatingTool {
         tool.Width = Math.Clamp(tool.Width, tool.MinWidth, Math.Max(tool.MinWidth, available));
         var size = PixelSize.FromSize(new Size(tool.Width, height), scale);
         int x = leftSpace >= size.Width || leftSpace >= rightSpace ? left - size.Width : right;
-        tool.Position = Clamp(new PixelPoint(x, origin.Y), size, area);
+        tool.Position = Cascade(new PixelPoint(x, origin.Y), size, avoidOwner: true);
     }
 
     static PixelPoint Clamp(PixelPoint position, PixelSize size, PixelRect area) => new(

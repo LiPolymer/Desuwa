@@ -10,16 +10,19 @@ namespace Desuwa.Framework.Driving;
 public sealed class DriverStateContext {
     readonly PluginRegistry _registry;
     readonly bool _clone;
+    readonly Dictionary<Guid, Guid>? _idMap;
     HashSet<Guid>? _ids;
     const int MaxOwnedDepth = 16;
     int _ownedDepth;
     int _nodes;
     int _depth;
 
-    internal DriverStateContext(PluginRegistry registry, HashSet<Guid>? documentIds = null, bool clone = false) {
+    internal DriverStateContext(PluginRegistry registry, HashSet<Guid>? documentIds = null, bool clone = false,
+        Dictionary<Guid, Guid>? idMap = null) {
         _registry = registry;
         _ids = documentIds;
-        _clone = clone;
+        _clone = clone || idMap != null;
+        _idMap = idMap;
     }
 
     // The node budget is per owner; identities are unique across the entire document.
@@ -78,6 +81,7 @@ public sealed class DriverStateContext {
             var id = Take<Guid>(record, "id");
             RegisterId(id);
             if (!_clone) child.Id = id;
+            else if (_idMap != null) _idMap[id] = child.Id.Value;
         } else if (record.ContainsKey("id")) {
             throw new JsonException($"Unexpected identity on '{type}'.");
         }
@@ -231,6 +235,7 @@ public sealed class DriverStateContext {
             }
         }
         if (!_clone) driver.Id = id;
+        else if (_idMap != null) _idMap[id] = driver.Id;
         driver.IsEnabled = !record.ContainsKey("enabled") || Take<bool>(record, "enabled");
         driver.Name = record.ContainsKey("name") ? Take<string>(record, "name") : null;
         if (record.Count != 0)

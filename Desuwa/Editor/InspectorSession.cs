@@ -4,9 +4,13 @@ using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Desuwa.Framework.Scene;
+using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
@@ -21,7 +25,10 @@ internal sealed class InspectorSession : IDisposable {
     readonly EditorWorkspace _workspace;
     readonly PluginRegistry _registry;
     readonly EditorToolWindow _window;
+    readonly IPrefabResolver? _prefabResolver;
+    readonly PrefabActions? _prefabActions;
     readonly List<InspectorSection> _sections = [];
+    PrefabInspectorSection? _prefabSection;
     readonly Dictionary<InspectorTab, StackPanel> _tabPages = [];
     readonly Dictionary<InspectorTab, FANavigationViewItem> _tabItems;
     readonly TextBlock _multiHint = new() {
@@ -34,15 +41,18 @@ internal sealed class InspectorSession : IDisposable {
     IReadOnlyList<Element> _selection = [];
     ArrangementPicker? _picker;
     ModifierStack? _modifiers;
-    Type? _componentIconType;
+    ElementCatalogEntry? _componentCatalog;
     InspectorTab _preferredTab = InspectorTab.Placement;
     InspectorTab? _activeTab;
     bool _syncingNav;
 
-    internal InspectorSession(EditorWorkspace workspace, PluginRegistry registry, EditorToolWindow window) {
+    internal InspectorSession(EditorWorkspace workspace, PluginRegistry registry, EditorToolWindow window,
+        IPrefabResolver? prefabResolver = null, PrefabActions? prefabActions = null) {
         _workspace = workspace;
         _registry = registry;
         _window = window;
+        _prefabResolver = prefabResolver;
+        _prefabActions = prefabActions;
         _tabItems = new Dictionary<InspectorTab, FANavigationViewItem> {
             [InspectorTab.Placement] = window.PlacementTab,
             [InspectorTab.Component] = window.ComponentTab,
@@ -57,6 +67,28 @@ internal sealed class InspectorSession : IDisposable {
         OnSelectionChanged();
     }
 
+    internal bool HandleModifierKey(Avalonia.Input.KeyEventArgs e) => _modifiers?.HandleSelectionKey(e) == true;
+
+    internal void Locate(ParameterSource source) {
+        if (_selection.Count != 1) return;
+        static bool Contains(ModelNode model, ModelNode target) =>
+            model == target || model.OwnedChildren.Any(child => Contains(child, target)) ||
+            DriverTree.Walk(model.Drivers).Any(driver => driver == target || driver.OwnedChildren.Any(child => Contains(child, target)));
+
+        var modifier = _selection[0].Modifiers.FirstOrDefault(m => Contains(m, source.Model));
+        var tab = modifier != null ? InspectorTab.Modifiers : InspectorTab.Component;
+        if (!_tabItems[tab].IsVisible) return;
+        if (!_workspace.EditingModifierPrefab) _window.InspectorNav.SelectedItem = _tabItems[tab];
+        if (modifier != null) {
+            foreach (ModifierCard card in _modifiers!.Cards.Children)
+                if (card.Model == modifier) card.Locate(source);
+        } else if (_prefabSection != null) {
+            _prefabSection.Locate(source);
+        } else {
+            _sections.FirstOrDefault(s => s.MatchesGizmo(_selection[0]))?.Locate(source);
+        }
+    }
+
     void OnSelectionChanged() {
         Clear();
         _selection = Array.AsReadOnly(_workspace.Selection.ToArray());
@@ -64,6 +96,11 @@ internal sealed class InspectorSession : IDisposable {
         if (_selection.Count == 0)
             return;
 
+        if (_workspace.EditingModifierPrefab) {
+            _window.InspectorHeaderHost.IsVisible = false;
+            RefreshSections();
+            return;
+        }
         if (_selection.Count == 1) {
             var header = new InspectorHeader();
             header.ShowElement(_selection[0], _registry);
@@ -89,6 +126,16 @@ internal sealed class InspectorSession : IDisposable {
             return;
 
         var first = _selection[0];
+        if (_workspace.EditingModifierPrefab) {
+            if (_modifiers == null) {
+                _modifiers = new ModifierStack(_workspace, _registry, _selection, _window, null);
+                _window.Sections.Children.Add(_modifiers);
+                _window.InspectorNav.IsPaneVisible = false;
+                _window.ModifiersTab.IsVisible = true;
+            }
+            _modifiers.Refresh();
+            return;
+        }
         bool multi = _selection.Count > 1;
         bool partial = false;
         int next = 0;
@@ -149,14 +196,16 @@ internal sealed class InspectorSession : IDisposable {
             }
         }
 
-        if (_selection.All(element => element.GetType() == first.GetType())) {
-            var type = first.GetType();
+        if (!multi && first is PrefabElement prefabElement) {
+            _prefabSection ??= new PrefabInspectorSection(prefabElement, _workspace, _workspace.ActiveLayer.Surface, _prefabResolver, _prefabActions, _window);
+            Show(InspectorTab.Component, _prefabSection);
+            var catalog = _registry.CatalogFor(first);
+            SetComponentIcon(catalog, Icon.Cube);
+            specs.Add(new TabSpec(InspectorTab.Component, catalog?.Name ?? "预置"));
+        } else if (_selection.All(element => element.GetType() == first.GetType())) {
             var entry = _registry[first];
             if (Include(InspectorTab.Component, entry, _selection, "组件设置")) {
-                if (_componentIconType != type) {
-                    _componentIconType = type;
-                    _window.ComponentTab.IconSource = ResolveElementIcon(first);
-                }
+                SetComponentIcon(entry.Catalog, Icon.Settings);
                 var title = entry.GetInspector(multi)?.Title ?? entry.Catalog?.Name ?? "组件设置";
                 specs.Add(new TabSpec(InspectorTab.Component, title));
             }
@@ -198,6 +247,11 @@ internal sealed class InspectorSession : IDisposable {
                     partial = true;
                 }
             }
+            if (!partial) {
+                var firstTypes = first.Modifiers.Select(m => m.GetType()).ToHashSet();
+                if (_selection.Skip(1).Any(e => e.Modifiers.Any(m => !firstTypes.Contains(m.GetType()))))
+                    partial = true;
+            }
         }
 
         while (_sections.Count > next) {
@@ -209,7 +263,7 @@ internal sealed class InspectorSession : IDisposable {
         }
 
         if (!multi) {
-            _modifiers ??= new ModifierStack(_workspace, _registry, _selection, _window.SectionScroll);
+            _modifiers ??= new ModifierStack(_workspace, _registry, _selection, _window, _prefabActions);
             Show(InspectorTab.Modifiers, _modifiers);
             _modifiers.Refresh();
             specs.Add(new TabSpec(InspectorTab.Modifiers, "修饰器", first.Modifiers.Count));
@@ -278,13 +332,49 @@ internal sealed class InspectorSession : IDisposable {
         }
     }
 
-    FAIconSource ResolveElementIcon(Element element) =>
-        _registry[element].Catalog?.IconFactory?.Invoke() switch {
+    void SetComponentIcon(ElementCatalogEntry? catalog, Icon fallback) {
+        if (catalog != null && _componentCatalog == catalog) return;
+        _componentCatalog = catalog;
+        _window.ComponentTab.IconSource = catalog?.IconFactory?.Invoke() switch {
             FluentIcon icon => new FluentIconSource { Icon = icon.Icon, IconSize = icon.IconSize },
             FASymbolIcon symbol => new FASymbolIconSource { Symbol = symbol.Symbol },
             FAFontIcon font => new FAFontIconSource { Glyph = font.Glyph, FontFamily = font.FontFamily },
-            _ => new FluentIconSource { Icon = Icon.Settings }
+            Control custom => new CatalogIconSource(catalog.IconFactory!, custom),
+            _ => new FluentIconSource { Icon = fallback }
         };
+    }
+
+    sealed class CatalogIconSource(Func<Control> factory, Control first) : FAIconSource {
+        static CatalogIconSource() => FAIconHelpers.RegisterCustomIconSourceFactory(typeof(CatalogIconSource),
+            source => new CatalogIcon(((CatalogIconSource)source).Create()));
+
+        Control? _first = first;
+        Control Create() {
+            var icon = _first ?? factory();
+            _first = null;
+            return icon;
+        }
+    }
+
+    sealed class CatalogIcon : FAIconElement {
+        readonly Control _child;
+
+        internal CatalogIcon(Control child) {
+            _child = child;
+            LogicalChildren.Add(child);
+            VisualChildren.Add(child);
+        }
+
+        protected override Avalonia.Size MeasureOverride(Avalonia.Size availableSize) {
+            _child.Measure(availableSize);
+            return _child.DesiredSize;
+        }
+
+        protected override Avalonia.Size ArrangeOverride(Avalonia.Size finalSize) {
+            _child.Arrange(new Avalonia.Rect(finalSize));
+            return finalSize;
+        }
+    }
 
     void OnNavSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
         if (_syncingNav)
@@ -312,6 +402,8 @@ internal sealed class InspectorSession : IDisposable {
         _syncingNav = true;
         try {
             _picker = null;
+            _prefabSection?.Dispose();
+            _prefabSection = null;
             _modifiers?.Dispose();
             _modifiers = null;
             foreach (var section in _sections)
@@ -319,6 +411,7 @@ internal sealed class InspectorSession : IDisposable {
             _sections.Clear();
             _tabPages.Clear();
             _activeTab = null;
+            _componentCatalog = null;
             (_multiHint.Parent as Panel)?.Children.Remove(_multiHint);
             _window.InspectorHeaderHost.Child = null;
             _window.Sections.Children.Clear();

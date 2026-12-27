@@ -1,3 +1,5 @@
+using Avalonia.Threading;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Driving;
@@ -5,6 +7,59 @@ namespace Desuwa.Framework.Driving;
 public readonly record struct DriverResult(DriverValue Input, DriverValue Output, string? Issue = null);
 
 internal sealed partial class DriverEngine {
+    CancellationTokenSource? _resourceLifetime;
+
+    // One cached decision per step. A late probe can never install an earlier publication.
+    sealed class ResourceCheck {
+        ResourceReference? _reference;
+        ResourceConstraint? _source, _target;
+        CancellationTokenSource? _pending;
+        string? _issue;
+
+        internal string? Check(DriverEngine engine, ResourceConstraint source, ResourceConstraint target, ResourceReference? reference) {
+            if (_reference == reference && _source == source && _target == target) return _issue;
+            _pending?.Cancel();
+            _pending = null;
+            (_reference, _source, _target) = (reference, source, target);
+            if (source.IsUnresolved || target.IsUnresolved) return _issue = "资源约束不可用";
+            if (target.AcceptsOutput(source) == ResourceCompatibility.Incompatible) return _issue = "资源约束不兼容";
+            if (reference == null) return _issue = null;
+            var facts = ResourceMetadata.Describe(reference);
+            var a = source.Evaluate(facts);
+            var b = target == source ? a : target.Evaluate(facts);
+            if (a == ConstraintResult.Rejected || b == ConstraintResult.Rejected) return _issue = "资源不满足约束";
+            if (a == ConstraintResult.Accepted && b == ConstraintResult.Accepted) return _issue = null;
+            var lifetime = engine._resourceLifetime ??= new();
+            _pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            _issue = "正在检查资源…";
+            _ = ProbeAsync(engine, source == target ? source : source.And(target), reference, _pending);
+            return _issue;
+        }
+
+        async Task ProbeAsync(DriverEngine engine, ResourceConstraint constraint, ResourceReference reference, CancellationTokenSource request) {
+            string? issue;
+            try {
+                issue = await constraint.CheckAsync(reference, engine._surface.Services, request.Token).ConfigureAwait(false) switch {
+                    ConstraintResult.Accepted => null,
+                    ConstraintResult.Rejected => "资源不满足约束",
+                    _ => "缺少必要的资源信息"
+                };
+            } catch (OperationCanceledException) when (request.IsCancellationRequested) {
+                request.Dispose();
+                return;
+            } catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException) {
+                issue = ex.Message;
+            }
+            Dispatcher.UIThread.Post(() => {
+                request.Dispose();
+                if (_pending != request || engine._disposed) return;
+                _pending = null;
+                _issue = issue;
+                engine.Step(0);
+            });
+        }
+    }
+
     sealed class Plan {
         internal static readonly Plan Empty = new();
         Plan() {
@@ -48,6 +103,8 @@ internal sealed partial class DriverEngine {
             internal Dictionary<string, StackPlan>? Stacks;
             internal bool HasParameters;
             internal DriverResult? Result;
+            internal ResourceCheck? Check;
+            internal ResourceConstraint? Consumer;
             internal bool Sampled;
             internal DriverSignature Signature;
             internal DriverInput Input;
@@ -61,7 +118,7 @@ internal sealed partial class DriverEngine {
                     return stack.Output;
                 for (int i = 0; i < Fields.Count; i++) {
                     var field = Fields[i];
-                    if (field.Id == id) return field.Read(Driver);
+                    if (field.Id == id) return field.ReadSignal(Driver);
                 }
                 throw new ArgumentException($"Unknown driver field '{id}' on '{Driver.SourceId}'.", nameof(id));
             }
@@ -70,11 +127,11 @@ internal sealed partial class DriverEngine {
             internal void ResolveParameters() {
                 foreach (var stack in Stacks!.Values) {
                     if (stack.Parameter is not { } definition) continue;
-                    var value = Evaluate(stack, definition.Read(Driver));
+                    var value = Evaluate(stack, definition.ReadSignal(Driver));
                     if (plan.Pending || Issue != null) return;
                     if (value.Kind is DriverValueKind.Number or DriverValueKind.Vector2)
                         stack.Output = value.Clamp(definition.Min, definition.Max);
-                    else if (!definition.Accepts(value)) {
+                    else if (!definition.AcceptsSignal(value)) {
                         Issue = "参数值无效";
                         return;
                     }
@@ -188,12 +245,12 @@ internal sealed partial class DriverEngine {
                         if (node.Error != null) continue;
                         node.Fields = d.GetFields();
                         foreach (var parameter in node.Fields) {
-                            if (!parameter.Drivable) continue;
+                            if (!parameter.Drivable || parameter.SignalKind is not { } paramKind) continue;
                             var list = d.Stack(parameter.Id);
                             if (list.Count == 0) continue;
                             _hasDynamicShape |= parameter.Active != null;
                             if (parameter.Active?.Invoke(d) == false) continue;
-                            var stack = Compile(list, parameter.Default.Kind, parameter.Default.Kind);
+                            var stack = Compile(list, paramKind, paramKind);
                             stack.Always = stack.Active = true;
                             stack.Parameter = parameter;
                             (node.Stacks ??= new(StringComparer.Ordinal)).Add(parameter.Id, stack);
@@ -205,6 +262,15 @@ internal sealed partial class DriverEngine {
                         continue;
                     }
                     kind = node.Output;
+                }
+                // A resource conversion can deliberately change shape (collection -> file).
+                // Validate the intermediate value against its consumer, not the final property.
+                ResourceConstraint? consumer = null;
+                for (int i = steps.Count - 1; i >= 0; i--) {
+                    var step = steps[i];
+                    if (step.Skip) continue;
+                    step.Consumer = consumer;
+                    consumer = step.Source?.InputConstraint;
                 }
                 return new(input, output ?? kind, steps.ToArray()) { Invalid = output != null && kind != output };
             }
@@ -282,7 +348,7 @@ internal sealed partial class DriverEngine {
             bool changed = false;
             foreach (var (target, stack) in _targets) {
                 if (_engine.IsBypassed(_owner, target)) continue;
-                var basis = _owner is SceneVariable v ? v.Value : stack.Slot?.ReadBase?.Invoke(_owner) ?? stack.Input;
+                var basis = _owner is SceneVariable v ? _engine.ResolveVariableBase(v) : stack.Slot?.ReadBase?.Invoke(_owner) ?? stack.Input;
                 if (basis is not { } input) continue;
                 var result = Execute(stack, input);
                 if (Pending) break;
@@ -338,6 +404,9 @@ internal sealed partial class DriverEngine {
                 if (stack.Invalid) node.Issue ??= "栈输出类型不匹配";
                 else if (!node.Input.Accepts(current.Kind))
                     node.Issue ??= "输入类型不匹配";
+                else if (node.Source?.InputConstraint is { } required && (current.Constraint == null ||
+                    required.AcceptsOutput(current.Constraint) == ResourceCompatibility.Incompatible || !required.MayAccept(current.AsResource())))
+                    node.Issue ??= $"需要{required.Name}输入";
                 if (node.HasParameters && node.Issue == null) node.ResolveParameters();
                 if (node.Issue == null && !Pending) {
                     if (d is VariableDriver && d.VariableId is { } id) {
@@ -348,13 +417,24 @@ internal sealed partial class DriverEngine {
                         var runtime = _engine.Runtime(d, source, _dt, out var delta);
                         var context = new DriverSampleContext(node, _owner, d, node.Input.ReadsInput ? current : null,
                             runtime.Previous is { } last && last.Kind == node.Output ? last : null,
-                            delta, _hovered, _engine._surface.NormalizedPointer);
+                            delta, _hovered, _engine._surface.NormalizedPointer, node.Consumer ?? input.Constraint);
                         output = runtime.Instance.Sample(context, out var more);
                         if (!Pending)
                             runtime.Previous = node.Issue == null && output.Kind == node.Output ? output : null;
                         NeedsMore |= more;
                     } else node.Issue = "操作未激活";
                     if (output.Kind != node.Output) node.Issue ??= "输出类型不匹配";
+                    else if (!Pending && node.Issue == null && output.Kind == DriverValueKind.Resource) {
+                        var sourceRule = node.Source?.OutputConstraint ?? output.Constraint;
+                        var targetRule = node.Consumer ?? input.Constraint ?? sourceRule;
+                        if (sourceRule == null || targetRule == null) node.Issue = "缺少资源约束";
+                        else {
+                            if (sourceRule.IsUnresolved) sourceRule = _engine._registry.FindConstraint(sourceRule.Id) ?? sourceRule;
+                            if (targetRule.IsUnresolved) targetRule = _engine._registry.FindConstraint(targetRule.Id) ?? targetRule;
+                            node.Issue = (node.Check ??= new()).Check(_engine, sourceRule, targetRule, output.AsResource());
+                            if (node.Issue == null) output = DriverValue.FromResource(node.Consumer != null ? sourceRule : targetRule, output.AsResource());
+                        }
+                    }
                 }
                 node.Finish();
                 if (Pending) return input;
@@ -367,7 +447,7 @@ internal sealed partial class DriverEngine {
                 node.Sampled = true;
                 current = output;
             }
-            if (current.Kind == stack.OutputKind) return current;
+            if (current.Kind == stack.OutputKind && (input.Constraint == null || current.Constraint == input.Constraint)) return current;
             stack.Issue ??= "栈输出类型不匹配";
             return input;
         }

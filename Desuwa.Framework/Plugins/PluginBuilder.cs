@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Assets;
@@ -7,6 +6,7 @@ using Desuwa.Framework.Scene;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Prefabs;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -26,9 +26,53 @@ public sealed class PluginBuilder {
 
     internal IReadOnlyDictionary<Type, ServiceRegistration> Services => _services;
 
-    internal Action<int, JsonObject>? SceneMigration { get; private set; }
+    internal List<PrefabBuilder> Prefabs { get; } = [];
+
+    PrefabBuilder AddPrefab(PrefabEntryInfo info, Func<PluginRegistry, PrefabDocument> create) {
+        var builder = new PrefabBuilder(this, info, create);
+        Prefabs.Add(builder);
+        return builder;
+    }
+
+    /// <summary>Registers a linked, read-only definition. Keep the local ID and public parameter IDs stable across releases.</summary>
+    public PrefabBuilder ElementPrefab(string id, string name, Func<PluginRegistry, SceneDocument> create, string? description = null) {
+        var key = Qualify(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(create);
+        var prefabId = PluginPrefab.IdFor(key);
+        var info = new PrefabEntryInfo(prefabId, name, PrefabKind.Element, PrefabSource.Plugin, description, PluginKey: key);
+        return AddPrefab(info, registry => new ElementPrefabDocument(prefabId, name, create(registry), description));
+    }
+
+    public PrefabBuilder ModifierPrefab(string id, string name, Func<PluginRegistry, ModifierPrefabContent> create, string? description = null) {
+        var key = Qualify(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(create);
+        var prefabId = PluginPrefab.IdFor(key);
+        var info = new PrefabEntryInfo(prefabId, name, PrefabKind.Modifier, PrefabSource.Plugin, description, PluginKey: key);
+        return AddPrefab(info, registry => {
+            var content = create(registry);
+            return new ModifierPrefabDocument(prefabId, name, content.Modifiers, content.Parameters, description) {
+                Variables = content.Variables
+            };
+        });
+    }
+
     internal List<FileAssetKind> FileAssets { get; } = [];
+    internal List<ResourceConstraint> Constraints { get; } = [];
+
+    public void ResourceConstraint(ResourceConstraint constraint) {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(constraint);
+        Constraints.Add(constraint);
+    }
     internal List<FileSceneFactory> FileScenes { get; } = [];
+    internal List<CollectionSceneFactory> CollectionScenes { get; } = [];
+
+    public void CollectionScene(ResourceConstraint constraint, Func<ResourceCollection, string, SceneDocument> create) {
+        EnsureMutable();
+        CollectionScenes.Add(new(constraint, create));
+    }
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
     internal List<Func<IDiagnosticsProbe>> DiagnosticsProbes { get; } = [];
 
@@ -59,16 +103,6 @@ public sealed class PluginBuilder {
         EnsureMutable();
         ArgumentNullException.ThrowIfNull(factory);
         DiagnosticsProbes.Add(factory);
-    }
-
-    /// <summary>Upgrade this plugin's records in a legacy scene root before model construction.
-    /// Receives the original schema version. Leave unrelated records and extension fields intact.</summary>
-    public void MigrateScene(Action<int, JsonObject> upgrade) {
-        EnsureMutable();
-        ArgumentNullException.ThrowIfNull(upgrade);
-        if (SceneMigration != null)
-            throw new InvalidOperationException($"Plugin '{_pluginId}' already registered a scene migration.");
-        SceneMigration = upgrade;
     }
 
     public OwnedBuilder<T> Model<T>(string id) where T : OwnedModel, new() =>

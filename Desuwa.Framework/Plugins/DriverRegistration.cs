@@ -14,10 +14,12 @@ public sealed class DriverRegistration : ModelRegistration<Driver> {
     internal DriverRegistration(string id, Type type, Func<Driver> factory) : base(id, type, factory) { }
 
     public string Label { get; internal set; } = "";
+    public Assets.ResourceConstraint? InputConstraint { get; internal set; }
     public Func<Control>? IconFactory { get; internal set; }
     public string? Category { get; internal set; }
     public DriverSourceScope Scope { get; internal set; }
     public DriverValueKind OutputKind { get; internal set; }
+    public Assets.ResourceConstraint? OutputConstraint { get; internal set; }
     public DriverInput Input { get; internal set; }
     public PresentationActivity Activity { get; internal set; }
     public bool LiveOnly { get; internal set; }
@@ -62,10 +64,7 @@ public sealed class DriverRegistration : ModelRegistration<Driver> {
             if (slot.ReadBase == null)
                 throw new InvalidOperationException($"Driver slot '{Id}.{slot.Id}' needs a base getter.");
             keys.Add(slot.Id);
-            Parameters = Parameters.Add(new(slot.Id, slot.Label, DriverValue.DefaultFor(slot.Kind),
-                slot.Min, slot.Max, slot.SmallChange, DisplayScale: slot.DisplayScale, Drivable: true) {
-                ShowInInspector = false, Getter = slot.ReadBase, Active = slot.Active, Transient = true
-            });
+            Parameters = Parameters.Add(ModelField.FromDriverSlot(slot));
         }
         foreach (var stack in Stacks)
             if (!keys.Add(stack.Id)) throw new InvalidOperationException($"Duplicate stack '{stack.Id}' on '{Id}'.");

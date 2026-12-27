@@ -3,8 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Desuwa.Framework.Scene;
 
-// Shared by the document reader and plugins migrating legacy records in place.
-public static class SceneJson {
+internal static class SceneJson {
     public static JsonObject Object(JsonNode? data) => data as JsonObject ?? throw new JsonException("Expected an object.");
 
     public static JsonObject State(JsonObject record) {

@@ -2,40 +2,44 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         x:Class="Desuwa.Views.CrashWindow"
-        Title="Desuwa · 出现问题" Width="640" MaxHeight="760" SizeToContent="Height"
-        WindowStartupLocation="CenterScreen" CanResize="False" CanMaximize="False" CanMinimize="False">
-    <Grid Margin="28,24,28,24" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="14">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
-            <icons:FluentIcon Icon="Warning" FontSize="40" VerticalAlignment="Top"
-                              Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
-            <StackPanel Grid.Column="1" Spacing="6">
-                <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock x:Name="Explanation" FontSize="13" TextWrapping="Wrap"
+        Title="Desuwa · 出现问题" Width="640" MinWidth="480" MinHeight="320" MaxHeight="720" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" CanResize="True" CanMaximize="False" CanMinimize="False">
+    <Grid Margin="28,24,28,24" RowDefinitions="*,Auto" RowSpacing="16">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="14">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                    <icons:FluentIcon Icon="Warning" FontSize="40" VerticalAlignment="Top"
+                                      Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <StackPanel Grid.Column="1" Spacing="6">
+                        <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="Explanation" FontSize="13" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Grid>
+
+                <Border CornerRadius="6" Padding="14,10"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="ExceptionType" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" />
+                        <TextBlock x:Name="ExceptionMessage" FontSize="13" TextWrapping="Wrap" MaxLines="6"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock x:Name="Footnote" FontSize="12" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+                <Expander Header="技术详情" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <TextBox x:Name="Details" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                             FontFamily="Consolas" FontSize="12" Height="220"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                </Expander>
             </StackPanel>
-        </Grid>
+        </ScrollViewer>
 
-        <Border Grid.Row="1" CornerRadius="6" Padding="14,10"
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <StackPanel Spacing="4">
-                <TextBlock x:Name="ExceptionType" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold"
-                           TextWrapping="Wrap" />
-                <TextBlock x:Name="ExceptionMessage" FontSize="13" TextWrapping="Wrap" MaxLines="6"
-                           TextTrimming="CharacterEllipsis" />
-            </StackPanel>
-        </Border>
-
-        <TextBlock Grid.Row="2" x:Name="Footnote" FontSize="12" TextWrapping="Wrap"
-                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-
-        <Expander Grid.Row="3" Header="技术详情" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-            <TextBox x:Name="Details" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
-                     FontFamily="Consolas" FontSize="12" Height="220"
-                     ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
-        </Expander>
-
-        <Grid Grid.Row="4" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="8" Margin="0,6,0,0">
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
             <Button x:Name="CopyButton" Content="复制报告" Click="OnCopyClick" />
             <Button x:Name="LogsButton" Grid.Column="1" Content="打开日志目录" Click="OnLogsClick" />
             <Button x:Name="ContinueButton" Grid.Column="3" Content="继续运行" Click="OnContinueClick" />

@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Sources.Media;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
 using Kind = Desuwa.CorePlugin.Paint.BrushEditor.Kind;
 
@@ -18,6 +19,7 @@ public partial class BrushEditorWindow : Window {
     static readonly AlignmentX[] Horizontal = [AlignmentX.Left, AlignmentX.Center, AlignmentX.Right];
     static readonly AlignmentY[] Vertical = [AlignmentY.Top, AlignmentY.Center, AlignmentY.Bottom];
     BrushEditor _editor = null!;
+    BrushResolver? _slot;
     BrushEditorStops _stops = null!;
     SegmentedChoice _modes = null!;
     bool _hasAcrylic;
@@ -33,11 +35,18 @@ public partial class BrushEditorWindow : Window {
 
     internal void ShowFor(BrushEditor editor, Window owner) {
         _editor = editor;
-        Closed += (_, _) => ReleaseDrivers();
+        if (editor.Context?.SelectedHosts.FirstOrDefault() is { } host && editor.ResolveTarget?.Invoke(host) is { } target) {
+            _slot = target is BrushSurface surface ? surface.Resolver : editor.ResolveSlot?.Invoke(target);
+            if (_slot != null) _slot.ImageSourceChanged += RefreshPreview;
+        }
+        Closed += (_, _) => {
+            if (_slot != null) _slot.ImageSourceChanged -= RefreshPreview;
+            ReleaseDrivers();
+        };
         _stops = new BrushEditorStops(editor);
         StopTrack.Child = _stops;
         PreviewFrame.Background = BrushEditor.Checker;
-        Preview.Services = editor.Context?.Services;
+        Preview.Services = editor.Context?.Services ?? editor.ParameterServices;
         Preview.ImageFailedChanged += RefreshPreviewHint;
         Dismiss.Click += (_, _) => Close();
         AddHandler(KeyDownEvent, OnGestureKey, RoutingStrategies.Tunnel);
@@ -153,6 +162,8 @@ public partial class BrushEditorWindow : Window {
     void ConfigureImage() {
         if (_editor.Context is { } context)
             ImagePicker.Bind(context.Services, MediaFiles.ImageSlot, context.Lifetime);
+        else if (_editor.ParameterServices is { } services)
+            ImagePicker.Bind(services, MediaFiles.ImageSlot, CancellationToken.None);
         else
             ImagePicker.IsEnabled = false;
         ImagePicker.ValueChanged += source => {
@@ -228,8 +239,7 @@ public partial class BrushEditorWindow : Window {
             if (_kind != _editor.CurrentKind)
                 ShowKind(_editor.CurrentKind);
             RefreshDrivers();
-            Preview.Value = value;
-            RefreshPreviewHint();
+            RefreshPreview();
             if (value == null) return;
             Alpha.Value = value.Opacity * 100;
             switch (value) {
@@ -257,7 +267,7 @@ public partial class BrushEditorWindow : Window {
                     }
                     break;
                 case ImageSpec image:
-                    ImagePicker.Value = image.Source;
+                    ImagePicker.Value = image.Source as FileReference;
                     Fit.SelectedIndex = Array.IndexOf(Stretches, image.Stretch);
                     AlignX.SelectedIndex = Array.IndexOf(Horizontal, image.AlignmentX);
                     AlignY.SelectedIndex = Array.IndexOf(Vertical, image.AlignmentY);
@@ -341,6 +351,10 @@ public partial class BrushEditorWindow : Window {
                 case Kind.Linear or Kind.Radial:
                     Bind(FirstField);
                     Bind(SecondField);
+                    FieldHost.Identify(FirstX, model, FirstField.Slot);
+                    FieldHost.Identify(FirstY, model, FirstField.Slot);
+                    FieldHost.Identify(SecondX, model, SecondField.Slot);
+                    FieldHost.Identify(SecondY, model, SecondField.Slot);
                     if (_kind == Kind.Radial) {
                         Bind(RadiusXField);
                         Bind(RadiusYField);
@@ -349,6 +363,7 @@ public partial class BrushEditorWindow : Window {
                 case Kind.Image:
                     Bind(ShiftXField);
                     Bind(ShiftYField);
+                    Bind(ImageSourceField);
                     Bind(ZoomField);
                     break;
                 case Kind.Acrylic:
@@ -380,8 +395,16 @@ public partial class BrushEditorWindow : Window {
         SecondY.Value = second.Y * 100;
     }
 
+    void RefreshPreview() {
+        var value = _editor.Value;
+        if (value is ImageSpec image && _slot?.RequestedImage is { } live && image.Source != live.Source)
+            value = image with { Source = live.Source };
+        Preview.Value = value;
+        RefreshPreviewHint();
+    }
+
     void RefreshPreviewHint() {
-        PreviewHint.Text = _editor.Value switch {
+        PreviewHint.Text = Preview.Value switch {
             null => "无填充",
             ImageSpec { Source: null } => "尚未选择图片",
             ImageSpec when Preview.ImageFailed => "无法读取图片，请重新选择。",

@@ -14,6 +14,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using FluentIcons.Common;
 
@@ -39,6 +40,8 @@ public partial class AssetPreviewWindow : Window {
         IReadOnlyList<AssetEntry>? items = null,
         Func<AssetEntry, bool>? canCreate = null,
         Func<AssetEntry, Task>? create = null) {
+        if (current.KindId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId)
+            return;
         if (_library != library) {
             if (_library != null)
                 _library.Changed -= OnLibraryChanged;
@@ -47,7 +50,11 @@ public partial class AssetPreviewWindow : Window {
         }
         _canCreate = canCreate;
         _create = create;
-        var list = items is { Count: > 0 } ? items.ToList() : [current];
+        var list = items is { Count: > 0 }
+            ? items.Where(static e => e.KindId is not (PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId)).ToList()
+            : [current];
+        if (list.Count == 0)
+            list.Add(current);
         var index = list.FindIndex(entry => entry.Reference.AssetId == current.Reference.AssetId);
         if (index < 0) {
             list.Insert(0, current);
@@ -93,7 +100,7 @@ public partial class AssetPreviewWindow : Window {
 
         var path = _library.Resolve(entry.Reference);
         var kind = _library.Kind(entry);
-        var exists = path != null && (kind?.Type.Exists(path) ?? (entry.IsDirectory ? Directory.Exists(path) : File.Exists(path)));
+        var exists = File.Exists(path);
 
         if (!exists || path == null) {
             _preview = new StaticMessagePreview("素材文件缺失，无法预览。");
@@ -135,7 +142,7 @@ public partial class AssetPreviewWindow : Window {
             return;
         var kindName = _library.Kind(entry)?.Type.Name ?? "未知类型";
         var path = _library.Resolve(entry.Reference);
-        var size = path != null ? FormatFileSize(path, entry.IsDirectory) : null;
+        var size = path != null ? FormatFileSize(path) : null;
         var extra = _preview?.Details;
         var parts = new List<string>(3);
         parts.Add(kindName);
@@ -149,15 +156,13 @@ public partial class AssetPreviewWindow : Window {
         ToolTip.SetTip(MetaText, MetaText.Text);
     }
 
-    static string? FormatFileSize(string path, bool directory) {
+    static string? FormatFileSize(string path) {
         try {
-            if (directory)
-                return null;
             var bytes = new FileInfo(path).Length;
             return bytes switch {
-                >= 1073741824 => $"{bytes / 1073741824d:0.#} GB",
-                >= 1048576 => $"{bytes / 1048576d:0.#} MB",
-                >= 1024 => $"{bytes / 1024d:0.#} KB",
+                >= 1073741824 => $"{bytes / 1073741824d:0.#} GiB",
+                >= 1048576 => $"{bytes / 1048576d:0.#} MiB",
+                >= 1024 => $"{bytes / 1024d:0.#} KiB",
                 _ => $"{bytes} B"
             };
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {

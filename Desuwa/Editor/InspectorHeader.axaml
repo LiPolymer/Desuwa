@@ -49,7 +49,7 @@
                 </Panel>
             </Button>
         </Grid>
-        <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="组件名称"
-                 AutomationProperties.Name="组件名称" />
+        <TextBox x:Name="NameBox" Text="{Binding Name, Mode=TwoWay}" PlaceholderText="组件名称"
+                 AutomationProperties.Name="组件名称" KeyDown="OnNameBoxKeyDown" />
     </StackPanel>
 </UserControl>

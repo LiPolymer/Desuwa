@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using Desuwa.ViewModels;
 using FluentAvalonia.UI.Controls;
@@ -17,6 +18,7 @@ namespace Desuwa.Views;
 public partial class AssetPage : UserControl {
     AssetPageViewModel? _model;
     AssetBrowser? _browser;
+    ScopedAssetServices? _scoped;
     AssetPreviewWindow? _preview;
     bool _wide;
     CancellationTokenSource? _loading;
@@ -37,11 +39,14 @@ public partial class AssetPage : UserControl {
         if (DataContext is not AssetPageViewModel model)
             return;
         _model = model;
-        _browser = new AssetBrowser(model.Library, manager: model);
+        _scoped = model.Prefabs != null ? new ScopedAssetServices(null, model.Library, model.Prefabs) : null;
+        _browser = new AssetBrowser(model.Library, manager: model, prefabs: _scoped);
         _browser.SelectionChanged += ShowSelection;
         _browser.Invoked += Preview;
         _browser.ContextRequested += ShowContextMenu;
         BrowserHost.Child = _browser;
+        if (CollectionsToggle.IsChecked == true)
+            CollectionHost.Child = new AssetBrowserCollections(model.Library, manager: model);
         model.Dependencies.Changed += RefreshDependencies;
         model.Dependencies.Start();
         RefreshDependencies();
@@ -62,8 +67,11 @@ public partial class AssetPage : UserControl {
             BrowserHost.Child = null;
             _browser = null;
         }
+        CollectionHost.Child = null;
         _preview?.Close();
         _preview = null;
+        _scoped?.Dispose();
+        _scoped = null;
         _editing = null;
         ClearThumbnail();
         base.OnUnloaded(e);
@@ -80,6 +88,14 @@ public partial class AssetPage : UserControl {
     }
 
     void SwitchSource(object? sender, RoutedEventArgs e) {
+        if (sender == CollectionsToggle)
+            ExternalToggle.IsChecked = false;
+        else
+            CollectionsToggle.IsChecked = false;
+        if (CollectionsToggle.IsChecked == true && _model is { } model)
+            CollectionHost.Child = new AssetBrowserCollections(model.Library, manager: model);
+        else
+            CollectionHost.Child = null;
         LayoutPanes();
         if (ExternalPanel.IsVisible && _model != null)
             ShowExternal(_model.Dependencies);
@@ -93,7 +109,11 @@ public partial class AssetPage : UserControl {
     void LayoutPanes() {
         var external = ExternalToggle.IsChecked == true;
         ExternalPanel.IsVisible = external;
-        Managed.IsVisible = DetailToggle.IsVisible = !external;
+        CollectionHost.IsVisible = CollectionsToggle.IsChecked == true;
+        ImportActions.IsVisible = !CollectionHost.IsVisible;
+        Managed.IsVisible = DetailToggle.IsVisible = !external && !CollectionHost.IsVisible;
+        if (_model != null)
+            _model.IsManagedVisible = Managed.IsVisible;
         Details.Width = _wide ? 320 : double.NaN;
         Details.BorderThickness = _wide ? new Thickness(1, 0, 0, 0) : default;
         Grid.SetColumn(Details, _wide ? 1 : 0);
@@ -180,7 +200,9 @@ public partial class AssetPage : UserControl {
     void ShowActions(Control target, bool atPointer) {
         if (_model is not { IsBusy: false } model || _browser?.Selection is not { Count: > 0 } selection)
             return;
-        var entries = selection.ToArray();
+        var entries = selection.Where(_browser.IsGlobalAsset).ToArray();
+        if (entries.Length == 0)
+            return;
         var menu = new FAMenuFlyout();
         void Add(string label, Func<Task> action) {
             var item = new FAMenuFlyoutItem { Text = label };
@@ -203,6 +225,11 @@ public partial class AssetPage : UserControl {
         var favorite = entries.Any(e => !e.IsFavorite);
         Add(favorite ? "加入收藏" : "取消收藏", () => model.FavoriteAsync(entries, favorite));
         Add("编辑标签…", () => model.TagsAsync(entries));
+        Add("用所选素材新建集合…", async () => {
+            var editor = new AssetCollectionEditor(model.Owner, model.Library, null,
+                entries.Select(entry => (ResourceReference)entry.Reference).ToArray(), null);
+            await editor.ShowAsync();
+        });
         Add("移动到分组…", () => model.GroupAsync(entries));
         Add("导出…", () => model.ExportAsync(entries));
         menu.Items.Add(new FAMenuFlyoutSeparator());
@@ -214,6 +241,15 @@ public partial class AssetPage : UserControl {
     bool TagsChanged => DetailTags.Text != _savedTags;
 
     void UpdateEditActions() => EditActions.IsVisible = _editing != null && (NameChanged || TagsChanged);
+
+    string PrefabHint(AssetEntry entry) {
+        var info = _scoped?.Describe(entry.Reference.AssetId.Value);
+        var usage = entry.KindId == PrefabPlugin.ModifierTypeId
+            ? "从编辑器素材库拖到修饰器栈，或在「添加修饰器」中使用。" + (info?.IsReadOnly == false ? "双击编辑预置。" : "") : "从编辑器素材库拖到桌面创建实例。";
+        return info is { IsReadOnly: true }
+            ? $"{info.Name}\n插件预置 · 只读 · {info.PluginKey}\n{info.Description}\n{usage}\n右键另存可编辑副本，已有实例仍引用插件。"
+            : $"{entry.Name}\n我的预置库\n{usage}\n右键重命名或删除。";
+    }
 
     void SetEditor(AssetEntry entry, bool reset = false) {
         if (!reset && ReferenceEquals(_editing, entry))
@@ -265,22 +301,27 @@ public partial class AssetPage : UserControl {
     }
 
     async void PickGroup(object? sender, RoutedEventArgs e) {
-        if (_model != null && _browser?.Selection is { Count: > 0 } selected)
-            await _model.GroupAsync(selected.ToArray());
+        if (_model != null && _browser?.Selection is { Count: > 0 } selected) {
+            var entries = selected.Where(_browser.IsGlobalAsset).ToArray();
+            if (entries.Length > 0)
+                await _model.GroupAsync(entries);
+        }
     }
 
     void ShowSelection() {
         if (_model == null || _browser == null)
             return;
         var selected = _browser.Selection;
-        SelectionActions.IsVisible = Managed.IsVisible && selected.Count > 0;
-        CreateButton.IsVisible = selected is [var item] && _model.CanCreate(item);
+        var globalEntries = selected.Where(_browser.IsGlobalAsset).ToArray();
+        SelectionActions.IsVisible = Managed.IsVisible && globalEntries.Length > 0;
+        CreateButton.IsVisible = selected is [var item] && _browser.IsGlobalAsset(item) && _model.CanCreate(item);
         DetailToggle.IsEnabled = _wide || selected.Count != 0;
         if (!DetailToggle.IsEnabled)
             DetailToggle.IsChecked = false;
         Details.IsVisible = Managed.IsVisible && DetailToggle.IsChecked == true;
         MainColumn.IsVisible = _wide || !Details.IsVisible;
-        var entry = selected is [var single] ? _model.Library.Find(single.Reference.AssetId) : null;
+        var isSinglePrefab = selected is [var prefabItem] && prefabItem.KindId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId;
+        var entry = !isSinglePrefab && selected is [var single] ? _model.Library.Find(single.Reference.AssetId) : null;
         if (_editing?.Reference.AssetId != entry?.Reference.AssetId)
             _editing = null;
         if (!Managed.IsVisible || !Details.IsVisible) {
@@ -289,11 +330,13 @@ public partial class AssetPage : UserControl {
         }
         Single.IsVisible = DetailFavorite.IsVisible = entry != null;
         DetailHint.IsVisible = entry == null;
-        MoveSelection.IsVisible = selected.Count > 1;
-        DetailTitle.Text = selected.Count > 1 ? $"已选择 {selected.Count} 项" : "素材详情";
+        MoveSelection.IsVisible = globalEntries.Length > 1;
+        DetailTitle.Text = isSinglePrefab ? "预置详情" : selected.Count > 1 ? $"已选择 {selected.Count} 项" : "素材详情";
         if (entry == null) {
             ClearThumbnail();
-            DetailHint.Text = selected.Count > 1 ? "可批量整理、导出或移除素材。" : "选择素材以查看详情和引用位置。";
+            DetailHint.Text = isSinglePrefab
+                ? PrefabHint(selected[0])
+                : selected.Count > 1 ? "可批量整理、导出或移除素材。" : "选择素材以查看详情和引用位置。";
             return;
         }
         SetEditor(entry);

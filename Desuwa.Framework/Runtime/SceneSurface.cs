@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Elements;
+using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
@@ -22,14 +24,17 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public bool IsPresenting => Pacer.IsPresenting;
 
     readonly Dictionary<Guid, ElementContext> _contexts = [];
-    readonly ElementHost _root;
+    ElementHost _root;
+    readonly IDisposable? _previewStack;
     readonly List<IPreviewPointerTarget> _observers = [];
     Action? _pointerChanged;
     bool _disposed;
 
     internal SceneSession Session { get; }
-    internal DriverEngine Drivers { get; }
-    public SceneDocument Document => Session.Document;
+    internal DriverEngine Drivers { get; private set; }
+    public SceneDocument Document => Session.Presentation;
+    public VariableOverrides VariableOverrides => Session.VariableOverrides;
+    public IServiceProvider Services => Session.Services;
     public PluginRegistry Registry => Session.Registry;
     public string? DisplayName { get; }
     public ElementContext Root => _root.Context;
@@ -86,17 +91,44 @@ public sealed class SceneSurface : Decorator, IDisposable {
 
     internal void NotifyChildrenChanged() => ChildrenChanged?.Invoke();
 
-    internal SceneSurface(SceneSession session, string? displayName) {
+    internal SceneSurface(SceneSession session, string? displayName, ElementHost? target = null,
+        IReadOnlyList<Modifier>? originals = null, Element? draft = null) {
         Session = session;
         DisplayName = displayName;
-        IsExplicitlyPaused = session.Purpose == ScenePurpose.Thumbnail;
-        Pacer = new FramePacer(session.Scheduler, IsExplicitlyPaused, OnPresentationChanged);
+        Pacer = new FramePacer(session.Scheduler, OnPresentationChanged);
         if (session.IsPreview)
             IsHitTestVisible = false;
         ClipToBounds = true;
+        if (target != null) {
+            // Borrow the mounted view and its clock, never reparent or dispose it.
+            _root = target;
+            _contexts.Add(draft!.Id, target.Context);
+            Drivers = new DriverEngine(target.Context.Surface, Document.Variables);
+            try {
+                _previewStack = target.Chain.PreviewStack(originals!, draft.Modifiers, Drivers);
+            } catch {
+                Drivers.Dispose();
+                Pacer.Dispose();
+                throw;
+            }
+            return;
+        }
         Drivers = new DriverEngine(this);
-        _root = new ElementHost(this, session.Document.Root, null);
+        _root = new ElementHost(this, Document.Root, null);
         Child = _root;
+        // Mount samples preview-safe drivers at t=0 before freezing the still. No surface is presenting yet.
+        if (session.Purpose == ScenePurpose.Thumbnail) SetPaused(true);
+    }
+
+    internal void Remount() {
+        if (_previewStack != null) return;
+        Drivers.Dispose();
+        _root.Dispose();
+        Child = null;
+        Drivers = new DriverEngine(this);
+        _root = new ElementHost(this, Document.Root, null);
+        Child = _root;
+        NotifyPointerPreviewRequirementChanged();
     }
 
     public bool TryGetVariableValue(Guid id, out DriverValue value) => Drivers.TryGetVariableValue(id, out value);
@@ -112,12 +144,35 @@ public sealed class SceneSurface : Decorator, IDisposable {
     public void SetDriverBypass(IDrivable model, string slotId, bool bypass) =>
         Drivers.SetDriverBypass(model, slotId, bypass);
 
+    public bool IsVariableOverrideBypassed(Guid id) => Drivers.IsVariableOverrideBypassed(id);
+
+    /// <summary>Temporarily renders an exposed variable using its base value on this surface.</summary>
+    public void SetVariableOverrideBypass(Guid id, bool bypass) =>
+        Drivers.SetVariableOverrideBypass(id, bypass);
+
     public IDisposable WatchVariables(IEnumerable<Guid> ids) => Drivers.WatchVariables(ids);
     public bool WouldCreateVariableCycle(Guid fromVariableId, Guid candidateTargetId) =>
         Drivers.WouldCreateCycle(fromVariableId, candidateTargetId);
 
     public ElementContext? Find(Guid id) => _contexts.GetValueOrDefault(id);
     public ElementHost? FindHost(Guid id) => _contexts.TryGetValue(id, out var context) ? context.Host : null;
+
+    /// <summary>Gets the live nested session and surface of a mounted <see cref="Prefabs.PrefabElement"/> for in-place editing.</summary>
+    public bool TryGetPrefabTarget(Guid elementId, out SceneSession? session, out SceneSurface? surface, out Action<bool>? setInPlaceEditing) {
+        if (_contexts.TryGetValue(elementId, out var ctx) &&
+            ctx.Host.View is Prefabs.PrefabElementView view &&
+            view.SubSession != null &&
+            view.SubSurface != null) {
+            session = view.SubSession;
+            surface = view.SubSurface;
+            setInPlaceEditing = view.SetInPlaceEditing;
+            return true;
+        }
+        session = null;
+        surface = null;
+        setInPlaceEditing = null;
+        return false;
+    }
 
     public void SetPaused(bool paused) {
         if (_disposed || IsExplicitlyPaused == paused)
@@ -167,6 +222,10 @@ public sealed class SceneSurface : Decorator, IDisposable {
     // Only preview hover and desktop pointer coordinates when Explorer or the editor owns input.
     // Do not synthesize presses or let hover preview tunnel through another component or a clip.
     public void PreviewPointer(Point? point) {
+        if (_previewStack != null) {
+            _root.Context.Surface.PreviewPointer(point);
+            return;
+        }
         if (!NeedsPointerPreview)
             return;
         var inside = point is { } p && Bounds.Width > 0 && Bounds.Height > 0 && new Rect(Bounds.Size).Contains(p);
@@ -222,8 +281,9 @@ public sealed class SceneSurface : Decorator, IDisposable {
         PausedChanged = null;
         PointerPreviewRequirementChanged = null;
         Session.Release(this);
+        _previewStack?.Dispose();
         Drivers.Dispose();
-        _root.Dispose();
+        if (_previewStack == null) _root.Dispose();
         Child = null;
     }
 }

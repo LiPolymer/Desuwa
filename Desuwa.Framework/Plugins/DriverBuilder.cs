@@ -22,12 +22,24 @@ public sealed class DriverBuilder<T> : ModelBuilder<T, DriverBuilder<T>> where T
         (d.Label, d.Category, d.IconFactory) = (label, category, icon);
         return this;
     }
+    public DriverBuilder<T> Input(Assets.ResourceConstraint constraint) {
+        ArgumentNullException.ThrowIfNull(constraint);
+        Input(DriverValueKind.Resource);
+        Registration.InputConstraint = constraint;
+        return this;
+    }
     public DriverBuilder<T> Input(DriverInput input) {
         var d = Registration;
         if (_inputSet)
             throw new InvalidOperationException($"Cannot redefine input for '{Entry.Id}'.");
         _inputSet = true;
         d.Input = input;
+        return this;
+    }
+    public DriverBuilder<T> Output(Assets.ResourceConstraint constraint) {
+        ArgumentNullException.ThrowIfNull(constraint);
+        Output(DriverValueKind.Resource);
+        Registration.OutputConstraint = constraint;
         return this;
     }
     public DriverBuilder<T> Output(DriverValueKind kind) {

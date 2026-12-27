@@ -8,6 +8,12 @@ namespace Desuwa.CorePlugin.Paint;
 /// <summary>Paints behind the decorated child without clipping it or changing its opacity.</summary>
 public class BrushSurface : Decorator {
     readonly BrushResolver _resolver = new();
+    internal BrushResolver Resolver => _resolver;
+
+    public BrushSurface() => _resolver.ImageChanged += () => {
+        InvalidateVisual();
+        UpdateImageStatus();
+    };
     IBrush? _fill;
     TopLevel? _window;
     ExperimentalAcrylicBorder? _acrylic;
@@ -85,6 +91,10 @@ public class BrushSurface : Decorator {
             _fill = _resolver.Resolve(value, Bounds.Size);
         }
         InvalidateVisual();
+        UpdateImageStatus();
+    }
+
+    void UpdateImageStatus() {
         if (ImageFailed != _resolver.ImageFailed) {
             ImageFailed = _resolver.ImageFailed;
             ImageFailedChanged?.Invoke();

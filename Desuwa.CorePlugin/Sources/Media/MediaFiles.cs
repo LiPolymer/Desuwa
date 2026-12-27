@@ -17,9 +17,39 @@ public static class MediaFiles {
     public static FilePickerFileType Images { get; } = new("图片 / 动图") { Patterns = ImagePatterns };
     public static FilePickerFileType Videos { get; } = new("视频文件") { Patterns = VideoPatterns };
 
-    public static FileSlotType ImageSlot { get; } = new("图片", Images, IsImage, ValidateImageAsync);
-    public static FileSlotType VideoSlot { get; } = new("视频", Videos, IsVideo, ValidateVideoAsync);
-    public static FileSlotType AlbumSlot { get; } = new("图片文件夹", ImageSlot);
+    public static ResourceConstraint Image { get; } = ResourceConstraint.Formats("image", "图片", Images, ImageFacts, ValidateImageAsync, "image");
+    public static ResourceConstraint Video { get; } = ResourceConstraint.Formats("video", "视频", Videos, VideoFacts, ValidateVideoAsync);
+    public static ResourceConstraint Visual { get; } = Image.Or(Video, "视觉媒体");
+    public static ResourceConstraint Media { get; } = Visual.WithCollection(Image, "媒体");
+    internal static bool UsesVideo(ResourceReference? source) => source != null && Video.MayAccept(source);
+
+    public static FileSlotType ImageSlot => Image.Files;
+    public static FileSlotType VideoSlot => Video.Files;
+
+    static ValueTask<ResourceMetadata> ImageFacts(ResourceProbe source, ResourceMetadata facts, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        using var stream = source.OpenRead();
+        using var codec = SKCodec.Create(stream) ?? throw new InvalidDataException("无法读取图片信息。");
+        var capabilities = facts.Capabilities ?? System.Collections.Immutable.ImmutableHashSet<string>.Empty;
+        if (codec.FrameCount > 1) capabilities = capabilities.Add("timeline");
+        if (codec.Info.AlphaType != SKAlphaType.Opaque) capabilities = capabilities.Add("alpha");
+        return ValueTask.FromResult(facts with { Width = codec.Info.Width, Height = codec.Info.Height, Capabilities = capabilities });
+    }
+
+    static ValueTask<ResourceMetadata> VideoFacts(ResourceProbe source, ResourceMetadata facts, CancellationToken token) {
+        var info = VideoProbe.Describe(source.Path!, token);
+        var capabilities = (facts.Capabilities ?? System.Collections.Immutable.ImmutableHashSet<string>.Empty).Add("timeline");
+        if (info.HasAudio) capabilities = capabilities.Add("audio");
+        return ValueTask.FromResult(facts with { Width = info.Width, Height = info.Height, Capabilities = capabilities,
+            Duration = info.Duration > 0 ? TimeSpan.FromSeconds(info.Duration) : null });
+    }
+
+    internal static bool MayAnimate(ResourceReference? source) {
+        if (source is PublishedResourceReference snapshot) return snapshot.Metadata.Has("timeline") != ConstraintResult.Rejected;
+        var extension = (source as FileReference)?.FileExtension;
+        return string.Equals(extension, ".gif", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(extension, ".webp", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static bool IsImage(string path) => Matches(path, ImagePatterns);
     public static bool IsVideo(string path) => Matches(path, VideoPatterns);
@@ -32,9 +62,6 @@ public static class MediaFiles {
         }
         return false;
     }
-
-    public static string[] ScanImages(string? folder) =>
-        string.IsNullOrWhiteSpace(folder) ? [] : AlbumSlot.Scan(folder);
 
     public static Task ValidateImageAsync(string path, CancellationToken cancellationToken) =>
         Task.Run(() => DecodeImage(path, cancellationToken, preview: false), cancellationToken);

@@ -1,24 +1,29 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Editor;
 
 // All displays share document selection, but only one overlay can own a gesture.
-internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? history = null) : IDisposable {
+internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? history = null) : IPropertyEditSession, IDisposable {
     readonly List<EditorLayer> _layers = [];
     readonly List<Element> _selection = [];
     EditorLayer? _active;
     IPointer? _pointer;
     IGizmoGesture? _gesture;
+    Point _pressPoint;
+    bool _boundaryShown;
     InspectorSection? _focus;
     internal PropertyGizmo? Property { get; private set; }
 
@@ -60,11 +65,22 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
             Property.Dispose();
     }
 
+    internal Element? ModifierHost { get; init; }
+    internal EditorToolWindow? ModifierTool { get; set; }
+    internal bool EditingPrefab { get; init; }
+    internal bool EditingModifierPrefab => ModifierHost != null;
+    internal IReadOnlyList<ParameterSource> ParameterCandidates() => ModifierHost is { } host
+        ? ModifierPrefabs.Candidates(host.Modifiers, registry, ActiveLayer.Surface.Document.Variables)
+        : ParameterCatalog.Candidates(ActiveLayer.Surface.Document, registry);
+
     public event Action? SelectionChanged;
+    internal event Action<IDrivable, string?>? ParametersRequested;
+    internal void ShowParameters(IDrivable model, string? field = null) => ParametersRequested?.Invoke(model, field);
     public int SelectionCount => _selection.Count;
     internal IReadOnlyList<Element> Selection => _selection;
     internal InspectorSection? FocusedSection => _focus;
     internal EditorLayer ActiveLayer => _active ?? throw new InvalidOperationException("No active display.");
+    internal IReadOnlyList<EditorLayer> Layers => _layers;
     internal event Action? PreviewChanged;
     internal event Action? StructureChanged;
     internal bool IsDragging => _gesture != null;
@@ -73,6 +89,16 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
     internal void Checkpoint() {
         if (!EditingStructure && !IsDragging)
             history?.Checkpoint(_selection);
+    }
+
+    public IDisposable BeginEdit(string? description = null) =>
+        history != null && !EditingStructure && !IsDragging
+            ? history.BeginTransaction(() => _selection)
+            : EmptyEdit.Instance;
+
+    sealed class EmptyEdit : IDisposable {
+        internal static readonly EmptyEdit Instance = new();
+        public void Dispose() { }
     }
 
     internal void Replay(bool redo) {
@@ -87,8 +113,18 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
             StructureChanged?.Invoke();
     }
 
-    public void Add(SceneSurface surface, Canvas overlay) {
-        var layer = new EditorLayer(this, registry, surface, overlay);
+    internal void SetVariableOverrideBypass(Guid id, bool bypass) {
+        foreach (var layer in _layers)
+            layer.Surface.SetVariableOverrideBypass(id, bypass);
+    }
+
+    internal void ClearVariableOverrideBypasses(IEnumerable<Guid> ids) {
+        foreach (var id in ids)
+            SetVariableOverrideBypass(id, false);
+    }
+
+    public void Add(SceneSurface surface, Canvas overlay, Visual? coordinateRoot = null) {
+        var layer = new EditorLayer(this, registry, surface, overlay, coordinateRoot);
         _layers.Add(layer);
         _active ??= layer;
         layer.Rebuild();
@@ -138,14 +174,18 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
     internal void EditStructure(Action edit, IReadOnlyList<Element>? selectAfter = null) {
         CancelGesture();
         Checkpoint();
+        bool selectionChanged = false;
         EditingStructure = true;
         try {
             edit();
             if (selectAfter != null) {
-                Property = null;
-                _focus = null;
-                _selection.Clear();
-                _selection.AddRange(selectAfter);
+                selectionChanged = !_selection.SequenceEqual(selectAfter);
+                if (selectionChanged) {
+                    Property = null;
+                    _focus = null;
+                    _selection.Clear();
+                    _selection.AddRange(selectAfter);
+                }
             }
         } finally {
             foreach (var layer in _layers)
@@ -153,7 +193,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
             EditingStructure = false;
         }
         Checkpoint();
-        if (selectAfter != null)
+        if (selectionChanged)
             SelectionChanged?.Invoke();
         else
             StructureChanged?.Invoke();
@@ -189,9 +229,9 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
         Activate(layer);
         var point = e.GetPosition(layer.Overlay);
         var handle = layer.FindHandle(e.Source as Visual);
-        var target = handle?.Host.Context.Element ?? Resolve(layer.Hit(point),
+        var target = handle?.Host.Context.Element ?? ModifierHost ?? Resolve(layer.Hit(point),
             e.KeyModifiers.HasFlag(KeyModifiers.Control), e.ClickCount == 2);
-        bool extend = handle == null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        bool extend = !EditingModifierPrefab && handle == null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (handle == null) {
             layer.Hover(target);
             if (extend || target == null || !_selection.Contains(target))
@@ -206,7 +246,8 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
             return;
         _gesture = gesture;
         _pointer = e.Pointer;
-        layer.ShowBoundary(true);
+        _pressPoint = point;
+        _boundaryShown = false;
         e.Pointer.Capture(layer.Overlay);
         if (e.Pointer.Captured != layer.Overlay)
             CancelGesture();
@@ -217,6 +258,10 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
         if (_gesture == null)
             layer.Hover(Resolve(layer.Hit(point), e.KeyModifiers.HasFlag(KeyModifiers.Control), false));
         else if (_active == layer && e.Pointer == _pointer) {
+            if (!_boundaryShown && Point.Distance(point, _pressPoint) >= 3) {
+                _boundaryShown = true;
+                layer.ShowBoundary(true);
+            }
             _gesture.Update(new GizmoPointer(point, e.KeyModifiers));
             PreviewChanged?.Invoke();
         }
@@ -243,7 +288,10 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
         var pointer = _pointer;
         _gesture = null;
         _pointer = null;
-        _active?.ShowBoundary(false);
+        if (_boundaryShown) {
+            _boundaryShown = false;
+            _active?.ShowBoundary(false);
+        }
         if (pointer?.Captured == _active?.Overlay)
             pointer?.Capture(null);
     }

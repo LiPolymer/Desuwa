@@ -1,13 +1,10 @@
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
-using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -33,21 +30,26 @@ public sealed partial class HoverTransformModifier : Modifier {
     internal const double MinSmoothness = 1;
     internal const double MaxSmoothness = 40;
 
-    internal static readonly ModelField<double> ScaleField = new("scale", "缩放", DefaultScale, MinScale, MaxScale,
-        DisplayScale: 100, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("scale", "缩放", MinScale, MaxScale, "%", displayScale: 100,
+    static readonly PropertyType<double> ScaleType = Properties.Ratio.WithRange(MinScale, MaxScale);
+    static readonly PropertyType<double> LiftYType = Properties.Number.WithRange(MinLiftY, MaxLiftY).WithStep(1, largeStep: 5, dragStep: 0.25).WithUnit("DIP").WithFormat("0.#");
+    static readonly PropertyType<double> TiltAngleType = Properties.Angle.WithRange(MinTiltAngle, MaxTiltAngle).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#");
+    static readonly PropertyType<double> SmoothnessType = Properties.Number.WithRange(MinSmoothness, MaxSmoothness).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#");
+
+    internal static readonly ModelField<double> ScaleField = new("scale", "缩放",
+        ScaleType, DefaultScale, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("scale", "缩放", MinScale, MaxScale, "%", displayScale: 100,
             minAmount: -100, maxAmount: 100, defaultAmount: 0.1, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> LiftYField = new("liftY", "上浮位移 Y", DefaultLiftY, MinLiftY, MaxLiftY,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("liftY", "上浮位移 Y", MinLiftY, MaxLiftY, "DIP",
+    internal static readonly ModelField<double> LiftYField = new("liftY", "上浮位移 Y",
+        LiftYType, DefaultLiftY, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("liftY", "上浮位移 Y", MinLiftY, MaxLiftY, "DIP",
             minAmount: -100, maxAmount: 100, defaultAmount: -8, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> TiltAngleField = new("tiltAngle", "3D 倾角", DefaultTiltAngle, MinTiltAngle, MaxTiltAngle,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("tiltAngle", "3D 倾角", MinTiltAngle, MaxTiltAngle, "°",
+    internal static readonly ModelField<double> TiltAngleField = new("tiltAngle", "3D 倾角",
+        TiltAngleType, DefaultTiltAngle, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("tiltAngle", "3D 倾角", MinTiltAngle, MaxTiltAngle, "°",
             minAmount: -25, maxAmount: 25, defaultAmount: 6, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> SmoothnessField = new("smoothness", "平滑度", DefaultSmoothness, MinSmoothness, MaxSmoothness,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("smoothness", "平滑度", MinSmoothness, MaxSmoothness, "",
+    internal static readonly ModelField<double> SmoothnessField = new("smoothness", "平滑度",
+        SmoothnessType, DefaultSmoothness, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("smoothness", "平滑度", MinSmoothness, MaxSmoothness, "",
             minAmount: -39, maxAmount: 39, defaultAmount: 4, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
 
     public override PresentationActivity Activity => Scale != 1 || LiftY != 0 || TiltAngle > 0
@@ -63,7 +65,29 @@ public sealed partial class HoverTransformModifier : Modifier {
             .Catalog("悬浮微动与 3D 倾角", "交互", static () => new FluentIcon { Icon = FluentGlyph.CubeRotate, FontSize = 16 })
             .SingleInstance()
             .Runtime<HoverTransformRuntime>()
-            .Inspector<HoverTransformInspector>("悬浮微动与 3D 倾角")
+            .Inspector("悬浮微动与 3D 倾角", static ui => {
+                ui.Row(static row => {
+                    row.Field(ScaleField, "缩放（%）");
+                    row.Field(LiftYField, "上浮位移 Y（DIP）");
+                });
+                ui.Row(static row => {
+                    row.Field(TiltAngleField, "3D 倾角（°）");
+                    row.Field(SmoothnessField);
+                });
+                ui.CustomMulti(static (targets, context) => {
+                    var reset = new Button { Content = "重置", HorizontalAlignment = HorizontalAlignment.Left };
+                    reset.Click += (_, _) => {
+                        using var _ = context.EditSession?.BeginEdit("重置悬浮微动与 3D 倾角");
+                        foreach (var model in targets) {
+                            model.Scale = DefaultScale;
+                            model.LiftY = DefaultLiftY;
+                            model.TiltAngle = DefaultTiltAngle;
+                            model.Smoothness = DefaultSmoothness;
+                        }
+                    };
+                    return reset;
+                });
+            })
             .Field(ScaleField, static model => model.Scale, static (model, value) => model.Scale = value)
             .Field(LiftYField, static model => model.LiftY, static (model, value) => model.LiftY = value)
             .Field(TiltAngleField, static model => model.TiltAngle, static (model, value) => model.TiltAngle = value)
@@ -266,53 +290,5 @@ internal sealed class HoverTransformRuntime : Border, IModifierRuntime<HoverTran
         _model = null;
         _directPointer = null;
         RenderTransform = null;
-    }
-}
-
-internal sealed class HoverTransformInspector : AppearanceInspector<HoverTransformModifier> {
-    readonly ScrubNumber _scale, _liftY, _tiltAngle, _smoothness;
-
-    public HoverTransformInspector() {
-        _scale = ScrubField("缩放（%）", HoverTransformModifier.MinScale * 100, HoverTransformModifier.MaxScale * 100,
-            static (m, v) => m.Scale = v / 100);
-        _liftY = Number("上浮位移 Y（DIP）", static (m, v) => m.LiftY = v,
-            HoverTransformModifier.MaxLiftY, HoverTransformModifier.MinLiftY);
-        _tiltAngle = ScrubField("3D 倾角（°）", HoverTransformModifier.MinTiltAngle, HoverTransformModifier.MaxTiltAngle,
-            static (m, v) => m.TiltAngle = v);
-        _smoothness = ScrubField("平滑度", HoverTransformModifier.MinSmoothness, HoverTransformModifier.MaxSmoothness,
-            static (m, v) => m.Smoothness = v);
-
-        var reset = new Button {
-            Content = "重置",
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-        reset.Click += (_, _) => {
-            if (Editing is not { } target)
-                return;
-            target.Scale = HoverTransformModifier.DefaultScale;
-            target.LiftY = HoverTransformModifier.DefaultLiftY;
-            target.TiltAngle = HoverTransformModifier.DefaultTiltAngle;
-            target.Smoothness = HoverTransformModifier.DefaultSmoothness;
-        };
-
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                InspectorFieldPair.Create(
-                    new DriverField(HoverTransformModifier.ScaleField.Id, _scale),
-                    new DriverField(HoverTransformModifier.LiftYField.Id, _liftY)),
-                InspectorFieldPair.Create(
-                    new DriverField(HoverTransformModifier.TiltAngleField.Id, _tiltAngle),
-                    new DriverField(HoverTransformModifier.SmoothnessField.Id, _smoothness)),
-                reset
-            }
-        };
-    }
-
-    protected override void ShowValues(HoverTransformModifier target) {
-        _scale.Value = target.Scale * 100.0;
-        _liftY.Value = target.LiftY;
-        _tiltAngle.Value = target.TiltAngle;
-        _smoothness.Value = target.Smoothness;
     }
 }

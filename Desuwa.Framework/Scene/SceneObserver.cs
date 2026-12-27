@@ -26,6 +26,7 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
         if (!_rebuild)
             return;
         Unsubscribe();
+        Watch(document);
         WatchCollection(document.Variables);
         foreach (var variable in document.Variables)
             Watch(variable);

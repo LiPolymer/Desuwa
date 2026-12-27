@@ -60,7 +60,7 @@ public static class SceneActivity {
         Dictionary<Guid, SceneVariable>? vars,
         HashSet<Guid>? visited = null,
         Arrangements.Arrangement? placementOwner = null) {
-        var activity = PresentationActivity.Static;
+        var activity = model is OwnedModel owned ? owned.Activity : PresentationActivity.Static;
         foreach (var child in model.OwnedChildren)
             activity |= DriversActivity(child, registry, vars, visited);
         if (model.Drivers.Count == 0)

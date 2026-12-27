@@ -9,13 +9,35 @@ using Desuwa.Framework.Driving;
 namespace Desuwa.Editor;
 
 // The tree's sampler owns the clock. Drawing never instantiates or wakes a source.
-internal sealed class DriverRowPreview(DriverPreview draw, Driver operation, IBrush brush) : Control {
+internal sealed class DriverRowPreview : Control {
     internal bool CanReuse(Driver d) => d.SourceId == _operation.SourceId;
     const int Capacity = 32;
-    readonly Pen _pen = new(brush, 1.6);
+    readonly DriverPreview _draw;
+    readonly IBrush _fallback;
+    readonly Pen _pen;
     readonly DriverValue[] _history = new DriverValue[Capacity * 2];
     int _count, _head;
-    Driver _operation = operation;
+    Driver _operation;
+
+    internal DriverRowPreview(DriverPreview draw, Driver operation, IBrush brush) {
+        _draw = draw;
+        _operation = operation;
+        _fallback = brush;
+        _pen = new Pen(brush, 1.6);
+        ActualThemeVariantChanged += (_, _) => UpdateBrush();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
+        base.OnAttachedToVisualTree(e);
+        UpdateBrush();
+    }
+
+    void UpdateBrush() {
+        var resolved = this.TryFindResource("AccentTextFillColorPrimaryBrush", ActualThemeVariant, out var r) && r is IBrush b
+            ? b : _fallback;
+        _pen.Brush = resolved;
+        InvalidateVisual();
+    }
 
     internal void Sample(Driver d, DriverValue? output) {
         if (!IsVisible || output == null) {
@@ -34,7 +56,7 @@ internal sealed class DriverRowPreview(DriverPreview draw, Driver operation, IBr
         if (_count == 0) return;
         var rect = new Rect(Bounds.Size);
         using (context.PushClip(rect))
-            draw(context, rect, _pen, _operation, _history.AsSpan(_head + Capacity - _count, _count));
+            _draw(context, rect, _pen, _operation, _history.AsSpan(_head + Capacity - _count, _count));
     }
 }
 
@@ -110,8 +132,8 @@ internal sealed partial class DriverSlotButton {
                     continue;
                 }
                 foreach (var p in d.GetFields()) {
-                    if (p.Drivable && d.Stack(p.Id) is { Count: > 0 } values && p.Active?.Invoke(d) != false) {
-                        var (_, childIssue) = Visit(values, p.Default.Kind, p.Default.Kind);
+                    if (p.Drivable && p.SignalKind is { } pk && d.Stack(p.Id) is { Count: > 0 } values && p.Active?.Invoke(d) != false) {
+                        var (_, childIssue) = Visit(values, pk, pk);
                         if (childIssue) {
                             _issueBranches.Add(new(d.Id, p.Id));
                             nodeIssue = true;

@@ -5,6 +5,7 @@ using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Framework.Plugins;
@@ -13,12 +14,38 @@ public sealed class PluginRegistry {
     readonly Dictionary<string, ModelRegistration> _byId = new(StringComparer.Ordinal);
     readonly Dictionary<Type, ModelRegistration> _byType = [];
     readonly Dictionary<Type, ServiceRegistration> _services = [];
-    Action<int, JsonObject>? _sceneMigrations;
     readonly List<FileAssetKind> _fileAssets = [];
+    readonly Dictionary<string, ResourceConstraint> _constraints = new(StringComparer.Ordinal);
+    public IReadOnlyCollection<ResourceConstraint> ResourceConstraints => _constraints.Values;
+    public ResourceConstraint? FindConstraint(string id) => _constraints.GetValueOrDefault(id);
+    public FileSlotType? ResourceSlot(ResourceConstraint constraint) => FindConstraint(constraint.Id) is { Member: null } type ? type.Files : null;
     readonly List<FileSceneFactory> _fileScenes = [];
+    readonly List<CollectionSceneFactory> _collectionScenes = [];
+    public IReadOnlyList<CollectionSceneFactory> CollectionScenes => _collectionScenes;
     readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
     readonly List<Func<IDiagnosticsProbe>> _diagnosticsProbes = [];
     readonly Dictionary<string, DriverRegistration> _drivers = new(StringComparer.Ordinal);
+
+    readonly Dictionary<Guid, PluginPrefab> _prefabs = [];
+    public IReadOnlyCollection<PluginPrefab> Prefabs => _prefabs.Values;
+    public PluginPrefab? FindPrefab(Guid id) => _prefabs.GetValueOrDefault(id);
+
+    public ElementCatalogEntry? CatalogFor(Element element) => element is PrefabElement link
+        ? FindPrefab(link.PrefabId)?.ElementCatalog : this[element].Catalog;
+
+    public ModifierCatalogEntry? CatalogFor(Modifier modifier) => modifier is PrefabModifier link
+        ? FindPrefab(link.PrefabId)?.ModifierCatalog : this[modifier].Catalog;
+
+    public IEnumerable<ElementCatalogEntry> ElementCatalog {
+        get {
+            foreach (var entry in _byId.Values)
+                if (entry is ElementRegistration { Catalog: { } item })
+                    yield return item;
+            foreach (var prefab in Prefabs)
+                if (prefab.ElementCatalog is { } item)
+                    yield return item;
+        }
+    }
 
     public IReadOnlyList<FileAssetKind> FileAssets => _fileAssets;
     public IReadOnlyList<FileSceneFactory> FileScenes => _fileScenes;
@@ -85,12 +112,12 @@ public sealed class PluginRegistry {
         if (model is MissingModifier missing)
             return missing.OriginalType;
         var entry = this[model];
-        return entry.Catalog?.Name ?? entry.GetInspector(false)?.Title ?? entry.Id;
+        return CatalogFor(model)?.Name ?? entry.InspectorTitle ?? entry.Id;
     }
 
     // Add/duplicate must respect the instance limit even when the first copy is off.
     // For an already attached stack, only the first enabled instance can run.
-    public string? ModifierIssue(Element element, ModifierRegistration entry, Modifier? existing = null) {
+    internal static string? HostIssue(Element element, ModifierRegistration entry) {
         if (entry.ModelType == typeof(MissingModifier))
             return "缺少提供此修饰器的插件。";
         if (entry.ModifierRequirements != null) {
@@ -99,6 +126,12 @@ public sealed class PluginRegistry {
                     return issue;
             }
         }
+        return null;
+    }
+
+    public string? ModifierIssue(Element element, ModifierRegistration entry, Modifier? existing = null) {
+        if (HostIssue(element, entry) is { } issue)
+            return issue;
         if (entry.SingleModifier) {
             foreach (var other in element.Modifiers) {
                 if (other == existing && existing.IsEnabled)
@@ -132,9 +165,6 @@ public sealed class PluginRegistry {
     internal bool TryGetService(Type type, out ServiceRegistration registration) =>
         _services.TryGetValue(type, out registration);
 
-    internal void MigrateScene(int version, JsonObject root) =>
-        _sceneMigrations?.Invoke(version, root);
-
     internal void Register(PluginBuilder builder) {
         // Validate the entire plugin before publishing any factories.
         foreach (var type in builder.Services.Keys) {
@@ -152,6 +182,15 @@ public sealed class PluginRegistry {
                 throw new InvalidOperationException($"Model type '{entry.ModelType}' is already registered.");
         }
 
+        foreach (var prefab in builder.Prefabs) {
+            if (!ids.Add(prefab.Info.PluginKey!) || _prefabs.ContainsKey(prefab.Info.Id))
+                throw new InvalidOperationException($"Duplicate prefab '{prefab.Info.PluginKey}'.");
+        }
+
+        ids.Clear();
+        foreach (var constraint in builder.Constraints)
+            if (!ids.Add(constraint.Id) || _constraints.ContainsKey(constraint.Id))
+                throw new InvalidOperationException($"Duplicate resource constraint '{constraint.Id}'.");
         ids.Clear();
         foreach (var kind in builder.FileAssets) {
             if (!ids.Add(kind.Id) || _fileAssets.Any(existing => existing.Id == kind.Id))
@@ -167,9 +206,13 @@ public sealed class PluginRegistry {
         }
         foreach (var (type, registration) in builder.Services)
             _services.Add(type, registration);
-        _sceneMigrations += builder.SceneMigration;
+        foreach (var prefab in builder.Prefabs)
+            _prefabs.Add(prefab.Id, new PluginPrefab(prefab, this));
         _fileAssets.AddRange(builder.FileAssets);
+        foreach (var constraint in builder.Constraints)
+            _constraints.Add(constraint.Id, constraint);
         _fileScenes.AddRange(builder.FileScenes);
+        _collectionScenes.AddRange(builder.CollectionScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);
         _diagnosticsProbes.AddRange(builder.DiagnosticsProbes);
     }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
+using Desuwa.Framework.Assets;
 
 namespace Desuwa.Framework.Driving;
 
@@ -9,27 +10,31 @@ public enum DriverValueKind {
     Bool,
     Color,
     String,
-    Vector2
+    Vector2,
+    Resource
 }
 
 /// <summary>
-/// Discriminated typed value carried through the driver and variable pipeline.
-/// Avoids boxing for Number, Bool, and Color.
+/// Lean hot-path discriminated value carried through the driver and variable pipeline.
+/// Carries immutable references, never mutable playback or decoder state.
 /// </summary>
 public readonly record struct DriverValue {
     readonly double _number;
     readonly double _y;
     readonly Color _color;
-    readonly string? _string;
+    readonly object? _payload;
+    public ResourceConstraint? Constraint { get; }
 
     public DriverValueKind Kind { get; }
 
-    DriverValue(DriverValueKind kind, double number = 0, double y = 0, Color color = default, string? text = null) {
+    DriverValue(DriverValueKind kind, double number = 0, double y = 0, Color color = default, object? payload = null,
+        ResourceConstraint? constraint = null) {
         Kind = kind;
         _number = number;
         _y = y;
         _color = color;
-        _string = text;
+        _payload = payload;
+        Constraint = constraint;
     }
 
     public static DriverValue Zero { get; } = FromNumber(0);
@@ -60,13 +65,23 @@ public readonly record struct DriverValue {
         new(DriverValueKind.Color, color: value);
 
     public static DriverValue FromString(string? value) =>
-        new(DriverValueKind.String, text: value ?? string.Empty);
+        new(DriverValueKind.String, payload: value ?? string.Empty);
+
+    public static DriverValue FromResource(ResourceConstraint constraint, ResourceReference? reference) {
+        ArgumentNullException.ThrowIfNull(constraint);
+        return new(DriverValueKind.Resource, payload: reference, constraint: constraint);
+    }
+
+    public ResourceReference? AsResource() => _payload as ResourceReference;
+
+    public bool SameType(DriverValue other) => Kind == other.Kind && Constraint == other.Constraint;
 
     public static DriverValue DefaultFor(DriverValueKind kind) => kind switch {
         DriverValueKind.Vector2 => FromVector(default),
         DriverValueKind.Bool => False,
         DriverValueKind.Color => White,
         DriverValueKind.String => Empty,
+        DriverValueKind.Resource => new(DriverValueKind.Resource),
         _ => Zero
     };
 
@@ -96,7 +111,17 @@ public readonly record struct DriverValue {
         Kind == DriverValueKind.Color ? _color : fallback;
 
     public string AsString(string fallback = "") => Kind switch {
-        DriverValueKind.String => _string ?? string.Empty,
+        DriverValueKind.String => (string?)_payload ?? string.Empty,
+        DriverValueKind.Resource => _payload switch {
+            PublishedResourceReference published => published.Name,
+            FileReference.External external => Path.GetFileName(external.Path),
+            FileReference.Managed => "素材库资源",
+            ResourceCollection.Folder folder => Path.GetFileName(Path.TrimEndingDirectorySeparator(folder.Path)),
+            ResourceCollection.Snapshot snapshot => $"集合 · {snapshot.Items.Length} 项",
+            ResourceCollection.Query => "素材分组",
+            ResourceCollection.Named => "素材集合",
+            _ => "未选择"
+        },
         DriverValueKind.Number => _number.ToString("0.##", CultureInfo.InvariantCulture),
         DriverValueKind.Bool => AsBool() ? "true" : "false",
         DriverValueKind.Vector2 => FormatVector(),

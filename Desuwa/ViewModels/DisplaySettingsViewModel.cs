@@ -189,6 +189,7 @@ public sealed partial class DisplaySettingsViewModel : ViewModelBase {
 
     readonly SceneLibrary _library;
     readonly AppSettings _settings;
+    readonly SceneCoverService _covers;
     IReadOnlyList<WallpaperOption> _wallpaperOptions = [NoneWallpaperOption];
 
     public IReadOnlyList<DesktopModeOption> Modes { get; } = [
@@ -197,20 +198,56 @@ public sealed partial class DisplaySettingsViewModel : ViewModelBase {
     ];
 
     [ObservableProperty] public partial DesktopModeOption SelectedMode { get; set; }
+    [ObservableProperty] public partial DisplayItemViewModel? SelectedDisplay { get; set; }
     public ObservableCollection<DisplayItemViewModel> DisplayItems { get; } = [];
 
     public DesktopService Desktop { get; }
+    internal SceneCoverService Covers => _covers;
     public IRelayCommand IdentifyDisplaysCommand { get; }
+    internal event Action? TopologyChanged;
 
-    internal DisplaySettingsViewModel(DesktopService desktop, SceneLibrary library, AppSettings settings) {
+    internal DisplaySettingsViewModel(DesktopService desktop, SceneLibrary library, AppSettings settings, SceneCoverService covers) {
         Desktop = desktop;
         _library = library;
         _settings = settings;
+        _covers = covers;
         SelectedMode = Modes.FirstOrDefault(m => m.Mode == settings.DesktopMode) ?? Modes[0];
         IdentifyDisplaysCommand = new RelayCommand(desktop.IdentifyDisplays);
 
         Desktop.PropertyChanged += OnDesktopPropertyChanged;
         RefreshLibrary();
+    }
+
+    internal void SelectDisplay(string persistentId) {
+        var match = DisplayItems.FirstOrDefault(d => string.Equals(d.PersistentId, persistentId, StringComparison.OrdinalIgnoreCase));
+        if (match != null)
+            SelectedDisplay = match;
+    }
+
+    internal IReadOnlyList<Views.DisplayTopologyItem> BuildTopologyItems() {
+        var displays = Desktop.Displays;
+        var items = new Views.DisplayTopologyItem[displays.Count];
+        for (int i = 0; i < displays.Count; i++) {
+            var d = displays[i];
+            var sceneName = d.AssignedSceneId is { } sid
+                ? _library.Presets.FirstOrDefault(p => string.Equals(p.Id, sid, StringComparison.Ordinal))?.Name ?? sid
+                : null;
+            items[i] = new Views.DisplayTopologyItem(
+                PersistentId: d.PersistentId,
+                Number: d.Number,
+                Name: d.Name,
+                X: d.X,
+                Y: d.Y,
+                Width: d.Width,
+                Height: d.Height,
+                Scale: d.Scale,
+                RefreshRateHz: d.RefreshRateHz,
+                IsPrimary: d.IsPrimary,
+                AssignedSceneId: d.AssignedSceneId,
+                AssignedSceneName: sceneName,
+                IsSelectable: true);
+        }
+        return items;
     }
 
     internal void RefreshLibrary() {
@@ -276,13 +313,32 @@ public sealed partial class DisplaySettingsViewModel : ViewModelBase {
                     break;
                 }
             }
-            if (same)
+            if (same) {
+                SyncSelectedDisplay();
+                TopologyChanged?.Invoke();
                 return;
+            }
         }
 
         DisplayItems.Clear();
         foreach (var item in desired)
             DisplayItems.Add(item);
+        SyncSelectedDisplay();
+        TopologyChanged?.Invoke();
+    }
+
+    void SyncSelectedDisplay() {
+        if (DisplayItems.Count == 0) {
+            SelectedDisplay = null;
+            return;
+        }
+        var currentId = SelectedDisplay?.PersistentId;
+        var next = (currentId != null
+            ? DisplayItems.FirstOrDefault(d => string.Equals(d.PersistentId, currentId, StringComparison.OrdinalIgnoreCase))
+            : null)
+            ?? DisplayItems.FirstOrDefault(static d => d.IsPrimary)
+            ?? DisplayItems[0];
+        SelectedDisplay = next;
     }
 
     static bool OptionsEqual(IReadOnlyList<WallpaperOption> a, IReadOnlyList<WallpaperOption> b) {

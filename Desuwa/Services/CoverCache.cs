@@ -17,12 +17,22 @@ internal sealed class CoverCache(string baseDirectory) {
     const int MaxPngSize = 1024 * 1024;
     readonly string _directory = Path.GetFullPath(Path.Combine(baseDirectory, "cache", "covers"));
 
-    internal static CoverKey Identify(string id, byte[] sceneBytes, IEnumerable<MediaReference> media, CancellationToken token) {
+    internal static CoverKey Identify(string id, byte[] sceneBytes, IEnumerable<MediaReference> media, CancellationToken token,
+        byte[]? overrideBytes = null, IEnumerable<byte[]>? prefabBytes = null) {
         token.ThrowIfCancellationRequested();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData("Desuwa.cover.v3"u8);
+        hash.AppendData("Desuwa.cover.v5"u8);
         AppendNumber(sceneBytes.Length);
         hash.AppendData(sceneBytes);
+        AppendNumber(overrideBytes?.Length ?? 0);
+        if (overrideBytes is { Length: > 0 })
+            hash.AppendData(overrideBytes);
+        if (prefabBytes != null) {
+            foreach (var bytes in prefabBytes) {
+                AppendNumber(bytes.Length);
+                hash.AppendData(bytes);
+            }
+        }
         foreach (var reference in media) {
             token.ThrowIfCancellationRequested();
             AppendNumber(reference.Type.IsDirectory ? 1 : 0);
@@ -135,12 +145,12 @@ internal sealed class CoverCache(string baseDirectory) {
         }
     }
 
-    internal void Write(CoverKey key, Bitmap bitmap, CancellationToken token) {
+    internal bool Write(CoverKey key, Bitmap bitmap, CancellationToken token) {
         token.ThrowIfCancellationRequested();
         string? staging = null;
         try {
             if (!IsCover(bitmap))
-                return;
+                return false;
             Directory.CreateDirectory(_directory);
             using var encoded = new MemoryStream();
             bitmap.Save(encoded, PngBitmapEncoderOptions.Default);
@@ -160,8 +170,10 @@ internal sealed class CoverCache(string baseDirectory) {
             token.ThrowIfCancellationRequested();
             File.Move(temp, path, overwrite: true);
             staging = null;
+            return true;
         } catch (Exception ex) when (IsFileError(ex) || ex is InvalidOperationException or InvalidDataException) {
             // A cache failure must not disturb a usable in-memory cover or the previous entry.
+            return false;
         } finally {
             if (staging != null)
                 TryDelete(staging);

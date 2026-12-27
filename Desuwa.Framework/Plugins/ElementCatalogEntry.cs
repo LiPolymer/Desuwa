@@ -15,6 +15,8 @@ public abstract class ElementCatalogEntry {
 
     public string Name { get; }
     public string Category { get; }
+    public virtual string? Description => null;
+    public virtual Guid? PrefabId => null;
     // Each tree row and catalog button needs its own visual.
     public Func<Control>? IconFactory { get; }
     public abstract ValueTask<Element?> CreateAsync(ElementCreationContext context);

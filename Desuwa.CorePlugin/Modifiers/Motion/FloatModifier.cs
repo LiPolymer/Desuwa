@@ -1,10 +1,7 @@
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Avalonia.Controls;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
-using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -18,21 +15,28 @@ public sealed partial class FloatModifier : Modifier {
     internal const double MinPeriod = 0.2;
     internal const double MaxPeriod = 60;
 
-    internal static readonly ModelField<double> AmplitudeXField = new("amplitudeX", "水平幅度", 0, 0, MaxAmplitude,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("amplitudeX", "水平幅度", 0, MaxAmplitude, "DIP",
+    static readonly PropertyType<double> AmplitudeType =
+        CoreProperties.Dip.WithRange(0, MaxAmplitude).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#");
+    static readonly PropertyType<double> PeriodType =
+        Properties.Duration.WithRange(MinPeriod, MaxPeriod).WithStep(0.1, largeStep: 1, dragStep: 0.05).WithUnit("秒").WithFormat("0.##");
+    static readonly PropertyType<double> PhaseType =
+        Properties.Angle.WithRange(0, 360, clamp: false).WithStep(5, largeStep: 15, dragStep: 0.5).WithFormat("0.#");
+
+    internal static readonly ModelField<double> AmplitudeXField = new("amplitudeX", "水平幅度",
+        AmplitudeType, 0.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("amplitudeX", "水平幅度", 0, MaxAmplitude, "DIP",
             minAmount: -MaxAmplitude, maxAmount: MaxAmplitude, defaultAmount: 12, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> AmplitudeYField = new("amplitudeY", "垂直幅度", 8, 0, MaxAmplitude,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("amplitudeY", "垂直幅度", 0, MaxAmplitude, "DIP",
+    internal static readonly ModelField<double> AmplitudeYField = new("amplitudeY", "垂直幅度",
+        AmplitudeType, 8.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("amplitudeY", "垂直幅度", 0, MaxAmplitude, "DIP",
             minAmount: -MaxAmplitude, maxAmount: MaxAmplitude, defaultAmount: 12, smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
-    internal static readonly ModelField<double> PeriodSecondsField = new("periodSeconds", "周期", 4, MinPeriod, MaxPeriod,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("periodSeconds", "周期", MinPeriod, MaxPeriod, "秒",
+    internal static readonly ModelField<double> PeriodSecondsField = new("periodSeconds", "周期",
+        PeriodType, 4.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("periodSeconds", "周期", MinPeriod, MaxPeriod, "秒",
             minAmount: -30, maxAmount: 30, defaultAmount: 1, smallChange: 0.1, largeChange: 1, dragStep: 0.05, format: "0.##"));
-    internal static readonly ModelField<double> PhaseOffsetField = new("phaseOffset", "相位偏移", 0, 0, 360,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("phaseOffset", "相位偏移", 0, 360, "°", clamp: false,
+    internal static readonly ModelField<double> PhaseOffsetField = new("phaseOffset", "相位偏移",
+        PhaseType, 0.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("phaseOffset", "相位偏移", 0, 360, "°", clamp: false,
             minAmount: -360, maxAmount: 360, defaultAmount: 45, smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#"));
 
     public override PresentationActivity Activity => AmplitudeX > 0 || AmplitudeY > 0
@@ -47,7 +51,16 @@ public sealed partial class FloatModifier : Modifier {
         builder.Modifier<FloatModifier>("float")
             .Catalog("呼吸漂浮", "动效", static () => new FluentIcon { Icon = FluentGlyph.ArrowMove, FontSize = 16 })
             .Runtime<FloatRuntime>()
-            .Inspector<FloatInspector>("呼吸漂浮")
+            .Inspector("呼吸漂浮", static ui => {
+                ui.Row(static row => {
+                    row.Field(AmplitudeXField, "水平幅度（DIP）");
+                    row.Field(AmplitudeYField, "垂直幅度（DIP）");
+                });
+                ui.Row(static row => {
+                    row.Field(PeriodSecondsField, "周期（秒）");
+                    row.Field(PhaseOffsetField, "相位偏移（°）");
+                });
+            })
             .Field(AmplitudeXField, static model => model.AmplitudeX, static (model, value) => model.AmplitudeX = value)
             .Field(AmplitudeYField, static model => model.AmplitudeY, static (model, value) => model.AmplitudeY = value)
             .Field(PeriodSecondsField, static model => model.PeriodSeconds, static (model, value) => model.PeriodSeconds = value)
@@ -116,36 +129,5 @@ internal sealed class FloatRuntime : Decorator, IModifierRuntime<FloatModifier> 
         _context = null;
         _model = null;
         RenderTransform = null;
-    }
-}
-
-internal sealed class FloatInspector : AppearanceInspector<FloatModifier> {
-    readonly ScrubNumber _ampX, _ampY, _period, _phase;
-
-    public FloatInspector() {
-        _ampX = Number("水平幅度（DIP）", static (m, v) => m.AmplitudeX = v, FloatModifier.MaxAmplitude);
-        _ampY = Number("垂直幅度（DIP）", static (m, v) => m.AmplitudeY = v, FloatModifier.MaxAmplitude);
-        _period = Number("周期（秒）", static (m, v) => m.PeriodSeconds = v, FloatModifier.MaxPeriod, FloatModifier.MinPeriod);
-        _period.SmallChange = 0.1;
-        _period.LargeChange = 1;
-        _phase = ScrubField("相位偏移（°）", 0, 360, static (m, v) => m.PhaseOffset = v);
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                InspectorFieldPair.Create(
-                    new DriverField(FloatModifier.AmplitudeXField.Id, _ampX),
-                    new DriverField(FloatModifier.AmplitudeYField.Id, _ampY)),
-                InspectorFieldPair.Create(
-                    new DriverField(FloatModifier.PeriodSecondsField.Id, _period),
-                    new DriverField(FloatModifier.PhaseOffsetField.Id, _phase))
-            }
-        };
-    }
-
-    protected override void ShowValues(FloatModifier target) {
-        _ampX.Value = target.AmplitudeX;
-        _ampY.Value = target.AmplitudeY;
-        _period.Value = target.PeriodSeconds;
-        _phase.Value = target.PhaseOffset;
     }
 }

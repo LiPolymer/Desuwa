@@ -42,6 +42,7 @@ internal sealed class SegmentedChoice : Decorator {
                 SelectionChanged?.Invoke(_strip.SelectedIndex);
         };
         ApplyTheme();
+        ActualThemeVariantChanged += (_, _) => ApplyTheme();
         SetOptions(options);
     }
 

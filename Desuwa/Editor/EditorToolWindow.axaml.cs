@@ -5,19 +5,22 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform;
+using Avalonia.VisualTree;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 
 namespace Desuwa.Editor;
 
 public partial class EditorToolWindow : Window {
-    const double ExpandedMinWidth = 560;
-    const double ExpandedMinHeight = 260;
+    double ExpandedMinWidth => ModifierPanel.IsVisible ? 370 : 560;
+    double ExpandedMinHeight => ModifierPanel.IsVisible ? 350 : 260;
     const double CollapsedWidth = 360;
     const double CollapsedHeight = 48;
 
@@ -28,14 +31,54 @@ public partial class EditorToolWindow : Window {
 
     internal event Action? SaveRequested;
     internal event Action? FinishRequested;
+    internal event Action? ExitPickingRequested;
+    internal void SetPicking(bool active) => PickingBanner.IsVisible = active;
+    void OnExitPickingClick(object? sender, RoutedEventArgs e) => ExitPickingRequested?.Invoke();
     readonly HierarchyTree _tree = new();
-    readonly List<Window> _hiddenChildren = [];
+    readonly List<(Window Child, Window Owner)> _hiddenChildren = [];
     HierarchyCommands _commands = null!;
     CancellationTokenSource? _creation;
 
+    internal bool IsInspectorFocused =>
+        FocusManager?.GetFocusedElement() is Visual visual &&
+        (InspectorNav.IsVisualAncestorOf(visual) || visual == InspectorNav ||
+         InspectorHeaderHost.IsVisualAncestorOf(visual) || visual == InspectorHeaderHost);
+
+    internal void SetSaveStatusOverride(string text) {
+        SaveStatusText.ClearValue(TextBlock.TextProperty);
+        CollapsedSaveStatusText.ClearValue(TextBlock.TextProperty);
+        SaveStatusText.Text = text;
+        CollapsedSaveStatusText.Text = text;
+    }
+
     public EditorToolWindow() => InitializeComponent();
 
-    internal void Initialize(Window main, HierarchyCommands commands, int targetDisplayCount) {
+    internal void Initialize(Window main, HierarchyCommands commands, int targetDisplayCount,
+        string? prefabBreadcrumb = null, Action<bool>? onDimBackgroundChanged = null) {
+        if (!string.IsNullOrWhiteSpace(prefabBreadcrumb)) {
+            PrefabBreadcrumb.Text = prefabBreadcrumb;
+            SceneGrip.IsVisible = false;
+            PrefabBanner.IsVisible = true;
+            FinishButton.IsVisible = false;
+            CollapsedFinishButton.Content = "保存并返回";
+            ToolTip.SetTip(SaveButton, "保存预置 (Ctrl+S)");
+            ToolTip.SetTip(CollapsedSaveButton, "保存预置 (Ctrl+S)");
+            AutomationProperties.SetName(SaveButton, "保存预置");
+            AutomationProperties.SetName(CollapsedSaveButton, "保存预置");
+            if (onDimBackgroundChanged != null) {
+                DimBackgroundToggle.IsVisible = true;
+                DimBackgroundToggle.IsChecked = false;
+                DimBackgroundToggle.IsCheckedChanged += (_, _) =>
+                    onDimBackgroundChanged(DimBackgroundToggle.IsChecked == true);
+            } else {
+                DimBackgroundToggle.IsVisible = false;
+            }
+        } else {
+            PrefabBanner.IsVisible = false;
+            DimBackgroundToggle.IsVisible = false;
+            FinishButton.IsVisible = true;
+            CollapsedFinishButton.Content = "完成";
+        }
         var theme = Bind(RequestedThemeVariantProperty, main.GetObservable(ActualThemeVariantProperty));
         Closed += (_, _) => theme.Dispose();
         Closing += OnWindowClosing;
@@ -47,13 +90,32 @@ public partial class EditorToolWindow : Window {
             ClearSearch.IsVisible = !string.IsNullOrEmpty(Search.Text);
             _tree.Filter(Search.Text ?? string.Empty);
         };
-        Search.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Tunnel);
+        Search.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Bubble);
         if (targetDisplayCount > 1) {
             SyncHint.Text = $"已同步 {targetDisplayCount} 台显示器";
             SyncHint.IsVisible = true;
         } else {
             SyncHint.IsVisible = false;
         }
+    }
+
+    internal void UseModifierLayout() {
+        ModifierPanel.IsVisible = CancelPrefab.IsVisible = true;
+        HierarchyPanel.IsVisible = InspectorSplitter.IsVisible = AssetsButton.IsVisible = PropertyTitle.IsVisible = false;
+        for (int i = 0; i < 2; i++) {
+            ExpandedRoot.ColumnDefinitions[i].MinWidth = 0;
+            ExpandedRoot.ColumnDefinitions[i].Width = new GridLength(0);
+        }
+        Grid.SetColumn(SectionHeader, 2);
+        SectionHeader.HorizontalAlignment = HorizontalAlignment.Left;
+        SectionHeader.ColumnDefinitions[1].Width = GridLength.Auto;
+        SectionHeader.ColumnSpacing = 8;
+        HierarchyTitle.Text = "属性";
+        PropertyHeader.HorizontalAlignment = HorizontalAlignment.Right;
+        MinWidth = ExpandedMinWidth;
+        MinHeight = ExpandedMinHeight;
+        Width = 440;
+        Height = 560;
     }
 
     internal void ShowOn(Screen screen) {
@@ -167,21 +229,26 @@ public partial class EditorToolWindow : Window {
 
     void HideOwnedWindows() {
         ClearHiddenChildren();
-        foreach (var child in OwnedWindows.ToArray()) {
-            if (!child.IsVisible)
-                continue;
-            _hiddenChildren.Add(child);
-            child.Closed += OnHiddenChildClosed;
-            child.Hide();
+        void Collect(Window parent) {
+            foreach (var child in parent.OwnedWindows.ToArray()) {
+                if (!child.IsVisible)
+                    continue;
+                _hiddenChildren.Add((child, parent));
+                child.Closed += OnHiddenChildClosed;
+                Collect(child);
+            }
         }
+        Collect(this);
+        for (int i = _hiddenChildren.Count - 1; i >= 0; i--)
+            _hiddenChildren[i].Child.Hide();
     }
 
     void RestoreOwnedWindows() {
         var toRestore = _hiddenChildren.ToArray();
         ClearHiddenChildren();
-        foreach (var child in toRestore) {
+        foreach (var (child, owner) in toRestore) {
             if (!child.IsVisible)
-                child.Show(this);
+                child.Show(owner);
         }
         if (toRestore.Length > 0)
             Activate();
@@ -190,12 +257,12 @@ public partial class EditorToolWindow : Window {
     void OnHiddenChildClosed(object? sender, EventArgs e) {
         if (sender is Window child) {
             child.Closed -= OnHiddenChildClosed;
-            _hiddenChildren.Remove(child);
+            _hiddenChildren.RemoveAll(entry => entry.Child == child);
         }
     }
 
     void ClearHiddenChildren() {
-        foreach (var child in _hiddenChildren)
+        foreach (var (child, _) in _hiddenChildren)
             child.Closed -= OnHiddenChildClosed;
         _hiddenChildren.Clear();
     }
@@ -215,7 +282,7 @@ public partial class EditorToolWindow : Window {
     }
 
     void OnWindowClosing(object? sender, WindowClosingEventArgs e) {
-        if (e.CloseReason == WindowCloseReason.WindowClosing) {
+        if (e.CloseReason == WindowCloseReason.WindowClosing && !ModifierPanel.IsVisible) {
             e.Cancel = true;
             FinishRequested?.Invoke();
         }
@@ -243,6 +310,13 @@ public partial class EditorToolWindow : Window {
         FocusManager.Focus(null);
     }
 
+    internal bool PrefabSaved { get; private set; }
+
+    internal void ReturnFromPrefab(bool saved) {
+        PrefabSaved = saved;
+        Close();
+    }
+
     internal void Shutdown() {
         ClearHiddenChildren();
         if (_commands != null) {
@@ -252,7 +326,7 @@ public partial class EditorToolWindow : Window {
             _tree.Dispose();
         }
         Closing -= OnWindowClosing;
-        Close();
+        if (TryGetPlatformHandle() != null) Close();
     }
 
     void OnHierarchyKeyDown(object? sender, KeyEventArgs e) {
@@ -306,20 +380,23 @@ public partial class EditorToolWindow : Window {
     void OnCatalogOpening(object? sender, EventArgs e) {
         if (_commands.AddTarget is not Element parent)
             return;
-        var name = string.IsNullOrWhiteSpace(parent.Name) ? _commands.Registry[parent.GetType()].Id : parent.Name;
-        Destination.Text = $"添加到 {name}";
+        var destination = string.IsNullOrWhiteSpace(parent.Name)
+            ? InspectorHeader.DisplayName(parent, _commands.Registry) : parent.Name;
+        Destination.Text = $"添加到 {destination}";
         Notice.IsVisible = false;
         if (CatalogList.Children.Count != 0)
             return;
-        var entries = _commands.Registry.Registrations.OfType<ElementRegistration>().Select(r => r.Catalog).OfType<ElementCatalogEntry>();
+        var entries = _commands.Registry.ElementCatalog;
         foreach (var category in entries.GroupBy(entry => entry.Category)) {
             CatalogList.Children.Add(new TextBlock { Text = category.Key, FontSize = 12, Opacity = 0.7 });
             foreach (var entry in category) {
                 var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
                 if (entry.IconFactory != null)
                     content.Children.Add(new Decorator { Width = 16, Height = 16, Child = entry.IconFactory() });
-                content.Children.Add(new TextBlock { Text = entry.Name });
+                var name = new TextBlock { Text = entry.Name };
+                content.Children.Add(entry.PrefabId != null ? PrefabMark.After(name) : name);
                 var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch };
+                if (entry.Description is { } description) ToolTip.SetTip(button, description);
                 button.Click += (_, _) => CreateElement(entry);
                 CatalogList.Children.Add(button);
             }

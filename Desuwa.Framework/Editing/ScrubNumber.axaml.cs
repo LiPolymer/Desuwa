@@ -15,11 +15,27 @@ public sealed partial class ScrubNumber : RangeBase {
         AvaloniaProperty.Register<ScrubNumber, string?>(nameof(Label));
     public static readonly StyledProperty<bool> ShowFillProperty =
         AvaloniaProperty.Register<ScrubNumber, bool>(nameof(ShowFill), true);
+    public static readonly StyledProperty<bool> IsMixedProperty =
+        AvaloniaProperty.Register<ScrubNumber, bool>(nameof(IsMixed), false);
 
     public string? Label { get => GetValue(LabelProperty); set => SetValue(LabelProperty, value); }
     public bool ShowFill { get => GetValue(ShowFillProperty); set => SetValue(ShowFillProperty, value); }
+    public bool IsMixed { get => GetValue(IsMixedProperty); set => SetValue(IsMixedProperty, value); }
     public double? DragStep { get; set; }
     public int? InputDigits { get; set; }
+
+    /// <summary>Raised when a continuous pointer drag begins.</summary>
+    public event Action? DragStarted;
+
+    /// <summary>Raised when a continuous pointer drag finishes.</summary>
+    public event Action? DragEnded;
+
+    /// <summary>Raised when a continuous pointer drag is cancelled (e.g., Escape or lost capture).</summary>
+    public event Action? DragCancelled;
+
+    /// <summary>Raised on every user-initiated value change (including confirming a value while <see cref="IsMixed"/> was true).</summary>
+    public event Action<double>? ValueCommitted;
+
     // A separate zero section suppresses the sign even when formatting rounds a negative value to zero.
     const string DefaultFormat = "0.##";
     string _displayFormat = DefaultFormat + ";;0";
@@ -41,6 +57,7 @@ public sealed partial class ScrubNumber : RangeBase {
     IPointer? _pointer;
     double _startValue, _startX, _lastX, _travel;
     bool _dragging;
+    bool _startMixed;
 
     public ScrubNumber() => InitializeComponent();
 
@@ -71,7 +88,7 @@ public sealed partial class ScrubNumber : RangeBase {
         if (change.Property == LabelProperty && Label != null)
             AutomationProperties.SetName(this, Label);
         if (change.Property == ValueProperty || change.Property == MinimumProperty || change.Property == MaximumProperty ||
-            change.Property == LabelProperty || change.Property == ShowFillProperty)
+            change.Property == LabelProperty || change.Property == ShowFillProperty || change.Property == IsMixedProperty)
             UpdateDisplay();
     }
 
@@ -80,19 +97,34 @@ public sealed partial class ScrubNumber : RangeBase {
         bool hasLabel = !string.IsNullOrEmpty(Label);
         if (_caption != null) _caption.IsVisible = hasLabel;
         Grid.SetColumn(_valueHost, hasLabel ? 1 : 0);
+        if (IsMixed) {
+            _readout.Text = "— 混合值 —";
+            _readout.Opacity = 0.65;
+            _fill.ScaleX = 0;
+            return;
+        }
+        _readout.Opacity = 1;
         _readout.Text = Value.ToString(_displayFormat, CultureInfo.CurrentCulture);
         _fill.ScaleX = ShowFill && double.IsFinite(Minimum) && double.IsFinite(Maximum) && Maximum > Minimum
             ? Math.Clamp((Value - Minimum) / (Maximum - Minimum), 0, 1)
             : 0;
     }
 
-    void SetNumber(double value) => SetCurrentValue(ValueProperty, Math.Clamp(value, Minimum, Maximum));
+    void SetNumber(double value) {
+        var clamped = Math.Clamp(value, Minimum, Maximum);
+        bool wasMixed = IsMixed;
+        if (wasMixed) IsMixed = false;
+        SetCurrentValue(ValueProperty, clamped);
+        ValueCommitted?.Invoke(clamped);
+    }
+
     void Step(double delta) => SetNumber(Math.Round(Value + delta, 10));
 
     void OnHandlePressed(object? sender, PointerPressedEventArgs e) {
         if (_pointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         Focus();
         _startValue = Value;
+        _startMixed = IsMixed;
         _startX = _lastX = e.GetPosition(this).X;
         _travel = 0;
         _dragging = false;
@@ -106,8 +138,11 @@ public sealed partial class ScrubNumber : RangeBase {
         if (e.Pointer != _pointer) return;
         e.Handled = true;
         double x = e.GetPosition(this).X;
-        if (!_dragging && Math.Abs(x - _startX) < 3) return;
-        _dragging = true;
+        if (!_dragging) {
+            if (Math.Abs(x - _startX) < 3) return;
+            _dragging = true;
+            DragStarted?.Invoke();
+        }
         // Integrate movement so changing precision midway doesn't jump to a different value.
         _travel += (x - _lastX) * (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 0.1 : 1);
         _lastX = x;
@@ -122,9 +157,12 @@ public sealed partial class ScrubNumber : RangeBase {
     protected override void OnPointerReleased(PointerReleasedEventArgs e) {
         base.OnPointerReleased(e);
         if (e.Pointer != _pointer || e.InitialPressMouseButton != MouseButton.Left) return;
+        bool wasDragging = _dragging;
         _pointer = null;
+        _dragging = false;
         e.Pointer.Capture(null);
-        if (!_dragging) BeginInput();
+        if (wasDragging) DragEnded?.Invoke();
+        else BeginInput();
         e.Handled = true;
     }
 
@@ -135,9 +173,21 @@ public sealed partial class ScrubNumber : RangeBase {
 
     void CancelDrag() {
         var pointer = _pointer!;
+        bool wasDragging = _dragging;
         _pointer = null;
+        _dragging = false;
         if (pointer.Captured == this) pointer.Capture(null);
-        if (_dragging) SetNumber(_startValue);
+        if (wasDragging) {
+            if (DragCancelled != null) {
+                if (_startMixed) IsMixed = true;
+                else SetCurrentValue(ValueProperty, _startValue);
+                DragCancelled.Invoke();
+            } else {
+                if (_startMixed) IsMixed = true;
+                else SetNumber(_startValue);
+                DragEnded?.Invoke();
+            }
+        }
     }
 
     protected override void OnKeyDown(KeyEventArgs e) {
@@ -163,7 +213,9 @@ public sealed partial class ScrubNumber : RangeBase {
 
     void BeginInput() {
         var input = new TextBox {
-            Text = Value == 0 ? "0" : Value.ToString(CultureInfo.CurrentCulture), TextAlignment = TextAlignment.Center,
+            Text = IsMixed ? string.Empty : (Value == 0 ? "0" : Value.ToString(CultureInfo.CurrentCulture)),
+            PlaceholderText = IsMixed ? "— 混合值 —" : null,
+            TextAlignment = TextAlignment.Center,
             MinWidth = 0, IsTabStop = false
         };
         AutomationProperties.SetName(input, AutomationProperties.GetName(this));

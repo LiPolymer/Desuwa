@@ -1,0 +1,136 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+             xmlns:views="using:Desuwa.Views"
+             x:Class="Desuwa.Views.AssetBrowserCollections">
+    <UserControl.Styles>
+        <Style Selector="ListBox.collectionCards">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="1,1,11,2" />
+        </Style>
+        <Style Selector="ListBox.collectionCards > ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Padding="{TemplateBinding Padding}"
+                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Border.collectionCard">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="8,7" />
+        </Style>
+        <Style Selector="ListBox.collectionCards > ListBoxItem:pointerover Border.collectionCard">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrongStrokeColorDisabledBrush}" />
+        </Style>
+        <Style Selector="ListBox.collectionCards > ListBoxItem:pressed Border.collectionCard">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+        </Style>
+        <Style Selector="ListBox.collectionCards > ListBoxItem:selected Border.collectionCard">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+        </Style>
+        <Style Selector="ListBox.collectionCards > ListBoxItem:selected:pointerover Border.collectionCard">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+        </Style>
+        <Style Selector="ListBox.collectionCards > ListBoxItem:focus-visible Border.collectionCard">
+            <Setter Property="BorderBrush" Value="{DynamicResource FocusStrokeColorOuterBrush}" />
+        </Style>
+    </UserControl.Styles>
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+        <Grid x:Name="Toolbar" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+            <TextBox x:Name="Search" MinWidth="0" PlaceholderText="搜索集合或分组" AutomationProperties.Name="搜索集合或分组">
+                <TextBox.InnerLeftContent>
+                    <icons:FluentIcon Icon="Search" FontSize="14" Margin="9,0,0,0" Opacity="0.65" />
+                </TextBox.InnerLeftContent>
+            </TextBox>
+            <TextBlock Grid.Column="1" x:Name="InlineCount" IsVisible="False" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12" Margin="6,0,2,0" />
+            <Button Grid.Column="2" x:Name="Folder" Click="ChooseFolder" ToolTip.Tip="直接引用外部文件夹，不包含子目录">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <icons:FluentIcon Icon="Folder" FontSize="15" />
+                    <TextBlock Text="外部文件夹…" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="2" x:Name="Create" Content="新建集合" Classes="accent" IsVisible="False" />
+        </Grid>
+        <ListBox Grid.Row="1" x:Name="Cards" Classes="collectionCards"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="素材集合">
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="views:CollectionCard">
+                    <Border Classes="collectionCard" ToolTip.Tip="{Binding Description}" DoubleTapped="InvokeCard">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                            <Border Width="72" Height="42" CornerRadius="6"
+                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" ClipToBounds="True">
+                                <Panel>
+                                    <icons:FluentIcon Icon="{Binding Glyph}" FontSize="20"
+                                                      Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                      Opacity="0.75"
+                                                      IsVisible="{Binding !HasCover}" />
+                                    <Border IsVisible="{Binding HasCover}">
+                                        <views:AssetCover DataContext="{Binding Cover}"
+                                                          IsHitTestVisible="False" />
+                                    </Border>
+                                </Panel>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <icons:FluentIcon Icon="{Binding Glyph}" FontSize="12"
+                                                      Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                      VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Caption}" FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </StackPanel>
+                            <Border Grid.Column="2" IsVisible="{Binding HasPosition}"
+                                    CornerRadius="10" Padding="7,2" MinWidth="24"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1">
+                                <TextBlock Text="{Binding Position}" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           HorizontalAlignment="Center" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <StackPanel Grid.Row="1" x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" IsVisible="False">
+            <icons:FluentIcon Icon="Layer" FontSize="28" HorizontalAlignment="Center"
+                              Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+            <TextBlock x:Name="Empty" HorizontalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       FontSize="13" TextWrapping="Wrap" TextAlignment="Center" />
+        </StackPanel>
+        <WrapPanel Grid.Row="2" x:Name="Management" IsVisible="False" ItemSpacing="6" LineSpacing="6">
+            <Button x:Name="Edit" Content="编辑 / 重命名" />
+            <Button x:Name="Duplicate" Content="复制集合" />
+            <Button x:Name="Delete" Content="删除" />
+        </WrapPanel>
+    </Grid>
+</UserControl>

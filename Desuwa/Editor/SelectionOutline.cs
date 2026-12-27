@@ -9,9 +9,9 @@ namespace Desuwa.Editor;
 
 internal sealed class SelectionOutline : Control {
     readonly EditorLayer _layer;
-    readonly Pen _hover;
+    Pen _hover = null!;
     readonly Pen _hoverContrast = new(new SolidColorBrush(Colors.White, 0.75), 2);
-    readonly Pen _selection;
+    Pen _selection = null!;
     readonly Pen _contrast = new(Brushes.White, 3);
     bool _showBoundary;
     internal HashSet<ElementHost> Replaced { get; } = [];
@@ -19,11 +19,24 @@ internal sealed class SelectionOutline : Control {
     public SelectionOutline(EditorLayer layer) {
         _layer = layer;
         IsHitTestVisible = false;
-        var accent = layer.Overlay.TryFindResource("AccentFillColorDefaultBrush", out var resource)
-            ? resource as IBrush : null;
-        _hover = new Pen(accent ?? Brushes.DodgerBlue, 1, DashStyle.Dash);
-        _selection = new Pen(accent ?? Brushes.DodgerBlue, 2);
+        UpdateAccentPens();
+        ActualThemeVariantChanged += (_, _) => {
+            UpdateAccentPens();
+            InvalidateVisual();
+        };
         Resize();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
+        base.OnAttachedToVisualTree(e);
+        UpdateAccentPens();
+    }
+
+    void UpdateAccentPens() {
+        var accent = (_layer.Overlay.TryFindResource("AccentFillColorDefaultBrush", ActualThemeVariant, out var resource)
+            ? resource as IBrush : null) ?? Brushes.DodgerBlue;
+        _hover = new Pen(accent, 1, DashStyle.Dash);
+        _selection = new Pen(accent, 2);
     }
 
     internal void Resize() {

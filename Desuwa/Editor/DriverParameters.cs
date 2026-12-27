@@ -8,6 +8,7 @@ using Avalonia.LogicalTree;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
+using FluentAvalonia.UI.Controls;
 using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
@@ -40,7 +41,9 @@ internal sealed partial class DriverSlotButton {
         // Keep the mounted view (and keyboard focus) across edits to its live model.
         if (_customSection == null) {
             var host = new Border();
-            _customSection = new InspectorSection(_workspace, _section?.Selection ?? [], registration, [driver], null, host);
+            _customSection = new InspectorSection(_workspace, _section?.Selection ?? [], registration, [driver], null, host) {
+                ParameterVariables = _section?.ParameterVariables
+            };
             _customDriver = driver;
             host.Child = _customSection.View;
             panel.Add(host);
@@ -54,6 +57,8 @@ internal sealed partial class DriverSlotButton {
             if (node is DriverField field) {
                 var index = fields.FindIndex(p => p.Id == field.Slot);
                 if (index < 0) return;
+                if (_section?.ParameterVariables == null && FieldHost.TargetOf(field) == null)
+                    FieldHost.Identify(field, driver, field.Slot);
                 var button = BindingButton(driver, fields[index]);
                 field.AttachButton(button);
                 _inlineButtons.Add((field, button));
@@ -83,13 +88,14 @@ internal sealed partial class DriverSlotButton {
                 if (p.Drivable) panel.Children.Add(BindingRow(driver, p));
                 continue;
             }
-            var value = p.Read(driver);
-            void Set(DriverValue v, bool structural) {
+            var valueObj = p.ReadObject(driver);
+            bool structural = p.Hints.Choice != null || p.SignalKind == DriverValueKind.Bool;
+            void SetObject(object? v) {
                 if (_disposed || !_locations.TryGetValue(driver.Id, out var loc) || loc.Operation != driver ||
-                    v == p.Read(driver) || !p.Accepts(v)) return;
+                    p.Type.EqualsBoxed(v, p.ReadObject(driver)) || !p.AcceptsObject(v)) return;
                 var version = _model.Drivers.StructureVersion;
                 _editingParameter = !structural;
-                try { p.Write(driver, v); }
+                try { p.WriteObject(driver, v); }
                 finally { _editingParameter = false; }
                 if (structural) return;
                 // Numeric and text edits keep focus unless they actually change the inspector layout.
@@ -103,24 +109,28 @@ internal sealed partial class DriverSlotButton {
                 else UpdateRowSummary(driver);
             }
 
-            var native = value.Kind is DriverValueKind.Number or DriverValueKind.Vector2 &&
+            var native = p.SignalKind is DriverValueKind.Number or DriverValueKind.Vector2 &&
                 slot.Kind == source.Signature(driver).Output && p.UseSlotUnits?.Invoke(driver) == true;
             for (var path = branch; native && path.Key != null; path = _locations[path.Owner].Parent)
                 if (ParamOf(path) is { } operand && operand.UseSlotUnits?.Invoke(At(path.Owner)) != true)
                     native = false;
             var label = native && slot.Unit != "" ? $"{p.Label} ({slot.Unit})" : p.Label;
-            Control editor = FieldEditor.Create(p, value, Set, native ? slot : p.Slot);
+            var binding = p.CreatePreviewBinding(valueObj, SetObject);
+            Control editor = FieldEditor.Create(binding, new EditorBuildContext(_surface.Services, native ? slot : p.Slot));
             if (p.Drivable && only == null) editor = Row(editor, BindingButton(driver, p));
-            editor.HorizontalAlignment = HorizontalAlignment.Stretch;
-            Grid.SetColumn(editor, 1);
-            panel.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("88,*"), ColumnSpacing = 8,
-                Children = { Label(label, secondary: true), editor } });
+            panel.Children.Add(new FieldHost(driver, p, editor, label));
         }
         return panel;
     }
 
     Control BindingRow(Driver driver, ModelField parameter) =>
-        Row(Label(parameter.Label, secondary: true), BindingButton(driver, parameter));
+        new FieldHost(driver, parameter, BindingButton(driver, parameter));
+
+    FAMenuFlyout ParameterMenu(Driver driver, ModelField parameter) {
+        var item = new FAMenuFlyoutItem { Text = "公开参数或定位" };
+        item.Click += (_, _) => _workspace.ShowParameters(driver, parameter.Id);
+        return new FAMenuFlyout { Items = { item } };
+    }
 
     Button BindingButton(Driver driver, ModelField parameter) {
         var address = new Branch(driver.Id, parameter.Id);
@@ -132,6 +142,7 @@ internal sealed partial class DriverSlotButton {
             Width = 28, Height = 32, MinWidth = 0, MinHeight = 0
         };
         drive.Classes.Add("driverSlot");
+        if (_section?.ParameterVariables == null) drive.ContextFlyout = ParameterMenu(driver, parameter);
         drive.Classes.Set("active", bound && !missing);
         drive.Classes.Set("missing", missing);
         drive.IsEnabled = bound || Nesting(address) < DriverTree.MaxDepth;

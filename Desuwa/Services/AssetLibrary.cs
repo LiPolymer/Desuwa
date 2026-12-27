@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -17,12 +18,14 @@ namespace Desuwa.Services;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record AssetGroup(Guid Id, string Name, Guid? ParentId);
 
-internal sealed record AssetEntry(FileReference.Managed Reference, string Name, bool IsDirectory, string? KindId,
+internal sealed record AssetEntry(FileReference.Managed Reference, string Name, string? KindId,
     bool IsFavorite, string[] Tags, Guid? GroupId, string Group, DateTimeOffset AddedAt, DateTimeOffset? LastUsedAt);
 
 internal sealed record AssetEdit(string? Name = null, bool? IsFavorite = null, string[]? Tags = null);
 
-internal sealed class AssetLibrary : IFileResolver {
+internal sealed partial class AssetLibrary : IFileResolver, IResourceCatalog {
+    public IEnumerable<FileReference> Query(ResourceCollection.Query query) =>
+        Query(query.GroupId, query.Recursive, query.Tag, query.Search).Select(entry => entry.Reference);
     const int CatalogVersion = 1;
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -43,6 +46,7 @@ internal sealed class AssetLibrary : IFileResolver {
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     sealed record Catalog(int Version, List<AssetGroup> Groups, List<Row> Assets) {
+        public List<CollectionRow> Collections { get; init; } = [];
         internal readonly Dictionary<Guid, string> Paths = [];
         internal bool Damaged;
 
@@ -105,12 +109,18 @@ internal sealed class AssetLibrary : IFileResolver {
         internal readonly IReadOnlyList<AssetEntry> Entries;
         internal readonly IReadOnlyList<AssetGroup> Groups;
         internal readonly Dictionary<Guid, string> Paths;
+        internal readonly IReadOnlyList<AssetCollection> Collections;
+        internal readonly Dictionary<Guid, AssetCollection> ByCollection;
+        internal readonly bool HasRows;
         internal volatile bool Complete;
 
         internal Snapshot(Catalog catalog) {
             Entries = Items.AsReadOnly();
             Groups = catalog.Groups.AsReadOnly();
             Paths = catalog.Paths;
+            ByCollection = DecodeCollections(catalog.Collections);
+            Collections = Array.AsReadOnly(ByCollection.Values.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray());
+            HasRows = catalog.Assets.Count != 0 || Collections.Count != 0;
             Complete = !catalog.Damaged;
         }
     }
@@ -142,18 +152,52 @@ internal sealed class AssetLibrary : IFileResolver {
 
     internal AssetStore Store => _store;
 
+    internal IEnumerable<AssetEntry> Query(Guid? groupId, bool recursive, string? tag, string? search) {
+        var snapshot = _snapshot;
+        IEnumerable<AssetEntry> entries = snapshot.Entries;
+        if (groupId is { } root) {
+            if (!snapshot.Paths.ContainsKey(root))
+                return [];
+            if (recursive) {
+                var children = snapshot.Groups.ToLookup(group => group.ParentId, group => group.Id);
+                var included = new HashSet<Guid> { root };
+                var pending = new Stack<Guid>();
+                pending.Push(root);
+                while (pending.TryPop(out var parent)) {
+                    foreach (var child in children[parent]) {
+                        included.Add(child);
+                        pending.Push(child);
+                    }
+                }
+                entries = entries.Where(entry => entry.GroupId is { } id && included.Contains(id));
+            } else {
+                entries = entries.Where(entry => entry.GroupId == root);
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(tag))
+            entries = entries.Where(entry => entry.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(search))
+            entries = entries.Where(entry => entry.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
+        return entries.OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.Reference.AssetId.Value);
+    }
+
     internal AssetEntry? Find(AssetId id) =>
         _snapshot.ById.TryGetValue(id, out var stored) && !stored.Removed ? stored.Entry : null;
 
     internal (AssetEntry Entry, string Path)? FindIncludingRemoved(AssetId id) =>
         _snapshot.ById.TryGetValue(id, out var stored) ? (stored.Entry, stored.Path) : null;
 
+    internal FileAssetKind? Kind(FileSlotType? type, string path) =>
+        (type == null ? null : _kinds.FirstOrDefault(kind => kind.Type == type)) ??
+        _kinds.FirstOrDefault(kind => kind.Type.Accepts(path));
+
     internal FileAssetKind? Kind(AssetEntry entry) {
         if (entry.KindId is { } id)
-            return _kinds.FirstOrDefault(kind => kind.Id == id && kind.Type.IsDirectory == entry.IsDirectory);
+            return _kinds.FirstOrDefault(kind => kind.Id == id);
         if (Resolve(entry.Reference) is not { } path)
             return null;
-        return _kinds.FirstOrDefault(kind => kind.Type.IsDirectory == entry.IsDirectory && kind.Type.Accepts(path));
+        return Kind(null, path);
     }
 
     internal bool IsManaged(FileReference reference) => reference is FileReference.Managed
@@ -174,49 +218,37 @@ internal sealed class AssetLibrary : IFileResolver {
     internal async Task<FileReference.Managed> ImportAsync(string path, CancellationToken token,
         FileSlotType? type = null, Guid? groupId = null) {
         var stored = await _store.StoreFileAsync(path, token).ConfigureAwait(false);
-        var kind = _kinds.FirstOrDefault(k => type != null ? k.Type == type : !k.Type.IsDirectory && k.Type.Accepts(stored));
+        var kind = Kind(type, stored);
         return await RegisterAsync(Path.GetFileName(path), stored, kind?.Id, groupId, token).ConfigureAwait(false);
-    }
-
-    internal async Task<FileReference.Managed> ImportAlbumAsync(string name, IReadOnlyList<string> images,
-        CancellationToken token, FileSlotType? type = null, Guid? groupId = null) {
-        var stored = await _store.StoreAlbumAsync(images, token).ConfigureAwait(false);
-        var kind = _kinds.FirstOrDefault(k => k.Type.IsDirectory &&
-            (type == null || k.Type == type || k.Type.MemberType == type));
-        return await RegisterAsync(name, stored, kind?.Id, groupId, token).ConfigureAwait(false);
     }
 
     internal Task<FileReference.Managed> ImportPackageAssetAsync(string name, string storedPath, string? kindId,
         string[] tags, Guid? groupId, CancellationToken token) =>
         RegisterAsync(name, storedPath, kindId, groupId, token, SanitizeTags(tags));
 
-    internal async Task<FileReference.Managed> ImportPackageAlbumAsync(string name, IReadOnlyList<string> storedFilePaths,
-        string? kindId, string[] tags, Guid? groupId, CancellationToken token) {
-        var stored = await _store.StoreAlbumFromStoredAsync(storedFilePaths, token).ConfigureAwait(false);
-        return await RegisterAsync(name, stored, kindId, groupId, token, SanitizeTags(tags)).ConfigureAwait(false);
-    }
+    internal Task<Guid> EnsureGroupAsync(Guid? parentId, string name, CancellationToken token) =>
+        EnsureGroupsAsync(parentId, [GroupName(name)], token);
 
-    internal async Task<Guid> EnsureGroupPathAsync(string parentName, string childName, CancellationToken token) {
-        var safeParent = SafeGroupName(parentName, "导入");
-        var safeChild = SafeGroupName(childName, "壁纸");
+    internal Task<Guid> EnsureGroupPathAsync(string parentName, string childName, CancellationToken token) =>
+        EnsureGroupsAsync(null, [SafeGroupName(parentName, "导入"), SafeGroupName(childName, "壁纸")], token);
+
+    async Task<Guid> EnsureGroupsAsync(Guid? parentId, string[] names, CancellationToken token) {
         Guid target = default;
         await UpdateAsync(catalog => {
+            catalog.RequireGroup(parentId);
             bool changed = false;
-            var parent = catalog.Groups.Find(g => g.ParentId == null && g.Name.Equals(safeParent, StringComparison.OrdinalIgnoreCase));
-            if (parent == null) {
-                parent = new AssetGroup(Guid.NewGuid(), safeParent, null);
-                catalog.Groups.Add(parent);
-                changed = true;
-            }
-            var child = catalog.Groups.Find(g => g.ParentId == parent.Id && g.Name.Equals(safeChild, StringComparison.OrdinalIgnoreCase));
-            if (child == null) {
-                child = new AssetGroup(Guid.NewGuid(), safeChild, parent.Id);
-                catalog.Groups.Add(child);
-                changed = true;
+            foreach (var name in names) {
+                var group = catalog.Groups.Find(g => g.ParentId == parentId && g.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (group == null) {
+                    group = new AssetGroup(Guid.NewGuid(), name, parentId);
+                    catalog.Groups.Add(group);
+                    changed = true;
+                }
+                target = group.Id;
+                parentId = target;
             }
             if (changed)
                 catalog.IndexGroups();
-            target = child.Id;
             return changed;
         }, token).ConfigureAwait(false);
         return target;
@@ -236,6 +268,8 @@ internal sealed class AssetLibrary : IFileResolver {
     async Task<FileReference.Managed> RegisterAsync(string name, string path, string? kindId, Guid? groupId,
         CancellationToken token, string[]? initialTags = null) {
         var relative = Path.GetRelativePath(_store.Root, path).Replace(Path.DirectorySeparatorChar, '/');
+        if (!relative.StartsWith("files/", StringComparison.Ordinal))
+            throw new IOException("素材文件不在库的文件目录中。");
         AssetId id = default;
         var snapshot = await UpdateAsync(catalog => {
             catalog.RequireGroup(groupId);
@@ -361,7 +395,7 @@ internal sealed class AssetLibrary : IFileResolver {
     internal Task ExportAsync(AssetId id, string destinationDirectory, CancellationToken token) {
         if (!_snapshot.ById.TryGetValue(id, out var stored) || stored.Removed)
             throw new IOException("素材已不在素材库中。");
-        return _store.ExportAsync(stored.Path, stored.Entry.Name, stored.Entry.IsDirectory, destinationDirectory, token);
+        return _store.ExportAsync(stored.Path, stored.Entry.Name, destinationDirectory, token);
     }
 
     // One read/modify/replace transaction per batch, including across running app instances.
@@ -371,7 +405,7 @@ internal sealed class AssetLibrary : IFileResolver {
             Directory.CreateDirectory(_store.Root);
             using var lease = await AcquireLeaseAsync(token);
             var catalog = ReadIndex();
-            if (catalog.Assets.Count == 0 && _snapshot.ById.Count != 0)
+            if (catalog.Assets.Count == 0 && catalog.Collections.Count == 0 && _snapshot.HasRows)
                 throw new JsonException();
             var changed = update(catalog);
             var snapshot = BuildSnapshot(catalog, allowDamaged: false);
@@ -411,7 +445,7 @@ internal sealed class AssetLibrary : IFileResolver {
             } while (first is 0xef or 0xbb or 0xbf or ' ' or '\t' or '\r' or '\n');
             input.Position = 0;
             var catalog = first == '[' ? Migrate(input) : JsonSerializer.Deserialize<Catalog>(input);
-            if (catalog == null || catalog.Version != CatalogVersion || catalog.Groups == null || catalog.Assets == null)
+            if (catalog == null || catalog.Version != CatalogVersion || catalog.Groups == null || catalog.Assets == null || catalog.Collections == null)
                 throw new JsonException();
             try {
                 catalog.IndexGroups();
@@ -481,7 +515,16 @@ internal sealed class AssetLibrary : IFileResolver {
         foreach (var row in catalog.Assets) {
             if (row == null || row.Id == Guid.Empty || string.IsNullOrWhiteSpace(row.Name) || row.RelativePath == null
                 || row.Tags == null || Array.Exists(row.Tags, string.IsNullOrWhiteSpace)
-                || snapshot.ById.ContainsKey(new AssetId(row.Id)) || _store.ResolvePath(row.RelativePath, out var album) is not { } path) {
+                || snapshot.ById.ContainsKey(new AssetId(row.Id))) {
+                if (!allowDamaged)
+                    throw new JsonException();
+                snapshot.Complete = false;
+                continue;
+            }
+            // Keep legacy non-file rows in the catalog without exposing them as resolvable files.
+            if (!row.RelativePath.StartsWith("files/", StringComparison.Ordinal))
+                continue;
+            if (_store.ResolvePath(row.RelativePath) is not { } path) {
                 if (!allowDamaged)
                     throw new JsonException();
                 snapshot.Complete = false;
@@ -496,7 +539,7 @@ internal sealed class AssetLibrary : IFileResolver {
                 group = "";
             }
             var id = new AssetId(row.Id);
-            var entry = new AssetEntry(new FileReference.Managed(id, Path.GetExtension(path)), row.Name, album,
+            var entry = new AssetEntry(new FileReference.Managed(id, Path.GetExtension(path)), row.Name,
                 row.KindId, row.IsFavorite, row.Tags, row.GroupId, group, row.AddedAt, row.LastUsedAt);
             snapshot.ById.Add(id, (entry, path, row.Removed));
             if (!row.Removed)

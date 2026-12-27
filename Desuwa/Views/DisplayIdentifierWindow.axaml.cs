@@ -14,6 +14,7 @@ public partial class DisplayIdentifierWindow : Window {
             var theme = this.Bind(RequestedThemeVariantProperty, main.GetObservable(ActualThemeVariantProperty));
             Closed += (_, _) => theme.Dispose();
         }
+        PointerPressed += (_, _) => Close();
     }
 
     internal void ShowOn(Screen screen) {

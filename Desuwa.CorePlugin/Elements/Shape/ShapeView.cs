@@ -30,7 +30,9 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
 
     public void Mount(ShapeElement element, ElementContext context) {
         _element = element;
-        _fillResolver.Services = _strokeResolver.Services = context.Services;
+        _fillResolver.Mount(element.FillModel, context, this);
+        _strokeResolver.Mount(element.StrokeModel, context, this);
+        _strokeResolver.ImageChanged += InvalidateDisplay;
         _fill = new(element.FillModel, context, OnPaintChanged);
         _stroke = new(element.StrokeModel, context, OnPaintChanged);
         _drivers = context.BindDrivers(OnDriversUpdated);
@@ -57,6 +59,7 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
         _strokeBrush = _strokeResolver.Resolve(null, default);
         ClearAcrylic();
         _fillResolver.Dispose();
+        _strokeResolver.ImageChanged -= InvalidateDisplay;
         _strokeResolver.Dispose();
         _cachedPathData = string.Empty;
         _cachedCustomGeometry = null;

@@ -1,12 +1,8 @@
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
@@ -20,20 +16,23 @@ public sealed partial class CursorSpotlightModifier : Modifier {
     internal const double MinRadius = 20;
     internal const double MaxRadius = 1200;
 
-    internal static readonly ModelField<Color> ColorField = new("color", "光晕颜色", Color.FromArgb(102, 255, 255, 255),
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Color("color", "光晕颜色"));
-    internal static readonly ModelField<double> RadiusField = new("radius", "光晕半径", 220, MinRadius, MaxRadius,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("radius", "光晕半径", MinRadius, MaxRadius, "DIP",
+    static readonly PropertyType<double> RadiusType =
+        CoreProperties.Dip.WithRange(MinRadius, MaxRadius).WithStep(10, largeStep: 40, dragStep: 1).WithFormat("0.#");
+
+    internal static readonly ModelField<Color> ColorField = new("color", "光晕颜色",
+        Properties.Color, Color.FromArgb(102, 255, 255, 255), drivable: true, showInInspector: false,
+        slot: DriverSlot.Color("color", "光晕颜色"));
+    internal static readonly ModelField<double> RadiusField = new("radius", "光晕半径",
+        RadiusType, 220.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("radius", "光晕半径", MinRadius, MaxRadius, "DIP",
             minAmount: -600, maxAmount: 600, defaultAmount: 60, smallChange: 10, largeChange: 40, dragStep: 1, format: "0.#"));
-    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "裁切圆角", 12, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("cornerRadius", "裁切圆角", 0, AppearanceModifiers.MaxDip, "DIP",
+    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "裁切圆角",
+        CoreProperties.CornerRadius, 12.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("cornerRadius", "裁切圆角", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -256, maxAmount: 256, defaultAmount: 12, smallChange: 2, largeChange: 8, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> OpacityField = new("opacity", "不透明度", 0.7, 0, 1,
-        DisplayScale: 100, Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("opacity", "不透明度", 0, 1, "%", displayScale: 100,
+    internal static readonly ModelField<double> OpacityField = new("opacity", "不透明度",
+        Properties.Ratio, 0.7, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("opacity", "不透明度", 0, 1, "%", displayScale: 100,
             minAmount: -100, maxAmount: 100, defaultAmount: -0.3, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
 
     public override PresentationActivity Activity => Opacity > 0 && Color.A > 0
@@ -48,7 +47,14 @@ public sealed partial class CursorSpotlightModifier : Modifier {
         builder.Modifier<CursorSpotlightModifier>("spotlight")
             .Catalog("鼠标光晕", "动效", static () => new FluentIcon { Icon = FluentGlyph.CircleHintCursor, FontSize = 16 })
             .Runtime<CursorSpotlightRuntime>()
-            .Inspector<CursorSpotlightInspector>("鼠标光晕")
+            .Inspector("鼠标光晕", static ui => {
+                ui.Field(ColorField);
+                ui.Row(static row => {
+                    row.Field(RadiusField, "光晕半径（DIP）");
+                    row.Field(CornerRadiusField, "裁切圆角（DIP）");
+                });
+                ui.Field(OpacityField, "不透明度（%）");
+            })
             .Field(ColorField, static model => model.Color, static (model, value) => model.Color = value)
             .Field(RadiusField, static model => model.Radius, static (model, value) => model.Radius = value)
             .Field(CornerRadiusField, static model => model.CornerRadius, static (model, value) => model.CornerRadius = value)
@@ -209,43 +215,5 @@ internal sealed class CursorSpotlightRuntime : Decorator, IModifierRuntime<Curso
             using var opacity = context.PushOpacity(_opacity * _fade);
             context.DrawRectangle(_brush, null, bounds);
         }
-    }
-}
-
-internal sealed class CursorSpotlightInspector : AppearanceInspector<CursorSpotlightModifier> {
-    readonly ColorPicker _color = new() {
-        IsAlphaEnabled = true, IsAlphaVisible = true, IsHexInputVisible = true,
-        HorizontalAlignment = HorizontalAlignment.Stretch
-    };
-    readonly ScrubNumber _radius, _cornerRadius, _opacity;
-
-    public CursorSpotlightInspector() {
-        AutomationProperties.SetName(_color, "光晕颜色");
-        _color.ColorChanged += (_, e) => {
-            if (Editing is { } target)
-                target.Color = e.NewColor;
-        };
-        _radius = Number("光晕半径（DIP）", static (m, v) => m.Radius = v, CursorSpotlightModifier.MaxRadius, CursorSpotlightModifier.MinRadius);
-        _cornerRadius = Number("裁切圆角（DIP）", static (m, v) => m.CornerRadius = v);
-        _opacity = ScrubField("不透明度（%）", 0, 100, static (m, v) => m.Opacity = v / 100);
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                InspectorFieldPair.Create(
-                    new DriverField(CursorSpotlightModifier.ColorField.Id, _color),
-                    new DriverField(CursorSpotlightModifier.RadiusField.Id, _radius),
-                    firstLabel: "光晕颜色"),
-                InspectorFieldPair.Create(
-                    new DriverField(CursorSpotlightModifier.CornerRadiusField.Id, _cornerRadius),
-                    new DriverField(CursorSpotlightModifier.OpacityField.Id, _opacity))
-            }
-        };
-    }
-
-    protected override void ShowValues(CursorSpotlightModifier target) {
-        _color.Color = target.Color;
-        _radius.Value = target.Radius;
-        _cornerRadius.Value = target.CornerRadius;
-        _opacity.Value = target.Opacity * 100;
     }
 }

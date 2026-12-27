@@ -56,7 +56,7 @@ public sealed partial class SettingsViewModel : ViewModelBase {
     [ObservableProperty] public partial bool LaunchAtStartup { get; set; }
     [ObservableProperty] public partial bool AutoEnableWallpaper { get; set; }
 
-    internal SettingsViewModel(DesktopService desktop, SceneLibrary library, AppSettings settings, Action exit) {
+    internal SettingsViewModel(DesktopService desktop, SceneLibrary library, AppSettings settings, SceneCoverService covers, Action exit) {
         _desktop = desktop;
         _settings = settings;
         _initializing = true;
@@ -69,7 +69,7 @@ public sealed partial class SettingsViewModel : ViewModelBase {
         LaunchAtStartup = AppSettings.GetLaunchAtStartup();
         OpenLinkCommand = new RelayCommand<string>(OpenLink);
         ExitCommand = new RelayCommand(exit);
-        Displays = new DisplaySettingsViewModel(desktop, library, settings);
+        Displays = new DisplaySettingsViewModel(desktop, library, settings, covers);
         _initializing = false;
     }
 

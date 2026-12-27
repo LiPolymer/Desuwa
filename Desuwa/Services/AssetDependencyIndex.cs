@@ -218,6 +218,17 @@ internal sealed class AssetDependencyIndex(SceneLibrary scenes, AssetLibrary ass
         }
     }
 
+    static async Task<Action<FileSlot>> ManageSourceAsync(AssetLibrary library, string path, FileSlotType type, CancellationToken token) {
+        if (type.MemberType is { } member) {
+            var files = await Task.Run(() => type.Scan(path), token);
+            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+            var snapshot = await AssetImport.SnapshotAsync(library, files, member, name.Length == 0 ? member.Name : name, token);
+            return slot => slot.Freeze(snapshot);
+        }
+        var reference = await AssetImport.ImportAsync(library, path, type, token);
+        return slot => slot.Set(reference);
+    }
+
     internal static async Task<int> ManageSceneExternalAsync(SceneLibrary scenes, AssetLibrary assets,
         DesktopService desktop, string presetId, CancellationToken token) {
         var storage = desktop.GetActiveStorage(presetId);
@@ -225,7 +236,7 @@ internal sealed class AssetDependencyIndex(SceneLibrary scenes, AssetLibrary ass
         var document = storage?.Document ?? file!.Load(out _);
         if (document == null || storage?.IsReadOnly == true || file?.IsReadOnly == true)
             throw new IOException("壁纸不可写，无法替换外部引用。");
-        var pending = new Dictionary<(FileSlotType Type, string Path), FileReference.Managed>();
+        var pending = new Dictionary<(FileSlotType Type, string Path), Action<FileSlot>>();
         scenes.Registry.VisitFiles(document, slot => {
             if (slot.Value is FileReference.External ext && slot.Type.Exists(ext.Path))
                 pending.TryAdd((slot.Type, ext.Path), null!);
@@ -234,13 +245,13 @@ internal sealed class AssetDependencyIndex(SceneLibrary scenes, AssetLibrary ass
             return 0;
         foreach (var key in pending.Keys.ToArray()) {
             token.ThrowIfCancellationRequested();
-            pending[key] = await AssetImport.ImportAsync(assets, key.Path, key.Type, token);
+            pending[key] = await ManageSourceAsync(assets, key.Path, key.Type, token);
         }
         int changed = 0;
         scenes.Registry.VisitFiles(document, slot => {
             if (slot.Value is FileReference.External ext &&
                 pending.TryGetValue((slot.Type, ext.Path), out var replacement)) {
-                slot.Set(replacement);
+                replacement(slot);
                 changed++;
             }
         });
@@ -256,9 +267,9 @@ internal sealed class AssetDependencyIndex(SceneLibrary scenes, AssetLibrary ass
 
     internal async Task ManageAsync(IReadOnlyCollection<ExternalUse> uses, CancellationToken token) {
         // Import before editing. Revisit current slots, never replay retained setters from a stale scan.
-        var changes = new Dictionary<string, Dictionary<(Guid, FileSlotType, string), FileReference.Managed>>();
+        var changes = new Dictionary<string, Dictionary<(Guid, FileSlotType, string), Action<FileSlot>>>();
         foreach (var file in uses) {
-            var managed = await AssetImport.ImportAsync(assets, file.Path, file.Type, token);
+            var managed = await ManageSourceAsync(assets, file.Path, file.Type, token);
             foreach (var use in file.Uses) {
                 if (!changes.TryGetValue(use.SceneId, out var replacements))
                     changes.Add(use.SceneId, replacements = []);
@@ -276,7 +287,7 @@ internal sealed class AssetDependencyIndex(SceneLibrary scenes, AssetLibrary ass
             scenes.Registry.VisitFiles(document, slot => {
                 if (slot.Value is FileReference.External source &&
                     replacements.TryGetValue((slot.ElementId, slot.Type, source.Path), out var replacement)) {
-                    slot.Set(replacement);
+                    replacement(slot);
                     changed++;
                 }
             });

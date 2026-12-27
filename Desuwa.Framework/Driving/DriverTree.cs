@@ -51,6 +51,7 @@ public static class DriverMath {
         DriverValueKind.Bool => "布尔",
         DriverValueKind.Color => "颜色",
         DriverValueKind.String => "文本",
+        DriverValueKind.Resource => "资源",
         _ => kind.ToString()
     };
 

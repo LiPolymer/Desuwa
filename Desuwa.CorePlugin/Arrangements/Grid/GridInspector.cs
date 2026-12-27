@@ -1,51 +1,9 @@
 using Desuwa.Framework.Editing;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Layout;
 using Avalonia.Media;
-using Desuwa.CorePlugin.Controls;
 
 namespace Desuwa.CorePlugin.Arrangements.Grid;
-
-internal sealed class GridInspector : LayoutInspector<GridArrangement> {
-    static readonly GridColumnSizing[] SizingModes = [
-        GridColumnSizing.UniformAuto, GridColumnSizing.EqualStretch
-    ];
-
-    readonly ScrubNumber _columns, _columnSpacing, _rowSpacing;
-    readonly ComboBox _sizing = new() {
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        ItemsSource = new[] { "自适应子项", "等分容器宽度" }
-    };
-
-    public GridInspector() {
-        _columns = Integer("自动列数", GridArrangement.MaxColumns, static (layout, value) => layout.Columns = value);
-        _columnSpacing = SpacingField("列距（DIP）", static (layout, value) => layout.ColumnSpacing = value);
-        _rowSpacing = SpacingField("行距（DIP）", static (layout, value) => layout.RowSpacing = value);
-        AutomationProperties.SetName(_sizing, "列宽模式");
-        _sizing.SelectionChanged += (_, _) => {
-            if (Editing is { } target && _sizing.SelectedIndex >= 0)
-                target.ColumnSizing = SizingModes[_sizing.SelectedIndex];
-        };
-        Content = new StackPanel {
-            Spacing = 8,
-            Children = {
-                InspectorFieldPair.Create(_columns, _sizing, secondLabel: "列宽模式"),
-                InspectorFieldPair.Create(
-                    new DriverField(GridArrangement.ColumnSpacingField.Id, _columnSpacing),
-                    new DriverField(GridArrangement.RowSpacingField.Id, _rowSpacing))
-            }
-        };
-    }
-
-    protected override void ShowValues(GridArrangement target) {
-        _columns.Value = target.Columns;
-        _sizing.SelectedIndex = Array.IndexOf(SizingModes, target.ColumnSizing);
-        _columnSpacing.Value = target.ColumnSpacing;
-        _rowSpacing.Value = target.RowSpacing;
-    }
-}
 
 internal sealed class GridPlacementInspector : LayoutInspector<GridPlacement> {
     readonly ScrubNumber _row, _column;

@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
@@ -12,8 +10,19 @@ public sealed partial class ShortcutElement : Element, ITextElement {
     internal const int MinIconSize = 16;
     internal const int MaxIconSize = 128;
 
-    internal static readonly ModelField<string> TargetField = new("target", "目标", string.Empty, ShowInInspector: false);
-    internal static readonly ModelField<string> LabelField = new("label", "标签", string.Empty, ShowInInspector: false);
+    internal static readonly ModelField<string> TargetField = new(
+        "target", "目标路径或网址", Properties.Text.WithPlaceholder("本地路径或 https:// 网址"), string.Empty);
+    internal static readonly ModelField<string> LabelField = new(
+        "label", "显示名称", Properties.Text.WithPlaceholder("留空则自动读取名称"), string.Empty);
+    internal static readonly ModelField<int> IconSizeField = new(
+        "iconSize", "图标大小（DIP）", Properties.Integer.WithRange(MinIconSize, MaxIconSize).WithUnit("DIP"), 40);
+    internal static readonly ModelField<ShortcutLayout> LayoutField = new(
+        "layout", "排列方式",
+        Properties.Enum(
+            (ShortcutLayout.Vertical, "图标在上"),
+            (ShortcutLayout.Horizontal, "图标在左"),
+            (ShortcutLayout.IconOnly, "仅图标")),
+        ShortcutLayout.Vertical);
 
     [ObservableProperty] public partial string Target { get; set; } = string.Empty;
     [ObservableProperty] public partial string Label { get; set; } = string.Empty;
@@ -43,34 +52,4 @@ public sealed partial class ShortcutElement : Element, ITextElement {
             ? Path.GetFileNameWithoutExtension(name)
             : name;
     }
-}
-
-internal static class ShortcutState {
-    internal static void Write(ShortcutElement shortcut, JsonObject data) {
-        data["iconSize"] = ValidateIconSize(shortcut.IconSize);
-        data["layout"] = shortcut.Layout switch {
-            ShortcutLayout.Vertical => "vertical",
-            ShortcutLayout.Horizontal => "horizontal",
-            ShortcutLayout.IconOnly => "icon-only",
-            _ => throw new JsonException("Invalid shortcut layout.")
-        };
-    }
-
-    internal static void Read(ShortcutElement shortcut, JsonObject data) {
-        var iconSize = ValidateIconSize(CorePlugin.Required<int>(data, "iconSize"));
-        var layout = CorePlugin.Required<string>(data, "layout") switch {
-            "vertical" => ShortcutLayout.Vertical,
-            "horizontal" => ShortcutLayout.Horizontal,
-            "icon-only" => ShortcutLayout.IconOnly,
-            _ => throw new JsonException("Invalid shortcut layout.")
-        };
-
-        shortcut.IconSize = iconSize;
-        shortcut.Layout = layout;
-    }
-
-    static int ValidateIconSize(int value) =>
-        value is >= ShortcutElement.MinIconSize and <= ShortcutElement.MaxIconSize
-            ? value
-            : throw new JsonException($"Expected 'iconSize' between {ShortcutElement.MinIconSize} and {ShortcutElement.MaxIconSize}.");
 }

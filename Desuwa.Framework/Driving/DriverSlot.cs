@@ -1,3 +1,5 @@
+using Desuwa.Framework.Assets;
+
 namespace Desuwa.Framework.Driving;
 
 /// <summary>
@@ -21,6 +23,11 @@ public sealed record DriverSlot(
     string Format = "0.##") {
     /// <summary>Reads the undriven model value in native units, before display scaling.</summary>
     public Func<IDrivable, DriverValue>? ReadBase { get; init; }
+
+    public ResourceConstraint? Constraint { get; init; }
+
+    public static DriverSlot Resource(string id, string label, ResourceConstraint constraint) =>
+        new(id, label, DriverValueKind.Resource, Clamp: false) { Constraint = constraint };
 
     /// <summary>When false, the slot uses its base value and its driver stack has no runtime demand.</summary>
     public Func<IDrivable, bool>? Active { get; init; }

@@ -8,7 +8,9 @@
         <icons:FluentIcon x:Name="Chevron" FontSize="12" VerticalAlignment="Center" />
         <Decorator x:Name="IconSlot" Grid.Column="1" Width="16" Height="16"
                    VerticalAlignment="Center" IsVisible="False" />
-        <TextBlock x:Name="Caption" Grid.Column="2" FontWeight="SemiBold"
-                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <Decorator x:Name="CaptionHost" Grid.Column="2">
+            <TextBlock x:Name="Caption" FontWeight="SemiBold"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        </Decorator>
     </Grid>
 </Button>

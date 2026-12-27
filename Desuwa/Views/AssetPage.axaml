@@ -15,18 +15,27 @@
             <Grid x:Name="MainColumn" Margin="24,20,24,12" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="8">
                 <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,4" IsEnabled="{Binding !IsBusy}">
                     <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="素材库" VerticalAlignment="Center" />
-                    <ToggleButton Grid.Column="1" x:Name="ExternalToggle" Content="外部引用" Click="SwitchSource" VerticalAlignment="Center" />
-                    <ToggleButton Grid.Column="2" x:Name="DetailToggle" Width="34" Height="32" Padding="0" VerticalAlignment="Center"
+                    <ToggleButton Grid.Column="1" x:Name="CollectionsToggle" Click="SwitchSource" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <icons:FluentIcon Icon="Layer" FontSize="15" />
+                            <TextBlock Text="集合" />
+                        </StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Grid.Column="2" x:Name="ExternalToggle" Content="外部引用" Click="SwitchSource" VerticalAlignment="Center" />
+                    <ToggleButton Grid.Column="3" x:Name="DetailToggle" Width="34" Height="32" Padding="0" VerticalAlignment="Center"
                                   Click="ToggleDetail" ToolTip.Tip="切换详情面板" AutomationProperties.Name="切换详情面板">
                         <icons:FluentIcon Icon="PanelRight" FontSize="15" />
                     </ToggleButton>
-                    <Button Grid.Column="3" Content="导入文件夹" Command="{Binding ImportFolderCommand}" VerticalAlignment="Center" />
-                    <Button Grid.Column="4" Content="导入文件" Classes="accent" Command="{Binding PickFilesCommand}" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="4" x:Name="ImportActions" Orientation="Horizontal" Spacing="8">
+                        <Button Content="导入文件夹" Command="{Binding ImportFolderCommand}" VerticalAlignment="Center" />
+                        <Button Content="导入文件" Classes="accent" Command="{Binding PickFilesCommand}" VerticalAlignment="Center" />
+                    </StackPanel>
                 </Grid>
                 <Grid Grid.Row="1" IsEnabled="{Binding !IsBusy}">
                     <Border x:Name="Managed">
                         <Border x:Name="BrowserHost" />
                     </Border>
+                    <Border x:Name="CollectionHost" IsVisible="False" />
                     <Grid x:Name="ExternalPanel" RowDefinitions="Auto,*,Auto" RowSpacing="8" IsVisible="False">
                         <TextBlock Classes="caption" Text="这些壁纸直接引用了库外的文件。转为托管后，移动原文件不再影响壁纸。" />
                         <ListBox Grid.Row="1" x:Name="ExternalList" SelectionMode="Multiple,Toggle" SelectionChanged="ExternalSelectionChanged"
@@ -166,20 +175,23 @@
                 </ExperimentalAcrylicBorder.Material>
             </ExperimentalAcrylicBorder>
             <Border CornerRadius="10"
-                    Background="#140078D4"
                     BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
                     BorderThickness="2">
-                <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Padding="28,22" CornerRadius="12"
-                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1">
-                    <StackPanel Spacing="8">
-                        <icons:FluentIcon Icon="ImageMultiple" FontSize="32" HorizontalAlignment="Center"
-                                          Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                        <TextBlock Text="松开以复制到素材库" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                    </StackPanel>
-                </Border>
+                <Panel>
+                    <Border CornerRadius="8" Opacity="0.10"
+                            Background="{DynamicResource AccentFillColorDefaultBrush}" />
+                    <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Padding="28,22" CornerRadius="12"
+                            Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1">
+                        <StackPanel Spacing="8">
+                            <icons:FluentIcon Icon="ImageMultiple" FontSize="32" HorizontalAlignment="Center"
+                                              Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock Text="松开以复制到素材库" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </Panel>
             </Border>
         </Panel>
     </Grid>

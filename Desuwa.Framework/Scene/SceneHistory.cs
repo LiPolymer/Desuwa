@@ -21,6 +21,7 @@ public sealed class SceneHistory {
     State? _pending;
     bool _applying;
     bool _editing;
+    int _transactionDepth;
 
     internal SceneHistory(SceneDocument document, bool editing) {
         _editing = editing;
@@ -86,8 +87,36 @@ public sealed class SceneHistory {
     }
 
     public void Checkpoint(IReadOnlyList<Element> selection) {
-        if (!_editing || _applying)
+        if (!_editing || _applying || _transactionDepth > 0)
             return;
+        CommitCheckpoint(selection);
+    }
+
+    /// <summary>
+    /// Groups all property and structural edits until disposal into a single undo transaction.
+    /// Nested transactions are merged into the outermost transaction.
+    /// </summary>
+    public IDisposable BeginTransaction(Func<IReadOnlyList<Element>> getSelection) {
+        ArgumentNullException.ThrowIfNull(getSelection);
+        if (!_editing || _applying)
+            return NoopDisposable.Instance;
+        if (_transactionDepth == 0)
+            CommitCheckpoint(getSelection());
+        _transactionDepth++;
+        return new TransactionScope(this, getSelection);
+    }
+
+    public IDisposable BeginTransaction(IReadOnlyList<Element> selection) =>
+        BeginTransaction(() => selection);
+
+    void EndTransaction(Func<IReadOnlyList<Element>> getSelection) {
+        if (_transactionDepth == 0)
+            return;
+        if (--_transactionDepth == 0 && _editing && !_applying)
+            CommitCheckpoint(getSelection());
+    }
+
+    void CommitCheckpoint(IReadOnlyList<Element> selection) {
         if (!_selection.SequenceEqual(selection))
             _selection = [.. selection];
         if (_pending is not { } before)
@@ -104,6 +133,16 @@ public sealed class SceneHistory {
             _position = _edits.Count;
         }
         Changed?.Invoke();
+    }
+
+    sealed class NoopDisposable : IDisposable {
+        internal static readonly NoopDisposable Instance = new();
+        public void Dispose() { }
+    }
+
+    sealed class TransactionScope(SceneHistory history, Func<IReadOnlyList<Element>> getSelection) : IDisposable {
+        SceneHistory? _history = history;
+        public void Dispose() => Interlocked.Exchange(ref _history, null)?.EndTransaction(getSelection);
     }
 
     // Bracket structural replay just like a normal multi-item reparent. A pure

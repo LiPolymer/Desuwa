@@ -6,6 +6,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
 using Desuwa.Services;
 using Desuwa.ViewModels;
@@ -27,6 +28,7 @@ public partial class App : Application {
     internal static void LoadBuiltIns(PluginLoader loader) {
         loader.Load(new BuiltInPlugin());
         loader.Load(new MissingContentPlugin());
+        loader.Load(new PrefabPlugin());
     }
 
     public override void Initialize() {
@@ -50,7 +52,7 @@ public partial class App : Application {
 
             var main = new MainWindow();
             _mainWindow = main;
-            var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory, Plugins.Registry));
+            var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory, Plugins.Registry), Plugins.Registry);
             var appServices = Plugins.Registry.CreateServiceScope(ServiceScope.Application, assets);
             var displays = new DesktopService(main, library, appServices, settings);
             _displays = displays;
@@ -71,10 +73,9 @@ public partial class App : Application {
                 desktop.MainWindow = main;
 
             desktop.ShutdownRequested += (_, e) => {
-                displays.CloseEditor();
-                if (!_exiting && !displays.FlushAll()) {
+                if (!_exiting && (!displays.CloseEditor() || !displays.FlushAll())) {
                     e.Cancel = true;
-                    ShowMainWindowInternal();
+                    ShowMainWindowInternal(showGallery: true);
                 }
             };
             desktop.Exit += (_, _) => {
@@ -157,12 +158,17 @@ public partial class App : Application {
         }
     }
 
-    void ShowMainWindowInternal() {
+    void ShowMainWindowInternal(bool showGallery = false) {
         if (_displays is null || _mainWindow is null)
             return;
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop && desktop.MainWindow is null)
             desktop.MainWindow = _mainWindow;
-        _displays.ShowMainWindow();
+        if (showGallery && _mainWindow is MainWindow mainWindow)
+            mainWindow.ShowGallery();
+        if (showGallery)
+            _displays.RevealMainWindow();
+        else
+            _displays.ShowMainWindow();
     }
 
     void ShowMainWindow(object? sender, EventArgs e) => ShowMainWindowInternal();
@@ -175,13 +181,12 @@ public partial class App : Application {
             return;
 
         _exiting = true;
-        _displays.CloseEditor();
-        while (!_displays.FlushAll()) {
-            ShowMainWindowInternal();
+        while (!_displays.CloseEditor() || !_displays.FlushAll()) {
+            ShowMainWindowInternal(showGallery: true);
             var failures = _displays.SaveFailures;
             var details = failures.Count > 0
                 ? string.Join(Environment.NewLine, failures.Select(static f => f.Message).Distinct())
-                : "部分场景尚未保存。";
+                : (!string.IsNullOrWhiteSpace(_displays.Notice) ? _displays.Notice : "部分场景或预置尚未保存。");
             var result = await new FAContentDialog {
                 Title = "场景尚未保存",
                 Content = details,
@@ -190,8 +195,10 @@ public partial class App : Application {
                 CloseButtonText = "取消",
                 DefaultButton = FAContentDialogButton.Primary
             }.ShowAsync(_mainWindow);
-            if (result == FAContentDialogResult.Secondary)
+            if (result == FAContentDialogResult.Secondary) {
+                _displays.DiscardEditor();
                 break;
+            }
             if (result != FAContentDialogResult.Primary) {
                 _exiting = false;
                 _restartAfterExit = false;

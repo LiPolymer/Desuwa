@@ -2,11 +2,13 @@ using System.Collections.Immutable;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Plugins;
 
 /// <summary>Document data with a single owner. Identity is optional for fixed fields.</summary>
 public abstract class OwnedModel : ModelNode {
+    public virtual PresentationActivity Activity => PresentationActivity.Static;
     protected OwnedModel(bool identified = false) {
         if (identified) Id = Guid.NewGuid();
     }

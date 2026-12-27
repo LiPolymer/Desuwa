@@ -1,32 +1,29 @@
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using Desuwa.CorePlugin.Controls;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class PaddingModifier : Modifier {
-    internal static readonly ModelField<double> LeftField = new("left", "左内边距", 16, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("left", "左内边距", 0, AppearanceModifiers.MaxDip, "DIP",
+    internal static readonly ModelField<double> LeftField = new("left", "左内边距",
+        CoreProperties.Dip, 16.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("left", "左内边距", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -512, maxAmount: 512, defaultAmount: 16, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> TopField = new("top", "上内边距", 16, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("top", "上内边距", 0, AppearanceModifiers.MaxDip, "DIP",
+    internal static readonly ModelField<double> TopField = new("top", "上内边距",
+        CoreProperties.Dip, 16.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("top", "上内边距", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -512, maxAmount: 512, defaultAmount: 16, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> RightField = new("right", "右内边距", 16, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("right", "右内边距", 0, AppearanceModifiers.MaxDip, "DIP",
+    internal static readonly ModelField<double> RightField = new("right", "右内边距",
+        CoreProperties.Dip, 16.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("right", "右内边距", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -512, maxAmount: 512, defaultAmount: 16, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> BottomField = new("bottom", "下内边距", 16, 0, AppearanceModifiers.MaxDip,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("bottom", "下内边距", 0, AppearanceModifiers.MaxDip, "DIP",
+    internal static readonly ModelField<double> BottomField = new("bottom", "下内边距",
+        CoreProperties.Dip, 16.0, drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("bottom", "下内边距", 0, AppearanceModifiers.MaxDip, "DIP",
             minAmount: -512, maxAmount: 512, defaultAmount: 16, smallChange: 2, largeChange: 10, dragStep: 0.5, format: "0.#"));
 
     [ObservableProperty] public partial double Left { get; set; } = 16;
@@ -73,32 +70,5 @@ internal sealed class PaddingRuntime : Decorator, IModifierRuntime<PaddingModifi
     public void Unmount() {
         _drivers = null;
         _model = null;
-    }
-}
-
-internal sealed class PaddingInspector : AppearanceInspector<PaddingModifier> {
-    readonly ScrubNumber _left, _top, _right, _bottom;
-
-    public PaddingInspector() {
-        _left = Number("左", static (model, value) => model.Left = value);
-        _top = Number("上", static (model, value) => model.Top = value);
-        _right = Number("右", static (model, value) => model.Right = value);
-        _bottom = Number("下", static (model, value) => model.Bottom = value);
-        Content = new UniformGrid {
-            Columns = 2, ColumnSpacing = 10, RowSpacing = 8,
-            Children = {
-                new DriverField(PaddingModifier.LeftField.Id, _left),
-                new DriverField(PaddingModifier.RightField.Id, _right),
-                new DriverField(PaddingModifier.TopField.Id, _top),
-                new DriverField(PaddingModifier.BottomField.Id, _bottom)
-            }
-        };
-    }
-
-    protected override void ShowValues(PaddingModifier target) {
-        _left.Value = target.Left;
-        _top.Value = target.Top;
-        _right.Value = target.Right;
-        _bottom.Value = target.Bottom;
     }
 }

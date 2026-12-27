@@ -69,6 +69,13 @@ public sealed class ElementContext : IRuntimeContext, IDriverBindingContext {
         return values;
     }
 
+    /// <summary>Bind dynamic driver slots for this element (for example, exposed prefab variables).</summary>
+    public IDriverValues BindDrivers(IReadOnlyDictionary<string, DriverSlot> slots, Action<IDriverValues> apply, out IDisposable handle) {
+        ArgumentNullException.ThrowIfNull(slots);
+        ArgumentNullException.ThrowIfNull(apply);
+        return Surface.Drivers.Bind(Element, slots, this, Host, apply, out handle, isHostOwnedBorder: true);
+    }
+
     /// <summary>Bind an arrangement, placement or owned child. Dispose the handle when the model leaves the view.</summary>
     public IDriverValues BindDrivers(IDrivable model, Action<IDriverValues> apply, out IDisposable handle, Visual? hoverLayer = null) {
         ArgumentNullException.ThrowIfNull(model);

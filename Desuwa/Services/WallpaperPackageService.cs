@@ -10,12 +10,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
 
 namespace Desuwa.Services;
 
-internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary assets) {
+internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary assets, PrefabLibrary prefabs) {
+    static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    readonly CatalogServices _catalog = new(assets);
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, MaxDepth = 256 };
     static readonly JsonDocumentOptions ParseOptions = new() { MaxDepth = 256, AllowDuplicateProperties = false };
     static readonly string? AppVersion = typeof(WallpaperPackageService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
@@ -24,44 +28,38 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
     internal Task<PackageExportPlan> InspectExportAsync(string presetId, CancellationToken token) =>
         Task.Run(() => InspectExportCore(presetId, token), token);
 
-    PackageExportPlan InspectExportCore(string presetId, CancellationToken token) {
+    async Task<PackageExportPlan> InspectExportCore(string presetId, CancellationToken token) {
         token.ThrowIfCancellationRequested();
         var preset = scenes.Presets.FirstOrDefault(p => p.Id == presetId)
             ?? throw new IOException("找不到要导出的壁纸。");
         var snapshot = scenes.ReadSnapshot(presetId);
         var rootNode = ParseObject(snapshot, "场景文件无效。");
-        int schemaVersion = rootNode["schemaVersion"]?.GetValue<int>()
-            ?? throw new InvalidDataException("场景文件缺少版本号。");
-        if (schemaVersion < 1)
-            throw new InvalidDataException("场景版本号无效。");
-        if (schemaVersion > SceneSerializer.CurrentVersion)
-            throw new IOException($"暂不支持导出更高版本的壁纸场景（v{schemaVersion}）。");
-
-        if (schemaVersion < SceneSerializer.CurrentVersion) {
-            var serializer = new SceneSerializer(scenes.Registry);
-            var upgraded = serializer.Deserialize(snapshot);
-            snapshot = serializer.Serialize(upgraded);
-            rootNode = ParseObject(snapshot, "升级场景格式失败。");
-        }
+        ValidateSceneVersion(rootNode);
 
         var sceneRoot = rootNode["root"] as JsonObject ?? throw new InvalidDataException("场景缺少根节点。");
         var plugins = new HashSet<string>(StringComparer.Ordinal);
         var managedIds = new HashSet<AssetId>();
         var externalNodes = new List<(JsonObject Node, string Path)>();
         var issues = new List<string>();
-        bool hasLegacy = false;
-        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues, ref hasLegacy);
+        await FreezeCollectionsAsync(rootNode, issues, token).ConfigureAwait(false);
+        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues);
 
-        var externalPaths = externalNodes.Select(x => x.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var bundle = scenes.Bundles.GetBundle(presetId);
+        var collectedPrefabs = await CollectPrefabsAsync(sceneRoot, bundle, prefabs, plugins, managedIds, externalNodes, issues, token).ConfigureAwait(false);
+        AssetEntry? ResolveAsset(AssetId id) =>
+            bundle?.Assets.FindIncludingRemoved(id)?.Entry ?? assets.FindIncludingRemoved(id)?.Entry;
+        string? ResolveAssetPath(AssetId id) =>
+            bundle?.Assets.FindIncludingRemoved(id)?.Path ?? assets.FindIncludingRemoved(id)?.Path;
+
+        var externalPaths = externalNodes.Select(x => Path.GetFullPath(x.Path)).Distinct(PathComparer).ToArray();
         foreach (var id in managedIds) {
             token.ThrowIfCancellationRequested();
-            if (assets.FindIncludingRemoved(id) is not { } found) {
+            if (ResolveAsset(id) is not { } entry || ResolveAssetPath(id) is not { } assetPath) {
                 issues.Add($"素材库中找不到引用：{id}");
                 continue;
             }
-            var exists = found.Entry.IsDirectory ? Directory.Exists(found.Path) : File.Exists(found.Path);
-            if (!exists)
-                issues.Add($"素材缺失：{found.Entry.Name}");
+            if (!File.Exists(assetPath))
+                issues.Add($"素材缺失：{entry.Name}");
         }
         foreach (var path in externalPaths) {
             token.ThrowIfCancellationRequested();
@@ -69,7 +67,8 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                 issues.Add($"外部文件缺失：{path}");
         }
 
-        return new PackageExportPlan(preset.Name, externalPaths, issues.ToArray(), hasLegacy);
+        var overrideCount = ApplyOverrides(snapshot, presetId, bake: false, out _);
+        return new PackageExportPlan(preset.Name, externalPaths, issues.ToArray(), overrideCount);
     }
 
     internal Task ExportAsync(string presetId, string destinationPath, PackageExportOptions options, CancellationToken token) =>
@@ -81,93 +80,75 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             ?? throw new IOException("找不到要导出的壁纸。");
         var snapshot = scenes.ReadSnapshot(presetId);
         var rootNode = ParseObject(snapshot, "场景文件无效。");
-        int schemaVersion = rootNode["schemaVersion"]?.GetValue<int>()
-            ?? throw new InvalidDataException("场景文件缺少版本号。");
-        if (schemaVersion < 1)
-            throw new InvalidDataException("场景版本号无效。");
-        if (schemaVersion > SceneSerializer.CurrentVersion)
-            throw new IOException($"暂不支持导出更高版本的壁纸场景（v{schemaVersion}）。");
+        ValidateSceneVersion(rootNode);
 
-        if (schemaVersion < SceneSerializer.CurrentVersion) {
-            var serializer = new SceneSerializer(scenes.Registry);
-            var upgraded = serializer.Deserialize(snapshot);
-            snapshot = serializer.Serialize(upgraded);
-            rootNode = ParseObject(snapshot, "升级场景格式失败。");
-        }
-
+        // Bake before collecting dependencies: a replaced brush or file may introduce assets.
+        if (options.BakeOverrides && ApplyOverrides(snapshot, presetId, bake: true, out var baked) > 0)
+            rootNode = ParseObject(baked!, "个性化参数写入失败。");
         var sceneRoot = rootNode["root"] as JsonObject ?? throw new InvalidDataException("场景缺少根节点。");
         var plugins = new HashSet<string>(StringComparer.Ordinal);
         var managedIds = new HashSet<AssetId>();
         var externalNodes = new List<(JsonObject Node, string Path)>();
         var issues = new List<string>();
-        bool hasLegacy = false;
-        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues, ref hasLegacy);
+        await FreezeCollectionsAsync(rootNode, issues, token).ConfigureAwait(false);
+        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues);
+
+        var bundle = scenes.Bundles.GetBundle(presetId);
+        var collectedPrefabs = await CollectPrefabsAsync(sceneRoot, bundle, prefabs, plugins, managedIds, externalNodes, issues, token).ConfigureAwait(false);
 
         if (issues.Count != 0 && !options.AllowIncomplete)
             throw new IOException(FormatIssues("无法导出完整壁纸包：", issues));
 
         var fileSources = new Dictionary<string, (string Path, string Extension, long Size)>(StringComparer.OrdinalIgnoreCase);
-        var albumMap = new Dictionary<string, PackageAlbum>(StringComparer.OrdinalIgnoreCase);
         var packageAssets = new List<PackageAsset>();
         var missingRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long totalBytes = 0;
 
-        // Gather all managed assets referenced by the scene.
+        // Gather all managed assets referenced by the scene and its prefabs (bundle-first, then global).
         foreach (var id in managedIds) {
             token.ThrowIfCancellationRequested();
-            if (assets.FindIncludingRemoved(id) is not { } found) {
+            var found = bundle?.Assets.FindIncludingRemoved(id) ?? assets.FindIncludingRemoved(id);
+            if (found is not { } resolved) {
                 issues.Add($"缺少素材引用：{id}");
                 missingRefs.Add(id.ToString("D"));
                 continue;
             }
             try {
-                var (entry, path) = found;
-                var packaged = await GatherAssetAsync(id.Value, entry.Name, entry.KindId, entry.Tags, path, entry.IsDirectory,
-                    slotType: null, fileSources, albumMap, token).ConfigureAwait(false);
+                var (entry, path) = resolved;
+                var packaged = await GatherAssetAsync(id.Value, entry.Name, entry.KindId, entry.Tags, path, fileSources, token).ConfigureAwait(false);
                 packageAssets.Add(packaged);
                 totalBytes += packaged.Size;
                 if (totalBytes > WallpaperPackage.MaxTotalBytes)
                     throw new IOException($"壁纸包素材总大小超过限制（{WallpaperPackage.FormatBytes(WallpaperPackage.MaxTotalBytes)}）。");
             } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) {
-                issues.Add($"{found.Entry.Name}：{ex.Message}");
+                issues.Add($"{resolved.Entry.Name}：{ex.Message}");
                 missingRefs.Add(id.ToString("D"));
             }
         }
 
         // Snapshot external $file references into package assets without touching the source scene.
         if (externalNodes.Count != 0) {
-            var document = new SceneSerializer(scenes.Registry).Deserialize(snapshot);
-            var externalTypes = new Dictionary<string, FileSlotType>(StringComparer.Ordinal);
-            scenes.Registry.VisitFiles(document, slot => {
-                if (slot.Value is FileReference.External ext)
-                    externalTypes.TryAdd(ext.Path, slot.Type);
-            });
-            var externalRemap = new Dictionary<string, FileReference.Managed>(StringComparer.Ordinal);
+            var externalRemap = new Dictionary<string, FileReference.Managed>(PathComparer);
             foreach (var (node, path) in externalNodes) {
                 token.ThrowIfCancellationRequested();
                 if (missingRefs.Contains(path))
                     continue;
-                if (!externalRemap.TryGetValue(path, out var replacement)) {
-                    if (!externalTypes.TryGetValue(path, out var slotType)) {
-                        issues.Add($"无法识别外部引用的类型：{path}");
-                        missingRefs.Add(path);
-                        continue;
-                    }
+                var full = Path.GetFullPath(path);
+                if (!externalRemap.TryGetValue(full, out var replacement)) {
                     try {
-                        var full = Path.GetFullPath(path);
-                        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(full));
-                        if (string.IsNullOrWhiteSpace(name))
-                            name = slotType.Name;
-                        var kindId = scenes.Registry.FileAssets.FirstOrDefault(k => k.Type == slotType)?.Id;
+                        var kind = scenes.Registry.FileAssets.FirstOrDefault(k => k.Type.Accepts(full));
+                        if (kind == null)
+                            throw new InvalidDataException("没有匹配的素材类型。");
+                        var name = Path.GetFileName(full);
+                        var kindId = kind.Id;
                         var newId = Guid.NewGuid();
-                        var packaged = await GatherAssetAsync(newId, name, kindId, [], full, slotType.IsDirectory,
-                            slotType, fileSources, albumMap, token).ConfigureAwait(false);
+                        var packaged = await GatherAssetAsync(newId, name, kindId, [], full, fileSources, token).ConfigureAwait(false);
                         packageAssets.Add(packaged);
                         totalBytes += packaged.Size;
                         if (totalBytes > WallpaperPackage.MaxTotalBytes)
                             throw new IOException($"壁纸包素材总大小超过限制（{WallpaperPackage.FormatBytes(WallpaperPackage.MaxTotalBytes)}）。");
                         replacement = new FileReference.Managed(new AssetId(newId), packaged.Extension);
-                        externalRemap.Add(path, replacement);
+                        externalRemap.Add(full, replacement);
                     } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) {
                         issues.Add($"{path}：{ex.Message}");
                         missingRefs.Add(path);
@@ -185,6 +166,15 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
 
         VerifyNoExternalLeft(rootNode, options.AllowIncomplete ? missingRefs : null);
 
+        var packagePrefabs = new List<PackagePrefab>(collectedPrefabs.Count);
+        var prefabPayloads = new List<(Guid Id, byte[] Bytes)>(collectedPrefabs.Count);
+        foreach (var (prefabId, meta, prefabRoot) in collectedPrefabs) {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(prefabRoot, JsonOptions);
+            var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+            packagePrefabs.Add(new PackagePrefab(prefabId, meta.Name, meta.Kind, digest, bytes.Length));
+            prefabPayloads.Add((prefabId, bytes));
+        }
+
         var sceneBytes = JsonSerializer.SerializeToUtf8Bytes(rootNode, JsonOptions);
         var cover = options.CoverPng is { Length: > 0 and <= WallpaperPackage.MaxCoverBytes } ? options.CoverPng : null;
         var manifest = new PackageManifest(
@@ -197,11 +187,10 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             cover != null,
             plugins.Order(StringComparer.Ordinal).ToArray(),
             packageAssets.ToArray(),
-            albumMap.Values.OrderBy(a => a.Sha256, StringComparer.Ordinal).ToArray(),
             string.IsNullOrWhiteSpace(options.Author) ? null : options.Author.Trim(),
             string.IsNullOrWhiteSpace(options.Description) ? null : options.Description.Trim(),
             missingRefs.Count == 0 ? null : missingRefs.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
-            hasLegacy);
+            packagePrefabs.Count == 0 ? null : packagePrefabs.ToArray());
 
         var destination = Path.GetFullPath(destinationPath);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -228,10 +217,10 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                     await WallpaperPackage.CopyAndVerifySha256Async(input, entryStream, WallpaperPackage.MaxSingleFileBytes,
                         sha256, token).ConfigureAwait(false);
                 }
-                foreach (var album in manifest.Albums) {
+                foreach (var (prefabId, bytes) in prefabPayloads) {
                     token.ThrowIfCancellationRequested();
-                    await WriteBytesEntryAsync(archive, WallpaperPackage.AlbumEntryPath(album.Sha256),
-                        JsonSerializer.SerializeToUtf8Bytes(album, JsonOptions), CompressionLevel.Optimal, token).ConfigureAwait(false);
+                    await WriteBytesEntryAsync(archive, WallpaperPackage.PrefabEntryPath(prefabId),
+                        bytes, CompressionLevel.Optimal, token).ConfigureAwait(false);
                 }
             }
             token.ThrowIfCancellationRequested();
@@ -241,49 +230,17 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         }
     }
 
-    async Task<PackageAsset> GatherAssetAsync(Guid id, string name, string? kindId, string[] tags, string path,
-        bool isDirectory, FileSlotType? slotType,
-        Dictionary<string, (string Path, string Extension, long Size)> fileSources,
-        Dictionary<string, PackageAlbum> albumMap, CancellationToken token) {
-        if (!isDirectory) {
-            if (!File.Exists(path))
-                throw new FileNotFoundException("文件已缺失。", path);
-            AssetStore.EnsureNotReparsePoint(path);
-            var ext = WallpaperPackage.NormalizeExtension(Path.GetExtension(path));
-            var (sha256, size) = await WallpaperPackage.ComputeFileSha256Async(path, token).ConfigureAwait(false);
-            if (size > WallpaperPackage.MaxSingleFileBytes)
-                throw new IOException($"文件超过单文件大小限制（{WallpaperPackage.FormatBytes(WallpaperPackage.MaxSingleFileBytes)}）。");
-            fileSources.TryAdd(sha256, (path, ext, size));
-            var actualExt = fileSources[sha256].Extension;
-            return new PackageAsset(id, name, kindId, tags, false, sha256, actualExt, size);
-        }
-
-        if (!Directory.Exists(path))
-            throw new DirectoryNotFoundException("文件夹已缺失。");
+    static async Task<PackageAsset> GatherAssetAsync(Guid id, string name, string? kindId, string[] tags, string path,
+        Dictionary<string, (string Path, string Extension, long Size)> fileSources, CancellationToken token) {
+        if (!File.Exists(path))
+            throw new FileNotFoundException("文件已缺失。", path);
         AssetStore.EnsureNotReparsePoint(path);
-        var members = slotType != null
-            ? slotType.Scan(path)
-            : Directory.EnumerateFiles(path).OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal).ToArray();
-        if (members.Length == 0)
-            throw new IOException("文件夹为空。");
-
-        var entries = new PackageAlbumEntry[members.Length];
-        long albumSize = 0;
-        for (int i = 0; i < members.Length; i++) {
-            token.ThrowIfCancellationRequested();
-            var member = members[i];
-            AssetStore.EnsureNotReparsePoint(member);
-            var ext = WallpaperPackage.NormalizeExtension(Path.GetExtension(member));
-            var (sha256, size) = await WallpaperPackage.ComputeFileSha256Async(member, token).ConfigureAwait(false);
-            if (size > WallpaperPackage.MaxSingleFileBytes)
-                throw new IOException($"合集成员超过大小限制（{WallpaperPackage.FormatBytes(WallpaperPackage.MaxSingleFileBytes)}）。");
-            fileSources.TryAdd(sha256, (member, ext, size));
-            entries[i] = new PackageAlbumEntry(sha256, fileSources[sha256].Extension);
-            albumSize += size;
-        }
-        var albumHash = WallpaperPackage.ComputeAlbumSha256(entries.Select(e => e.Sha256));
-        albumMap.TryAdd(albumHash, new PackageAlbum(albumHash, entries));
-        return new PackageAsset(id, name, kindId, tags, true, albumHash, string.Empty, albumSize);
+        var ext = WallpaperPackage.NormalizeExtension(Path.GetExtension(path));
+        var (sha256, size) = await WallpaperPackage.ComputeFileSha256Async(path, token).ConfigureAwait(false);
+        if (size > WallpaperPackage.MaxSingleFileBytes)
+            throw new IOException($"文件超过单文件大小限制（{WallpaperPackage.FormatBytes(WallpaperPackage.MaxSingleFileBytes)}）。");
+        fileSources.TryAdd(sha256, (path, ext, size));
+        return new PackageAsset(id, name, kindId, tags, sha256, fileSources[sha256].Extension, size);
     }
 
     internal Task<PackageInspection> InspectAsync(string packagePath, CancellationToken token) =>
@@ -300,7 +257,9 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         ValidatePackageScene(sceneRoot, manifest);
 
         var missingPlugins = manifest.Plugins
-            .Where(type => scenes.Registry.Find(type) == null)
+            .Where(type => type.StartsWith(PrefabDependencyPrefix, StringComparison.Ordinal)
+                ? scenes.Registry.FindPrefab(PluginPrefab.IdFor(type[PrefabDependencyPrefix.Length..])) == null
+                : scenes.Registry.Find(type) == null)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -320,29 +279,8 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
 
         // Compute deduplicated payload bytes across unique file digests.
         var fileSizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-        int fileCount = 0;
-        int albumCount = 0;
-        foreach (var asset in manifest.Assets) {
-            if (asset.IsDirectory) {
-                albumCount++;
-            } else {
-                fileCount++;
-                fileSizes.TryAdd(asset.Sha256, asset.Size);
-            }
-        }
-        long totalBytes = fileSizes.Values.Sum();
-        // If albums reference members outside manifest.Assets, fall back to archive lengths for those entries.
-        foreach (var album in manifest.Albums) {
-            foreach (var member in album.Entries) {
-                if (!fileSizes.ContainsKey(member.Sha256) &&
-                    entries.TryGetValue(WallpaperPackage.FileEntryPath(member.Sha256, member.Extension), out var zipEntry)) {
-                    fileSizes.Add(member.Sha256, zipEntry.Length);
-                    totalBytes += zipEntry.Length;
-                }
-            }
-        }
-
-        return new PackageInspection(manifest, cover, missingPlugins, totalBytes, fileCount, albumCount);
+        foreach (var asset in manifest.Assets) fileSizes.TryAdd(asset.Sha256, asset.Size);
+        return new PackageInspection(manifest, cover, missingPlugins, fileSizes.Values.Sum(), manifest.Assets.Length);
     }
 
     internal Task<ScenePresetInfo> ImportAsync(string packagePath, PackageImportOptions options, CancellationToken token) =>
@@ -376,86 +314,82 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
 
         // Collect all required file digests before writing anything to disk.
         var neededFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var albumDefs = new Dictionary<string, PackageAlbum>(StringComparer.OrdinalIgnoreCase);
-        foreach (var album in manifest.Albums) {
-            if (!WallpaperPackage.IsValidSha256(album.Sha256) || album.Entries == null || album.Entries.Length == 0)
-                throw new InvalidDataException("壁纸包中的合集定义无效。");
-            var albumBytes = await ReadRequiredBytesAsync(entries, WallpaperPackage.AlbumEntryPath(album.Sha256),
-                WallpaperPackage.MaxJsonBytes, token).ConfigureAwait(false);
-            var stored = JsonSerializer.Deserialize<PackageAlbum>(albumBytes)
-                ?? throw new InvalidDataException("合集清单无法读取。");
-            if (!stored.Sha256.Equals(album.Sha256, StringComparison.OrdinalIgnoreCase) || stored.Entries == null ||
-                stored.Entries.Length != album.Entries.Length)
-                throw new InvalidDataException("合集清单与主清单不一致。");
-            if (!WallpaperPackage.ComputeAlbumSha256(stored.Entries.Select(e => e.Sha256))
-                    .Equals(album.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("合集摘要校验失败。");
-            foreach (var member in stored.Entries) {
-                if (!fileEntries.ContainsKey(member.Sha256))
-                    throw new InvalidDataException($"壁纸包缺少合集成员：{member.Sha256}");
-                neededFiles.Add(member.Sha256);
-            }
-            if (!albumDefs.TryAdd(album.Sha256, stored))
-                throw new InvalidDataException($"壁纸包包含重复合集：{album.Sha256}");
-        }
-
         foreach (var asset in manifest.Assets) {
-            if (asset.IsDirectory) {
-                if (!albumDefs.ContainsKey(asset.Sha256))
-                    throw new InvalidDataException($"壁纸包缺少合集清单：{asset.Name}");
-            } else {
-                if (!fileEntries.ContainsKey(asset.Sha256))
-                    throw new InvalidDataException($"壁纸包缺少素材文件：{asset.Name}");
-                neededFiles.Add(asset.Sha256);
+            if (!fileEntries.ContainsKey(asset.Sha256))
+                throw new InvalidDataException($"壁纸包缺少素材文件：{asset.Name}");
+            neededFiles.Add(asset.Sha256);
+        }
+
+        // Always import into an isolated scene bundle so global libraries are never polluted.
+        var newSceneId = SceneLibrary.GenerateId();
+        var targetBundle = scenes.Bundles.EnsureBundle(newSceneId);
+        var targetAssets = targetBundle.Assets;
+        var targetPrefabs = targetBundle.Prefabs;
+
+        try {
+            // Stream and SHA-256 verify each unique payload into the scene bundle's AssetStore.
+            var storedFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            long importedBytes = 0;
+            foreach (var hash in neededFiles.Order(StringComparer.Ordinal)) {
+                token.ThrowIfCancellationRequested();
+                var (zipEntry, ext) = fileEntries[hash];
+                var remaining = WallpaperPackage.MaxTotalBytes - importedBytes;
+                if (remaining <= 0)
+                    throw new IOException($"壁纸包解压大小超过限制（{WallpaperPackage.FormatBytes(WallpaperPackage.MaxTotalBytes)}）。");
+                await using var input = zipEntry.Open();
+                var localPath = await targetAssets.Store.StoreFileVerifiedAsync(input, ext, hash,
+                    Math.Min(WallpaperPackage.MaxSingleFileBytes, remaining), token).ConfigureAwait(false);
+                importedBytes += new FileInfo(localPath).Length;
+                storedFiles.Add(hash, localPath);
             }
-        }
 
-        // Stream and SHA-256 verify each unique payload into content-addressed AssetStore.
-        var storedFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        long importedBytes = 0;
-        foreach (var hash in neededFiles.Order(StringComparer.Ordinal)) {
-            token.ThrowIfCancellationRequested();
-            var (zipEntry, ext) = fileEntries[hash];
-            var remaining = WallpaperPackage.MaxTotalBytes - importedBytes;
-            if (remaining <= 0)
-                throw new IOException($"壁纸包解压大小超过限制（{WallpaperPackage.FormatBytes(WallpaperPackage.MaxTotalBytes)}）。");
-            await using var input = zipEntry.Open();
-            var localPath = await assets.Store.StoreFileVerifiedAsync(input, ext, hash,
-                Math.Min(WallpaperPackage.MaxSingleFileBytes, remaining), token).ConfigureAwait(false);
-            importedBytes += new FileInfo(localPath).Length;
-            storedFiles.Add(hash, localPath);
-        }
+            var wallName = string.IsNullOrWhiteSpace(options.Name) ? manifest.Name : options.Name.Trim();
 
-        var wallName = string.IsNullOrWhiteSpace(options.Name) ? manifest.Name : options.Name.Trim();
-        Guid? groupId = options.CreateGroup
-            ? await assets.EnsureGroupPathAsync("导入", wallName, token).ConfigureAwait(false)
-            : null;
-
-        // Register each logical asset and build old-ID -> local-reference remapping table.
-        var remap = new Dictionary<Guid, FileReference.Managed>();
-        foreach (var asset in manifest.Assets) {
-            token.ThrowIfCancellationRequested();
-            FileReference.Managed reference;
-            if (asset.IsDirectory) {
-                var album = albumDefs[asset.Sha256];
-                var memberPaths = Array.ConvertAll(album.Entries, m => storedFiles[m.Sha256]);
-                reference = await assets.ImportPackageAlbumAsync(asset.Name, memberPaths, asset.KindId, asset.Tags, groupId, token)
+            // Register each logical asset in the isolated scene bundle and build remapping table.
+            var remap = new Dictionary<Guid, FileReference.Managed>();
+            foreach (var asset in manifest.Assets) {
+                token.ThrowIfCancellationRequested();
+                var reference = await targetAssets.ImportPackageAssetAsync(asset.Name, storedFiles[asset.Sha256], asset.KindId, asset.Tags, null, token)
                     .ConfigureAwait(false);
-            } else {
-                reference = await assets.ImportPackageAssetAsync(asset.Name, storedFiles[asset.Sha256], asset.KindId, asset.Tags, groupId, token)
-                    .ConfigureAwait(false);
+                remap.Add(asset.Id, reference);
             }
-            remap.Add(asset.Id, reference);
+
+            // Import bundled prefabs into the scene bundle, rewriting their internal $asset IDs.
+            if (manifest.Prefabs is { Length: > 0 } packagedPrefabs) {
+                foreach (var p in packagedPrefabs) {
+                    token.ThrowIfCancellationRequested();
+                    var pBytes = await ReadRequiredBytesAsync(entries, WallpaperPackage.PrefabEntryPath(p.Id),
+                        WallpaperPackage.MaxJsonBytes, token).ConfigureAwait(false);
+                    var actualDigest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(pBytes));
+                    if (!actualDigest.Equals(p.Sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"壁纸包中的预置校验失败：{p.Name}");
+                    var pRoot = ParseObject(pBytes, $"预置文件无效：{p.Name}");
+                    if (!Guid.TryParse(pRoot["id"]?.GetValue<string>(), out var payloadId) || payloadId != p.Id ||
+                        pRoot["kind"]?.GetValue<string>() != p.Kind || scenes.Registry.FindPrefab(p.Id) != null)
+                        throw new InvalidDataException($"预置标识冲突：{p.Name}");
+                    if (pRoot["content"] is not JsonObject content)
+                        throw new InvalidDataException($"预置缺少场景：{p.Name}");
+                    ValidateSceneVersion(content);
+                    ValidateSnapshots(content);
+                    _ = PrefabContentRoot(content, p.Kind);
+                    RewriteAssetIds(content, remap);
+                    targetPrefabs.SaveRaw(p.Id, p.Name, PrefabSerializer.ParseKind(p.Kind),
+                        JsonSerializer.SerializeToUtf8Bytes(pRoot, JsonOptions));
+                }
+            }
+
+            // Pure JSON AST rewrite preserves opaque state of uninstalled plugins.
+            sceneNode["id"] = Guid.NewGuid().ToString("D");
+            RewriteAssetIds(sceneNode, remap);
+            var rewritten = JsonSerializer.SerializeToUtf8Bytes(sceneNode, JsonOptions);
+
+            // Validate final scene can be parsed by SceneSerializer (unknown plugin types become IMissingModel).
+            _ = new SceneSerializer(scenes.Registry).Deserialize(rewritten);
+            return scenes.ImportSnapshotWithId(newSceneId, rewritten, wallName);
+        } catch {
+            scenes.Bundles.Delete(newSceneId);
+            throw;
         }
-
-        // Pure JSON AST rewrite preserves opaque state of uninstalled plugins.
-        sceneNode["id"] = Guid.NewGuid().ToString("D");
-        RewriteAssetIds(sceneNode, remap);
-        var rewritten = JsonSerializer.SerializeToUtf8Bytes(sceneNode, JsonOptions);
-
-        // Validate final scene can be parsed by SceneSerializer (unknown plugin types become IMissingModel).
-        _ = new SceneSerializer(scenes.Registry).Deserialize(rewritten);
-        return scenes.ImportSnapshot(rewritten, wallName);
     }
 
     static Dictionary<string, ZipArchiveEntry> IndexArchive(ZipArchive archive) {
@@ -485,7 +419,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
     static bool IsAllowedEntry(string name) =>
         name is WallpaperPackage.ManifestEntry or WallpaperPackage.SceneEntry or WallpaperPackage.CoverEntry
         || name.StartsWith("assets/files/", StringComparison.OrdinalIgnoreCase)
-        || name.StartsWith("assets/albums/", StringComparison.OrdinalIgnoreCase);
+        || name.StartsWith("prefabs/", StringComparison.OrdinalIgnoreCase);
 
     static async Task<PackageManifest> ReadManifestAsync(Dictionary<string, ZipArchiveEntry> entries, CancellationToken token) {
         var bytes = await ReadRequiredBytesAsync(entries, WallpaperPackage.ManifestEntry, WallpaperPackage.MaxJsonBytes, token)
@@ -496,9 +430,9 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             throw new InvalidDataException("不是有效的 Desuwa 壁纸包。");
         if (manifest.FormatVersion != WallpaperPackage.CurrentFormatVersion)
             throw new InvalidDataException($"不支持的壁纸包格式版本：v{manifest.FormatVersion}。");
-        if (manifest.SceneSchemaVersion < 1 || manifest.SceneSchemaVersion > SceneSerializer.CurrentVersion)
-            throw new InvalidDataException($"不支持的场景格式版本：v{manifest.SceneSchemaVersion}，请先更新 Desuwa。");
-        if (string.IsNullOrWhiteSpace(manifest.Name) || manifest.Plugins == null || manifest.Assets == null || manifest.Albums == null)
+        if (manifest.SceneSchemaVersion != SceneSerializer.CurrentVersion)
+            throw new InvalidDataException($"不支持的场景格式版本：v{manifest.SceneSchemaVersion}。");
+        if (string.IsNullOrWhiteSpace(manifest.Name) || manifest.Plugins == null || manifest.Assets == null)
             throw new InvalidDataException("壁纸包清单缺少必要字段。");
         var seenIds = new HashSet<Guid>();
         foreach (var asset in manifest.Assets) {
@@ -523,11 +457,16 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         return node ?? throw new InvalidDataException(error);
     }
 
-    static void ValidatePackageScene(JsonObject sceneNode, PackageManifest manifest) {
+    static void ValidateSceneVersion(JsonObject sceneNode) {
         int version = sceneNode["schemaVersion"]?.GetValue<int>()
-            ?? throw new InvalidDataException("壁纸包场景缺少版本号。");
-        if (version < 1 || version > SceneSerializer.CurrentVersion)
+            ?? throw new InvalidDataException("场景缺少版本号。");
+        if (version != SceneSerializer.CurrentVersion)
             throw new InvalidDataException($"不支持的场景格式版本：v{version}。");
+    }
+
+    static void ValidatePackageScene(JsonObject sceneNode, PackageManifest manifest) {
+        ValidateSceneVersion(sceneNode);
+        ValidateSnapshots(sceneNode);
         if (sceneNode["root"] is not JsonObject root)
             throw new InvalidDataException("壁纸包场景缺少根节点。");
 
@@ -576,7 +515,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                 return;
             if (obj.TryGetPropertyValue("$file", out var fileNode)) {
                 var filePath = fileNode is JsonValue fv && fv.TryGetValue<string>(out var rawPath) ? rawPath : null;
-                if (filePath != null && (missingAllowed.Contains(filePath) || manifest.HasLegacyAssets))
+                if (filePath != null && missingAllowed.Contains(filePath))
                     return;
                 missing.Add("包含未打包的外部文件引用（$file）");
                 return;
@@ -597,11 +536,9 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
     }
 
     static void CollectExportReferences(JsonObject root, JsonNode? variables, HashSet<string> plugins, HashSet<AssetId> managed,
-        List<(JsonObject Node, string Path)> external, List<string> issues, ref bool hasLegacy) {
-        bool legacyFound = false;
+        List<(JsonObject Node, string Path)> external, List<string> issues) {
         VisitElement(root);
         Scan(variables);
-        hasLegacy = legacyFound;
 
         void VisitElement(JsonObject element) {
             VisitRecord(element);
@@ -634,11 +571,6 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             var type = record["type"]?.GetValue<string>();
             if (!string.IsNullOrWhiteSpace(type))
                 plugins.Add(type);
-            if (record["$legacyAssets"]?.GetValue<bool>() == true) {
-                legacyFound = true;
-                issues.Add($"组件「{type ?? "未知"}」包含旧版未标记状态（需先安装对应插件升级后导出）");
-                return;
-            }
             ScanRecord(record);
         }
 
@@ -695,7 +627,131 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         }
     }
 
-    static void RewriteAssetIds(JsonObject root, Dictionary<Guid, FileReference.Managed> remap) {
+    // Model IDs have exactly one colon. Keep prefab dependencies distinct from registered model types.
+    const string PrefabDependencyPrefix = "prefab::";
+
+    static IEnumerable<JsonObject> Collections(JsonNode? node) {
+        if (node is JsonObject obj) {
+            if (obj.ContainsKey("$collection")) {
+                yield return obj;
+                yield break;
+            }
+            foreach (var pair in obj)
+                foreach (var nested in Collections(pair.Value)) yield return nested;
+        } else if (node is JsonArray array) {
+            foreach (var item in array)
+                foreach (var nested in Collections(item)) yield return nested;
+        }
+    }
+
+    static void ValidateSnapshots(JsonNode node) {
+        foreach (var collection in Collections(node))
+            if (collection["items"] is not JsonArray || collection.Count != 2)
+                throw new InvalidDataException("壁纸包内的资源集合必须是静态清单。");
+    }
+
+    async Task FreezeCollectionsAsync(JsonNode node, List<string> issues, CancellationToken token) {
+        foreach (var value in Collections(node)) {
+            token.ThrowIfCancellationRequested();
+            if (value["items"] is JsonArray) continue;
+            var id = value["$collection"]!.GetValue<string>();
+            var constraint = scenes.Registry.FindConstraint(id) ?? throw new InvalidDataException($"无法解析资源约束：{id}");
+            var source = ResourceCollection.Decode(value, constraint);
+            if (source is ResourceCollection.Folder folder && Directory.Exists(folder.Path))
+                AssetStore.EnsureNotReparsePoint(folder.Path);
+            var items = await source.ResolveAsync(constraint, _catalog, token).ConfigureAwait(false);
+            if (items.Length == 0) issues.Add($"没有匹配的{constraint.Name}：{new AssetPickerService(assets).Describe(source)}");
+            value.Clear();
+            value["$collection"] = id;
+            var array = new JsonArray();
+            foreach (var item in items) array.Add(FileReference.Encode(item));
+            value["items"] = array;
+        }
+    }
+
+    sealed class CatalogServices(AssetLibrary library) : IServiceProvider {
+        public object? GetService(Type serviceType) => serviceType == typeof(IResourceCatalog) || serviceType == typeof(IFileResolver) ? library : null;
+    }
+
+    async Task<List<(Guid Id, PrefabIndexRow Meta, JsonObject Root)>> CollectPrefabsAsync(
+        JsonObject sceneRoot,
+        SceneBundle? bundle,
+        PrefabLibrary globalPrefabs,
+        HashSet<string> plugins,
+        HashSet<AssetId> managedIds,
+        List<(JsonObject Node, string Path)> externalNodes,
+        List<string> issues, CancellationToken token) {
+        var result = new List<(Guid, PrefabIndexRow, JsonObject)>();
+        var seen = new HashSet<Guid>();
+        var queue = new Queue<Guid>();
+        EnqueuePrefabIds(sceneRoot, seen, queue);
+
+        while (queue.Count > 0) {
+            var id = queue.Dequeue();
+            if (globalPrefabs.Registry.FindPrefab(id) is { } plugin) {
+                plugins.Add(PrefabDependencyPrefix + plugin.Info.PluginKey);
+                // A linked definition belongs to its provider, not the wallpaper. Only follow nested links.
+                foreach (var nested in plugin.Dependencies) {
+                    if (!seen.Add(nested))
+                        continue;
+                    if (globalPrefabs.Registry.FindPrefab(nested) == null)
+                        issues.Add($"插件预置「{plugin.Info.Name}」缺少插件依赖：{nested:D}");
+                    else
+                        queue.Enqueue(nested);
+                }
+                continue;
+            }
+            var meta = bundle?.Prefabs.FindMeta(id) ?? globalPrefabs.FindMeta(id);
+            var raw = bundle?.Prefabs.ReadRawBytes(id) ?? globalPrefabs.ReadRawBytes(id);
+            if (meta == null || raw == null) {
+                issues.Add($"缺少预置引用：{id:D}");
+                continue;
+            }
+            JsonObject pRoot;
+            try {
+                pRoot = ParseObject(raw, $"预置文件无效：{meta.Name}");
+            } catch (InvalidDataException ex) {
+                issues.Add(ex.Message);
+                continue;
+            }
+            if (pRoot["content"] is not JsonObject content)
+                throw new InvalidDataException($"预置内容缺失：{meta.Name}");
+            ValidateSceneVersion(content);
+            await FreezeCollectionsAsync(content, issues, token).ConfigureAwait(false);
+            var contentRoot = PrefabContentRoot(content, meta.Kind);
+            CollectExportReferences(contentRoot, content["variables"], plugins, managedIds, externalNodes, issues);
+            EnqueuePrefabIds(contentRoot, seen, queue);
+            result.Add((id, meta, pRoot));
+        }
+        return result;
+    }
+
+    static JsonObject PrefabContentRoot(JsonObject content, string kind) => PrefabSerializer.ParseKind(kind) switch {
+        PrefabKind.Element when content["root"] is JsonObject root => root,
+        PrefabKind.Modifier when content["modifiers"] is JsonArray { Count: > 0 } => content,
+        _ => throw new InvalidDataException("预置类型与内容不匹配。")
+    };
+
+    static void EnqueuePrefabIds(JsonNode? node, HashSet<Guid> seen, Queue<Guid> queue) {
+        if (node is JsonArray array) {
+            foreach (var item in array)
+                EnqueuePrefabIds(item, seen, queue);
+            return;
+        }
+        if (node is not JsonObject obj)
+            return;
+        if (obj["type"] is JsonValue typeVal && typeVal.TryGetValue<string>(out var typeId) &&
+            typeId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId &&
+            obj["state"] is JsonObject state &&
+            state["prefabId"] is JsonValue idVal && idVal.TryGetValue<string>(out var idText) &&
+            Guid.TryParse(idText, out var id) && id != Guid.Empty && seen.Add(id)) {
+            queue.Enqueue(id);
+        }
+        foreach (var pair in obj)
+            EnqueuePrefabIds(pair.Value, seen, queue);
+    }
+
+    static void RewriteAssetIds(JsonNode root, Dictionary<Guid, FileReference.Managed> remap) {
         Visit(root);
 
         void Visit(JsonNode? node) {
@@ -725,6 +781,17 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         var entry = archive.CreateEntry(name, level);
         await using var stream = entry.Open();
         await stream.WriteAsync(bytes, token).ConfigureAwait(false);
+    }
+
+    int ApplyOverrides(byte[] snapshot, string presetId, bool bake, out byte[]? baked) {
+        baked = null;
+        var values = scenes.Overrides.Load(presetId);
+        if (values.Count == 0) return 0;
+        var serializer = new SceneSerializer(scenes.Registry);
+        var document = serializer.Deserialize(snapshot);
+        int count = ParameterCatalog.ApplyDefaults(document, scenes.Registry, values, bake);
+        if (bake && count > 0) baked = serializer.Serialize(document);
+        return count;
     }
 
     static string FormatIssues(string prefix, List<string> issues) {

@@ -20,8 +20,8 @@ namespace Desuwa.Views;
 
 internal sealed partial class AssetBrowser {
     static readonly string[] SortNames = ["最近添加", "最近使用", "名称升序", "名称降序", "最早添加"];
-    static readonly string[] Categories = ["全部素材", "已收藏", "最近使用", "素材缺失", "未使用"];
-    static readonly Icon[] Symbols = [Icon.ImageMultiple, Icon.Star, Icon.Clock, Icon.Warning, Icon.DocumentDismiss];
+    static readonly string[] Categories = ["全部素材", "已收藏", "最近使用", "素材缺失", "未使用", "当前壁纸"];
+    static readonly Icon[] Symbols = [Icon.ImageMultiple, Icon.Star, Icon.Clock, Icon.Warning, Icon.DocumentDismiss, Icon.Desktop];
     readonly AssetPageViewModel? _manager;
     readonly AssetGroupTree _tree;
     readonly Dictionary<Guid, int> _counts = [];
@@ -39,7 +39,8 @@ internal sealed partial class AssetBrowser {
         bool Docked, double Width, double Scroll, string? Kind);
 
     string ViewPath => Path.Combine(_library.BaseDirectory,
-        _manager != null ? "browser.json" : _filter == null ? "browser-editor.json" : "browser-picker.json");
+        _manager != null ? "browser.json" : _filter != null ? "browser-picker.json" :
+        _picking ? "browser-members.json" : "browser-editor.json");
 
     BrowserView ReadView() {
         try {
@@ -48,7 +49,7 @@ internal sealed partial class AssetBrowser {
         } catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) {
             // Preferences are disposable; never prevent access to the catalog.
         }
-        return new(false, _filter == null ? 144 : 112, _filter == null ? 0 : 1, 0, null, [], _manager != null, 180, 0, null);
+        return new(false, _picking ? 128 : 144, _picking ? 1 : 0, 0, null, [], _manager != null, 180, 0, null);
     }
 
     void SaveView() {
@@ -83,23 +84,28 @@ internal sealed partial class AssetBrowser {
         _sort = Math.Clamp(_view.Sort, 0, SortNames.Length - 1);
         _sidebarWidth = Math.Clamp(_view.Width, 152, 320);
         _docked = _view.Docked;
-        int count = _manager != null ? 5 : _filter == null ? 4 : 3;
-        _category = _view.Category >= -1 && _view.Category < count ? _view.Category : 0;
+        int count = _manager != null ? 5 : _picking ? 3 : 4;
+        bool hasSceneBundle = _filter == null && _prefabs?.Bundle != null;
+        _category = _view.Category >= -1 && (_view.Category < count || hasSceneBundle && _view.Category == 5) ? _view.Category : 0;
         _group = _category == -1 ? _view.Group : null;
         if (_manager != null)
             _manager.CurrentGroup = _group;
-        for (int i = 0; i < count; i++) {
-            var index = i;
+        void AddSmartButton(int index) {
             var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
-            line.Children.Add(new FluentIcon { Icon = Symbols[i], FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
-            line.Children.Add(new TextBlock { Text = Categories[i], FontSize = 13 });
-            var button = new ToggleButton { Content = line, Padding = new Thickness(10, 5),
+            line.Children.Add(new FluentIcon { Icon = Symbols[index], FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
+            line.Children.Add(new TextBlock { Text = Categories[index], FontSize = 13 });
+            var button = new ToggleButton { Content = line, Padding = new Thickness(10, 5), Tag = index,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                IsVisible = i != 3 };
+                IsVisible = index != 3 };
             button.Classes.Add("navItem");
-            AutomationProperties.SetName(button, Categories[i]);
+            AutomationProperties.SetName(button, Categories[index]);
             button.Click += (_, _) => Browse(index, null);
             Smart.Children.Add(button);
+        }
+        for (int i = 0; i < count; i++) {
+            AddSmartButton(i);
+            if (i == 0 && hasSceneBundle)
+                AddSmartButton(5);
         }
         ToolTip.SetTip(SortButton, "排序：" + SortNames[_sort]);
         SortButton.Click += (_, _) => {
@@ -128,7 +134,7 @@ internal sealed partial class AssetBrowser {
             Kind.IsVisible = _filter == null;
             Kind.Width = width < 365 ? 86 : 112;
             Search.PlaceholderText = width < 460 ? "搜索素材" : "搜索名称、标签或分组";
-            bool compact = _filter != null || width < 500;
+            bool compact = _picking || width < 500;
             if (compact != _compact || e.PreviousSize.Width == 0) {
                 _compact = compact;
                 SetPane(!compact && _docked);
@@ -186,6 +192,8 @@ internal sealed partial class AssetBrowser {
         foreach (var tile in _catalog) {
             if (tile.Missing)
                 _hasMissing = true;
+            if (tile.IsSceneBundle || tile.IsPrefab)
+                continue;
             if (tile.Entry.GroupId is not { } id) {
                 _ungrouped++;
                 continue;
@@ -207,9 +215,10 @@ internal sealed partial class AssetBrowser {
             _manager.CurrentGroup = _group;
         for (int i = 0; i < Smart.Children.Count; i++) {
             var button = (ToggleButton)Smart.Children[i];
-            if (i == 3)
+            int cat = button.Tag is int t ? t : i;
+            if (cat == 3)
                 button.IsVisible = _hasMissing;
-            button.IsChecked = _category == i;
+            button.IsChecked = _category == cat;
         }
         _tree.Refresh(_counts, _ungrouped, _group, _category == -1);
         Crumbs.Children.Clear();
@@ -234,6 +243,9 @@ internal sealed partial class AssetBrowser {
         } else if (_category != 0) {
             Add(_category < 0 ? "未分组" : Categories[_category], _category);
         }
+        bool showHeader = !_picking || _category != 0 || _group != null;
+        HeaderBar.IsVisible = showHeader;
+        InlineCount.IsVisible = !showHeader;
         Dispatcher.UIThread.Post(() => PathScroll.Offset = new Vector(PathScroll.Extent.Width, 0), DispatcherPriority.Loaded);
     }
 }

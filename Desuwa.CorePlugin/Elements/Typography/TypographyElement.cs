@@ -1,12 +1,11 @@
 using System.Globalization;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Modifiers.Typography;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Elements;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Typography;
@@ -20,6 +19,41 @@ public sealed partial class TypographyElement : Element, ITextElement {
     internal const double MaxStrokeThickness = 32;
 
     static readonly string[] WeekdayNames = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+
+    internal static readonly TemplateDialect ClockDialect = new(
+        [
+            new("问候", "{greeting}", () => EvaluateText("{greeting}", DateTimeOffset.UtcNow)),
+            new("日期", "{date:MM.dd}", () => EvaluateText("{date:MM.dd}", DateTimeOffset.UtcNow)),
+            new("星期", "{weekday}", () => EvaluateText("{weekday}", DateTimeOffset.UtcNow)),
+            new("时间", "{time:HH:mm}", () => EvaluateText("{time:HH:mm}", DateTimeOffset.UtcNow)),
+            new("年", "{year}", () => EvaluateText("{year}", DateTimeOffset.UtcNow)),
+            new("月", "{month}", () => EvaluateText("{month}", DateTimeOffset.UtcNow)),
+            new("日", "{day}", () => EvaluateText("{day}", DateTimeOffset.UtcNow))
+        ],
+        ParseDynamicTokens,
+        Category: "日期与时间");
+
+    internal static readonly ModelField<string> TextField = new("text", "文本内容",
+        Properties.TemplateText(ClockDialect)
+            .WithMultiline().WithPlaceholder("输入 { 插入变量、日期或时间…"),
+        "DESUWA", drivable: true, showInInspector: false);
+    internal static readonly ModelField<TextAlignment> TextAlignmentField = new("textAlignment", "对齐方式",
+        CoreProperties.TextAlignment,
+        TextAlignment.Center, showInInspector: false);
+    internal static readonly ModelField<double> LetterSpacingField = new("letterSpacing", "字距",
+        Properties.Number.WithRange(MinLetterSpacing, MaxLetterSpacing).WithStep(0.5, largeStep: 2, dragStep: 0.5).WithUnit("DIP").WithFormat("0.##"),
+        2.0, showInInspector: false);
+    internal static readonly ModelField<double> LineHeightField = new("lineHeight", "行距（0=自动）",
+        Properties.Number.WithRange(0, MaxLineHeight).WithStep(1, largeStep: 8, dragStep: 1).WithUnit("DIP").WithFormat("0.##")
+            .WithValidator(static v => double.IsFinite(v) && (v == 0 || v is >= MinLineHeight and <= MaxLineHeight))
+            .WithCoerce(static v => !double.IsFinite(v) || v < MinLineHeight ? 0 : Math.Clamp(v, MinLineHeight, MaxLineHeight)),
+        0, showInInspector: false);
+    internal static readonly ModelField<bool> VerticalField = new("vertical", "竖排", Properties.Boolean, false, showInInspector: false);
+    internal static readonly ModelField<bool> UppercaseField = new("uppercase", "全大写", Properties.Boolean, false, showInInspector: false);
+    internal static readonly ModelField<bool> WrapTextField = new("wrapText", "自动换行", Properties.Boolean, true, showInInspector: false);
+    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "描边宽度",
+        Properties.Number.WithRange(MinStrokeThickness, MaxStrokeThickness).WithStep(0.1, largeStep: 1, dragStep: 0.2).WithUnit("DIP").WithFormat("0.##"),
+        0, showInInspector: false);
 
     [ObservableProperty] public partial string Text { get; set; } = "DESUWA";
     [ObservableProperty] public partial bool Vertical { get; set; } = false;
@@ -55,7 +89,43 @@ public sealed partial class TypographyElement : Element, ITextElement {
     internal static bool ContainsDynamicTokens(string? text) =>
         !string.IsNullOrEmpty(text) && TokenRegex().IsMatch(text);
 
-    internal static string EvaluateText(string? rawText, DateTimeOffset utcNow, bool uppercase) {
+    internal static IEnumerable<TemplateToken> ParseDynamicTokens(string source) {
+        if (string.IsNullOrEmpty(source)) yield break;
+        foreach (Match match in TokenRegex().Matches(source)) {
+            var key = match.Groups[1].Value.ToLowerInvariant();
+            var argGroup = match.Groups[2];
+            var arg = argGroup.Success ? argGroup.Value : null;
+            int editStart = -1, editLen = 0;
+            if (key is "time" or "date") {
+                if (argGroup.Success) {
+                    editStart = argGroup.Index;
+                    editLen = argGroup.Length;
+                } else {
+                    editStart = match.Index + match.Length - 1;
+                    editLen = 0;
+                }
+            }
+            var (label, detail) = key switch {
+                "time" => ("时间", string.IsNullOrWhiteSpace(arg) ? "HH:mm" : arg),
+                "date" => ("日期", string.IsNullOrWhiteSpace(arg) ? "yyyy.MM.dd" : arg),
+                "weekday" => ("星期", (string?)null),
+                "greeting" => ("问候", (string?)null),
+                "year" => ("年", (string?)null),
+                "month" => ("月", (string?)null),
+                "day" => ("日", (string?)null),
+                _ => ((string?)null, (string?)null)
+            };
+            if (label != null) {
+                yield return new TemplateToken(
+                    match.Index, match.Length, label, detail,
+                    Tone: TemplateTokenTone.Neutral,
+                    EditableStart: editStart,
+                    EditableLength: editLen);
+            }
+        }
+    }
+
+    internal static string EvaluateText(string? rawText, DateTimeOffset utcNow) {
         var text = rawText ?? string.Empty;
         if (text.Length == 0)
             return string.Empty;
@@ -82,7 +152,7 @@ public sealed partial class TypographyElement : Element, ITextElement {
             });
         }
 
-        return uppercase ? text.ToUpper(CultureInfo.CurrentCulture) : text;
+        return text;
     }
 
     static string FormatDateTime(DateTimeOffset local, string format, string fallback) {
@@ -97,60 +167,4 @@ public sealed partial class TypographyElement : Element, ITextElement {
 
     [GeneratedRegex(@"\{(time|date|weekday|greeting|year|month|day)(?::([^}]+))?\}", RegexOptions.IgnoreCase)]
     private static partial Regex TokenRegex();
-}
-
-internal static class TypographyState {
-    internal static void Write(TypographyElement model, JsonObject data) {
-        data["text"] = model.Text ?? string.Empty;
-        data["vertical"] = model.Vertical;
-        data["letterSpacing"] = ValidateRange(model.LetterSpacing, "letterSpacing", TypographyElement.MinLetterSpacing, TypographyElement.MaxLetterSpacing);
-        data["lineHeight"] = ValidateLineHeight(model.LineHeight);
-        data["textAlignment"] = model.TextAlignment switch {
-            TextAlignment.Left => "left",
-            TextAlignment.Center => "center",
-            TextAlignment.Right => "right",
-            TextAlignment.Justify => "justify",
-            _ => throw new JsonException("Invalid typography textAlignment.")
-        };
-        data["wrapText"] = model.WrapText;
-
-        data["strokeThickness"] = ValidateRange(model.StrokeThickness, "strokeThickness", TypographyElement.MinStrokeThickness, TypographyElement.MaxStrokeThickness);
-        data["uppercase"] = model.Uppercase;
-    }
-
-    internal static void Read(TypographyElement model, JsonObject data) {
-        var text = CorePlugin.Required<string>(data, "text");
-        var vertical = CorePlugin.Required<bool>(data, "vertical");
-        var letterSpacing = ValidateRange(CorePlugin.Required<double>(data, "letterSpacing"), "letterSpacing", TypographyElement.MinLetterSpacing, TypographyElement.MaxLetterSpacing);
-        var lineHeight = ValidateLineHeight(CorePlugin.Required<double>(data, "lineHeight"));
-        var alignment = CorePlugin.Required<string>(data, "textAlignment") switch {
-            "left" => TextAlignment.Left,
-            "center" => TextAlignment.Center,
-            "right" => TextAlignment.Right,
-            "justify" => TextAlignment.Justify,
-            _ => throw new JsonException("Invalid typography textAlignment.")
-        };
-        var wrap = CorePlugin.Required<bool>(data, "wrapText");
-        var strokeThickness = ValidateRange(CorePlugin.Required<double>(data, "strokeThickness"), "strokeThickness", TypographyElement.MinStrokeThickness, TypographyElement.MaxStrokeThickness);
-        var uppercase = CorePlugin.Required<bool>(data, "uppercase");
-
-        model.Text = text;
-        model.Vertical = vertical;
-        model.LetterSpacing = letterSpacing;
-        model.LineHeight = lineHeight;
-        model.TextAlignment = alignment;
-        model.WrapText = wrap;
-        model.StrokeThickness = strokeThickness;
-        model.Uppercase = uppercase;
-    }
-
-    static double ValidateRange(double value, string field, double min, double max) =>
-        double.IsFinite(value) && value >= min && value <= max
-            ? value
-            : throw new JsonException($"Expected '{field}' between {min} and {max}.");
-
-    static double ValidateLineHeight(double value) =>
-        double.IsFinite(value) && (value == 0 || value is >= TypographyElement.MinLineHeight and <= TypographyElement.MaxLineHeight)
-            ? value
-            : throw new JsonException($"Invalid typography lineHeight: {value}.");
 }

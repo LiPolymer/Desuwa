@@ -1,0 +1,243 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:editor="using:Desuwa.Editor"
+        xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+        x:Class="Desuwa.Editor.ParametersWindow"
+        Title="Desuwa · 公开参数" Width="450" Height="520" MinWidth="402" MinHeight="380"
+        WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
+        CanResize="True" CanMinimize="False" CanMaximize="False"
+        Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
+        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <Window.Background>
+        <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
+    </Window.Background>
+    <Window.Styles>
+        <Style Selector="ListBoxItem">
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="MinHeight" Value="38" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="Border.valuePill">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Padding" Value="7,2" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="MaxWidth" Value="164" />
+        </Style>
+        <Style Selector="Border.valuePill.missing">
+            <Setter Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorCautionBrush}" />
+        </Style>
+        <Style Selector="TextBlock.valueText">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        <Style Selector="Border.valuePill.missing TextBlock.valueText">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+            <Setter Property="FontWeight" Value="Medium" />
+        </Style>
+        <Style Selector="icons|FluentIcon.sourceIcon">
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="icons|FluentIcon.sourceIcon.missing">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+        </Style>
+        <Style Selector="StackPanel.rowActions">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="ListBoxItem:pointerover StackPanel.rowActions">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="ListBoxItem:selected StackPanel.rowActions">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="Border.statusBadge">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.statusBadge TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style Selector="Border.statusBadge.conflict">
+            <Setter Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorCautionBrush}" />
+        </Style>
+        <Style Selector="Border.statusBadge.conflict TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+            <Setter Property="FontWeight" Value="Medium" />
+        </Style>
+        <Style Selector="ListBoxItem.emptyGroupDrop">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="CornerRadius" Value="5" />
+        </Style>
+        <Style Selector="GridSplitter:pointerover /template/ Border#Divider">
+            <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+        </Style>
+    </Window.Styles>
+    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            CornerRadius="{DynamicResource OverlayCornerRadius}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <Grid RowDefinitions="48,Auto,*,Auto,32">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="4" Margin="0,0,8,0">
+                <StackPanel Orientation="Horizontal" Spacing="8" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
+                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="Heading" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button x:Name="Back" Grid.Column="1" Classes="tool" Width="32" Height="32"
+                        AutomationProperties.Name="返回参数列表" ToolTip.Tip="返回参数列表 (Esc)">
+                    <icons:FluentIcon Icon="ArrowLeft" FontSize="15" />
+                </Button>
+                <Button x:Name="Preview" Grid.Column="2" Classes="tool" Width="32" Height="32"
+                        AutomationProperties.Name="预览参数" ToolTip.Tip="在独立场景中预览参数">
+                    <icons:FluentIcon Icon="Eye" FontSize="15" />
+                </Button>
+                <ToggleButton x:Name="PickField" Grid.Column="3" Classes="tool" Width="32" Height="32"
+                              AutomationProperties.Name="拾取属性" ToolTip.Tip="点击属性公开，按住 Shift 连续拾取，Esc 退出">
+                    <icons:FluentIcon Icon="Eyedropper" FontSize="15" />
+                </ToggleButton>
+                <Button x:Name="AddGroup" Grid.Column="4" Classes="tool" Width="32" Height="32"
+                        AutomationProperties.Name="新建分组" ToolTip.Tip="新建分组">
+                    <icons:FluentIcon Icon="FolderAdd" FontSize="15" />
+                </Button>
+                <Button x:Name="AddSource" Grid.Column="5" Classes="accent" Padding="10,4" MinHeight="30"
+                        ToolTip.Tip="从属性或变量列表添加" AutomationProperties.Name="添加参数">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <icons:FluentIcon Icon="Add" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock Text="添加" FontSize="12" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="Dismiss" Grid.Column="6" Classes="tool" Width="32" Height="32"
+                        AutomationProperties.Name="关闭参数窗口" ToolTip.Tip="关闭 (Esc)">
+                    <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                </Button>
+            </Grid>
+            <Grid x:Name="Filters" Grid.Row="1" Margin="14,0,14,8" ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                <ComboBox x:Name="Scope" AutomationProperties.Name="来源范围">
+                    <ComboBoxItem x:Name="SelectionScope" Content="所选元素" />
+                    <ComboBoxItem Content="变量" />
+                    <ComboBoxItem Content="全部来源" />
+                    <ComboBoxItem x:Name="ContextScope" Content="当前属性" />
+                </ComboBox>
+                <TextBox x:Name="Search" Grid.Column="1" PlaceholderText="搜索参数、分组或来源" AutomationProperties.Name="搜索参数或来源">
+                    <TextBox.InnerRightContent>
+                        <Button x:Name="ClearSearch" IsVisible="False" Margin="0,0,2,0"
+                                Width="24" Height="24" Classes="tool" VerticalAlignment="Center"
+                                AutomationProperties.Name="清除搜索" ToolTip.Tip="清除搜索 (Esc)">
+                            <icons:FluentIcon Icon="Dismiss" FontSize="12" />
+                        </Button>
+                    </TextBox.InnerRightContent>
+                </TextBox>
+            </Grid>
+            <Grid Grid.Row="2" Margin="10,0" ClipToBounds="True">
+                <ListBox x:Name="Rows" Background="Transparent" AutomationProperties.Name="参数列表">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="editor:ParameterRow">
+                            <Grid ColumnDefinitions="24,Auto,*,Auto,Auto" Background="Transparent" ToolTip.Tip="{Binding Path}" AutomationProperties.Name="{Binding Title}">
+                                <Border Background="Transparent" Cursor="SizeAll" IsVisible="{Binding CanMove}"
+                                        ToolTip.Tip="拖动排序或移入分组" PointerPressed="OnGripPressed">
+                                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" VerticalAlignment="Center" />
+                                </Border>
+                                <Button Classes="tool" IsVisible="{Binding IsGroup}" Padding="0" MinWidth="0" MinHeight="0" Width="24" Height="24"
+                                        Click="OnToggleGroup" AutomationProperties.Name="展开或折叠分组">
+                                    <Grid>
+                                        <icons:FluentIcon Icon="ChevronRight" FontSize="12" IsVisible="{Binding !Expanded}" />
+                                        <icons:FluentIcon Icon="ChevronDown" FontSize="12" IsVisible="{Binding Expanded}" />
+                                    </Grid>
+                                </Button>
+                                <Border Grid.Column="1" Width="20" Margin="0,0,4,0" IsVisible="{Binding ShowSourceIcon}" VerticalAlignment="Center">
+                                    <icons:FluentIcon Classes="sourceIcon" Classes.missing="{Binding IsMissing}" Icon="{Binding SourceIcon}" />
+                                </Border>
+                                <Grid Grid.Column="2" Classes="nameHost" Background="Transparent" VerticalAlignment="Center"
+                                      Opacity="{Binding TitleOpacity}" DoubleTapped="OnNameDoubleTapped">
+                                    <StackPanel VerticalAlignment="Center" Spacing="1">
+                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="{Binding Weight}" />
+                                        <TextBlock Text="{Binding ShortPath}" IsVisible="{Binding ShowSubtitle}" TextTrimming="CharacterEllipsis" FontSize="11.5"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                </Grid>
+                                <Panel Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Summary}" IsVisible="{Binding IsGroup}" FontSize="11.5" Margin="4,0"
+                                               VerticalAlignment="Center" HorizontalAlignment="Right"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                IsVisible="{Binding !IsGroup}">
+                                        <Border Classes="statusBadge" Classes.conflict="{Binding HasConflict}"
+                                                IsVisible="{Binding HasStatusBadge}" ToolTip.Tip="{Binding StatusTip}">
+                                            <TextBlock Text="{Binding StatusBadge}" />
+                                        </Border>
+                                        <Border Classes="valuePill" Classes.missing="{Binding IsMissing}"
+                                                DoubleTapped="OnValueDoubleTapped" ToolTip.Tip="{Binding ValueTip}">
+                                            <TextBlock Classes="valueText" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                        </Border>
+                                    </StackPanel>
+                                </Panel>
+                                <Panel Grid.Column="4" Margin="4,0,0,0" VerticalAlignment="Center" IsVisible="{Binding CanMove}">
+                                    <StackPanel Classes="rowActions" Orientation="Horizontal" Spacing="2"
+                                                VerticalAlignment="Center" HorizontalAlignment="Right">
+                                        <Button Classes="tool" Width="26" Height="26" IsEnabled="{Binding HasSource}"
+                                                Click="OnLocateClick" ToolTip.Tip="定位来源" AutomationProperties.Name="定位来源">
+                                            <icons:FluentIcon Icon="Location" FontSize="13.5" />
+                                        </Button>
+                                        <Button Classes="tool" Width="26" Height="26"
+                                                Click="OnEditValueClick" ToolTip.Tip="{Binding EditActionTip}" AutomationProperties.Name="{Binding EditActionTip}">
+                                            <icons:FluentIcon Icon="{Binding EditActionIcon}" FontSize="13.5" />
+                                        </Button>
+                                        <Button Classes="tool" Width="26" Height="26"
+                                                Click="OnRemoveClick" ToolTip.Tip="取消公开 (Delete)" AutomationProperties.Name="取消公开">
+                                            <icons:FluentIcon Icon="Delete" FontSize="13.5" />
+                                        </Button>
+                                    </StackPanel>
+                                </Panel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
+                           Margin="20" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Border x:Name="Insertion" Height="2" VerticalAlignment="Top" IsVisible="False" IsHitTestVisible="False" Background="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                <Grid x:Name="EditorPane" RowDefinitions="160,6,*">
+                    <Border x:Name="PreviewHost" Margin="4,0,4,2" />
+                    <GridSplitter x:Name="PreviewSplitter" Grid.Row="1" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Cursor="SizeNorthSouth"
+                                  AutomationProperties.Name="调整预览区域高度">
+                        <GridSplitter.Template>
+                            <ControlTemplate>
+                                <Border Background="Transparent">
+                                    <Border x:Name="Divider" Height="2" Width="36" CornerRadius="1" HorizontalAlignment="Center"
+                                            VerticalAlignment="Center" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                </Border>
+                            </ControlTemplate>
+                        </GridSplitter.Template>
+                    </GridSplitter>
+                    <ScrollViewer Grid.Row="2" x:Name="EditorScroll" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="Editors" Margin="6,4,6,8" Spacing="8" />
+                    </ScrollViewer>
+                </Grid>
+            </Grid>
+            <Button Grid.Row="3" x:Name="Apply" Margin="14,8" HorizontalAlignment="Right" Classes="accent" />
+            <Border Grid.Row="4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Grid>
+                    <TextBlock x:Name="Hint" Margin="14,0,30,0" FontSize="11.5" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <Border Width="26" Height="26" HorizontalAlignment="Right" Background="Transparent"
+                            Cursor="BottomRightCorner" PointerPressed="OnResize" ToolTip.Tip="调整窗口大小">
+                        <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

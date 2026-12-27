@@ -1,9 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -14,9 +12,10 @@ namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public sealed partial class BlurModifier : Modifier {
     internal const double MaxRadius = 64;
-    internal static readonly ModelField<double> RadiusField = new("radius", "模糊半径", 8, 0, MaxRadius,
-        Drivable: true, ShowInInspector: false,
-        Slot: DriverSlot.Number("radius", "模糊半径", 0, MaxRadius, "px",
+    internal static readonly ModelField<double> RadiusField = new("radius", "模糊半径",
+        Properties.Length.WithRange(0, MaxRadius).WithStep(1, largeStep: 5, dragStep: 0.25).WithFormat("0.#"), 8.0,
+        drivable: true, showInInspector: false,
+        slot: DriverSlot.Number("radius", "模糊半径", 0, MaxRadius, "px",
             minAmount: -MaxRadius, maxAmount: MaxRadius, defaultAmount: 8,
             smallChange: 1, largeChange: 5, dragStep: 0.25, format: "0.#"));
 
@@ -26,7 +25,7 @@ public sealed partial class BlurModifier : Modifier {
         builder.Modifier<BlurModifier>("blur")
             .Catalog("高斯模糊", "外观", static () => new FluentIcon { Icon = FluentGlyph.Blur, FontSize = 16 })
             .Runtime<BlurRuntime>()
-            .Inspector<BlurInspector>("高斯模糊")
+            .Inspector("高斯模糊", static ui => ui.Field(RadiusField, "模糊半径（px）"))
             .Field(RadiusField, static model => model.Radius, static (model, value) => model.Radius = value);
     }
 }
@@ -66,17 +65,4 @@ internal sealed class BlurRuntime : Decorator, IModifierRuntime<BlurModifier> {
         _model = null;
         Effect = null;
     }
-}
-
-internal sealed class BlurInspector : AppearanceInspector<BlurModifier> {
-    readonly ScrubNumber _radius;
-
-    public BlurInspector() {
-        _radius = ScrubField("模糊半径（px）", 0, BlurModifier.MaxRadius,
-            static (model, value) => model.Radius = value);
-        _radius.SmallChange = 1;
-        _radius.LargeChange = 5;
-        Content = new DriverField(BlurModifier.RadiusField.Id, _radius);
-    }
-    protected override void ShowValues(BlurModifier target) => _radius.Value = target.Radius;
 }

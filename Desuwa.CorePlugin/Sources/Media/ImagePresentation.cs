@@ -2,12 +2,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Desuwa.CorePlugin.Elements.Image;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Sources.Media;
 
-internal readonly record struct ImageFrame(Bitmap? Current, Bitmap? Previous, double Progress, bool HasSource);
 
 // A mounted view owns presentation requests and, only on manual pause, a private still.
 internal sealed class ImagePresentation : IDisposable {
@@ -16,11 +15,16 @@ internal sealed class ImagePresentation : IDisposable {
     readonly ElementContext _context;
     readonly Control _view;
     readonly Action _present;
-    ImageFrame? _frozen;
+    readonly Action<Bitmap?>? _changed;
+    readonly Action? _ready;
+    Bitmap? _frozen;
     bool _measure;
-    bool _disposed;
+    bool _disposed, _retired;
 
-    internal ImagePresentation(ImagePlaybackService service, ImagePlayback playback, ElementContext context, Control view) {
+    internal ImagePresentation(ImagePlaybackService service, ImagePlayback playback, ElementContext context, Control view,
+        Action<Bitmap?>? changed, Action? ready = null) {
+        _changed = changed;
+        _ready = ready;
         _service = service;
         _playback = playback;
         _context = context;
@@ -35,12 +39,12 @@ internal sealed class ImagePresentation : IDisposable {
     internal bool Active { get; private set; }
     internal double Demand => Active ? _context.PresentationRate : 0;
     internal ImagePlayback Playback => _playback;
-    internal ImageFrame Frame => _frozen ?? _playback.Frame;
+    internal Bitmap? Frame => _frozen ?? _playback.Frame;
 
     void AttachmentChanged(object? sender, VisualTreeAttachmentEventArgs e) => PresentationChanged();
 
     internal void PresentationChanged() {
-        if (_disposed)
+        if (_disposed || _retired)
             return;
         if (!_context.IsExplicitlyPaused)
             Thaw();
@@ -59,21 +63,25 @@ internal sealed class ImagePresentation : IDisposable {
     }
 
     internal void OptionsChanged() {
-        if (_context.Element is ImageElement image)
+        if (_retired) return;
+        if (_playback.Owner is MediaElement image)
             RenderOptions.SetBitmapInterpolationMode(_view, image.InterpolationMode);
         _view.InvalidateVisual();
     }
 
     internal void SourceChanged() {
         _context.CancelFrame(_present);
-        _measure = true;
+        _measure = _changed == null;
+        _changed?.Invoke(Frame);
         Present();
     }
 
     internal void Request(bool measure) {
+        // A brush must stop referencing the old bitmap before the decoder releases it.
+        _changed?.Invoke(Frame);
         if (!Active)
             return;
-        _measure |= measure;
+        _measure |= measure && _changed == null;
         _context.RequestFrame(_present);
     }
 
@@ -81,41 +89,47 @@ internal sealed class ImagePresentation : IDisposable {
         if (_disposed || !Active)
             return;
         if (_measure) {
+            if (Frame != null) _ready?.Invoke();
             _view.InvalidateMeasure();
             _measure = false;
         }
         _view.InvalidateVisual();
         _context.InvalidatePresentation();
-        if (_playback.Fading)
-            _context.RequestFrame(_present);
     }
 
     internal void FreezeIfPaused() {
         if (!_context.IsExplicitlyPaused || _frozen != null || TopLevel.GetTopLevel(_view) == null)
             return;
-        var frame = _playback.Frame;
-        _frozen = new ImageFrame(frame.Current == null ? null : FrameSnapshot.Copy(frame.Current),
-            frame.Previous == null ? null : FrameSnapshot.Copy(frame.Previous), frame.Progress, frame.HasSource);
+        if (_playback.Frame is not { } frame) return;
+        _frozen = FrameSnapshot.Copy(frame);
+        _changed?.Invoke(Frame);
         // Replace retained drawing commands, too: a shared WriteableBitmap can still change.
         _view.InvalidateVisual();
         _context.InvalidatePresentation();
     }
 
     void Thaw() {
-        _frozen?.Current?.Dispose();
-        _frozen?.Previous?.Dispose();
+        _frozen?.Dispose();
         _frozen = null;
     }
 
-    public void Dispose() {
-        if (_disposed)
-            return;
-        _disposed = true;
+    // A retired still keeps the immutable image lease, not a presentation demand.
+    internal void Retire() {
+        if (_disposed || _retired) return;
+        _retired = true;
+        Active = false;
+        _playback.UpdateDemand();
         _context.PresentationChanged -= PresentationChanged;
         _view.AttachedToVisualTree -= AttachmentChanged;
         _view.DetachedFromVisualTree -= AttachmentChanged;
         _context.CancelFrame(_present);
+    }
+
+    public void Dispose() {
+        if (_disposed) return;
+        Retire();
+        _disposed = true;
         Thaw();
-        _service.Release(_context.Element, this);
+        _service.Release(this);
     }
 }

@@ -162,16 +162,19 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
         readonly GridPanel _panel;
         readonly GizmoContext _context;
         readonly Point _origin;
+        readonly Point _startOverlay;
         readonly Matrix _toParent;
         readonly Size _pitch;
         readonly Size _cellSize;
         GridCell _offset;
+        bool _dragging;
 
         public Drag(GridPlacementGizmo owner, GridPanel panel, GizmoContext context, Point start) {
             _owner = owner;
             _panel = panel;
             panel.UpdateLayout();
             _context = context;
+            _startOverlay = start;
             _toParent = context.ParentToOverlay.Invert();
             _origin = start.Transform(_toParent);
             _pitch = panel.Pitch;
@@ -184,10 +187,15 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
                 _items[i] = new Item(slot, slot.Position, slot.Placement.Cell);
                 _targets[i] = slot.Position;
             }
-            _owner.ShowOverlay(_targets, _pitch, _cellSize, true, _primaryOrigin, start);
         }
 
         public void Update(GizmoPointer pointer) {
+            if (!_dragging) {
+                if (Math.Abs(pointer.Position.X - _startOverlay.X) < 3 &&
+                    Math.Abs(pointer.Position.Y - _startOverlay.Y) < 3)
+                    return;
+                _dragging = true;
+            }
             var delta = pointer.Position.Transform(_toParent) - _origin;
             var offset = new GridCell((int)Math.Round(delta.Y / _pitch.Height), (int)Math.Round(delta.X / _pitch.Width));
             bool valid = true, outside = false;
@@ -218,6 +226,10 @@ internal sealed class GridPlacementGizmo : IGizmo<GridArrangement> {
         }
 
         public void Complete(GizmoPointer pointer) {
+            if (!_dragging) {
+                _owner.HideOverlay();
+                return;
+            }
             Update(pointer);
             foreach (var item in _items) {
                 if (item.Pin != item.Slot.Placement.Cell) {

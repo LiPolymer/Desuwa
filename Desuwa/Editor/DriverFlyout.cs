@@ -9,7 +9,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
@@ -26,7 +28,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     readonly IDrivable _model;
     readonly IReadOnlyList<DriverSlot> _slots;
     readonly SceneSurface _surface;
-    readonly SceneDocument _document;
+    readonly IReadOnlyList<SceneVariable> _variables;
     readonly bool _allowHostSources;
     readonly bool _showBadgeCount;
     readonly Flyout _flyout;
@@ -45,6 +47,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     SceneVariable? _drop;
     bool _disposed;
     bool _editingParameter;
+    long _flyoutClosedTick;
 
     internal DriverSlotButton(IDrivable model, IReadOnlyList<DriverSlot> slots, SceneSurface surface, EditorWorkspace workspace,
         InspectorSection? section = null, bool allowHostSources = true, bool showBadgeCount = false, bool isInline = false) {
@@ -53,7 +56,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _model = model;
         _slots = slots;
         _surface = surface;
-        _document = _surface.Document;
+        _variables = section?.ParameterVariables ?? surface.Document.Variables;
         _allowHostSources = allowHostSources;
         _showBadgeCount = showBadgeCount;
 
@@ -78,10 +81,15 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _flyout.Closed += (_, _) => {
             _drop = null;
             _panel.Children.Clear();
+            _flyoutClosedTick = Environment.TickCount64;
         };
         Click += (_, _) => {
             if (_slots.Count == 1 && HasLayers(_slots[0])) OpenStack(_slots[0]);
-            else {
+            else if (_flyout.IsOpen) {
+                _flyout.Hide();
+            } else if (Environment.TickCount64 - _flyoutClosedTick < 250) {
+                _flyoutClosedTick = 0;
+            } else {
                 ShowHome();
                 _flyout.ShowAt(this);
             }
@@ -92,7 +100,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         };
 
         model.Drivers.Changed += OnModelChanged;
-        _document.Variables.CollectionChanged += OnVariablesChanged;
+        if (_variables is INotifyCollectionChanged observable) observable.CollectionChanged += OnVariablesChanged;
         ListenForDrop(this);
         VariableDrag.Changed += OnDragChanged;
         PointerEntered += OnFieldHover;
@@ -122,7 +130,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         RefreshStack();
     }
 
-    SceneVariable? Variable(Driver driver) => _document.Variables.FirstOrDefault(v => v.Id == driver.VariableId);
+    SceneVariable? Variable(Driver driver) => _variables.FirstOrDefault(v => v.Id == driver.VariableId);
     bool Missing(Driver driver) => driver is VariableDriver
         ? Variable(driver) == null
         : Descriptor(driver) == null || driver.Stacks.Any(stack => stack.Value.Operations.Any(Missing));
@@ -301,7 +309,11 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     }
 
     bool HasLayers(DriverSlot slot) => _model.Drivers.Get(slot.Id).Count != 0;
-    bool Compatible(DriverSlot slot, SceneVariable variable) => Compatible(slot.Kind, variable);
+    bool Compatible(DriverSlot slot, SceneVariable variable) => Compatible(slot.Kind, variable) &&
+        (slot.Kind != DriverValueKind.Resource || CanConnect(slot.Constraint, variable.Value.Constraint) ||
+            ResourceConverters(variable.Value.Constraint, slot.Constraint).Any());
+    static bool CanConnect(ResourceConstraint? target, ResourceConstraint? source) =>
+        target != null && source != null && target.AcceptsOutput(source) != ResourceCompatibility.Incompatible;
     bool Compatible(DriverValueKind target, SceneVariable variable) =>
         (variable.Kind == target || Converters(variable.Kind, target).Any()) &&
         (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, variable.Id));
@@ -309,7 +321,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     void ShowHome() {
         _panel.Children.Clear();
         _scroll.Offset = default;
-        if (_drop is { } variable && _document.Variables.Contains(variable)) {
+        if (_drop is { } variable && _variables.Contains(variable)) {
             var matches = _slots.Where(s => Compatible(s, variable)).ToList();
             if (matches.Count > 1) {
                 _panel.Children.Add(new StackPanel {
@@ -401,6 +413,12 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     IEnumerable<DriverRegistration> Converters(DriverValueKind input, DriverValueKind output) =>
         Available.Where(d => d.Input.Kind == input && d.OutputKind == output && input != output && d.Stacks.Length == 0);
 
+    IEnumerable<DriverRegistration> ResourceConverters(ResourceConstraint? source, ResourceConstraint? target) =>
+        Available.Where(d => d.InputConstraint != null && CanConnect(d.InputConstraint, source) && CanConnect(target, d.OutputConstraint));
+
+    ResourceConstraint? ResourceTarget(DriverSlot slot, Branch branch) => ParamOf(branch) is { } field
+        ? field.Type.CreateDriverSlot(field.Id, field.Label)?.Constraint : slot.Constraint;
+
     StackPanel Picker(DriverSlot slot, int replace = -1, bool inStack = false, Branch branch = default, bool insert = false) {
         var panel = new StackPanel { Spacing = 2 };
         var input = InputAt(slot, replace, branch);
@@ -409,24 +427,39 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         var target = next == null ? EndKind(slot, branch) : Descriptor(next)?.Signature(next).Input.Kind ?? input;
         var search = new TextBox { PlaceholderText = "搜索变量或操作…", Margin = new Thickness(4) };
         panel.Children.Add(search);
+        TextBlock? limitWarning = null;
         var choices = new List<(Button Button, string Name, TextBlock Group)>();
         var sections = new Dictionary<string, TextBlock>();
-        void Offer(string source, string name, DriverValueKind kind, string category, Guid? variable = null) {
-            var conversions = kind == target ? [] : Converters(kind, target).ToArray();
+        var resource = (next == null ? null : Descriptor(next)?.InputConstraint) ?? ResourceTarget(slot, branch);
+        var upstream = ResourceTarget(slot, branch);
+        for (int i = 0; i < list.Count && (replace < 0 || i < replace); i++) {
+            if (!list[i].IsEnabled) continue;
+            if (list[i] is VariableDriver variable) upstream = _variables.FirstOrDefault(v => v.Id == variable.VariableId)?.Value.Constraint;
+            else if (Descriptor(list[i]) is { OutputConstraint: { } output }) upstream = output;
+        }
+        void Offer(string source, string name, DriverValueKind kind, string category, Guid? variable = null, ResourceConstraint? output = null) {
+            bool convertResource = target == DriverValueKind.Resource && output != null && !CanConnect(resource, output);
+            var conversions = convertResource ? ResourceConverters(output, resource).ToArray() : kind == target ? [] : Converters(kind, target).ToArray();
+            if (convertResource && conversions.Length == 0) return;
             if (kind != target && conversions.Length == 0 && !inStack) return;
             if (!sections.TryGetValue(category, out var header)) {
                 header = SectionCaption(category);
                 sections.Add(category, header);
                 panel.Children.Add(header);
             }
-            var hint = kind == target ? DriverMath.KindLabel(kind) : conversions.Length == 0
+            var hint = convertResource ? $"{output!.Name} → {resource!.Name}" : kind == target ? output?.Name ?? DriverMath.KindLabel(kind) : conversions.Length == 0
                 ? $"{DriverMath.KindLabel(kind)} · 类型不匹配" : $"{DriverMath.KindLabel(kind)} → {DriverMath.KindLabel(target)}";
             var button = ActionRow(CreateSourceIcon(source, 15), name, () => {
                 void Apply(DriverRegistration? conversion) {
-                    if (!Choose(slot, source, replace, variable, false, inStack, branch, insert, conversion))
-                        panel.Children.Add(Label("已达上限", secondary: true));
+                    if (!Choose(slot, source, replace, variable, false, inStack, branch, insert, conversion)) {
+                        if (limitWarning == null) {
+                            limitWarning = Label("已达上限", secondary: true);
+                            panel.Children.Add(limitWarning);
+                        }
+                    }
                 }
                 if (conversions.Length == 0) { Apply(null); return; }
+                if (convertResource && conversions.Length == 1 && !inStack) { Apply(conversions[0]); return; }
                 panel.Children.Clear();
                 panel.Children.Add(ActionRow(FluentGlyph.ChevronLeft, $"{name} · {hint}", () => {
                     if (inStack) ShowStackPicker(branch, replace, insert);
@@ -441,15 +474,20 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             panel.Children.Add(button);
         }
 
-        foreach (var v in _document.Variables)
-            if (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, v.Id))
-                Offer(DriverSources.Variable, v.Name, v.Kind, "场景变量", v.Id);
+        var category = _workspace.EditingPrefab || _section?.ParameterVariables != null ? "预置变量" : "场景变量";
+        foreach (var v in _variables)
+            if ((target != DriverValueKind.Resource || v.Value.Constraint != null) &&
+                (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, v.Id)))
+                Offer(DriverSources.Variable, v.Name, v.Kind, category, v.Id, v.Value.Constraint);
         foreach (var group in Available.GroupBy(d => d.Category ?? "操作")) {
             foreach (var d in group) {
                 if (!Accepts(d, input)) continue;
+                if (d.InputConstraint != null && !CanConnect(d.InputConstraint, upstream)) continue;
+                if (d.OutputConstraint != null && target != DriverValueKind.Resource) continue;
+                if (target == DriverValueKind.Resource && d.TransparentStack == null && d.OutputKind != target) continue;
                 if (d.Stacks.Length != 0 && Nesting(branch) + 1 >= DriverTree.MaxDepth) continue;
                 if (d.OutputKind != target && group.Any(other => other.Label == d.Label && other.OutputKind == target && Accepts(other, input))) continue;
-                Offer(d.Id, d.Label, d.TransparentStack != null ? input : d.OutputKind, group.Key);
+                Offer(d.Id, d.Label, d.TransparentStack != null ? input : d.OutputKind, group.Key, output: d.OutputConstraint);
             }
         }
         var empty = Label("没有匹配的操作", secondary: true);
@@ -472,16 +510,16 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         bool inStack, Branch branch, bool insert, DriverRegistration? conversion) {
         var list = Layers(branch, slot);
         var current = replaceAll ? ImmutableList<Driver>.Empty : list;
-        if (variable is { } id && (!_document.Variables.Any(v => v.Id == id) ||
+        if (variable is { } id && (!_variables.Any(v => v.Id == id) ||
             _model is SceneVariable self && _surface.WouldCreateVariableCycle(self.Id, id))) return false;
         var context = ParamOf(branch) is { } p
-            ? new DriverSlot(slot.Id, p.Label, p.Default.Kind, Min: p.Min, Max: p.Max, DefaultAmount: 1)
+            ? new DriverSlot(slot.Id, p.Label, p.SignalKind!.Value, Min: p.Min, Max: p.Max, DefaultAmount: 1)
             : SlotOf(branch) is { } s && s.OutputKind != slot.Kind && Descriptor(At(branch.Owner))?.TransparentStack != s.Id
                 ? new DriverSlot(slot.Id, s.Label, s.OutputKind) : slot;
         var operation = variable is { } reference ? new VariableDriver(reference) : _surface.Registry.FindDriver(source)!.Create(context);
         ImmutableList<Driver> items = [operation];
         if (conversion != null) items = items.Add(conversion.Create(context));
-        bool configureConversion = conversion != null && (items[^1].GetFields().Count > 0 || _surface.Registry[conversion.Id].GetInspector(false) != null);
+        bool configureConversion = conversion != null && (variable != null || conversion.InputConstraint == null) && (items[^1].GetFields().Count > 0 || _surface.Registry[conversion.Id].GetInspector(false) != null);
         int removed = replaceAll ? DriverTree.Walk(list).Count() : 0;
         if (index < 0) index = current.Count;
         else if (!insert) {
@@ -509,11 +547,13 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             if (!inStack) _flyout.Hide();
             Choose(slot, DriverSources.Variable, -1, variable.Id, replace, inStack, branch, false, conversion);
         }
-        if (variable.Kind == target) {
+        var constraint = ResourceTarget(slot, branch);
+        if (variable.Kind == target && (target != DriverValueKind.Resource || CanConnect(constraint, variable.Value.Constraint))) {
             Apply(null);
             return;
         }
-        var choices = Converters(variable.Kind, target).ToArray();
+        var choices = target == DriverValueKind.Resource ? ResourceConverters(variable.Value.Constraint, constraint).ToArray()
+            : Converters(variable.Kind, target).ToArray();
         if (choices.Length == 1) Apply(choices[0]);
         else if (choices.Length > 1) {
             var panel = inStack ? _stack!.Inspector : _panel;
@@ -537,14 +577,15 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _disposed = true;
         _stack?.Close();
         _flyout.Hide();
-        _document.Variables.CollectionChanged -= OnVariablesChanged;
+        if (_variables is INotifyCollectionChanged observable) observable.CollectionChanged -= OnVariablesChanged;
         _model.Drivers.Changed -= OnModelChanged;
         VariableDrag.Changed -= OnDragChanged;
         StopListening(this);
         if (_field != null) {
             _field.PointerEntered -= OnFieldHover;
             _field.PointerExited -= OnFieldHover;
-            if (_slots[0].Kind != DriverValueKind.Vector2) StopListening(_field);
+            _field.ContextRequested -= OnFieldContext;
+            StopListening(_field);
         }
     }
 }
