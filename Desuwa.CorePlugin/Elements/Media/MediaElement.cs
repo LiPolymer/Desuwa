@@ -7,16 +7,18 @@ using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 
-namespace Desuwa.CorePlugin.Elements.Video;
+namespace Desuwa.CorePlugin.Elements.Media;
 
-public sealed partial class VideoElement : Element {
+internal readonly record struct PlaybackOptions(bool Playing, bool Loop, double Speed, bool Muted, double Volume);
+
+public sealed partial class MediaElement : Element {
     internal const double MinSpeed = 0.1;
     internal const double MaxSpeed = 4.0;
 
     internal static readonly ModelField<ResourceReference?> SourceField = new(
-        "source", "视频来源", Properties.Resource(MediaFiles.Video), null, drivable: true);
+        "source", "媒体来源", Properties.Resource(MediaFiles.Visual), null, drivable: true);
     internal static readonly ModelField<Stretch> StretchField = new(
-        "stretch", "缩放模式", CoreProperties.Stretch, Stretch.UniformToFill);
+        "stretch", "缩放模式", CoreProperties.Stretch, Stretch.Uniform);
     internal static readonly ModelField<BitmapInterpolationMode> InterpolationField = new(
         "interpolation", "插值算法", CoreProperties.MediaInterpolation, BitmapInterpolationMode.LowQuality);
     internal static readonly ModelField<AlignmentX> AlignmentXField = new(
@@ -26,23 +28,41 @@ public sealed partial class VideoElement : Element {
     internal static readonly ModelField<string> SyncGroupField = new(
         "syncGroup", "同步组", Properties.Text.WithCoerce(static s => (s ?? string.Empty).Trim()), string.Empty,
         showInInspector: false);
+    internal static readonly ModelField<bool> IsPlayingField = new(
+        "isPlaying", "播放", Properties.Boolean, true, drivable: true);
     internal static readonly ModelField<bool> IsMutedField = new(
-        "isMuted", "静音", Properties.Boolean, true);
+        "isMuted", "静音", Properties.Boolean, true, drivable: true);
     internal static readonly ModelField<double> VolumeField = new(
-        "volume", "音量", Properties.Ratio, 0.5);
+        "volume", "音量", Properties.Ratio, 0.5, drivable: true);
     internal static readonly ModelField<double> PlaybackSpeedField = new(
-        "playbackSpeed", "播放速度", Properties.Number.WithRange(MinSpeed, MaxSpeed), 1.0);
+        "playbackSpeed", "播放速度", Properties.Number.WithRange(MinSpeed, MaxSpeed), 1.0, drivable: true);
     internal static readonly ModelField<bool> IsLoopingField = new(
-        "isLooping", "循环播放", Properties.Boolean, true);
+        "isLooping", "循环播放", Properties.Boolean, true, drivable: true);
     internal static readonly ModelField<bool> DisableAlphaField = new(
         "disableAlpha", "禁用透明通道", Properties.Boolean, false);
 
-    public override PresentationActivity Activity => PresentationActivity.Animated;
+    public MediaElement() => Drivers.Changed += NotifyCapabilities;
+
+    internal static MediaElement FromSource(ResourceReference source) => MediaFiles.UsesVideo(source)
+        ? new() { Source = source, Stretch = Stretch.UniformToFill }
+        : new() { Source = source, InterpolationMode = BitmapInterpolationMode.None };
+
+    internal bool DynamicSource => Drivers.Get(SourceField.Id).Count != 0;
+    internal bool CanVideo => DynamicSource || MediaFiles.UsesVideo(Source);
+    internal bool CanPlay => CanVideo || FrameCount > 1 || FrameCount == 0 && MediaFiles.MayAnimate(Source);
+    internal bool CanAudio => DynamicSource || CanVideo && HasAudio != false;
+    internal bool CanChangeSpeed => !MediaFiles.UsesVideo(Source) || DynamicSource || SyncGroup.Length == 0;
+    public override PresentationActivity Activity => CanPlay && (IsPlaying || Drivers.Get(IsPlayingField.Id).Count != 0)
+        ? PresentationActivity.Animated : PresentationActivity.Static;
+
+    void NotifyCapabilities() => OnPropertyChanged(nameof(CanPlay));
+
+    [ObservableProperty] public partial bool IsPlaying { get; set; } = true;
 
     [ObservableProperty] public partial string SyncGroup { get; set; } = string.Empty;
 
     [ObservableProperty] public partial ResourceReference? Source { get; set; }
-    [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.UniformToFill;
+    [ObservableProperty] public partial Stretch Stretch { get; set; } = Stretch.Uniform;
     [ObservableProperty] public partial BitmapInterpolationMode InterpolationMode { get; set; } = BitmapInterpolationMode.LowQuality;
     [ObservableProperty] public partial AlignmentX AlignmentX { get; set; } = AlignmentX.Center;
     [ObservableProperty] public partial AlignmentY AlignmentY { get; set; } = AlignmentY.Center;
@@ -52,20 +72,32 @@ public sealed partial class VideoElement : Element {
     [ObservableProperty] public partial double PlaybackSpeed { get; set; } = 1.0;
     [ObservableProperty] public partial bool IsLooping { get; set; } = true;
 
+    internal int FrameCount { get; private set; }
+    internal bool? HasAudio { get; private set; }
+
+    internal void SetFrameCount(int count) {
+        if (FrameCount == count) return;
+        FrameCount = count;
+        MetadataChanged?.Invoke();
+        NotifyCapabilities();
+    }
+
     internal int VideoWidth { get; private set; }
     internal int VideoHeight { get; private set; }
     internal double DurationSeconds { get; private set; }
     internal string? StatusError { get; private set; }
     internal event Action? MetadataChanged;
 
-    internal void SetMetadata(int width, int height, double duration, string? error) {
-        if (VideoWidth == width && VideoHeight == height &&
+    internal void SetMetadata(int width, int height, double duration, string? error, bool? hasAudio = null) {
+        if (VideoWidth == width && VideoHeight == height && HasAudio == hasAudio &&
             Math.Abs(DurationSeconds - duration) < 0.01 && StatusError == error)
             return;
         VideoWidth = width;
         VideoHeight = height;
         DurationSeconds = duration;
         StatusError = error;
+        HasAudio = hasAudio;
         MetadataChanged?.Invoke();
+        NotifyCapabilities();
     }
 }

@@ -8,6 +8,7 @@ using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 using Desuwa.Graphics;
 using Desuwa.Media;
+using Desuwa.CorePlugin.Elements.Media;
 
 namespace Desuwa.CorePlugin.Elements.Video;
 
@@ -29,9 +30,9 @@ internal sealed class VideoPlaybackMetrics {
 }
 
 internal sealed class VideoPlaybackService : IDisposable {
-    readonly Dictionary<(VideoElement, ResourceReference?), VideoPlayback> _players = [];
+    readonly Dictionary<(MediaElement, ResourceReference?), VideoPlayback> _players = [];
 
-    internal VideoPlayback Acquire(VideoElement element, ResourceReference? source, ElementContext context, VideoView view) {
+    internal VideoPlayback Acquire(MediaElement element, ResourceReference? source, ElementContext context, MediaView view) {
         if (!_players.TryGetValue((element, source), out var playback)) {
             playback = new VideoPlayback(element, source, context);
             _players.Add((element, source), playback);
@@ -40,7 +41,7 @@ internal sealed class VideoPlaybackService : IDisposable {
         return playback;
     }
 
-    internal void Release(VideoElement element, VideoPlayback playback, VideoView view) {
+    internal void Release(MediaElement element, VideoPlayback playback, MediaView view) {
         if (playback.Detach(view)) {
             _players.Remove((element, playback.Source));
             playback.Dispose();
@@ -67,12 +68,12 @@ internal sealed class VideoImage(Bitmap bitmap) {
 }
 
 internal sealed class VideoPlayback : IDisposable {
-    readonly VideoElement _model;
+    readonly MediaElement _model;
     readonly IServiceProvider _services;
     readonly bool _preview;
     readonly VideoSyncGroups _groups;
     VideoSyncClock? _clock;
-    readonly List<VideoView> _views = [];
+    readonly List<MediaView> _views = [];
     Stream? _stream;
     double _rate;
     double _divisor = 1;
@@ -80,7 +81,7 @@ internal sealed class VideoPlayback : IDisposable {
 
     internal ResourceReference? Source { get; }
 
-    internal VideoPlayback(VideoElement model, ResourceReference? source, ElementContext context) {
+    internal VideoPlayback(MediaElement model, ResourceReference? source, ElementContext context) {
         Source = source;
         _model = model;
         _services = context.Services;
@@ -94,11 +95,21 @@ internal sealed class VideoPlayback : IDisposable {
     internal VideoImage? Frame { get; private set; }
     internal bool Ready => Frame != null;
     internal bool Failed { get; private set; }
-    VideoSettings Settings => new(_preview || _model.IsMuted, _model.Volume, _clock == null ? _model.PlaybackSpeed : 1, _model.IsLooping, _rate, _divisor);
+    PlaybackOptions _options;
+    internal int Width { get; private set; }
+    internal int Height { get; private set; }
+    VideoSettings Settings => new(_preview || _options.Muted || !_options.Playing, _options.Volume,
+        _clock == null ? _options.Speed : 1, _options.Loop, _options.Playing || !Ready ? _rate : 0, _divisor);
 
-    internal void Attach(VideoView view) => _views.Add(view);
+    internal void Configure(PlaybackOptions options) {
+        if (options == _options) return;
+        _options = options;
+        ApplySettings();
+    }
 
-    internal bool Detach(VideoView view) {
+    internal void Attach(MediaView view) => _views.Add(view);
+
+    internal bool Detach(MediaView view) {
         _views.Remove(view);
         if (_views.Count == 0)
             return true;
@@ -142,18 +153,18 @@ internal sealed class VideoPlayback : IDisposable {
 
     void UpdateActivity() {
         if (Metrics is { } metrics)
-            metrics.IsActive = Ready && _rate > 0 && !_ended;
+            metrics.IsActive = Ready && _rate > 0 && _options.Playing && !_ended;
     }
 
     void OnChanged(object? sender, PropertyChangedEventArgs e) {
         switch (e.PropertyName) {
-            case nameof(VideoElement.SyncGroup):
+            case nameof(MediaElement.SyncGroup):
                 var clock = _groups.Join(_model.SyncGroup.Trim());
                 if (clock == _clock)
                     break;
                 _clock = clock;
-                goto case nameof(VideoElement.DisableAlpha);
-            case nameof(VideoElement.DisableAlpha):
+                goto case nameof(MediaElement.DisableAlpha);
+            case nameof(MediaElement.DisableAlpha):
                 Stop();
                 Failed = _ended = false;
                 _model.SetMetadata(0, 0, 0, null);
@@ -161,16 +172,10 @@ internal sealed class VideoPlayback : IDisposable {
                     view.SourceChanged();
                 UpdateDemand();
                 break;
-            case nameof(VideoElement.IsMuted):
-            case nameof(VideoElement.Volume):
-            case nameof(VideoElement.PlaybackSpeed):
-            case nameof(VideoElement.IsLooping):
-                ApplySettings();
-                break;
-            case nameof(VideoElement.Stretch):
-            case nameof(VideoElement.InterpolationMode):
-            case nameof(VideoElement.AlignmentX):
-            case nameof(VideoElement.AlignmentY):
+            case nameof(MediaElement.Stretch):
+            case nameof(MediaElement.InterpolationMode):
+            case nameof(MediaElement.AlignmentX):
+            case nameof(MediaElement.AlignmentY):
                 foreach (var view in _views)
                     view.InvalidateImage();
                 break;
@@ -185,7 +190,9 @@ internal sealed class VideoPlayback : IDisposable {
             Frame = null;
         }
         UpdateActivity();
-        _model.SetMetadata(info.Width, info.Height, info.Duration, info.Error);
+        Width = info.Width;
+        Height = info.Height;
+        _model.SetMetadata(info.Width, info.Height, info.Duration, info.Error, info.Width > 0 ? info.HasAudio : null);
         foreach (var view in _views) {
             if (Failed)
                 view.SourceChanged();
@@ -195,9 +202,11 @@ internal sealed class VideoPlayback : IDisposable {
     }
 
     void Publish(Bitmap bitmap) {
+        bool first = Frame == null;
         Frame?.Release();
         Frame = new VideoImage(bitmap);
-        UpdateActivity();
+        if (first && !_options.Playing) ApplySettings();
+        else UpdateActivity();
         foreach (var view in _views)
             view.FrameAvailable();
     }

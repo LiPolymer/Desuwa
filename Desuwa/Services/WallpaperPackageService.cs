@@ -149,7 +149,10 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
                         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(full));
                         if (string.IsNullOrWhiteSpace(name))
                             name = slotType.Name;
-                        var kindId = scenes.Registry.FileAssets.FirstOrDefault(k => k.Type == slotType)?.Id;
+                        var kind = scenes.Registry.FileAssets.FirstOrDefault(k => k.Type == slotType);
+                        if (kind == null && !slotType.IsDirectory)
+                            kind = scenes.Registry.FileAssets.FirstOrDefault(k => !k.Type.IsDirectory && k.Type.Accepts(full));
+                        var kindId = kind?.Id;
                         var newId = Guid.NewGuid();
                         var packaged = await GatherAssetAsync(newId, name, kindId, [], full, slotType.IsDirectory,
                             slotType, fileSources, albumMap, token).ConfigureAwait(false);

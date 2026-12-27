@@ -2,7 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Desuwa.CorePlugin.Elements.Image;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Sources.Media;
@@ -61,7 +61,7 @@ internal sealed class ImagePresentation : IDisposable {
     }
 
     internal void OptionsChanged() {
-        if (_playback.Owner is ImageElement image)
+        if (_playback.Owner is MediaElement image)
             RenderOptions.SetBitmapInterpolationMode(_view, image.InterpolationMode);
         _view.InvalidateVisual();
     }

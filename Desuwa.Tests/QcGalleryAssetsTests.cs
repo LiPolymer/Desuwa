@@ -1,4 +1,4 @@
-using Desuwa.CorePlugin.Elements.Image;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.Framework.Assets;
 using Desuwa.Services;
 
@@ -49,9 +49,9 @@ public sealed class QcGalleryAssetsTests {
 
             // MediaReference.Collect resolves both bundle and global assets without false Missing flags.
             var doc = TestRegistry.CreateDocument(registry, root => {
-                var imgBundle = registry.Create<ImageElement>();
+                var imgBundle = registry.Create<MediaElement>();
                 imgBundle.Source = bundleRef;
-                var imgGlobal = registry.Create<ImageElement>();
+                var imgGlobal = registry.Create<MediaElement>();
                 imgGlobal.Source = globalRef;
                 root.Children.Add(imgBundle);
                 root.Children.Add(imgGlobal);

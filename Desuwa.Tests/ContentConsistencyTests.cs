@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Elements.Container;
-using Desuwa.CorePlugin.Elements.Image;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.CorePlugin.Sources;
@@ -56,7 +56,7 @@ public class ContentConsistencyTests {
     public void MissingPluginAndExtensionsSurviveDocumentClone() {
         var registry = TestRegistry.CreateCore();
         var serializer = new SceneSerializer(registry);
-        var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(new ImageElement()));
+        var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(new MediaElement()));
         var json = JsonNode.Parse(serializer.Serialize(doc))!;
         json["extra"] = 23;
         var child = json["root"]!["children"]![0]!;
@@ -122,7 +122,7 @@ public class ContentConsistencyTests {
     [Fact]
     public void ImageDescriptorUsesTypedResourcesAndRejectsArbitraryJson() {
         var registry = TestRegistry.CreateCore();
-        var image = new ImageElement();
+        var image = new MediaElement();
         var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(image));
         doc.Parameters = [new(Guid.NewGuid(), "image", "", $"element:{image.Id:D}/field:source")];
         var parameter = Assert.Single(ParameterCatalog.Resolve(doc, registry));

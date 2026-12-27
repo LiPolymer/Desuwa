@@ -14,7 +14,7 @@ using Desuwa.CorePlugin.Elements.Clock;
 using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.CorePlugin.Elements.Countdown;
 using Desuwa.CorePlugin.Elements.Folder;
-using Desuwa.CorePlugin.Elements.Image;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.CorePlugin.Elements.Note;
 using Desuwa.CorePlugin.Elements.NowPlaying;
 using Desuwa.CorePlugin.Elements.Pattern;
@@ -147,19 +147,20 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.PreparePreview(PreviewMedia.LoadAsync);
         builder.ResourceConstraint(MediaFiles.Image);
         builder.ResourceConstraint(MediaFiles.Video);
+        builder.ResourceConstraint(MediaFiles.Visual);
         builder.FileAsset("image", MediaFiles.ImageSlot, PreviewFrame.ImageAsync,
-            static source => new ImageElement { Source = source },
+            MediaElement.FromSource,
             createPreview: static path => new ImageAssetPreview(path));
         builder.FileAsset("video", MediaFiles.VideoSlot, static (path, token) => MediaFiles.ProbeVideoAsync(path, token),
-            static source => new VideoElement { Source = source }, isPlayable: true,
+            MediaElement.FromSource, isPlayable: true,
             createPreview: static path => new VideoAssetPreview(path));
         builder.FileAsset("album", MediaFiles.AlbumSlot, PreviewFrame.SlideshowAsync,
             static source => new SlideshowElement { Source = source },
             createPreview: static path => new AlbumAssetPreview(path));
         builder.FileScene(MediaFiles.ImageSlot, static (source, name) =>
-            Wallpaper(new ImageElement { Source = source, Stretch = Stretch.UniformToFill }, name));
+            Wallpaper(new MediaElement { Source = source, Stretch = Stretch.UniformToFill, InterpolationMode = Avalonia.Media.Imaging.BitmapInterpolationMode.None }, name));
         builder.FileScene(MediaFiles.VideoSlot, static (source, name) =>
-            Wallpaper(new VideoElement { Source = source, Stretch = Stretch.UniformToFill, IsMuted = true, IsLooping = true }, name));
+            Wallpaper(MediaElement.FromSource(source), name));
         builder.FileScene(MediaFiles.AlbumSlot, static (source, name) =>
             Wallpaper(new SlideshowElement { Source = source, Stretch = Stretch.UniformToFill }, name));
         builder.Service(ServiceScope.Workspace, static () => new VideoSyncGroups());
@@ -168,32 +169,52 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Service(static () => new ImagePlaybackService());
         builder.Diagnostics(static () => new VideoDiagnosticsProbe());
         builder.Diagnostics(static () => new ImageDiagnosticsProbe());
-        builder.Element<ImageElement>("image")
-            .Catalog("图片 / 动图", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 16 },
+        builder.Element<MediaElement>("media")
+            .Catalog("媒体", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Video, FontSize = 16 },
                 creator: static async context => {
-                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.ImageSlot, context.Lifetime);
-                    return source == null ? null : new ImageElement { Source = source };
+                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.Visual.Files, context.Lifetime);
+                    return source == null ? null : MediaElement.FromSource(source);
                 })
-            .Field(ImageElement.SourceField, static m => m.Source, static (m, v) => m.Source = v)
-            .Field(ImageElement.StretchField, static m => m.Stretch, static (m, v) => m.Stretch = v)
-            .Field(ImageElement.AlignmentXField, static m => m.AlignmentX, static (m, v) => m.AlignmentX = v)
-            .Field(ImageElement.AlignmentYField, static m => m.AlignmentY, static (m, v) => m.AlignmentY = v)
-            .Field(ImageElement.InterpolationField, static m => m.InterpolationMode, static (m, v) => m.InterpolationMode = v)
-            .View<ImageView>()
-            .Preview(PreviewMedia.Image)
-            .Field(ImageElement.IsPlayingField, static image => image.IsPlaying, static (image, value) => image.IsPlaying = value)
-            .Field(ImageElement.PlaybackSpeedField, static image => image.PlaybackSpeed, static (image, value) => image.PlaybackSpeed = value)
-            .Inspector("图片设置", static ui => {
-                ui.Field(ImageElement.SourceField);
+            .View<MediaView>()
+            .Preview(PreviewMedia.Media)
+            .Field(MediaElement.SourceField, static m => m.Source, static (m, v) => m.Source = v)
+            .Field(MediaElement.StretchField, static m => m.Stretch, static (m, v) => m.Stretch = v)
+            .Field(MediaElement.InterpolationField, static m => m.InterpolationMode, static (m, v) => m.InterpolationMode = v)
+            .Field(MediaElement.AlignmentXField, static m => m.AlignmentX, static (m, v) => m.AlignmentX = v)
+            .Field(MediaElement.AlignmentYField, static m => m.AlignmentY, static (m, v) => m.AlignmentY = v)
+            .Field(MediaElement.IsPlayingField, static m => m.IsPlaying, static (m, v) => m.IsPlaying = v,
+                visible: static m => m.CanPlay)
+            .Field(MediaElement.IsLoopingField, static m => m.IsLooping, static (m, v) => m.IsLooping = v,
+                visible: static m => m.CanPlay)
+            .Field(MediaElement.PlaybackSpeedField, static m => m.PlaybackSpeed, static (m, v) => m.PlaybackSpeed = v,
+                visible: static m => m.CanPlay && m.CanChangeSpeed)
+            .Field(MediaElement.IsMutedField, static m => m.IsMuted, static (m, v) => m.IsMuted = v,
+                visible: static m => m.CanAudio)
+            .Field(MediaElement.VolumeField, static m => m.Volume, static (m, v) => m.Volume = v,
+                visible: static m => m.CanAudio && (!m.IsMuted || m.Drivers.Get("isMuted").Count != 0))
+            .Field(MediaElement.DisableAlphaField, static m => m.DisableAlpha, static (m, v) => m.DisableAlpha = v,
+                visible: static m => m.CanVideo)
+            .Field(MediaElement.SyncGroupField, static m => m.SyncGroup, static (m, v) => m.SyncGroup = v,
+                visible: static m => m.CanVideo)
+            .Inspector("媒体设置", static ui => {
+                ui.Field(MediaElement.SourceField);
+                ui.Custom(static (target, context) => MediaInspector.BuildStatus(target, context.Lifetime));
                 ui.Row(static r => {
-                    r.Field(ImageElement.StretchField);
-                    r.Field(ImageElement.InterpolationField);
+                    r.Field(MediaElement.StretchField);
+                    r.Field(MediaElement.InterpolationField);
                 });
                 ui.Row(static r => {
-                    r.Field(ImageElement.AlignmentXField);
-                    r.Field(ImageElement.AlignmentYField);
+                    r.Field(MediaElement.AlignmentXField);
+                    r.Field(MediaElement.AlignmentYField);
                 });
-                ui.Custom(static (target, context) => ImageInspector.BuildAnimationSection(target, context));
+                ui.Row(static r => {
+                    r.Field(MediaElement.IsPlayingField);
+                    r.Field(MediaElement.IsLoopingField);
+                });
+                ui.Field(MediaElement.PlaybackSpeedField);
+                ui.Field(MediaElement.IsMutedField);
+                ui.Field(MediaElement.VolumeField);
+                ui.Custom(static (target, context) => MediaInspector.BuildAdvanced(target, context));
             });
         builder.Element<ShortcutElement>("shortcut")
             .Catalog("快捷方式", "文件", static () => new FluentIcon { Icon = FluentGlyph.Link, FontSize = 16 })
@@ -238,49 +259,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 ui.Row(static r => {
                     r.Field(SlideshowElement.AlignmentXField);
                     r.Field(SlideshowElement.AlignmentYField);
-                });
-            });
-        builder.Element<VideoElement>("video")
-            .Catalog("视频壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.Video, FontSize = 16 },
-                creator: static async context => {
-                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.VideoSlot, context.Lifetime);
-                    return source == null ? null : new VideoElement { Source = source };
-                })
-            .Field(VideoElement.SourceField, static m => m.Source, static (m, v) => m.Source = v)
-            .Field(VideoElement.StretchField, static m => m.Stretch, static (m, v) => m.Stretch = v)
-            .Field(VideoElement.InterpolationField, static m => m.InterpolationMode, static (m, v) => m.InterpolationMode = v)
-            .Field(VideoElement.AlignmentXField, static m => m.AlignmentX, static (m, v) => m.AlignmentX = v)
-            .Field(VideoElement.AlignmentYField, static m => m.AlignmentY, static (m, v) => m.AlignmentY = v)
-            .Field(VideoElement.SyncGroupField, static m => m.SyncGroup, static (m, v) => m.SyncGroup = v)
-            .View<VideoView>()
-            .Preview(PreviewMedia.Video)
-            .Field(VideoElement.IsMutedField, static m => m.IsMuted, static (m, v) => m.IsMuted = v)
-            .Field(VideoElement.VolumeField, static m => m.Volume, static (m, v) => m.Volume = v,
-                visible: static m => !m.IsMuted)
-            .Field(VideoElement.PlaybackSpeedField, static m => m.PlaybackSpeed, static (m, v) => m.PlaybackSpeed = v,
-                visible: static m => string.IsNullOrEmpty(m.SyncGroup))
-            .Field(VideoElement.IsLoopingField, static m => m.IsLooping, static (m, v) => m.IsLooping = v)
-            .Field(VideoElement.DisableAlphaField, static m => m.DisableAlpha, static (m, v) => m.DisableAlpha = v)
-            .Inspector("视频壁纸设置", static ui => {
-                ui.Field(VideoElement.SourceField);
-                ui.Custom(static (target, context) => VideoInspector.BuildStatus(target, context.Lifetime));
-                ui.Row(static r => {
-                    r.Field(VideoElement.IsMutedField);
-                    r.Field(VideoElement.IsLoopingField);
-                });
-                ui.Field(VideoElement.DisableAlphaField);
-                ui.Row(static r => {
-                    r.Field(VideoElement.VolumeField);
-                    r.Field(VideoElement.PlaybackSpeedField);
-                });
-                ui.Custom(static (target, context) => VideoInspector.BuildSyncGroupEditor(target, context));
-                ui.Row(static r => {
-                    r.Field(VideoElement.StretchField);
-                    r.Field(VideoElement.InterpolationField);
-                });
-                ui.Row(static r => {
-                    r.Field(VideoElement.AlignmentXField);
-                    r.Field(VideoElement.AlignmentYField);
                 });
             });
         builder.Service(ServiceScope.Application, static () => new SystemStatsService());

@@ -13,6 +13,7 @@ public interface IImagePlayback : IDisposable {
     Bitmap Bitmap { get; }
     int FrameCount { get; }
     bool IsAnimated { get; }
+    bool IsLooping { get; set; }
     event Action<long>? FrameReady;
     void Advance(TimeSpan elapsed, double speed = 1);
     TimeSpan Remaining(double speed = 1);

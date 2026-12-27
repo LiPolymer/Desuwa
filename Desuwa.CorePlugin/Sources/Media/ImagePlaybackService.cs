@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Controls;
-using Desuwa.CorePlugin.Elements.Image;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Plugins;
@@ -81,7 +81,7 @@ internal sealed class ImagePlayback : IDisposable {
         _services = context.Services;
         _clock = context.Clock;
         _preview = context.Purpose == ScenePurpose.Preview;
-        if (owner is ImageElement or SlideshowElement) owner.PropertyChanged += OnChanged;
+        if (owner is MediaElement or SlideshowElement) owner.PropertyChanged += OnChanged;
         if (_model is SlideshowElement slideshow)
             slideshow.SkipRequested += Skip;
     }
@@ -152,15 +152,6 @@ internal sealed class ImagePlayback : IDisposable {
                 foreach (var view in _views)
                     view.SourceChanged();
                 break;
-            case nameof(ImageElement.IsPlaying):
-            case nameof(ImageElement.PlaybackSpeed):
-                // Settle exactly the part of this frame played at the old speed.
-                AdvanceImages(Now);
-                _speed = Speed((ImageElement)_model);
-                if (_running && _speed > 0 && _current is { IsAnimated: true })
-                    FreezePaused();
-                Schedule();
-                break;
             case nameof(SlideshowElement.IntervalSeconds):
                 Schedule();
                 break;
@@ -173,24 +164,34 @@ internal sealed class ImagePlayback : IDisposable {
                 Schedule();
                 Publish();
                 break;
-            case nameof(ImageElement.InterpolationMode):
-            case nameof(ImageElement.Stretch):
-            case nameof(ImageElement.AlignmentX):
-            case nameof(ImageElement.AlignmentY):
+            case nameof(MediaElement.InterpolationMode):
+            case nameof(MediaElement.Stretch):
+            case nameof(MediaElement.AlignmentX):
+            case nameof(MediaElement.AlignmentY):
                 foreach (var view in _views)
                     view.OptionsChanged();
                 break;
         }
     }
 
-    static double Speed(ImageElement image) => image.IsPlaying ? image.PlaybackSpeed : 0;
+    bool _loop = true;
+
+    internal void Configure(PlaybackOptions options) {
+        var speed = options.Playing ? options.Speed : 0;
+        if (_speed == speed && _loop == options.Loop) return;
+        AdvanceImages(Now);
+        _speed = speed;
+        _loop = options.Loop;
+        if (_current != null) _current.IsLooping = _loop;
+        if (_running && _speed > 0 && _current is { IsAnimated: true }) FreezePaused();
+        Schedule();
+    }
 
     void Reload() {
         _wakeup?.Cancel();
         ReleaseImages();
         _loaded = _running;
-        if (_model is ImageElement image) {
-            _speed = Speed(image);
+        if (_model is MediaElement image) {
             image.SetFrameCount(0);
         }
         if (_running)
@@ -263,12 +264,14 @@ internal sealed class ImagePlayback : IDisposable {
             _current?.Dispose();
         }
         _current = result.Player;
-        if (_current != null)
+        if (_current != null) {
+            _current.IsLooping = _loop;
             _current.FrameReady += OnFrameReady;
+        }
         _multiple = result.Multiple;
         _slidePath = result.Path;
         _frameTime = _phaseStart = Now;
-        if (_model is ImageElement image)
+        if (_model is MediaElement image)
             image.SetFrameCount(_current?.FrameCount ?? 0);
         Schedule();
         Publish(measure: true);
@@ -350,7 +353,7 @@ internal sealed class ImagePlayback : IDisposable {
     }
 
     public void Dispose() {
-        if (_model is ImageElement or SlideshowElement) _model.PropertyChanged -= OnChanged;
+        if (_model is MediaElement or SlideshowElement) _model.PropertyChanged -= OnChanged;
         if (_model is SlideshowElement slideshow)
             slideshow.SkipRequested -= Skip;
         _wakeup?.Dispose();

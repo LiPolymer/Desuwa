@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Video;
@@ -14,7 +15,7 @@ internal sealed class VideoDiagnosticsProbe : IDiagnosticsProbe {
 
     sealed class Counters {
         internal readonly Dictionary<SceneSurface, int> SurfaceVideos = [];
-        internal readonly Dictionary<VideoView, ViewCounters> Videos = [];
+        internal readonly Dictionary<MediaView, ViewCounters> Videos = [];
         internal readonly Dictionary<VideoPlaybackMetrics, PlayerCounters> Players = new(ReferenceEqualityComparer.Instance);
 
         internal void Clear() {
@@ -39,7 +40,7 @@ internal sealed class VideoDiagnosticsProbe : IDiagnosticsProbe {
             int videos = 0, ready = 0, errors = 0;
             long? presented = 0;
             foreach (var host in surface.Hosts) {
-                if (host.View is not VideoView video)
+                if (host.View is not MediaView { IsVideo: true } video)
                     continue;
                 videos++;
                 if (video.HasError)

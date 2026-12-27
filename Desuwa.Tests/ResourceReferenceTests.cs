@@ -1,6 +1,5 @@
 using System.Text.Json;
-using Desuwa.CorePlugin.Elements.Image;
-using Desuwa.CorePlugin.Elements.Video;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.CorePlugin.Elements.Shape;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Runtime;
@@ -55,7 +54,7 @@ public sealed class ResourceReferenceTests {
         Assert.Equal(ResourceCompatibility.Incompatible, MediaFiles.Video.AcceptsOutput(small));
         Assert.Equal(ResourceCompatibility.Conditional, small.AcceptsOutput(MediaFiles.Image));
         Assert.Equal(ResourceCompatibility.Incompatible, ResourceConstraint.Extensions(".png").AcceptsOutput(ResourceConstraint.Extensions("jpg")));
-        var media = MediaFiles.Image.Or(MediaFiles.Video);
+        var media = MediaFiles.Visual.And(ResourceConstraint.Extensions("png", "mp4"));
         var loader = new PluginLoader();
         loader.Load(new Desuwa.CorePlugin.CorePlugin(TimeProvider.System));
         loader.Load(new Rules(media));
@@ -68,6 +67,7 @@ public sealed class ResourceReferenceTests {
         Assert.Same(media, Assert.Single(copy.Variables).Value.Constraint);
         var exposed = Assert.Single(ParameterCatalog.Resolve(copy, registry));
         Assert.True(exposed.Accepts(DriverValue.FromResource(media, new FileReference.External("a.mp4"))));
+        Assert.False(exposed.Accepts(DriverValue.FromResource(media, new FileReference.External("a.gif"))));
         Assert.False(exposed.Accepts(DriverValue.FromResource(media, new FileReference.External("a.txt"))));
     }
 
@@ -104,28 +104,28 @@ public sealed class ResourceReferenceTests {
         var media = MediaFiles.Image.Or(MediaFiles.Video);
         var variable = new SceneVariable { Kind = DriverValueKind.Resource,
             Value = DriverValue.FromResource(media, new FileReference.External("first.png")) };
-        var image = new ImageElement { Source = new FileReference.External("base.png") };
+        var image = new ShapeElement { Fill = new ImageSpec(new FileReference.External("base.png")) };
         var read = new VariableDriver(variable.Id);
-        image.Drivers.For("source").Operations = [read];
+        image.FillModel.Drivers.For("source").Operations = [read];
         var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(image));
         doc.Variables.Add(variable);
         using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
-        Assert.True(surface.TryGetDriverResult(image, read.Id, out var result));
+        Assert.True(surface.TryGetDriverResult(image.FillModel, read.Id, out var result));
         Assert.Null(result.Issue);
         Assert.Same(MediaFiles.Image, result.Output.Constraint);
         Assert.Equal(variable.Value.AsResource(), result.Output.AsResource());
         variable.Value = DriverValue.FromResource(media, new FileReference.External("second.mp4"));
-        Assert.True(surface.TryGetDriverResult(image, read.Id, out result));
+        Assert.True(surface.TryGetDriverResult(image.FillModel, read.Id, out result));
         Assert.NotNull(result.Issue);
-        Assert.Equal(image.Source, result.Output.AsResource());
+        Assert.Equal(image.FillModel.Source, result.Output.AsResource());
     }
     [Fact]
     public void ResourceVariablesAndOverridesParticipateInRoundTripCloneAndRelink() {
         var registry = TestRegistry.CreateCore();
         var original = new FileReference.Managed(new AssetId(Guid.NewGuid()), ".png");
         var variable = new SceneVariable { Kind = DriverValueKind.Resource, Value = DriverValue.FromResource(MediaFiles.Image, original), IsExposed = true };
-        var image = new ImageElement();
+        var image = new MediaElement();
         image.Drivers.For("source").Operations = [new VariableDriver(variable.Id)];
         var prefab = new PrefabElement { PrefabId = Guid.NewGuid() };
         prefab.SetOverride(Guid.NewGuid(), variable.Value);
@@ -187,12 +187,45 @@ public sealed class ResourceReferenceTests {
     }
 
     [Fact]
-    public void ConditionalResourceSwitchesWithoutOverwritingBaseAndRejectsWrongMediaType() {
+    public void MediaPlaybackControlsSurviveAnInactiveSourceAndRoundTrip() {
+        var registry = TestRegistry.CreateCore();
+        var media = new MediaElement { Source = new FileReference.External("photo.png"), SyncGroup = "wall", IsMuted = false };
+        var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(media));
+        var slots = new[] { "isPlaying", "isLooping", "playbackSpeed", "isMuted", "volume" };
+        foreach (var slot in slots) {
+            var flag = slot.StartsWith("is", StringComparison.Ordinal);
+            var v = new SceneVariable { Name = slot, Kind = flag ? DriverValueKind.Bool : DriverValueKind.Number,
+                Value = flag ? DriverValue.False : DriverValue.FromNumber(.4) };
+            doc.Variables.Add(v);
+            media.Drivers.For(slot).Operations = [new VariableDriver(v.Id)];
+        }
+        var codec = new SceneSerializer(registry);
+        var copy = codec.Deserialize(codec.Serialize(doc));
+        var restored = Assert.IsType<MediaElement>(Assert.Single(Assert.IsAssignableFrom<Desuwa.Framework.Elements.IContainer>(copy.Root).Children));
+        var volume = TestRegistry.FindField<double>(registry, typeof(MediaElement), "volume");
+        Assert.False(volume.Visible!(restored));
+        restored.Source = new FileReference.External("clip.mp4");
+        Assert.True(volume.Visible!(restored));
+        Assert.Equal("wall", restored.SyncGroup);
+        using var session = new SceneSession(copy, registry, ScenePurpose.Editor);
+        using var surface = session.CreateSurface();
+        for (int i = 0; i < slots.Length; i++) {
+            var operation = Assert.Single(restored.Drivers.Get(slots[i]));
+            Assert.True(surface.TryGetDriverResult(restored, operation.Id, out var result));
+            Assert.Null(result.Issue);
+            Assert.Equal(copy.Variables[i].Value, result.Output);
+        }
+        Assert.True(restored.IsPlaying);
+        Assert.Equal(.5, restored.Volume);
+    }
+
+    [Fact]
+    public void MediaAcceptsBothBackendsWithoutOverwritingBase() {
         var registry = TestRegistry.CreateCore();
         var fallback = new FileReference.External("fallback.png");
         var alternate = new FileReference.External("alternate.png");
-        var image = new ImageElement { Source = fallback };
-        var video = new VideoElement { Source = new FileReference.External("clip.mp4") };
+        var image = new MediaElement { Source = fallback };
+        var video = new MediaElement { Source = new FileReference.External("clip.mp4") };
         var flag = new SceneVariable { Kind = DriverValueKind.Bool };
         var select = registry.Create<ConditionalDriver<ResourceReference>>();
         select.Condition.Operations = [new VariableDriver(flag.Id)];
@@ -200,15 +233,15 @@ public sealed class ResourceReferenceTests {
         literal.Source = alternate;
         select.Then.Operations = [literal];
         image.Drivers.For("source").Operations = [select];
-        var wrong = new SceneVariable { Kind = DriverValueKind.Resource, Value = DriverValue.FromResource(MediaFiles.Image, alternate) };
-        var read = new VariableDriver(wrong.Id);
+        var mixed = new SceneVariable { Kind = DriverValueKind.Resource, Value = DriverValue.FromResource(MediaFiles.Visual, alternate) };
+        var read = new VariableDriver(mixed.Id);
         video.Drivers.For("source").Operations = [read];
         var doc = TestRegistry.CreateDocument(registry, root => { root.Children.Add(image); root.Children.Add(video); });
         doc.Variables.Add(flag);
-        doc.Variables.Add(wrong);
+        doc.Variables.Add(mixed);
         using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
-        DriverResult Result(ImageElement owner) {
+        DriverResult Result(MediaElement owner) {
             Assert.True(surface.TryGetDriverResult(owner, select.Id, out var result));
             return result;
         }
@@ -218,8 +251,12 @@ public sealed class ResourceReferenceTests {
         Assert.Equal(fallback, image.Source);
         flag.Value = DriverValue.False;
         Assert.Equal(fallback, Result(image).Output.AsResource());
-        Assert.True(surface.TryGetDriverResult(video, read.Id, out var rejected));
-        Assert.NotNull(rejected.Issue);
-        Assert.Equal(video.Source, rejected.Output.AsResource());
+        foreach (var file in new[] { alternate, new FileReference.External("new.mp4"), alternate }) {
+            mixed.Value = DriverValue.FromResource(MediaFiles.Visual, file);
+            Assert.True(surface.TryGetDriverResult(video, read.Id, out var resolved));
+            Assert.Null(resolved.Issue);
+            Assert.Equal(file, resolved.Output.AsResource());
+            Assert.Equal(new FileReference.External("clip.mp4"), video.Source);
+        }
     }
 }

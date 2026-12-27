@@ -19,6 +19,9 @@ public static class MediaFiles {
 
     public static ResourceConstraint Image { get; } = ResourceConstraint.Formats("image", "图片", Images, ImageFacts, ValidateImageAsync, "image");
     public static ResourceConstraint Video { get; } = ResourceConstraint.Formats("video", "视频", Videos, VideoFacts, ValidateVideoAsync);
+    public static ResourceConstraint Visual { get; } = Image.Or(Video, "视觉媒体");
+    internal static bool UsesVideo(ResourceReference? source) => source != null && Video.MayAccept(source);
+
     public static FileSlotType ImageSlot => Image.Files;
     public static FileSlotType VideoSlot => Video.Files;
     public static FileSlotType AlbumSlot { get; } = new("图片文件夹", ImageSlot);

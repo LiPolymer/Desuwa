@@ -10,11 +10,12 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Runtime;
+using Desuwa.CorePlugin.Elements.Video;
 
-namespace Desuwa.CorePlugin.Elements.Video;
+namespace Desuwa.CorePlugin.Elements.Media;
 
-internal static class VideoInspector {
-    internal static Control BuildStatus(VideoElement target, CancellationToken lifetime) {
+internal static class MediaInspector {
+    internal static Control BuildStatus(MediaElement target, CancellationToken lifetime) {
         var info = new TextBlock { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
         var notice = new TextBlock {
             FontSize = 12,
@@ -24,7 +25,11 @@ internal static class VideoInspector {
         var panel = new StackPanel { Spacing = 4, Children = { info, notice } };
 
         void Sync() {
-            if (!string.IsNullOrWhiteSpace(target.StatusError)) {
+            if (target.FrameCount > 1) {
+                info.Text = $"动图 · {target.FrameCount} 帧";
+                info.IsVisible = true;
+                notice.IsVisible = false;
+            } else if (!string.IsNullOrWhiteSpace(target.StatusError)) {
                 info.IsVisible = false;
                 notice.Text = target.StatusError;
                 notice.IsVisible = true;
@@ -36,7 +41,7 @@ internal static class VideoInspector {
                     var durationText = duration.TotalHours >= 1
                         ? duration.ToString(@"hh\:mm\:ss")
                         : duration.ToString(@"mm\:ss");
-                    info.Text = $"分辨率 {target.VideoWidth} × {target.VideoHeight} · 时长 {durationText}";
+                    info.Text = $"{target.VideoWidth} × {target.VideoHeight} · {durationText} · {(target.HasAudio == true ? "有音轨" : "无音轨")}";
                 }
             }
             panel.IsVisible = info.IsVisible || notice.IsVisible;
@@ -48,7 +53,21 @@ internal static class VideoInspector {
         return panel;
     }
 
-    internal static Control BuildSyncGroupEditor(VideoElement target, InspectorContext context) {
+    internal static Control BuildAdvanced(MediaElement target, InspectorContext context) {
+        var advanced = new Expander {
+            Header = "视频高级设置", HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel { Spacing = 8, Children = {
+                context.EditFields(target, MediaElement.DisableAlphaField), BuildSyncGroupEditor(target, context)
+            } }, IsVisible = target.CanVideo
+        };
+        void Refresh(object? sender, PropertyChangedEventArgs e) => advanced.IsVisible = target.CanVideo;
+        target.PropertyChanged += Refresh;
+        context.Lifetime.Register(() => target.PropertyChanged -= Refresh);
+        return advanced;
+    }
+
+    static Control BuildSyncGroupEditor(MediaElement target, InspectorContext context) {
         var groups = context.Services.Get<VideoSyncGroups>();
         var box = new SyncGroupBox {
             MinimumPrefixLength = 1,
@@ -75,7 +94,7 @@ internal static class VideoInspector {
         box.Canceled += () => box.Text = target.SyncGroup;
 
         void OnChanged(object? sender, PropertyChangedEventArgs e) {
-            if (e.PropertyName == nameof(VideoElement.SyncGroup) &&
+            if (e.PropertyName == nameof(MediaElement.SyncGroup) &&
                 !box.IsKeyboardFocusWithin && !box.IsDropDownOpen && box.Text != target.SyncGroup)
                 box.Text = target.SyncGroup;
         }
@@ -93,7 +112,7 @@ internal static class VideoInspector {
                 box
             }
         };
-        FieldHost.Identify(root, target, VideoElement.SyncGroupField.Id);
+        FieldHost.Identify(root, target, MediaElement.SyncGroupField.Id);
         return root;
     }
 

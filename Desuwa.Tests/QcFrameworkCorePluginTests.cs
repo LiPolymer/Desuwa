@@ -1,5 +1,5 @@
 using Desuwa.CorePlugin.Elements.Folder;
-using Desuwa.CorePlugin.Elements.Video;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.CorePlugin.Elements.AudioVisualizer;
 using Desuwa.CorePlugin.Elements.NowPlaying;
 using Desuwa.Framework.Editing;
@@ -49,9 +49,9 @@ public sealed class QcFrameworkCorePluginTests {
         Assert.False(snapToGridField.Visible?.Invoke(folder));
         Assert.True(descendingField.Visible?.Invoke(folder));
 
-        var video = new VideoElement { IsMuted = true, SyncGroup = string.Empty };
-        var volumeField = TestRegistry.FindField<double>(registry, typeof(VideoElement), "volume");
-        var speedField = TestRegistry.FindField<double>(registry, typeof(VideoElement), "playbackSpeed");
+        var video = new MediaElement { Source = new Desuwa.Framework.Assets.FileReference.External("clip.mp4"), IsMuted = true, SyncGroup = string.Empty };
+        var volumeField = TestRegistry.FindField<double>(registry, typeof(MediaElement), "volume");
+        var speedField = TestRegistry.FindField<double>(registry, typeof(MediaElement), "playbackSpeed");
 
         Assert.False(volumeField.Visible?.Invoke(video));
         Assert.True(speedField.Visible?.Invoke(video));

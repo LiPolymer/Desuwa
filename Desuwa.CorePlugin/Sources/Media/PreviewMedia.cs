@@ -2,9 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Desuwa.CorePlugin.Elements.Image;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.CorePlugin.Elements.Slideshow;
-using Desuwa.CorePlugin.Elements.Video;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -25,34 +24,25 @@ public sealed class PreviewMedia : IDisposable {
 
     static PreviewMedia For(IServiceProvider services) => services.Require<PreviewMedia>();
 
-    internal static Control Image(ImageElement image, ElementContext context) {
-        bool driven = image.Drivers.Get(ImageElement.SourceField.Id).Count != 0;
-        if (context.Purpose == ScenePurpose.Preview && (driven || (image.Activity & PresentationActivity.Animated) != 0))
-            return new ImageView();
-        var source = image.Source;
-        if (driven) context.BindDrivers(values => source = values.Get(ImageElement.SourceField, image.Source));
-        return For(context.Services).Add(PreviewFrame.ImageAsync, (source as FileReference).Resolve(context.Services), image.Stretch,
-            image.AlignmentX, image.AlignmentY, image.InterpolationMode);
+    internal static Control Media(MediaElement element, ElementContext context) {
+        var preview = For(context.Services);
+        var source = element.Source;
+        if (context.Purpose == ScenePurpose.Preview && element.DynamicSource) return new MediaView();
+        if (element.DynamicSource)
+            context.BindDrivers(values => source = values.Get(MediaElement.SourceField, element.Source));
+        bool video = MediaFiles.UsesVideo(source);
+        if (context.Purpose == ScenePurpose.Preview && (video ? !preview._playingVideo : MediaFiles.MayAnimate(source))) {
+            if (video) preview._playingVideo = true;
+            return new MediaView();
+        }
+        var path = (source as FileReference).Resolve(context.Services);
+        return preview.Add(video ? (file, token) => MediaFiles.ProbeVideoAsync(file, token, element.DisableAlpha)
+            : PreviewFrame.ImageAsync, path, element.Stretch, element.AlignmentX, element.AlignmentY, element.InterpolationMode);
     }
 
     internal static Control Slideshow(SlideshowElement slideshow, ElementContext context) =>
         context.Purpose == ScenePurpose.Preview ? new SlideshowView() : For(context.Services).Add(
             PreviewFrame.SlideshowAsync, slideshow.Source.Resolve(context.Services), slideshow.Stretch, slideshow.AlignmentX, slideshow.AlignmentY);
-
-    internal static Control Video(VideoElement video, ElementContext context) {
-        var media = For(context.Services);
-        var source = video.Source;
-        if (video.Drivers.Get(VideoElement.SourceField.Id).Count != 0)
-            context.BindDrivers(values => source = values.Get(VideoElement.SourceField, video.Source));
-        var path = (source as FileReference).Resolve(context.Services);
-        if (context.Purpose == ScenePurpose.Preview && !media._playingVideo && !string.IsNullOrWhiteSpace(path)) {
-            media._playingVideo = true;
-            return new VideoView();
-        }
-        bool disableAlpha = video.DisableAlpha;
-        return media.Add((path, token) => MediaFiles.ProbeVideoAsync(path, token, disableAlpha),
-            path, video.Stretch, video.AlignmentX, video.AlignmentY, video.InterpolationMode);
-    }
 
     Control Add(Func<string, CancellationToken, Task<Bitmap>> load, string? path, Stretch stretch, AlignmentX x, AlignmentY y,
         BitmapInterpolationMode interpolation = BitmapInterpolationMode.Unspecified) {

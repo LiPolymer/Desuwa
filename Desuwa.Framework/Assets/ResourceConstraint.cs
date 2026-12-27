@@ -101,11 +101,11 @@ public sealed class ResourceConstraint : IEquatable<ResourceConstraint> {
 
     public static ResourceConstraint Capability(string name) => new("cap:" + name, name, m => m.Has(name));
     public ResourceConstraint And(ResourceConstraint other) => new(this, '&', other);
-    public ResourceConstraint Or(ResourceConstraint other) => new(this, '|', other);
+    public ResourceConstraint Or(ResourceConstraint other, string? name = null) => new(this, '|', other, name);
     public ResourceConstraint Not() => new(this, '!', null);
 
-    ResourceConstraint(ResourceConstraint left, char op, ResourceConstraint? right)
-        : this($"{op}{left.Id.Length}:{left.Id}{right?.Id}", op == '!' ? $"非{left.Name}" : $"{left.Name} {op} {right!.Name}",
+    ResourceConstraint(ResourceConstraint left, char op, ResourceConstraint? right, string? name = null)
+        : this($"{op}{left.Id.Length}:{left.Id}{right?.Id}", name ?? (op == '!' ? $"非{left.Name}" : $"{left.Name} {op} {right!.Name}"),
             m => Combine(left, op, right, m), filter: Filter(left, op, right)) {
         (_left, _operation, _right) = (left, op, right);
     }

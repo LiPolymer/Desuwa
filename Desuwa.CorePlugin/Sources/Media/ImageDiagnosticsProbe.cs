@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Desuwa.CorePlugin.Elements.Image;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.CorePlugin.Elements.Slideshow;
 using Desuwa.Framework.Runtime;
 
@@ -15,7 +15,7 @@ internal sealed class ImageDiagnosticsProbe : IDiagnosticsProbe {
         foreach (var surface in surfaces) {
             foreach (var host in surface.Hosts) {
                 var playback = host.View switch {
-                    ImageView image => image.Playback,
+                    MediaView image => image.ImagePlayback,
                     SlideshowView slides => slides.Playback,
                     _ => null
                 };

@@ -3,7 +3,7 @@ using Avalonia;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Arrangements.Free;
 using Desuwa.CorePlugin.Elements.Container;
-using Desuwa.CorePlugin.Elements.Image;
+using Desuwa.CorePlugin.Elements.Media;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Assets;
@@ -29,7 +29,7 @@ public sealed class ContentGraphAndCloneTests {
         };
         var inScopeVarId = inScopeVar.Id;
 
-        // Container subtree with FreeArrangement + FreePlacement + BackgroundModifier (gradient BrushModel with stops) + ImageElement + PrefabElement
+        // Container subtree with FreeArrangement + FreePlacement + BackgroundModifier (gradient BrushModel with stops) + MediaElement + PrefabElement
         var subtree = registry.Create<ContainerElement>();
         subtree.Name = "Card";
         var freeLayout = registry.Create<FreeArrangement>();
@@ -45,7 +45,7 @@ public sealed class ContentGraphAndCloneTests {
         bg.BrushModel.Stops.Items[0].Drivers.For("offset").Operations = [new VariableDriver(inScopeVarId)];
         subtree.Modifiers.Add(bg);
 
-        var image = registry.Create<ImageElement>();
+        var image = registry.Create<MediaElement>();
         image.Name = "Cover";
         image.Source = new FileReference.Managed(assetId, ".png");
         // Driver on opacity referencing out-of-scope variable (not in doc.Variables).
@@ -59,7 +59,7 @@ public sealed class ContentGraphAndCloneTests {
         placement.Top = 24;
 
         // Second element referencing same asset ID + nested prefab ID to test deduplication.
-        var image2 = registry.Create<ImageElement>();
+        var image2 = registry.Create<MediaElement>();
         image2.Name = "CoverDuplicate";
         image2.Source = new FileReference.Managed(assetId, ".png");
         subtree.Children.Add(image2);
@@ -88,7 +88,7 @@ public sealed class ContentGraphAndCloneTests {
 
         // Internal element IDs regenerated
         Assert.NotEqual(subtree.Id, clonedContainer.Id);
-        var clonedImage = clonedContainer.Children.OfType<ImageElement>().First(i => i.Name == "Cover");
+        var clonedImage = clonedContainer.Children.OfType<MediaElement>().First(i => i.Name == "Cover");
         Assert.NotEqual(image.Id, clonedImage.Id);
 
         // Internal modifier IDs regenerated

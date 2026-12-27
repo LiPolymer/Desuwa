@@ -24,6 +24,8 @@ internal sealed class AnimatedBitmapPlayer : IImagePlayback, IThreadPoolWorkItem
     public Bitmap Bitmap { get; private set; }
     public bool IsAnimated => _codec != null && !_failed && !_disposed;
     public int FrameCount => Math.Max(1, _frames.Length);
+    public bool IsLooping { get; set; } = true;
+    bool AtEnd => !IsLooping && _target == _frames.Length - 1;
     long _decodeTicks;
     public event Action<long>? FrameReady;
     internal Action<AnimatedBitmapPlayer>? Released;
@@ -69,20 +71,24 @@ internal sealed class AnimatedBitmapPlayer : IImagePlayback, IThreadPoolWorkItem
         }
     }
 
-    public TimeSpan Remaining(double speed) => !IsAnimated || speed <= 0 ? TimeSpan.MaxValue : TimeSpan.FromTicks(
+    public TimeSpan Remaining(double speed) => !IsAnimated || speed <= 0 || AtEnd ? TimeSpan.MaxValue : TimeSpan.FromTicks(
         (long)Math.Ceiling((FrameDurationMs(_target) - _elapsedMs) * TimeSpan.TicksPerMillisecond / speed));
 
     public void Advance(TimeSpan delta, double speed) {
-        if (!IsAnimated || speed <= 0)
+        if (!IsAnimated || speed <= 0 || AtEnd)
             return;
         _elapsedMs += delta.TotalMilliseconds * speed;
         if (_elapsedMs < FrameDurationMs(_target))
             return;
-        if (_elapsedMs >= _cycleMs)
+        if (IsLooping && _elapsedMs >= _cycleMs)
             _elapsedMs %= _cycleMs;
         while (_elapsedMs >= FrameDurationMs(_target)) {
             _elapsedMs -= FrameDurationMs(_target);
             _target = (_target + 1) % _frames.Length;
+            if (AtEnd) {
+                _elapsedMs = 0;
+                break;
+            }
         }
         // Late ticks replace one desired index, never queue a chain of obsolete frames.
         if (!_busy && _target != _decoded)
