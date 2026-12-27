@@ -30,13 +30,11 @@ public sealed class PreviewMedia : IDisposable {
         if (element.DynamicSource)
             context.BindDrivers(values => source = values.Get(MediaElement.SourceField, element.Source));
         if (source is ResourceCollection collection) {
-            var still = new Still(async token => {
+            return preview.Add(async token => {
                 var items = await collection.ResolveAsync(MediaFiles.Image, context.Services, token);
                 return items.FirstOrDefault().Resolve(context.Services) is { } path
                     ? await PreviewFrame.ImageAsync(path, token) : null;
-            }, element.Stretch, element.AlignmentX, element.AlignmentY);
-            preview._stills.Add(still);
-            return still;
+            }, element.Stretch, element.AlignmentX, element.AlignmentY, element.InterpolationMode);
         }
         bool video = MediaFiles.UsesVideo(source);
         if (context.Purpose == ScenePurpose.Preview && (video ? !preview._playingVideo : MediaFiles.MayAnimate(source))) {
@@ -44,13 +42,16 @@ public sealed class PreviewMedia : IDisposable {
             return new MediaView();
         }
         var path = (source as FileReference).Resolve(context.Services);
-        return preview.Add(video ? (file, token) => MediaFiles.ProbeVideoAsync(file, token, element.DisableAlpha)
-            : PreviewFrame.ImageAsync, path, element.Stretch, element.AlignmentX, element.AlignmentY, element.InterpolationMode);
+        var load = video ? (Func<string, CancellationToken, Task<Bitmap>>)((file, token) => MediaFiles.ProbeVideoAsync(file, token, element.DisableAlpha))
+            : PreviewFrame.ImageAsync;
+        return preview.Add(string.IsNullOrWhiteSpace(path) ? null : async token => await load(path, token),
+            element.Stretch, element.AlignmentX, element.AlignmentY, element.InterpolationMode);
     }
 
-    Control Add(Func<string, CancellationToken, Task<Bitmap>> load, string? path, Stretch stretch, AlignmentX x, AlignmentY y,
+    Control Add(Func<CancellationToken, Task<Bitmap?>>? load, Stretch stretch, AlignmentX x, AlignmentY y,
         BitmapInterpolationMode interpolation) {
-        var still = new Still(string.IsNullOrWhiteSpace(path) ? null : async token => await load(path, token), stretch, x, y);
+        var still = new Still(load, stretch, x, y);
+        RenderOptions.SetBitmapInterpolationMode(still, interpolation);
         _stills.Add(still);
         return still;
     }
