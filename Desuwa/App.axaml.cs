@@ -27,15 +27,39 @@ public partial class App : Application {
     public PluginLoader Plugins { get; } = new(AppSettings.PluginDataDirectory);
 
     internal static void LoadBuiltIns(PluginLoader loader) {
-        loader.Load(new BuiltInPlugin());
-        loader.Load(new MissingContentPlugin());
-        loader.Load(new PrefabPlugin());
+        loader.Load(new BuiltInPlugin(), new PluginManifest {
+            Id = "desuwa.core",
+            Name = "Desuwa 核心组件库",
+            Version = PluginApiVersion.Current.ToString(),
+            Author = "Desuwa",
+            Description = "提供内置壁纸组件、视觉修饰器、信号驱动、布局容器与媒体素材能力。"
+        });
+        loader.Load(new MissingContentPlugin(), new PluginManifest {
+            Id = "desuwa.recovery",
+            Name = "缺失内容兼容层",
+            Version = PluginApiVersion.Current.ToString(),
+            Author = "Desuwa",
+            Description = "当场景引用的外部插件未安装或已禁用时，无损保留其数据并安全占位。"
+        });
+        loader.Load(new PrefabPlugin(), new PluginManifest {
+            Id = "desuwa.prefabs",
+            Name = "预置与模板系统",
+            Version = PluginApiVersion.Current.ToString(),
+            Author = "Desuwa",
+            Description = "提供可复用元素预置、修饰器预置与暴露参数覆盖机制。"
+        });
     }
 
     public override void Initialize() {
         PluginLoader.ProcessPendingUninstalls(AppSettings.PluginsDirectory);
         LoadBuiltIns(Plugins);
-        Plugins.Load(new HostShellPlugin());
+        Plugins.Load(new HostShellPlugin(), new PluginManifest {
+            Id = HostShellPlugin.PluginId,
+            Name = "Desuwa 主界面",
+            Version = PluginApiVersion.Current.ToString(),
+            Author = "Desuwa",
+            Description = "注册壁纸库、素材库、插件管理、运行诊断与设置等主窗口导航页面。"
+        });
         var settings = AppSettings.Load();
         var extPlugDirs = ParseExternalPluginDirectories(Environment.GetCommandLineArgs());
         Plugins.LoadFromDirectory(AppSettings.PluginsDirectory, settings.DisabledPlugins, extPlugDirs);

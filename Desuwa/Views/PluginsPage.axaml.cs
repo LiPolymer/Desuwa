@@ -27,9 +27,17 @@ public partial class PluginsPage : UserControl {
     internal PluginsPage(PageContext? pageContext) {
         _pageContext = pageContext;
         InitializeComponent();
+        DetailTabs.SelectedItem = OverviewTabItem;
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragOverHandler(this, OnDragOver);
         DragDrop.AddDropHandler(this, OnDrop);
+    }
+
+    void OnDetailTabSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
+        if (_vm == null || e.SelectedItem is not FANavigationViewItem item || item.Tag is not string raw)
+            return;
+        if (int.TryParse(raw, out int index))
+            _vm.DetailTabIndex = index;
     }
 
     protected override void OnDataContextChanged(EventArgs e) {
@@ -44,8 +52,23 @@ public partial class PluginsPage : UserControl {
     }
 
     void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e) {
-        if (e.PropertyName is nameof(PluginsViewModel.SelectedPlugin) or nameof(PluginsViewModel.DetailTabIndex))
+        if (e.PropertyName is nameof(PluginsViewModel.SelectedPlugin) or nameof(PluginsViewModel.DetailTabIndex)) {
+            SyncDetailTabSelection();
             SyncPluginSettingsHost();
+        }
+    }
+
+    void SyncDetailTabSelection() {
+        if (_vm == null) return;
+        var target = _vm.DetailTabIndex switch {
+            1 => ContributionsTabItem,
+            2 => SettingsTabItem,
+            3 => DependenciesTabItem,
+            4 => ErrorTabItem,
+            _ => OverviewTabItem
+        };
+        if (DetailTabs.SelectedItem != target)
+            DetailTabs.SelectedItem = target;
     }
 
     void SyncPluginSettingsHost() {

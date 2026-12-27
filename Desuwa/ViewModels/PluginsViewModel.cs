@@ -14,6 +14,8 @@ namespace Desuwa.ViewModels;
 
 public sealed record PluginContributionItem(string Kind, string Name, string Id);
 
+public sealed record PluginContributionGroup(string Kind, string Header, IReadOnlyList<PluginContributionItem> Items);
+
 public sealed record PluginDependencyItem(string Id, string StatusLabel, bool IsLoaded, bool IsMissing);
 
 public sealed partial class PluginItemViewModel : ViewModelBase {
@@ -43,11 +45,13 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
     public string Summary { get; }
     public string MetaLine { get; }
     public string? ReadmeText { get; }
-    public bool HasReadme => !string.IsNullOrWhiteSpace(ReadmeText);
+    public string EffectiveReadme { get; }
+    public bool HasReadme => !string.IsNullOrWhiteSpace(EffectiveReadme);
     public Bitmap? IconBitmap { get; }
     public bool HasCustomIcon => IconBitmap != null;
     public bool HasSettings { get; }
     public IReadOnlyList<PluginContributionItem> Contributions { get; }
+    public IReadOnlyList<PluginContributionGroup> ContributionGroups { get; }
     public bool HasContributions => Contributions.Count > 0;
     public IReadOnlyList<PluginDependencyItem> Dependencies { get; }
     public bool HasDependencies => Dependencies.Count > 0;
@@ -85,6 +89,10 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
         ErrorDetails = result.Exception?.ToString() ?? result.Error;
         HasSettings = hasSettings && result.Status == PluginLoadStatus.Loaded;
         Contributions = contributions;
+        ContributionGroups = contributions
+            .GroupBy(static i => i.Kind)
+            .Select(static g => new PluginContributionGroup(g.Key, $"{g.Key} ({g.Count()})", g.ToArray()))
+            .ToArray();
         Dependencies = dependencies;
 
         StatusLabel = result.IsDevOverride && result.Status == PluginLoadStatus.Loaded
@@ -104,6 +112,9 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
 
         IconBitmap = TryLoadIcon(result.PluginDirectory, result.Manifest?.Icon);
         ReadmeText = TryLoadReadme(result.PluginDirectory, result.Manifest?.Readme);
+        EffectiveReadme = !string.IsNullOrWhiteSpace(ReadmeText)
+            ? ReadmeText!
+            : BuildFallbackReadme(Name, Description, Summary, IsBuiltIn);
 
         _suppressToggle = true;
         IsEnabled = isEnabled;
@@ -179,6 +190,13 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
         }
     }
 
+    static string BuildFallbackReadme(string name, string? description, string summary, bool isBuiltIn) {
+        var intro = string.IsNullOrWhiteSpace(description)
+            ? (isBuiltIn ? "Desuwa 内置模块。" : "此插件未附带 `README.md` 自述文档。")
+            : description;
+        return $"## {name}\n\n{intro}\n\n### 注册概览\n\n- {summary}";
+    }
+
     static string? TryLoadReadme(string? dir, string? readmeRel) {
         if (string.IsNullOrWhiteSpace(dir))
             return null;
@@ -212,7 +230,7 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     [ObservableProperty] public partial string SearchText { get; set; } = string.Empty;
     [ObservableProperty] public partial int FilterMode { get; set; } // 0=全部, 1=外部, 2=内置
     [ObservableProperty] public partial PluginItemViewModel? SelectedPlugin { get; set; }
-    [ObservableProperty] public partial int DetailTabIndex { get; set; } // 0=概览, 1=设置, 2=依赖, 3=错误
+    [ObservableProperty] public partial int DetailTabIndex { get; set; } // 0=概览, 1=注册内容, 2=设置, 3=依赖, 4=错误
     [ObservableProperty] public partial bool RestartRequired { get; set; }
     [ObservableProperty] public partial string? StatusMessage { get; set; }
 
@@ -220,9 +238,10 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     public bool IsFilterExternal => FilterMode == 1;
     public bool IsFilterBuiltIn => FilterMode == 2;
     public bool IsOverviewTab => DetailTabIndex == 0;
-    public bool IsSettingsTab => DetailTabIndex == 1;
-    public bool IsDependenciesTab => DetailTabIndex == 2;
-    public bool IsErrorTab => DetailTabIndex == 3;
+    public bool IsContributionsTab => DetailTabIndex == 1;
+    public bool IsSettingsTab => DetailTabIndex == 2;
+    public bool IsDependenciesTab => DetailTabIndex == 3;
+    public bool IsErrorTab => DetailTabIndex == 4;
 
     internal PluginsViewModel(PluginLoader loader, AppSettings settings, Action restart) {
         _loader = loader;
@@ -275,14 +294,17 @@ public sealed partial class PluginsViewModel : ViewModelBase {
 
     partial void OnSelectedPluginChanged(PluginItemViewModel? value) {
         if (value == null) return;
-        if (DetailTabIndex == 1 && !value.HasSettings)
+        if (DetailTabIndex == 1 && !value.HasContributions)
             DetailTabIndex = 0;
-        if (DetailTabIndex == 3 && !value.HasError)
+        if (DetailTabIndex == 2 && !value.HasSettings)
+            DetailTabIndex = 0;
+        if (DetailTabIndex == 4 && !value.HasError)
             DetailTabIndex = 0;
     }
 
     partial void OnDetailTabIndexChanged(int value) {
         OnPropertyChanged(nameof(IsOverviewTab));
+        OnPropertyChanged(nameof(IsContributionsTab));
         OnPropertyChanged(nameof(IsSettingsTab));
         OnPropertyChanged(nameof(IsDependenciesTab));
         OnPropertyChanged(nameof(IsErrorTab));
@@ -292,9 +314,10 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     [RelayCommand] void SetFilterExternal() => FilterMode = 1;
     [RelayCommand] void SetFilterBuiltIn() => FilterMode = 2;
     [RelayCommand] void SelectOverviewTab() => DetailTabIndex = 0;
-    [RelayCommand] void SelectSettingsTab() => DetailTabIndex = 1;
-    [RelayCommand] void SelectDependenciesTab() => DetailTabIndex = 2;
-    [RelayCommand] void SelectErrorTab() => DetailTabIndex = 3;
+    [RelayCommand] void SelectContributionsTab() => DetailTabIndex = 1;
+    [RelayCommand] void SelectSettingsTab() => DetailTabIndex = 2;
+    [RelayCommand] void SelectDependenciesTab() => DetailTabIndex = 3;
+    [RelayCommand] void SelectErrorTab() => DetailTabIndex = 4;
 
     void ApplyFilter() {
         var query = SearchText.Trim();

@@ -34,9 +34,9 @@ public sealed partial class PluginLoader {
     public bool IsLoaded(string pluginId) => _loaded.Contains(pluginId);
 
     /// <summary>Loads a trusted/built-in plugin and throws on any registration error.</summary>
-    public void Load(IPlugin plugin) {
+    public void Load(IPlugin plugin, PluginManifest? manifest = null) {
         ArgumentNullException.ThrowIfNull(plugin);
-        var manifest = PluginManifest.ForBuiltIn(plugin.Id);
+        manifest ??= PluginManifest.ForBuiltIn(plugin.Id);
         var result = TryLoad(plugin, manifest, pluginDirectory: null, isBuiltIn: true);
         if (result.Status != PluginLoadStatus.Loaded)
             throw result.Exception ?? new InvalidOperationException(result.Error ?? $"Failed to load plugin '{plugin.Id}'.");
