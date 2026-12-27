@@ -120,95 +120,94 @@ internal sealed class PrefabInspectorSection : StackPanel, IDisposable {
         if (doc?.Kind != expectedKind)
             doc = null;
 
-        // Info card
-        var sourceLabel = info?.Source switch {
-            PrefabSource.SceneBundle => "当前壁纸素材集",
-            PrefabSource.GlobalLibrary => "我的预置库",
-            PrefabSource.Plugin => $"插件预置 · 只读 · {info.PluginKey}",
-            _ => "未找到预置"
-        };
-        var titleText = doc?.Name ?? $"缺失预置 · {info?.Name ?? _instance.PrefabId.ToString("D")}";
+        // Plugin-registered prefabs present as native components; unpack/copy remain in context and overflow menus.
+        if (!(info?.Source == PrefabSource.Plugin && doc != null)) {
+            var sourceLabel = info?.Source switch {
+                PrefabSource.SceneBundle => "当前壁纸素材集",
+                PrefabSource.GlobalLibrary => "我的预置库",
+                PrefabSource.Plugin => $"插件预置 · 只读 · {info.PluginKey}",
+                _ => "未找到预置"
+            };
+            var titleText = doc?.Name ?? $"缺失预置 · {info?.Name ?? _instance.PrefabId.ToString("D")}";
 
-        var infoHeader = new StackPanel { Spacing = 2 };
-        if (_stack == null || doc == null)
-            infoHeader.Children.Add(new TextBlock {
-                Text = titleText, FontSize = 13.5, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis
-            });
-        var source = new TextBlock {
-            Text = sourceLabel, FontSize = 11, Opacity = 0.72, TextTrimming = TextTrimming.CharacterEllipsis
-        };
-        ToolTip.SetTip(source, info?.Description ?? sourceLabel);
-        infoHeader.Children.Add(source);
+            var infoHeader = new StackPanel { Spacing = 2 };
+            if (_stack == null || doc == null)
+                infoHeader.Children.Add(new TextBlock {
+                    Text = titleText, FontSize = 13.5, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis
+                });
+            var source = new TextBlock {
+                Text = sourceLabel, FontSize = 11, Opacity = 0.72, TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            ToolTip.SetTip(source, info?.Description ?? sourceLabel);
+            infoHeader.Children.Add(source);
 
-        var actionRow = new WrapPanel { Orientation = Orientation.Horizontal };
-        Button MakeAction(string text, FluentGlyph icon, bool enabled, Action click) {
-            var btn = new Button {
-                Padding = new Thickness(8, 4),
-                Margin = new Thickness(0, 6, 6, 0),
-                IsEnabled = enabled,
-                Content = new StackPanel {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 5,
-                    Children = {
-                        new FluentIcon { Icon = icon, FontSize = 13, VerticalAlignment = VerticalAlignment.Center },
-                        new TextBlock { Text = text, FontSize = 12, VerticalAlignment = VerticalAlignment.Center }
+            var actionRow = new WrapPanel { Orientation = Orientation.Horizontal };
+            Button MakeAction(string text, FluentGlyph icon, bool enabled, Action click) {
+                var btn = new Button {
+                    Padding = new Thickness(8, 4),
+                    Margin = new Thickness(0, 6, 6, 0),
+                    IsEnabled = enabled,
+                    Content = new StackPanel {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 5,
+                        Children = {
+                            new FluentIcon { Icon = icon, FontSize = 13, VerticalAlignment = VerticalAlignment.Center },
+                            new TextBlock { Text = text, FontSize = 12, VerticalAlignment = VerticalAlignment.Center }
+                        }
                     }
-                }
-            };
-            btn.Click += (_, _) => click();
-            return btn;
-        }
-
-        if (_instance is PrefabElement element && _actions != null) {
-            if (info?.Source == PrefabSource.Plugin)
-                actionRow.Children.Add(MakeAction("另存并切换…", FluentGlyph.Save, doc != null,
-                    () => _ = _actions.CopyAndSwitchAsync(element, _owner)));
-            else
-                actionRow.Children.Add(MakeAction("编辑预置", FluentGlyph.Edit, _actions.CanEditPrefab([element]),
-                    () => _actions.EditPrefab(element)));
-            actionRow.Children.Add(MakeAction("解包", FluentGlyph.BoxArrowUp, _actions.CanUnpack([element]),
-                () => _ = _actions.UnpackAsync(element, _owner)));
-        } else if (_instance is PrefabModifier modifier && _stack != null && doc != null) {
-            if (info?.Source == PrefabSource.Plugin)
-                actionRow.Children.Add(MakeAction("另存并切换…", FluentGlyph.Save, true,
-                    () => _ = _stack.CopyAndSwitchAsync(modifier)));
-            else if (info is { IsReadOnly: false }) {
-                actionRow.Children.Add(MakeAction("编辑预置", FluentGlyph.Edit, true,
-                    () => _ = _stack.EditPrefabAsync(modifier)));
+                };
+                btn.Click += (_, _) => click();
+                return btn;
             }
-            actionRow.Children.Add(MakeAction("解包", FluentGlyph.BoxArrowUp, true,
-                () => _ = _stack.UnpackAsync(modifier)));
-        }
-        if (_actions != null && info?.Source == PrefabSource.SceneBundle && doc != null) {
-            var targetId = _instance.PrefabId;
-            actionRow.Children.Add(MakeAction(_promoting ? "保存中…" : "保存到我的预置库", FluentGlyph.Save, !_promoting,
-                () => _ = PromoteAsync(targetId)));
-        }
 
-        var cardBody = new StackPanel { Children = { infoHeader, actionRow } };
-        if (_promotedPrefabId == _instance.PrefabId && info?.Source == PrefabSource.SceneBundle) {
-            var feedback = new TextBlock {
-                Text = "已保存副本到「我的预置库」，当前实例仍引用当前壁纸素材集。",
-                FontSize = 11.5,
-                Margin = new Thickness(0, 6, 0, 0),
-                TextWrapping = TextWrapping.Wrap
-            };
-            feedback.Bind(TextBlock.ForegroundProperty, feedback.GetResourceObservable("SystemFillColorSuccessBrush"));
-            cardBody.Children.Add(feedback);
-        }
+            if (_instance is PrefabElement element && _actions != null) {
+                if (info?.Source == PrefabSource.Plugin)
+                    actionRow.Children.Add(MakeAction("另存并切换…", FluentGlyph.Save, false,
+                        () => _ = _actions.CopyAndSwitchAsync(element, _owner)));
+                else
+                    actionRow.Children.Add(MakeAction("编辑预置", FluentGlyph.Edit, _actions.CanEditPrefab([element]),
+                        () => _actions.EditPrefab(element)));
+                actionRow.Children.Add(MakeAction("解包", FluentGlyph.BoxArrowUp, _actions.CanUnpack([element]),
+                    () => _ = _actions.UnpackAsync(element, _owner)));
+            } else if (_instance is PrefabModifier modifier && _stack != null && doc != null) {
+                if (info is { IsReadOnly: false }) {
+                    actionRow.Children.Add(MakeAction("编辑预置", FluentGlyph.Edit, true,
+                        () => _ = _stack.EditPrefabAsync(modifier)));
+                }
+                actionRow.Children.Add(MakeAction("解包", FluentGlyph.BoxArrowUp, true,
+                    () => _ = _stack.UnpackAsync(modifier)));
+            }
+            if (_actions != null && info?.Source == PrefabSource.SceneBundle && doc != null) {
+                var targetId = _instance.PrefabId;
+                actionRow.Children.Add(MakeAction(_promoting ? "保存中…" : "保存到我的预置库", FluentGlyph.Save, !_promoting,
+                    () => _ = PromoteAsync(targetId)));
+            }
 
-        if (_stack != null) {
-            Children.Add(cardBody);
-        } else {
-            var card = new Border {
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10, 8),
-                BorderThickness = new Thickness(1),
-                Child = cardBody
-            };
-            card.Bind(Border.BackgroundProperty, card.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
-            card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("CardStrokeColorDefaultBrush"));
-            Children.Add(card);
+            var cardBody = new StackPanel { Children = { infoHeader, actionRow } };
+            if (_promotedPrefabId == _instance.PrefabId && info?.Source == PrefabSource.SceneBundle) {
+                var feedback = new TextBlock {
+                    Text = "已保存副本到「我的预置库」，当前实例仍引用当前壁纸素材集。",
+                    FontSize = 11.5,
+                    Margin = new Thickness(0, 6, 0, 0),
+                    TextWrapping = TextWrapping.Wrap
+                };
+                feedback.Bind(TextBlock.ForegroundProperty, feedback.GetResourceObservable("SystemFillColorSuccessBrush"));
+                cardBody.Children.Add(feedback);
+            }
+
+            if (_stack != null) {
+                Children.Add(cardBody);
+            } else {
+                var card = new Border {
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 8),
+                    BorderThickness = new Thickness(1),
+                    Child = cardBody
+                };
+                card.Bind(Border.BackgroundProperty, card.GetResourceObservable("CardBackgroundFillColorDefaultBrush"));
+                card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("CardStrokeColorDefaultBrush"));
+                Children.Add(card);
+            }
         }
 
         if (doc == null)
