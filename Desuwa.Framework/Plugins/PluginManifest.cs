@@ -32,6 +32,10 @@ public sealed record PluginManifest {
     public string? Url { get; init; }
     public IReadOnlyList<string> Dependencies { get; init; } = [];
 
+    /// <summary>Optional in-memory or embedded Markdown README supplied by code-registered (built-in) plugins.</summary>
+    [JsonIgnore]
+    public string? InlineReadme { get; init; }
+
     /// <summary>Parsed <see cref="MinApiVersion"/>, or <see langword="null"/> when omitted.</summary>
     [JsonIgnore]
     public Version? ParsedMinApiVersion => string.IsNullOrWhiteSpace(MinApiVersion)

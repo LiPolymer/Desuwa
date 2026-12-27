@@ -122,7 +122,8 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
         Summary = BuildSummary(contributions);
 
         IconBitmap = TryLoadIcon(result.PluginDirectory, result.Manifest?.Icon);
-        ReadmeText = TryLoadReadme(result.PluginDirectory, result.Manifest?.Readme);
+        ReadmeText = TryLoadReadme(result.PluginDirectory, result.Manifest?.Readme)
+            ?? result.Manifest?.InlineReadme;
         EffectiveReadme = !string.IsNullOrWhiteSpace(ReadmeText)
             ? ReadmeText!
             : BuildFallbackReadme(Name, Description, Summary, IsBuiltIn);

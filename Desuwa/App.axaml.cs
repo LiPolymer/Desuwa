@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -32,21 +33,24 @@ public partial class App : Application {
             Name = "Desuwa 核心组件库",
             Version = PluginApiVersion.Current.ToString(),
             Author = "Desuwa",
-            Description = "提供内置壁纸组件、视觉修饰器、信号驱动、布局容器与媒体素材能力。"
+            Description = "提供内置壁纸组件、视觉修饰器、信号驱动、布局容器与媒体素材能力。",
+            InlineReadme = ReadBuiltInReadme("desuwa.core")
         });
         loader.Load(new MissingContentPlugin(), new PluginManifest {
             Id = "desuwa.recovery",
             Name = "缺失内容兼容层",
             Version = PluginApiVersion.Current.ToString(),
             Author = "Desuwa",
-            Description = "当场景引用的外部插件未安装或已禁用时，无损保留其数据并安全占位。"
+            Description = "当场景引用的外部插件未安装或已禁用时，无损保留其数据并安全占位。",
+            InlineReadme = ReadBuiltInReadme("desuwa.recovery")
         });
         loader.Load(new PrefabPlugin(), new PluginManifest {
             Id = "desuwa.prefabs",
             Name = "预置与模板系统",
             Version = PluginApiVersion.Current.ToString(),
             Author = "Desuwa",
-            Description = "提供可复用元素预置、修饰器预置与暴露参数覆盖机制。"
+            Description = "提供可复用元素预置、修饰器预置与暴露参数覆盖机制。",
+            InlineReadme = ReadBuiltInReadme("desuwa.prefabs")
         });
     }
 
@@ -58,7 +62,8 @@ public partial class App : Application {
             Name = "Desuwa 主界面",
             Version = PluginApiVersion.Current.ToString(),
             Author = "Desuwa",
-            Description = "注册壁纸库、素材库、插件管理、运行诊断与设置等主窗口导航页面。"
+            Description = "注册壁纸库、素材库、插件管理、运行诊断与设置等主窗口导航页面。",
+            InlineReadme = ReadBuiltInReadme(HostShellPlugin.PluginId)
         });
         var settings = AppSettings.Load();
         var extPlugDirs = ParseExternalPluginDirectories(Environment.GetCommandLineArgs());
@@ -81,6 +86,15 @@ public partial class App : Application {
             }
         }
         return dirs;
+    }
+
+    static string? ReadBuiltInReadme(string pluginId) {
+        var resourceName = $"Desuwa.Assets.PluginReadmes.{pluginId}.md";
+        using var stream = typeof(App).Assembly.GetManifestResourceStream(resourceName);
+        if (stream == null)
+            return null;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     public override void OnFrameworkInitializationCompleted() {
