@@ -4,11 +4,17 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Desuwa.Framework.Plugins;
 using Desuwa.Services;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.ViewModels;
 
@@ -21,6 +27,7 @@ public sealed record PluginDependencyItem(string Id, string StatusLabel, bool Is
 public sealed partial class PluginItemViewModel : ViewModelBase {
     readonly Action<PluginItemViewModel, bool> _onToggle;
     readonly Action<PluginItemViewModel, bool> _onUninstallToggle;
+    readonly Func<double, Control>? _builtInIconFactory;
     bool _suppressToggle;
 
     public string Id { get; }
@@ -49,6 +56,8 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
     public bool HasReadme => !string.IsNullOrWhiteSpace(EffectiveReadme);
     public Bitmap? IconBitmap { get; }
     public bool HasCustomIcon => IconBitmap != null;
+    public Control ListIcon => CreateIconControl(18);
+    public Control DetailIcon => CreateIconControl(26);
     public bool HasSettings { get; }
     public IReadOnlyList<PluginContributionItem> Contributions { get; }
     public IReadOnlyList<PluginContributionGroup> ContributionGroups { get; }
@@ -67,6 +76,7 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
         PluginLoadResult result,
         bool isEnabled,
         bool hasSettings,
+        Func<double, Control>? builtInIconFactory,
         string dataDirectory,
         IReadOnlyList<PluginContributionItem> contributions,
         IReadOnlyList<PluginDependencyItem> dependencies,
@@ -74,6 +84,7 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
         Action<PluginItemViewModel, bool> onUninstallToggle) {
         _onToggle = onToggle;
         _onUninstallToggle = onUninstallToggle;
+        _builtInIconFactory = builtInIconFactory;
         Id = result.PluginId;
         Name = result.Manifest?.Name ?? result.PluginId;
         Version = result.Manifest?.Version ?? PluginApiVersion.Current.ToString();
@@ -190,6 +201,31 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
         }
     }
 
+    public Control CreateIconControl(double size) {
+        // Built-in (code-registered) plugins can supply any custom Avalonia Control as icon;
+        // externally loaded plugins continue to use their manifest icon file (e.g. icon.png).
+        if (IsBuiltIn && _builtInIconFactory != null) {
+            try {
+                var ctrl = _builtInIconFactory(size);
+                ctrl.HorizontalAlignment = HorizontalAlignment.Center;
+                ctrl.VerticalAlignment = VerticalAlignment.Center;
+                return ctrl;
+            } catch (Exception) { }
+        }
+        if (IconBitmap != null) {
+            return new Image {
+                Source = IconBitmap,
+                Stretch = Stretch.UniformToFill
+            };
+        }
+        return new FluentIcon {
+            Icon = Icon.PlugConnected,
+            FontSize = size,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+    }
+
     static string BuildFallbackReadme(string name, string? description, string summary, bool isBuiltIn) {
         var intro = string.IsNullOrWhiteSpace(description)
             ? (isBuiltIn ? "Desuwa 内置模块。" : "此插件未附带 `README.md` 自述文档。")
@@ -230,18 +266,14 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     [ObservableProperty] public partial string SearchText { get; set; } = string.Empty;
     [ObservableProperty] public partial int FilterMode { get; set; } // 0=全部, 1=外部, 2=内置
     [ObservableProperty] public partial PluginItemViewModel? SelectedPlugin { get; set; }
-    [ObservableProperty] public partial int DetailTabIndex { get; set; } // 0=概览, 1=注册内容, 2=设置, 3=依赖, 4=错误
+    [ObservableProperty] public partial int DetailTabIndex { get; set; } // 0=概览, 1=设置, 2=依赖, 3=错误
     [ObservableProperty] public partial bool RestartRequired { get; set; }
     [ObservableProperty] public partial string? StatusMessage { get; set; }
 
-    public bool IsFilterAll => FilterMode == 0;
-    public bool IsFilterExternal => FilterMode == 1;
-    public bool IsFilterBuiltIn => FilterMode == 2;
     public bool IsOverviewTab => DetailTabIndex == 0;
-    public bool IsContributionsTab => DetailTabIndex == 1;
-    public bool IsSettingsTab => DetailTabIndex == 2;
-    public bool IsDependenciesTab => DetailTabIndex == 3;
-    public bool IsErrorTab => DetailTabIndex == 4;
+    public bool IsSettingsTab => DetailTabIndex == 1;
+    public bool IsDependenciesTab => DetailTabIndex == 2;
+    public bool IsErrorTab => DetailTabIndex == 3;
 
     internal PluginsViewModel(PluginLoader loader, AppSettings settings, Action restart) {
         _loader = loader;
@@ -259,10 +291,11 @@ public sealed partial class PluginsViewModel : ViewModelBase {
             var dependencies = CollectDependencies(loader, settings, result.Manifest);
             bool enabled = result.IsBuiltIn || result.IsDevOverride || !settings.DisabledPlugins.Contains(result.PluginId);
             bool hasSettings = loader.Registry.FindPluginSettings(result.PluginId) != null;
+            var builtInIcon = result.IsBuiltIn ? ResolveBuiltInIconFactory(result.PluginId) : null;
             var dataDir = Path.Combine(AppSettings.PluginDataDirectory, result.PluginId);
 
             var item = new PluginItemViewModel(
-                result, enabled, hasSettings, dataDir, contributions, dependencies,
+                result, enabled, hasSettings, builtInIcon, dataDir, contributions, dependencies,
                 OnPluginToggled, OnPluginUninstallToggled);
             _allPlugins.Add(item);
         }
@@ -285,39 +318,22 @@ public sealed partial class PluginsViewModel : ViewModelBase {
 
     partial void OnSearchTextChanged(string value) => ApplyFilter();
 
-    partial void OnFilterModeChanged(int value) {
-        OnPropertyChanged(nameof(IsFilterAll));
-        OnPropertyChanged(nameof(IsFilterExternal));
-        OnPropertyChanged(nameof(IsFilterBuiltIn));
-        ApplyFilter();
-    }
+    partial void OnFilterModeChanged(int value) => ApplyFilter();
 
     partial void OnSelectedPluginChanged(PluginItemViewModel? value) {
         if (value == null) return;
-        if (DetailTabIndex == 1 && !value.HasContributions)
+        if (DetailTabIndex == 1 && !value.HasSettings)
             DetailTabIndex = 0;
-        if (DetailTabIndex == 2 && !value.HasSettings)
-            DetailTabIndex = 0;
-        if (DetailTabIndex == 4 && !value.HasError)
+        if (DetailTabIndex == 3 && !value.HasError)
             DetailTabIndex = 0;
     }
 
     partial void OnDetailTabIndexChanged(int value) {
         OnPropertyChanged(nameof(IsOverviewTab));
-        OnPropertyChanged(nameof(IsContributionsTab));
         OnPropertyChanged(nameof(IsSettingsTab));
         OnPropertyChanged(nameof(IsDependenciesTab));
         OnPropertyChanged(nameof(IsErrorTab));
     }
-
-    [RelayCommand] void SetFilterAll() => FilterMode = 0;
-    [RelayCommand] void SetFilterExternal() => FilterMode = 1;
-    [RelayCommand] void SetFilterBuiltIn() => FilterMode = 2;
-    [RelayCommand] void SelectOverviewTab() => DetailTabIndex = 0;
-    [RelayCommand] void SelectContributionsTab() => DetailTabIndex = 1;
-    [RelayCommand] void SelectSettingsTab() => DetailTabIndex = 2;
-    [RelayCommand] void SelectDependenciesTab() => DetailTabIndex = 3;
-    [RelayCommand] void SelectErrorTab() => DetailTabIndex = 4;
 
     void ApplyFilter() {
         var query = SearchText.Trim();
@@ -377,6 +393,14 @@ public sealed partial class PluginsViewModel : ViewModelBase {
 
     [RelayCommand]
     void RestartApp() => _restart();
+
+    static Func<double, Control>? ResolveBuiltInIconFactory(string pluginId) => pluginId switch {
+        "desuwa.core" => static size => new FluentIcon { Icon = Icon.Sparkle, FontSize = size },
+        "desuwa.host" => static size => new FluentIcon { Icon = Icon.WindowApps, FontSize = size },
+        "desuwa.prefabs" => static size => new FluentIcon { Icon = Icon.Box, FontSize = size },
+        "desuwa.recovery" => static size => new FluentIcon { Icon = Icon.ShieldTask, FontSize = size },
+        _ => null
+    };
 
     static IReadOnlyList<PluginContributionItem> CollectContributions(PluginRegistry registry, string pluginId) {
         string prefix = pluginId + ":";
