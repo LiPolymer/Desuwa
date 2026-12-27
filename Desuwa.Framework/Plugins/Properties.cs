@@ -267,11 +267,10 @@ public static class Properties {
     }
 
     /// <summary>Persistent file base with a typed runtime resource signal.</summary>
-    public static PropertyType<ResourceReference?> Resource(FileSlotType slot) {
-        var type = slot.ResourceType ?? throw new ArgumentException("A resource slot requires a content type.", nameof(slot));
-        var file = File(slot);
+    public static PropertyType<ResourceReference?> Resource(ResourceConstraint type) {
+        var file = File(type.Files);
         return new(new(ResourceReference.EncodePersistent, FileReference.Decode), file.Hints,
-            validator: slot.AcceptsResource,
+            validator: type.MayAccept,
             signal: new(DriverValueKind.Resource, value => DriverValue.FromResource(type, value),
                 value => value.AsResource(), (id, label, _) => DriverSlot.Resource(id, label, type)),
             references: new((value, visit) => file.References!.Collect(value as FileReference, visit),

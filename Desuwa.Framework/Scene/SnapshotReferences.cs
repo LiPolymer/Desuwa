@@ -10,7 +10,7 @@ namespace Desuwa.Framework.Scene;
 // never arbitrary GUIDs in plugin JSON. A snapshot can contain multiple nested file slots.
 internal static class SnapshotReferences {
     internal static void VisitResource(DriverValue value, PluginRegistry registry, Action<ContentReference> visit) {
-        if (value.ResourceType is not { } type || value.AsResource() is not FileReference file) return;
+        if (value.Constraint is not { } type || value.AsResource() is not FileReference file) return;
         var slot = registry.ResourceSlot(type);
         visit(new(ReferenceKind.File, File: file, FileSlotType: slot, SlotName: slot?.Name ?? type.Id,
             AssetId: file is FileReference.Managed managed ? managed.AssetId : null));
@@ -18,7 +18,7 @@ internal static class SnapshotReferences {
 
     internal static DriverValue RemapResource(DriverValue value, Func<Guid, Guid?> resolve,
         Func<FileReference?, FileReference?>? remapFile) {
-        if (value.ResourceType is not { } type || value.AsResource() is not FileReference file) return value;
+        if (value.Constraint is not { } type || value.AsResource() is not FileReference file) return value;
         if (file is FileReference.Managed asset && resolve(asset.AssetId.Value) is { } next && next != asset.AssetId.Value)
             file = asset with { AssetId = new AssetId(next) };
         return DriverValue.FromResource(type, remapFile == null ? file : remapFile(file));
@@ -29,7 +29,7 @@ internal static class SnapshotReferences {
         foreach (var (key, value) in prefab.Overrides) {
             if (value.TryGetSignal(out var signal)) {
                 VisitResource(signal, registry, visit);
-                if (edit != null && signal.ResourceType is { } resource && registry.ResourceSlot(resource) is { } slot) {
+                if (edit != null && signal.Constraint is { } resource && registry.ResourceSlot(resource) is { } slot) {
                     var current = signal.AsResource() as FileReference;
                     edit(slot, () => current, next => current = next);
                     if (current != signal.AsResource()) prefab.SetOverride(key, DriverValue.FromResource(resource, current));

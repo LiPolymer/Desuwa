@@ -181,7 +181,7 @@ internal sealed partial class AssetBrowser : UserControl {
         try {
             if (_catalog.Length == 0)
                 Empty.Text = "正在读取素材…";
-            var catalog = await Task.Run(() => {
+            var catalog = await Task.Run(async () => {
                 var result = new Dictionary<AssetId, AssetTile>(entries.Count);
                 foreach (var entry in entries) {
                     request.Token.ThrowIfCancellationRequested();
@@ -200,6 +200,14 @@ internal sealed partial class AssetBrowser : UserControl {
                         (entry.IsDirectory ? Directory.Exists(path) : File.Exists(path)));
                     if (_filter != null && missing)
                         continue;
+                    if (_filter?.Constraint is { } constraint) {
+                        try {
+                            if (await constraint.CheckAsync(new FileReference.External(path!), null, request.Token).ConfigureAwait(false) != ConstraintResult.Accepted)
+                                continue;
+                        } catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException) {
+                            continue;
+                        }
+                    }
                     var size = missing ? "缺失" : DescribeSize(path!, entry.IsDirectory, request.Token);
                     result.Add(entry.Reference.AssetId, new AssetTile(entry, kind?.Type.Name ?? entry.KindId ?? "未知类型", missing, thumbnails,
                         size, kind?.IsPlayable == true));

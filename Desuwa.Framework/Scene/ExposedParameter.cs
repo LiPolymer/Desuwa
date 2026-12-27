@@ -77,8 +77,8 @@ public sealed class ExposedParameter {
                 variable.Value.AsVector()),
             DriverValueKind.Bool => new ModelField<bool>("value", label, Properties.Boolean, variable.Value.AsBool()),
             DriverValueKind.Color => new ModelField<Avalonia.Media.Color>("value", label, Properties.Color, variable.Value.AsColor()),
-            DriverValueKind.Resource => variable.Value.ResourceType is { } type && _registry.ResourceSlot(type) is { } slot
-                ? new ModelField<ResourceReference?>("value", label, Properties.Resource(slot), variable.Value.AsResource()) : null,
+            DriverValueKind.Resource => variable.Value.Constraint is { } type && _registry.FindConstraint(type.Id) is { } constraint
+                ? new ModelField<ResourceReference?>("value", label, Properties.Resource(constraint), variable.Value.AsResource()) : null,
             _ => new ModelField<string>("value", label, Properties.Text, variable.Value.AsString())
         };
     }
@@ -96,7 +96,7 @@ public sealed class ExposedParameter {
         if (value.Kind != DefaultValue.Kind) return false;
         if (Source.Model is SceneVariable variable)
             return value.TryGetSignal(out var sig) && sig.SameType(variable.Value) &&
-                (sig.ResourceType == null || _editorField?.AcceptsSignal(sig) == true);
+                (sig.Constraint == null || _editorField?.AcceptsSignal(sig) == true);
         if (Source.Field is { } field) {
             if (field.Type.SupportsSignal)
                 return value.TryGetSignal(out var sig) && field.AcceptsSignal(sig);

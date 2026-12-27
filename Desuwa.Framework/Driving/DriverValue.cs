@@ -23,18 +23,18 @@ public readonly record struct DriverValue {
     readonly double _y;
     readonly Color _color;
     readonly object? _payload;
-    public ResourceType? ResourceType { get; }
+    public ResourceConstraint? Constraint { get; }
 
     public DriverValueKind Kind { get; }
 
     DriverValue(DriverValueKind kind, double number = 0, double y = 0, Color color = default, object? payload = null,
-        ResourceType? resourceType = null) {
+        ResourceConstraint? constraint = null) {
         Kind = kind;
         _number = number;
         _y = y;
         _color = color;
         _payload = payload;
-        ResourceType = resourceType;
+        Constraint = constraint;
     }
 
     public static DriverValue Zero { get; } = FromNumber(0);
@@ -67,16 +67,14 @@ public readonly record struct DriverValue {
     public static DriverValue FromString(string? value) =>
         new(DriverValueKind.String, payload: value ?? string.Empty);
 
-    public static DriverValue FromResource(ResourceType type, ResourceReference? reference) {
-        ArgumentNullException.ThrowIfNull(type);
-        if (reference is PublishedResourceReference published && published.Type != type)
-            throw new ArgumentException("Published resource type mismatch.", nameof(reference));
-        return new(DriverValueKind.Resource, payload: reference, resourceType: type);
+    public static DriverValue FromResource(ResourceConstraint constraint, ResourceReference? reference) {
+        ArgumentNullException.ThrowIfNull(constraint);
+        return new(DriverValueKind.Resource, payload: reference, constraint: constraint);
     }
 
     public ResourceReference? AsResource() => _payload as ResourceReference;
 
-    public bool SameType(DriverValue other) => Kind == other.Kind && ResourceType == other.ResourceType;
+    public bool SameType(DriverValue other) => Kind == other.Kind && Constraint == other.Constraint;
 
     public static DriverValue DefaultFor(DriverValueKind kind) => kind switch {
         DriverValueKind.Vector2 => FromVector(default),

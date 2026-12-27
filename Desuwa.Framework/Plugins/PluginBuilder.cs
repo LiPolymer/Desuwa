@@ -59,6 +59,13 @@ public sealed class PluginBuilder {
     }
 
     internal List<FileAssetKind> FileAssets { get; } = [];
+    internal List<ResourceConstraint> Constraints { get; } = [];
+
+    public void ResourceConstraint(ResourceConstraint constraint) {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(constraint);
+        Constraints.Add(constraint);
+    }
     internal List<FileSceneFactory> FileScenes { get; } = [];
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
     internal List<Func<IDiagnosticsProbe>> DiagnosticsProbes { get; } = [];

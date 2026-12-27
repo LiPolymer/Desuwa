@@ -17,7 +17,7 @@ internal sealed class AssetPickerService(AssetLibrary library) : IFilePickerServ
         AssetImport.ImportAsync(library, path, type, token);
 
     public async Task<Bitmap?> LoadThumbnailAsync(string path, FileSlotType type, CancellationToken token) {
-        if (library.Kind(type) is not { } kind)
+        if (library.Kind(type, path) is not { } kind)
             return null;
         try {
             var bitmap = await Task.Run(() => kind.ThumbnailAsync(path, token), token).ConfigureAwait(false);

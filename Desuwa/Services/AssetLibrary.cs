@@ -148,8 +148,9 @@ internal sealed class AssetLibrary : IFileResolver {
     internal (AssetEntry Entry, string Path)? FindIncludingRemoved(AssetId id) =>
         _snapshot.ById.TryGetValue(id, out var stored) ? (stored.Entry, stored.Path) : null;
 
-    internal FileAssetKind? Kind(FileSlotType type) =>
-        _kinds.FirstOrDefault(kind => kind.Type == type);
+    internal FileAssetKind? Kind(FileSlotType? type, string path) =>
+        (type == null ? null : _kinds.FirstOrDefault(kind => kind.Type == type)) ??
+        _kinds.FirstOrDefault(kind => !kind.Type.IsDirectory && kind.Type.Accepts(path));
 
     internal FileAssetKind? Kind(AssetEntry entry) {
         if (entry.KindId is { } id)
@@ -177,7 +178,7 @@ internal sealed class AssetLibrary : IFileResolver {
     internal async Task<FileReference.Managed> ImportAsync(string path, CancellationToken token,
         FileSlotType? type = null, Guid? groupId = null) {
         var stored = await _store.StoreFileAsync(path, token).ConfigureAwait(false);
-        var kind = _kinds.FirstOrDefault(k => type != null ? k.Type == type : !k.Type.IsDirectory && k.Type.Accepts(stored));
+        var kind = Kind(type, stored);
         return await RegisterAsync(Path.GetFileName(path), stored, kind?.Id, groupId, token).ConfigureAwait(false);
     }
 

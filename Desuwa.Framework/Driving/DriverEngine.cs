@@ -598,6 +598,8 @@ internal sealed partial class DriverEngine : IDisposable {
         if (_disposed)
             return;
         _disposed = true;
+        _resourceLifetime?.Cancel();
+        _resourceLifetime?.Dispose();
         _refreshInputs = null;
         StopTicking();
         if (_pointerSubscribed) {

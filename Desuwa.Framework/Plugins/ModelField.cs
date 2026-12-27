@@ -122,6 +122,10 @@ public abstract record ModelField {
                 drivable: true, transient: true, showInInspector: false, active: slot.Active) {
                 TypedGetter = model => slot.ReadBase!(model).AsString()
             },
+            DriverValueKind.Resource when slot.Constraint != null => new ModelField<ResourceReference?>(slot.Id, slot.Label,
+                Properties.Resource(slot.Constraint), null, drivable: true, transient: true, showInInspector: false, active: slot.Active) {
+                TypedGetter = model => slot.ReadBase!(model).AsResource()
+            },
             _ => throw new NotSupportedException($"Unsupported driver slot kind '{slot.Kind}'.")
         };
     }
@@ -210,7 +214,7 @@ public sealed record ModelField<T> : ModelField {
 
     public override bool AcceptsSignal(DriverValue value) {
         if (TypedType.Signal is not { } signal || value.Kind != signal.Kind) return false;
-        if (value.Kind == DriverValueKind.Resource && value.ResourceType != Hints.File?.SlotType.ResourceType) return false;
+        if (value.Kind == DriverValueKind.Resource && value.Constraint != Hints.File?.SlotType.Constraint) return false;
         return TypedType.IsValid(signal.FromSignal(value));
     }
 

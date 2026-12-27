@@ -45,6 +45,8 @@ internal sealed unsafe class FfmpegInput : IDisposable {
     internal int Rotation { get; private set; }
     internal bool WebAlpha { get; private set; }
     internal bool HasAudio => _audio != null;
+    internal int Width => _video->width;
+    internal int Height => _video->height;
     internal bool HardwareRequested => _video->hw_device_ctx != null;
 
     internal FfmpegInput(string path, nint device, bool audio, bool disableAlpha, Func<bool> cancelled) {

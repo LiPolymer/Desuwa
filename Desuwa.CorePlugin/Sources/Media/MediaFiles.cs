@@ -17,9 +17,29 @@ public static class MediaFiles {
     public static FilePickerFileType Images { get; } = new("图片 / 动图") { Patterns = ImagePatterns };
     public static FilePickerFileType Videos { get; } = new("视频文件") { Patterns = VideoPatterns };
 
-    public static FileSlotType ImageSlot { get; } = new("图片", Images, IsImage, ValidateImageAsync) { ResourceType = ResourceType.Image };
-    public static FileSlotType VideoSlot { get; } = new("视频", Videos, IsVideo, ValidateVideoAsync) { ResourceType = ResourceType.Video };
+    public static ResourceConstraint Image { get; } = ResourceConstraint.Formats("image", "图片", Images, ImageFacts, ValidateImageAsync, "image");
+    public static ResourceConstraint Video { get; } = ResourceConstraint.Formats("video", "视频", Videos, VideoFacts, ValidateVideoAsync);
+    public static FileSlotType ImageSlot => Image.Files;
+    public static FileSlotType VideoSlot => Video.Files;
     public static FileSlotType AlbumSlot { get; } = new("图片文件夹", ImageSlot);
+
+    static ValueTask<ResourceMetadata> ImageFacts(ResourceProbe source, ResourceMetadata facts, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        using var stream = source.OpenRead();
+        using var codec = SKCodec.Create(stream) ?? throw new InvalidDataException("无法读取图片信息。");
+        var capabilities = facts.Capabilities ?? System.Collections.Immutable.ImmutableHashSet<string>.Empty;
+        if (codec.FrameCount > 1) capabilities = capabilities.Add("timeline");
+        if (codec.Info.AlphaType != SKAlphaType.Opaque) capabilities = capabilities.Add("alpha");
+        return ValueTask.FromResult(facts with { Width = codec.Info.Width, Height = codec.Info.Height, Capabilities = capabilities });
+    }
+
+    static ValueTask<ResourceMetadata> VideoFacts(ResourceProbe source, ResourceMetadata facts, CancellationToken token) {
+        var info = VideoProbe.Describe(source.Path!, token);
+        var capabilities = (facts.Capabilities ?? System.Collections.Immutable.ImmutableHashSet<string>.Empty).Add("timeline");
+        if (info.HasAudio) capabilities = capabilities.Add("audio");
+        return ValueTask.FromResult(facts with { Width = info.Width, Height = info.Height, Capabilities = capabilities,
+            Duration = info.Duration > 0 ? TimeSpan.FromSeconds(info.Duration) : null });
+    }
 
     public static bool IsImage(string path) => Matches(path, ImagePatterns);
     public static bool IsVideo(string path) => Matches(path, VideoPatterns);

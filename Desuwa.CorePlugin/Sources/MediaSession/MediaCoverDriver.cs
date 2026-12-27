@@ -1,3 +1,4 @@
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
@@ -12,7 +13,7 @@ public sealed class MediaCoverDriver : Driver {
         builder.Driver<MediaCoverDriver>("media-cover")
             .Catalog("正在播放 · 封面", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 14 })
             .Input(DriverValueKind.Resource)
-            .Output(ResourceType.Image)
+            .Output(MediaFiles.Image)
             .Activity(PresentationActivity.Static, liveOnly: true)
             .Runtime(static (_, context) => new Runtime(context.Services.Get<MediaSessionService>()));
     }
@@ -42,7 +43,7 @@ public sealed class MediaCoverDriver : Driver {
 
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            return _cover == null ? context.Input : DriverValue.FromResource(ResourceType.Image, _cover);
+            return _cover == null ? context.Input : DriverValue.FromResource(MediaFiles.Image, _cover);
         }
 
         public void Dispose() => SetActive(false);

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Desuwa.CorePlugin.Elements.Image;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Paint;
+using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
@@ -111,7 +112,7 @@ public sealed class PropertyVsSignalTests {
         Assert.False(exposed.DefaultValue.TryGetSignal(out _));
         Assert.True(exposed.Accepts(exposed.DefaultValue));
 
-        Assert.Contains(registry[typeof(ImageElement)].GetDriverSlots(), s => s.Id == "source" && s.ResourceType == ResourceType.Image);
+        Assert.Contains(registry[typeof(ImageElement)].GetDriverSlots(), s => s.Id == "source" && s.Constraint == MediaFiles.Image);
         Assert.DoesNotContain(registry[typeof(BackgroundModifier)].GetDriverSlots(), s => s.Id == "brush");
     }
 

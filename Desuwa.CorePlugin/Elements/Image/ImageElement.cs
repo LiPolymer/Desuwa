@@ -14,7 +14,7 @@ public sealed partial class ImageElement : Element {
     internal const double MaxSpeed = 5.0;
 
     internal static readonly ModelField<ResourceReference?> SourceField = new(
-        "source", "图片来源", Properties.Resource(MediaFiles.ImageSlot), null, drivable: true);
+        "source", "图片来源", Properties.Resource(MediaFiles.Image), null, drivable: true);
     internal static readonly ModelField<Stretch> StretchField = new(
         "stretch", "缩放模式", CoreProperties.Stretch, Stretch.Uniform);
     internal static readonly ModelField<AlignmentX> AlignmentXField = new(

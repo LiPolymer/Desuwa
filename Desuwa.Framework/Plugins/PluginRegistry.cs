@@ -15,8 +15,10 @@ public sealed class PluginRegistry {
     readonly Dictionary<Type, ModelRegistration> _byType = [];
     readonly Dictionary<Type, ServiceRegistration> _services = [];
     readonly List<FileAssetKind> _fileAssets = [];
-    readonly Dictionary<ResourceType, FileSlotType> _resources = [];
-    public FileSlotType? ResourceSlot(ResourceType type) => _resources.GetValueOrDefault(type);
+    readonly Dictionary<string, ResourceConstraint> _constraints = new(StringComparer.Ordinal);
+    public IReadOnlyCollection<ResourceConstraint> ResourceConstraints => _constraints.Values;
+    public ResourceConstraint? FindConstraint(string id) => _constraints.GetValueOrDefault(id);
+    public FileSlotType? ResourceSlot(ResourceConstraint constraint) => FindConstraint(constraint.Id)?.Files;
     readonly List<FileSceneFactory> _fileScenes = [];
     readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
     readonly List<Func<IDiagnosticsProbe>> _diagnosticsProbes = [];
@@ -184,10 +186,11 @@ public sealed class PluginRegistry {
         }
 
         ids.Clear();
-        var resources = new HashSet<ResourceType>();
+        foreach (var constraint in builder.Constraints)
+            if (!ids.Add(constraint.Id) || _constraints.ContainsKey(constraint.Id))
+                throw new InvalidOperationException($"Duplicate resource constraint '{constraint.Id}'.");
+        ids.Clear();
         foreach (var kind in builder.FileAssets) {
-            if (kind.Type.ResourceType is { } type && (!resources.Add(type) || _resources.ContainsKey(type)))
-                throw new InvalidOperationException($"Duplicate resource type '{type.Id}'.");
             if (!ids.Add(kind.Id) || _fileAssets.Any(existing => existing.Id == kind.Id))
                 throw new InvalidOperationException($"Duplicate asset kind '{kind.Id}'.");
         }
@@ -204,8 +207,8 @@ public sealed class PluginRegistry {
         foreach (var prefab in builder.Prefabs)
             _prefabs.Add(prefab.Id, new PluginPrefab(prefab, this));
         _fileAssets.AddRange(builder.FileAssets);
-        foreach (var kind in builder.FileAssets)
-            if (kind.Type.ResourceType is { } resource) _resources.Add(resource, kind.Type);
+        foreach (var constraint in builder.Constraints)
+            _constraints.Add(constraint.Id, constraint);
         _fileScenes.AddRange(builder.FileScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);
         _diagnosticsProbes.AddRange(builder.DiagnosticsProbes);

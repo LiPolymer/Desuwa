@@ -47,7 +47,7 @@ public static class PrefabParameters {
             DriverValueKind.Bool => DriverSlot.Bool(slotId, label),
             DriverValueKind.Color => DriverSlot.Color(slotId, label),
             DriverValueKind.String => DriverSlot.String(slotId, label),
-            DriverValueKind.Resource => DriverSlot.Resource(slotId, label, defaultSignal.ResourceType!),
+            DriverValueKind.Resource => DriverSlot.Resource(slotId, label, defaultSignal.Constraint!),
             _ => DriverSlot.Number(slotId, label,
                 min: variable.Clamp ? variable.Min : double.NegativeInfinity,
                 max: variable.Clamp ? variable.Max : double.PositiveInfinity,

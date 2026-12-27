@@ -45,7 +45,7 @@ public sealed partial class SceneVariable : ModelNode {
             DriverValueKind.Bool => DriverSlot.Bool(ValueTarget, label),
             DriverValueKind.Color => DriverSlot.Color(ValueTarget, label),
             DriverValueKind.String => DriverSlot.String(ValueTarget, label),
-            DriverValueKind.Resource => DriverSlot.Resource(ValueTarget, label, Value.ResourceType!),
+            DriverValueKind.Resource => DriverSlot.Resource(ValueTarget, label, Value.Constraint!),
             _ => DriverSlot.Number(ValueTarget, label,
                 min: Clamp ? Min : double.NegativeInfinity,
                 max: Clamp ? Max : double.PositiveInfinity,

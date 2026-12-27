@@ -354,7 +354,10 @@ public sealed class FilePicker : UserControl {
                     Notice($"素材缺失或不包含可用的{_type.Name}。");
                     return;
                 }
-                Commit(asset);
+                Start("正在检查素材…", async token => {
+                    await _type.ValidateAsync(resolved, token);
+                    return asset;
+                });
             } else {
                 SetDragHighlight(true);
             }

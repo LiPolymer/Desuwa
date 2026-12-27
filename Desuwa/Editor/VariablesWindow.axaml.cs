@@ -47,13 +47,12 @@ public partial class VariablesWindow : Window {
         _workspace = workspace;
         _surface = workspace.ActiveLayer.Surface;
         _overrides = overrides;
-        foreach (var asset in _surface.Registry.FileAssets) {
-            if (asset.Type.ResourceType is not { } type) continue;
+        foreach (var type in _surface.Registry.ResourceConstraints) {
             var item = new FAMenuFlyoutItem {
-                Text = $"{asset.Type.Name}变量",
-                IconSource = new FluentIconSource { Icon = type == ResourceType.Video ? FluentGlyph.Video : FluentGlyph.Image }
+                Text = $"{type.Name}变量",
+                IconSource = new FluentIconSource { Icon = ResourceIcon(type) }
             };
-            item.Click += (_, _) => AddVariable(DriverValueKind.Resource, resource: asset.Type);
+            item.Click += (_, _) => AddVariable(DriverValueKind.Resource, resource: type);
             ((FAMenuFlyout)AddButton.Flyout!).Items.Add(item);
         }
         if (workspace.EditingPrefab) {
@@ -253,7 +252,11 @@ public partial class VariablesWindow : Window {
         }, DispatcherPriority.Loaded);
     }
 
-    void AddVariable(DriverValueKind kind, SceneVariable? copy = null, FileSlotType? resource = null) {
+    static FluentGlyph ResourceIcon(ResourceConstraint? constraint) => constraint?.Id switch {
+        "image" => FluentGlyph.Image, "video" => FluentGlyph.Video, _ => FluentGlyph.Document
+    };
+
+    void AddVariable(DriverValueKind kind, SceneVariable? copy = null, ResourceConstraint? resource = null) {
         string prefix = copy != null ? $"{copy.Name} 副本" : kind switch {
             DriverValueKind.Bool => "开关", DriverValueKind.Color => "颜色",
             DriverValueKind.Resource => resource!.Name,
@@ -264,7 +267,7 @@ public partial class VariablesWindow : Window {
         do name = $"{prefix} {suffix++}";
         while (Variables.Any(v => v.Name == name));
         var variable = new SceneVariable { Name = name, Kind = kind, DisplayScale = copy?.DisplayScale ?? 1 };
-        if (resource != null) variable.Value = DriverValue.FromResource(resource.ResourceType!, null);
+        if (resource != null) variable.Value = DriverValue.FromResource(resource, null);
         if (copy != null) {
             variable.Value = copy.Value;
             variable.Unit = copy.Unit;
@@ -682,7 +685,7 @@ public partial class VariablesWindow : Window {
                 DriverValueKind.Bool => FluentGlyph.ToggleRight,
                 DriverValueKind.Color => FluentGlyph.Color,
                 DriverValueKind.String => FluentGlyph.TextT,
-                DriverValueKind.Resource => _variable.Value.ResourceType == ResourceType.Video ? FluentGlyph.Video : FluentGlyph.Image,
+                DriverValueKind.Resource => ResourceIcon(_variable.Value.Constraint),
                 _ => FluentGlyph.NumberSymbol
             };
             var tip = _variable.IsExposed ? $"已公开为参数 · {DriverMath.KindLabel(_variable.Kind)}" : DriverMath.KindLabel(_variable.Kind);
@@ -802,8 +805,8 @@ public partial class VariablesWindow : Window {
                     colorRow.Children.Add(colorHex);
                     return colorRow;
                 case DriverValueKind.Resource:
-                    if (_variable.Value.ResourceType is not { } type || _window._surface.Registry.ResourceSlot(type) is not { } slot)
-                        return new TextBlock { Text = "资源类型不可用" };
+                    if (_variable.Value.Constraint is not { } type || _window._surface.Registry.ResourceSlot(type) is not { } slot)
+                        return new TextBlock { Text = "资源约束不可用" };
                     var picker = new FilePicker();
                     picker.Bind(_window._surface.Services, slot, default);
                     picker.ValueChanged += file => {

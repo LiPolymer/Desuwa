@@ -8,15 +8,7 @@ public sealed class FileSlotType {
     readonly Func<string, CancellationToken, Task> _validate;
 
     public string Name { get; }
-    public ResourceType? ResourceType { get; init; }
-
-    public bool AcceptsResource(ResourceReference? reference) => reference switch {
-        null => true,
-        FileReference.External file => Accepts(file.Path),
-        FileReference.Managed file => Accepts("asset" + file.Extension),
-        PublishedResourceReference published => published.Type == ResourceType,
-        _ => false
-    };
+    public ResourceConstraint? Constraint { get; internal init; }
     public FilePickerFileType Filter { get; }
     public FileSlotType? MemberType { get; }
     public bool IsDirectory => MemberType != null;

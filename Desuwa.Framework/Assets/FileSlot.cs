@@ -72,7 +72,7 @@ public static class SceneFiles {
         ContentGraph.Walk(document, registry, node => {
             var model = node.Model;
             var entry = node.Registration;
-            if (model is SceneVariable variable && variable.Value.ResourceType is { } type) {
+            if (model is SceneVariable variable && variable.Value.Constraint is { } type) {
                 if (registry.ResourceSlot(type) is { } slot)
                     file(new FileSlot(document.Root, slot, () => variable.Value.AsResource() as FileReference,
                         next => variable.Value = DriverValue.FromResource(type, next), registry[document.Root]));

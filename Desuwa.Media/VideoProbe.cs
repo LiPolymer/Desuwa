@@ -3,6 +3,14 @@ using Avalonia.Media.Imaging;
 namespace Desuwa.Media;
 
 public static class VideoProbe {
+    public static VideoInfo Describe(string path, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        using var input = new FfmpegInput(path, 0, true, false, () => token.IsCancellationRequested);
+        var swap = input.Rotation is 90 or 270;
+        return new(swap ? input.Height : input.Width, swap ? input.Width : input.Height,
+            input.Duration, false, null, null, input.HasAudio);
+    }
+
     public static async Task<Bitmap> FirstFrameAsync(string path, CancellationToken token, bool disableAlpha = false) {
         token.ThrowIfCancellationRequested();
         if (!File.Exists(path))

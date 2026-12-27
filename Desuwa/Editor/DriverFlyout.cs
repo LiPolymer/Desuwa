@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
@@ -309,7 +310,9 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
 
     bool HasLayers(DriverSlot slot) => _model.Drivers.Get(slot.Id).Count != 0;
     bool Compatible(DriverSlot slot, SceneVariable variable) => Compatible(slot.Kind, variable) &&
-        (slot.Kind != DriverValueKind.Resource || slot.ResourceType == variable.Value.ResourceType);
+        (slot.Kind != DriverValueKind.Resource || CanConnect(slot.Constraint, variable.Value.Constraint));
+    static bool CanConnect(ResourceConstraint? target, ResourceConstraint? source) =>
+        target != null && source != null && target.AcceptsOutput(source) != ResourceCompatibility.Incompatible;
     bool Compatible(DriverValueKind target, SceneVariable variable) =>
         (variable.Kind == target || Converters(variable.Kind, target).Any()) &&
         (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, variable.Id));
@@ -455,15 +458,15 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         }
 
         var category = _workspace.EditingPrefab || _section?.ParameterVariables != null ? "预置变量" : "场景变量";
-        var resource = ParamOf(branch)?.Slot?.ResourceType ?? slot.ResourceType;
+        var resource = ParamOf(branch)?.Slot?.Constraint ?? slot.Constraint;
         foreach (var v in _variables)
-            if ((target != DriverValueKind.Resource || v.Value.ResourceType == resource) &&
+            if ((target != DriverValueKind.Resource || CanConnect(resource, v.Value.Constraint)) &&
                 (_model is not SceneVariable self || !_surface.WouldCreateVariableCycle(self.Id, v.Id)))
                 Offer(DriverSources.Variable, v.Name, v.Kind, category, v.Id);
         foreach (var group in Available.GroupBy(d => d.Category ?? "操作")) {
             foreach (var d in group) {
                 if (!Accepts(d, input)) continue;
-                if (d.OutputResourceType != null && d.OutputResourceType != resource) continue;
+                if (d.OutputConstraint != null && !CanConnect(resource, d.OutputConstraint)) continue;
                 if (target == DriverValueKind.Resource && d.TransparentStack == null && d.OutputKind != target) continue;
                 if (d.Stacks.Length != 0 && Nesting(branch) + 1 >= DriverTree.MaxDepth) continue;
                 if (d.OutputKind != target && group.Any(other => other.Label == d.Label && other.OutputKind == target && Accepts(other, input))) continue;

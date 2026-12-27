@@ -75,7 +75,7 @@ internal sealed class MediaSessionService : IDisposable {
     public MediaSessionSnapshot Current { get; private set; } = MediaSessionSnapshot.Empty;
     PublishedResourceReference? _cover;
     internal PublishedResourceReference? Cover => Current.CoverBytes is { Length: > 0 } bytes
-        ? _cover ??= ResourceReference.Publish(ResourceType.Image, bytes, "正在播放的封面") : null;
+        ? _cover ??= ResourceReference.Publish(bytes, "正在播放的封面", new(Traits: ["image"])) : null;
 
     public event Action<MediaSessionSnapshot>? Updated {
         add {

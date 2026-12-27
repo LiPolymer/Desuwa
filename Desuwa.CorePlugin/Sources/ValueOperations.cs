@@ -76,7 +76,7 @@ internal static class ValueOperations {
         RegisterCondition<ResourceReference>(builder, Kind.Resource, "resource");
         builder.Driver<ImageSourceDriver>("value-image")
             .Catalog("指定图片", "输入", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 14 })
-            .Output(ResourceType.Image).Activity(OnChange)
+            .Output(MediaFiles.Image).Activity(OnChange)
             .Field(ImageSourceDriver.File, static d => d.Source, static (d, v) => d.Source = v)
             .Runtime(static (driver, _) => new ImageSource(driver));
     }
@@ -155,7 +155,7 @@ internal static class ValueOperations {
     sealed class ImageSource(ImageSourceDriver driver) : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            return DriverValue.FromResource(ResourceType.Image, driver.Source);
+            return DriverValue.FromResource(MediaFiles.Image, driver.Source);
         }
         public void Dispose() { }
     }

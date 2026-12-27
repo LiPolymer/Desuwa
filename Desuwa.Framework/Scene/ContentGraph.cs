@@ -129,7 +129,7 @@ public static class ContentGraph {
         }
 
         // 2. Domain reference edges: VariableDriver & PrefabElement
-        if (model is SceneVariable variable && variable.Value.ResourceType != null)
+        if (model is SceneVariable variable && variable.Value.Constraint != null)
             SnapshotReferences.VisitResource(variable.Value, registry, reference =>
                 visit(new(model, entry, node.OwningElement, variable.Name, reference)));
         if (model is VariableDriver { VariableId: { } varId } && varId != Guid.Empty) {

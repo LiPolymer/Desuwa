@@ -58,6 +58,8 @@ public static class DriverCodec {
             if (!obj.Remove("value", out var valueNode))
                 throw new JsonException($"Variable '{name}' is missing 'value'.");
             var value = ReadValue(valueNode, kind);
+            if (value.Constraint is { } key && registry.FindConstraint(key.Id) is { } constraint)
+                value = DriverValue.FromResource(constraint, value.AsResource());
             var variable = new SceneVariable(id) {
                 Name = name,
                 Kind = kind,
@@ -83,8 +85,7 @@ public static class DriverCodec {
     }
 
     static void ValidateVariable(SceneVariable variable, PluginRegistry registry) {
-        if (variable.Value.ResourceType is { } type && registry.ResourceSlot(type) is { } slot &&
-            !slot.AcceptsResource(variable.Value.AsResource()))
+        if (variable.Value.Constraint is { } type && !type.MayAccept(variable.Value.AsResource()))
             throw new JsonException($"Variable '{variable.Name}' expects {type.Id}.");
         foreach (var (key, _) in variable.Drivers)
             if (key != SceneVariable.ValueTarget)
@@ -157,7 +158,7 @@ public static class DriverCodec {
         DriverValueKind.Color => JsonValue.Create(DriverValue.FormatColor(value.AsColor())),
         DriverValueKind.String => JsonValue.Create(value.AsString()),
         DriverValueKind.Resource => new JsonObject {
-            ["type"] = value.ResourceType?.Id ?? throw new JsonException("Missing resource type."),
+            ["constraint"] = value.Constraint?.Id ?? throw new JsonException("Missing resource constraint."),
             ["file"] = ResourceReference.EncodePersistent(value.AsResource())
         },
         _ => throw new JsonException($"Unknown value kind '{kind}'.")
@@ -165,9 +166,9 @@ public static class DriverCodec {
 
     internal static DriverValue ReadValue(JsonNode? node, DriverValueKind kind) {
         if (kind == DriverValueKind.Resource) {
-            if (node is not JsonObject obj || obj["type"] is not JsonValue type || !type.TryGetValue<string>(out var id) ||
+            if (node is not JsonObject obj || obj["constraint"] is not JsonValue type || !type.TryGetValue<string>(out var id) ||
                 string.IsNullOrWhiteSpace(id) || !obj.ContainsKey("file")) throw new JsonException("Invalid resource signal.");
-            return DriverValue.FromResource(new(id), FileReference.Decode(obj["file"]));
+            return DriverValue.FromResource(ResourceConstraint.Unresolved(id), FileReference.Decode(obj["file"]));
         }
         if (kind == DriverValueKind.Vector2) {
             var pair = Object(node);

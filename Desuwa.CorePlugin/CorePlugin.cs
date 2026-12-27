@@ -145,6 +145,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             });
         builder.Service(static () => new PreviewMedia());
         builder.PreparePreview(PreviewMedia.LoadAsync);
+        builder.ResourceConstraint(MediaFiles.Image);
+        builder.ResourceConstraint(MediaFiles.Video);
         builder.FileAsset("image", MediaFiles.ImageSlot, PreviewFrame.ImageAsync,
             static source => new ImageElement { Source = source },
             createPreview: static path => new ImageAssetPreview(path));

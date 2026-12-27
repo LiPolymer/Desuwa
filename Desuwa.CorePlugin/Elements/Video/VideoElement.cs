@@ -14,7 +14,7 @@ public sealed partial class VideoElement : Element {
     internal const double MaxSpeed = 4.0;
 
     internal static readonly ModelField<ResourceReference?> SourceField = new(
-        "source", "视频来源", Properties.Resource(MediaFiles.VideoSlot), null, drivable: true);
+        "source", "视频来源", Properties.Resource(MediaFiles.Video), null, drivable: true);
     internal static readonly ModelField<Stretch> StretchField = new(
         "stretch", "缩放模式", CoreProperties.Stretch, Stretch.UniformToFill);
     internal static readonly ModelField<BitmapInterpolationMode> InterpolationField = new(
