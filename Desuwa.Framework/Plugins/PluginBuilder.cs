@@ -17,10 +17,17 @@ public sealed class PluginBuilder {
     readonly List<ModelRegistration> _registrations = [];
     readonly Dictionary<Type, ServiceRegistration> _services = [];
 
-    internal PluginBuilder(string pluginId) {
+    internal PluginBuilder(string pluginId, PluginEnvironment? environment = null) {
         ValidateId(pluginId);
         _pluginId = pluginId;
+        Environment = environment ?? new PluginEnvironment(
+            pluginId,
+            Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData), "Desuwa", "plugin-data", pluginId),
+            isBuiltIn: true);
     }
+
+    /// <summary>Read-only environment information for this plugin (directories, manifest, host API version).</summary>
+    public PluginEnvironment Environment { get; }
 
     internal bool Published { get; set; }
 

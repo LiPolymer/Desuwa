@@ -37,6 +37,11 @@ public sealed class UiDecouplingGuardTests {
         typeof(DriverAttribute),
         typeof(OwnedAttribute),
         typeof(OwnedCollectionAttribute),
+        typeof(PluginApiVersion),
+        typeof(PluginManifest),
+        typeof(PluginEnvironment),
+        typeof(PluginLoadStatus),
+        typeof(PluginLoadResult),
     ];
 
     [Fact]
