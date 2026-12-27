@@ -75,7 +75,7 @@ internal sealed class ImageResourceService(IServiceProvider? services) : IImageR
 
     public void Dispose() {
         _disposed = true;
-        foreach (var player in _players) player.Dispose();
+        foreach (var player in _players.ToArray()) player.Dispose();
     }
 }
 
