@@ -67,6 +67,12 @@ public sealed class PluginBuilder {
         Constraints.Add(constraint);
     }
     internal List<FileSceneFactory> FileScenes { get; } = [];
+    internal List<CollectionSceneFactory> CollectionScenes { get; } = [];
+
+    public void CollectionScene(ResourceConstraint constraint, Func<ResourceCollection, string, SceneDocument> create) {
+        EnsureMutable();
+        CollectionScenes.Add(new(constraint, create));
+    }
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
     internal List<Func<IDiagnosticsProbe>> DiagnosticsProbes { get; } = [];
 

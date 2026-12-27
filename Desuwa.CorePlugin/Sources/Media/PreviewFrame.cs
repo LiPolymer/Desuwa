@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Desuwa.Framework.Assets;
 using SkiaSharp;
 
 namespace Desuwa.CorePlugin.Sources.Media;
@@ -11,18 +12,16 @@ internal static class PreviewFrame {
     internal static Task<Bitmap> ImageAsync(string path, CancellationToken token) =>
         Task.Run(() => MediaFiles.DecodeImage(path, token, preview: true)!, token);
 
-    internal static Task<Bitmap> SlideshowAsync(string folder, CancellationToken token) => Task.Run(() => {
-        foreach (var path in MediaFiles.ScanImages(folder)) {
+    internal static async Task<Bitmap> SlideshowAsync(Desuwa.Framework.Assets.ResourceCollection source,
+        IServiceProvider services, CancellationToken token) {
+        foreach (var file in await source.ResolveAsync(MediaFiles.Image, services, token)) {
+            if (file.Resolve(services) is not { } path) continue;
             try {
-                return MediaFiles.DecodeImage(path, token, preview: true)!;
-            } catch (Exception ex) when (ex is IOException or InvalidDataException) {
-                // A live slideshow skips unreadable entries.
-            }
+                return await ImageAsync(path, token);
+            } catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
         }
-        token.ThrowIfCancellationRequested();
-        throw new InvalidDataException("该文件夹中没有可读取的图片。");
-    }, token);
-
+        throw new InvalidDataException("集合中没有可读取的图片。");
+    }
     static (int Width, int Height) Fit(double width, double height) {
         var scale = Math.Min(1, MaxDimension / Math.Max(width, height));
         return (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));

@@ -13,8 +13,8 @@ public sealed partial class SlideshowElement : Element {
     internal const int MaxIntervalSeconds = 86_400;
     internal const int MaxTransitionMs = 5_000;
 
-    internal static readonly ModelField<FileReference?> SourceField = new(
-        "source", "图片文件夹", Properties.File(MediaFiles.AlbumSlot), null);
+    internal static readonly ModelField<ResourceCollection?> SourceField = new(
+        "source", "图片集合", Properties.Collection(MediaFiles.Image), null);
     internal static readonly ModelField<int> IntervalSecondsField = new(
         "intervalSeconds", "切换间隔（秒）",
         Properties.Integer.WithRange(MinIntervalSeconds, MaxIntervalSeconds).WithUnit("s"), 30);
@@ -32,7 +32,7 @@ public sealed partial class SlideshowElement : Element {
 
     public override PresentationActivity Activity => PresentationActivity.Animated;
 
-    [ObservableProperty] public partial FileReference? Source { get; set; }
+    [ObservableProperty] public partial ResourceCollection? Source { get; set; }
     [ObservableProperty] public partial int IntervalSeconds { get; set; } = 30;
     [ObservableProperty] public partial int TransitionMs { get; set; } = 1200;
     [ObservableProperty] public partial bool Shuffle { get; set; }

@@ -54,7 +54,8 @@ internal sealed class ImagePlayback : IDisposable {
     SceneWakeup? _wakeup;
     IImagePlayback? _current;
     IImagePlayback? _previous;
-    string? _slidePath;
+    FileReference? _slide;
+    int _slideIndex = -1;
     bool _multiple;
     bool _loaded;
     CancellationTokenSource? _load;
@@ -203,41 +204,30 @@ internal sealed class ImagePlayback : IDisposable {
             BeginLoad();
     }
 
-    readonly record struct LoadedImage(IImagePlayback? Player, string? Path, bool Multiple);
+    readonly record struct LoadedImage(IImagePlayback? Player, FileReference? Item, bool Multiple, int Index = -1);
 
-    async Task<LoadedImage> LoadSlide(string folder, string? previous, bool shuffle, CancellationToken token) {
-        var files = await Task.Run(() => MediaFiles.ScanImages(folder), token);
-        if (files.Length == 0)
-            return default;
-        // A rescan can reorder the list. Exclude the current path, not its old index.
-        int index = previous == null ? -1 : Array.BinarySearch(files, previous, StringComparer.OrdinalIgnoreCase);
-        int start = index < 0 ? ~index : index + 1;
-        if (shuffle && files.Length > 1) {
-            start = Random.Shared.Next(index < 0 ? files.Length : files.Length - 1);
-            if (start >= index && index >= 0)
-                start++;
-        }
+    async Task<LoadedImage> LoadSlide(ResourceCollection source, bool shuffle, CancellationToken token) {
+        var files = await source.ResolveAsync(MediaFiles.Image, _services, token);
+        bool refresh = files.Length > 1 || source is not ResourceCollection.Snapshot;
+        int start = Sequence.Next(files, _slide, _slideIndex, shuffle);
         for (int i = 0; i < files.Length; i++) {
             token.ThrowIfCancellationRequested();
             int candidate = (start + i) % files.Length;
-            if (candidate != index && await _images.OpenAsync(new FileReference.External(files[candidate]), token) is { } player)
-                return new(player, files[candidate], files.Length > 1);
+            if (await _images.OpenAsync(files[candidate], token) is { } player)
+                return new(player, files[candidate], refresh, candidate);
         }
-        token.ThrowIfCancellationRequested();
-        return index >= 0 ? new(await _images.OpenAsync(new FileReference.External(files[index]), token), files[index], files.Length > 1)
-            : new(null, null, files.Length > 1);
+        return new(null, null, refresh);
     }
 
     async void BeginLoad() {
         _load?.Cancel();
         _load = null;
         var slide = _model as SlideshowElement;
-        var path = slide?.Source.Resolve(_services);
-        if (Source == null && string.IsNullOrEmpty(path)) {
+        var collection = slide?.Source;
+        if (Source == null && collection == null) {
             _multiple = false;
             return;
         }
-        var previous = _slidePath;
         bool shuffle = slide?.Shuffle == true;
         using var request = _load = new CancellationTokenSource();
         var token = request.Token;
@@ -245,7 +235,7 @@ internal sealed class ImagePlayback : IDisposable {
         try {
             result = Source != null
                 ? new LoadedImage(await _images.OpenAsync(Source, token), null, false)
-                : await LoadSlide(path!, previous, shuffle, token);
+                : await LoadSlide(collection!, shuffle, token);
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             return;
         }
@@ -269,7 +259,8 @@ internal sealed class ImagePlayback : IDisposable {
             _current.FrameReady += OnFrameReady;
         }
         _multiple = result.Multiple;
-        _slidePath = result.Path;
+        _slide = result.Item;
+        _slideIndex = result.Index;
         _frameTime = _phaseStart = Now;
         if (_model is MediaElement image)
             image.SetFrameCount(_current?.FrameCount ?? 0);
@@ -348,7 +339,8 @@ internal sealed class ImagePlayback : IDisposable {
         _current = null;
         _previous?.Dispose();
         _previous = null;
-        _slidePath = null;
+        _slide = null;
+        _slideIndex = -1;
         _multiple = false;
     }
 

@@ -103,7 +103,7 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
     [RelayCommand]
     Task PickFilesAsync() => RunAsync("选择素材…", async token => {
         var groupId = CurrentGroup;
-        var filters = _registry.FileAssets.Where(k => !k.Type.IsDirectory).Select(k => k.Type.Filter).ToArray();
+        var filters = _registry.FileAssets.Select(k => k.Type.Filter).ToArray();
         var all = new FilePickerFileType("所有支持的素材") {
             Patterns = filters.SelectMany(f => f.Patterns ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
         };
@@ -130,7 +130,7 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
     [RelayCommand]
     Task ImportFolderAsync() => RunAsync("选择文件夹…", async token => {
         var groupId = CurrentGroup;
-        if (await PickFolderAsync("导入文件夹") is { } path)
+        if (await PickFolderAsync("导入文件夹（按目录层级创建或复用分组）") is { } path)
             await ImportAsync([path], groupId, token);
     });
 
@@ -139,50 +139,74 @@ public sealed partial class AssetPageViewModel : ViewModelBase {
     internal Task DropAsync(string[] paths, Guid? groupId) =>
         RunAsync("正在准备导入…", token => ImportAsync(paths, groupId, token));
 
-    FileSlotType? FileType(string path) => _registry.FileAssets.FirstOrDefault(k => !k.Type.IsDirectory && k.Type.Accepts(path))?.Type;
-
     async Task ImportAsync(string[] paths, Guid? groupId, CancellationToken token) {
-        var folders = await Task.Run(() => paths.Where(path => {
-            token.ThrowIfCancellationRequested();
-            return Directory.Exists(path);
-        }).ToHashSet(StringComparer.OrdinalIgnoreCase), token);
-        FileSlotType? album = null;
-        if (folders.Count > 0) {
-            var types = _registry.FileAssets.Where(k => k.Type.IsDirectory).Select(k => k.Type).ToArray();
-            if (types.Length > 0) {
-                var select = new ComboBox { ItemsSource = types.Select(t => t.Name).ToArray(), SelectedIndex = 0,
-                    IsVisible = types.Length > 1 };
-                var result = await new FAContentDialog {
-                    Title = "如何导入文件夹？",
-                    Content = new StackPanel { Spacing = 10, Children = {
-                        Description($"共 {folders.Count} 个文件夹。每个文件夹可保存为一个合集，或将支持的文件分别导入。仅复制当前层级，不包含子文件夹。"),
-                        Description("合集类型：" + (types.Length == 1 ? types[0].Name : "")), select
-                    } },
-                    PrimaryButtonText = "保存为合集", SecondaryButtonText = "逐个导入", CloseButtonText = "取消"
-                }.ShowAsync(_owner);
-                if (result == FAContentDialogResult.Primary)
-                    album = types[select.SelectedIndex];
-                else if (result != FAContentDialogResult.Secondary)
-                    return;
+        Progress = "正在扫描素材…";
+        IProgress<string> progress = new Progress<string>(message => {
+            if (_operation?.Token == token)
+                Progress = message;
+        });
+        Notice = await Task.Run(async () => {
+            var pending = new Stack<(string Path, Guid? Parent)>();
+            for (int i = paths.Length - 1; i >= 0; i--)
+                pending.Push((paths[i], groupId));
+
+            int imported = 0, duplicates = 0, unsupported = 0, skipped = 0, failed = 0;
+            string? firstError = null;
+            var known = Library.Entries.Select(entry => entry.Reference.AssetId).ToHashSet();
+            while (pending.TryPop(out var item)) {
+                token.ThrowIfCancellationRequested();
+                var path = item.Path;
+                try {
+                    var attributes = File.GetAttributes(path);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0) {
+                        skipped++;
+                        continue;
+                    }
+                    if ((attributes & FileAttributes.Directory) != 0) {
+                        var directory = new DirectoryInfo(path);
+                        if (Library.Store.IsManaged(Path.Join(directory.FullName, Path.DirectorySeparatorChar.ToString()))) {
+                            skipped++;
+                            continue;
+                        }
+                        progress.Report($"正在扫描 · {directory.Name}");
+                        var children = new List<string>();
+                        foreach (var child in Directory.EnumerateFileSystemEntries(path)) {
+                            token.ThrowIfCancellationRequested();
+                            children.Add(child);
+                        }
+                        var name = directory.Parent == null ? "根目录" : directory.Name;
+                        var parent = await Library.EnsureGroupAsync(item.Parent, name, token);
+                        // Visit siblings in name order so the first occurrence of a duplicate is predictable.
+                        children.Sort(StringComparer.OrdinalIgnoreCase);
+                        for (int i = children.Count - 1; i >= 0; i--)
+                            pending.Push((children[i], parent));
+                        continue;
+                    }
+                    if (_registry.FileAssets.FirstOrDefault(k => k.Type.Accepts(path)) is not { } kind) {
+                        unsupported++;
+                        continue;
+                    }
+                    progress.Report($"正在导入第 {imported + duplicates + failed + 1} 项 · {Path.GetFileName(path)}");
+                    var reference = await AssetImport.ImportAsync(Library, path, kind.Type, token, item.Parent);
+                    if (known.Add(reference.AssetId))
+                        imported++;
+                    else
+                        duplicates++;
+                } catch (Exception ex) when (Expected(ex)) {
+                    failed++;
+                    firstError ??= $"{path}：{ex.Message}";
+                }
             }
-        }
-        IReadOnlyList<string> items = paths;
-        if (folders.Count != 0 && album == null) {
-            Progress = "正在扫描文件夹…";
-            items = await Task.Run(() => paths.SelectMany<string, string>(path => folders.Contains(path)
-                ? Directory.EnumerateFiles(path).Where(file => {
-                    token.ThrowIfCancellationRequested();
-                    return FileType(file) != null;
-                }).Order(StringComparer.OrdinalIgnoreCase)
-                : [path]).ToArray(), token);
-        }
-        if (items.Count == 0)
-            throw new IOException("未找到支持的素材文件。");
-        await BatchAsync("导入", items, path => Path.GetFileName(Path.TrimEndingDirectorySeparator(path)), async path => {
-            var type = folders.Contains(path) ? album : FileType(path);
-            if (type == null)
-                throw new IOException("没有支持此文件的插件。");
-            await AssetImport.ImportAsync(Library, path, type, token, groupId);
+            var result = imported + duplicates + failed == 0 ? "未找到支持的素材文件。" : $"已导入 {imported} 个文件。";
+            if (duplicates > 0)
+                result += $"已有 {duplicates} 个文件，保留原分组。";
+            if (unsupported > 0)
+                result += $"跳过 {unsupported} 个不支持的文件。";
+            if (skipped > 0)
+                result += $"跳过 {skipped} 个链接或素材库目录。";
+            if (failed > 0)
+                result += $"{failed} 项失败。{firstError}";
+            return result;
         }, token);
     }
 

@@ -154,14 +154,11 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.FileAsset("video", MediaFiles.VideoSlot, static (path, token) => MediaFiles.ProbeVideoAsync(path, token),
             MediaElement.FromSource, isPlayable: true,
             createPreview: static path => new VideoAssetPreview(path));
-        builder.FileAsset("album", MediaFiles.AlbumSlot, PreviewFrame.SlideshowAsync,
-            static source => new SlideshowElement { Source = source },
-            createPreview: static path => new AlbumAssetPreview(path));
         builder.FileScene(MediaFiles.ImageSlot, static (source, name) =>
             Wallpaper(new MediaElement { Source = source, Stretch = Stretch.UniformToFill, InterpolationMode = Avalonia.Media.Imaging.BitmapInterpolationMode.None }, name));
         builder.FileScene(MediaFiles.VideoSlot, static (source, name) =>
             Wallpaper(MediaElement.FromSource(source), name));
-        builder.FileScene(MediaFiles.AlbumSlot, static (source, name) =>
+        builder.CollectionScene(MediaFiles.Image, static (source, name) =>
             Wallpaper(new SlideshowElement { Source = source, Stretch = Stretch.UniformToFill }, name));
         builder.Service(ServiceScope.Workspace, static () => new VideoSyncGroups());
         builder.Service(static () => new VideoPlaybackService());
@@ -214,7 +211,8 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 ui.Field(MediaElement.PlaybackSpeedField);
                 ui.Field(MediaElement.IsMutedField);
                 ui.Field(MediaElement.VolumeField);
-                ui.Custom(static (target, context) => MediaInspector.BuildAdvanced(target, context));
+                ui.Field(MediaElement.DisableAlphaField);
+                ui.Custom(MediaInspector.BuildSyncGroupEditor);
             });
         builder.Element<ShortcutElement>("shortcut")
             .Catalog("快捷方式", "文件", static () => new FluentIcon { Icon = FluentGlyph.Link, FontSize = 16 })
@@ -235,7 +233,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<SlideshowElement>("slideshow")
             .Catalog("幻灯片壁纸", "壁纸", static () => new FluentIcon { Icon = FluentGlyph.SlidePlay, FontSize = 16 },
                 creator: static async context => {
-                    var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.AlbumSlot, context.Lifetime);
+                    var source = await CollectionPicker.PickAsync(context.Owner, context.Services, MediaFiles.Image, context.Lifetime);
                     return source == null ? null : new SlideshowElement { Source = source };
                 })
             .Field(SlideshowElement.SourceField, static m => m.Source, static (m, v) => m.Source = v)
@@ -458,6 +456,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         Sources.SignalOperations.Register(builder);
         AudioDriverSources.Register(builder);
         MediaCoverDriver.Register(builder);
+        ResourceSequenceDriver.Register(builder);
         builder.Element<AudioVisualizerElement>("audio-visualizer")
             .Catalog("音频频谱", "视觉", static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 16 })
             .Owned("fill", static m => m.FillModel)

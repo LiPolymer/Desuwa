@@ -20,6 +20,8 @@ public sealed class PluginRegistry {
     public ResourceConstraint? FindConstraint(string id) => _constraints.GetValueOrDefault(id);
     public FileSlotType? ResourceSlot(ResourceConstraint constraint) => FindConstraint(constraint.Id)?.Files;
     readonly List<FileSceneFactory> _fileScenes = [];
+    readonly List<CollectionSceneFactory> _collectionScenes = [];
+    public IReadOnlyList<CollectionSceneFactory> CollectionScenes => _collectionScenes;
     readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
     readonly List<Func<IDiagnosticsProbe>> _diagnosticsProbes = [];
     readonly Dictionary<string, DriverRegistration> _drivers = new(StringComparer.Ordinal);
@@ -210,6 +212,7 @@ public sealed class PluginRegistry {
         foreach (var constraint in builder.Constraints)
             _constraints.Add(constraint.Id, constraint);
         _fileScenes.AddRange(builder.FileScenes);
+        _collectionScenes.AddRange(builder.CollectionScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);
         _diagnosticsProbes.AddRange(builder.DiagnosticsProbes);
     }

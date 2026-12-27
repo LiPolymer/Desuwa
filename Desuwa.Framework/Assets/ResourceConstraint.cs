@@ -36,6 +36,7 @@ public sealed class ResourceConstraint : IEquatable<ResourceConstraint> {
     public string Id { get; }
     public string Name { get; }
     public FileSlotType Files { get; }
+    internal FileSlotType FolderSlot { get => field ??= new(Name, Files); }
 
     public ResourceConstraint(string id, string name, Func<ResourceMetadata, ConstraintResult> evaluate,
         MetadataProbe? probe = null, FilePickerFileType? filter = null,

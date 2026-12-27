@@ -166,9 +166,6 @@
                                                     <Border Classes="badge" IsVisible="{Binding Playable}" HorizontalAlignment="Left" VerticalAlignment="Bottom">
                                                         <icons:FluentIcon Icon="Play" IconVariant="Filled" FontSize="13" Foreground="White" />
                                                     </Border>
-                                                    <Border Classes="badge" IsVisible="{Binding Album}" HorizontalAlignment="Left" VerticalAlignment="Bottom">
-                                                        <icons:FluentIcon Icon="Layer" FontSize="14" Foreground="White" />
-                                                    </Border>
                                                 </Panel>
                                             </Border>
                                         </Grid>

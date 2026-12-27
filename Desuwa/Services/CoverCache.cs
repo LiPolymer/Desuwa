@@ -21,7 +21,7 @@ internal sealed class CoverCache(string baseDirectory) {
         byte[]? overrideBytes = null, IEnumerable<byte[]>? prefabBytes = null) {
         token.ThrowIfCancellationRequested();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData("Desuwa.cover.v4"u8);
+        hash.AppendData("Desuwa.cover.v5"u8);
         AppendNumber(sceneBytes.Length);
         hash.AppendData(sceneBytes);
         AppendNumber(overrideBytes?.Length ?? 0);

@@ -12,7 +12,7 @@ using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.Services;
 
-internal sealed class AssetPickerService(AssetLibrary library) : IFilePickerService {
+internal sealed partial class AssetPickerService(AssetLibrary library) : IFilePickerService, ICollectionPickerService {
     public Task<FileReference.Managed> ImportAsync(string path, FileSlotType type, CancellationToken token) =>
         AssetImport.ImportAsync(library, path, type, token);
 

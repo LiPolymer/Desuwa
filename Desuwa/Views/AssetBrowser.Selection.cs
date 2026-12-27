@@ -25,6 +25,9 @@ internal sealed record AssetMove(AssetLibrary Library, AssetId[] Ids) {
 }
 
 internal sealed partial class AssetBrowser {
+    internal bool AllowMultiple { get; init; }
+    bool CanSelectMultiple => _filter == null || AllowMultiple;
+
     AssetTile? _pressedTile;
     Point _marqueePoint;
     AssetId[] _marqueeBase = [];
@@ -47,10 +50,10 @@ internal sealed partial class AssetBrowser {
 
     void Choose(int index, KeyModifiers modifiers) {
         _cursor = index;
-        var additive = _filter == null && modifiers.HasFlag(KeyModifiers.Control);
+        var additive = CanSelectMultiple && modifiers.HasFlag(KeyModifiers.Control);
         if (!additive)
             _selected.Clear();
-        if (_filter == null && modifiers.HasFlag(KeyModifiers.Shift) && _anchor >= 0) {
+        if (CanSelectMultiple && modifiers.HasFlag(KeyModifiers.Shift) && _anchor >= 0) {
             for (int i = Math.Min(index, _anchor); i <= Math.Max(index, _anchor); i++)
                 _selected.Add(_items[i].Id);
         } else {
@@ -76,9 +79,9 @@ internal sealed partial class AssetBrowser {
             return;
         CancelSelectionGesture();
         Viewport.Focus();
-        if (_filter != null || !e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (!CanSelectMultiple || !e.KeyModifiers.HasFlag(KeyModifiers.Control))
             ClearSelection();
-        if (_filter == null && _items.Length != 0 && e.Pointer.Type != PointerType.Touch)
+        if (CanSelectMultiple && _items.Length != 0 && e.Pointer.Type != PointerType.Touch)
             BeginSelectionGesture(e, null);
     }
 
@@ -104,7 +107,7 @@ internal sealed partial class AssetBrowser {
             return;
         }
         // A plain press on a multi-selection may be the start of a batch drag.
-        if (!tile.Selected || Selection.Count == 1 || e.KeyModifiers != KeyModifiers.None || e.ClickCount == 2)
+        if (_filter != null || !tile.Selected || Selection.Count == 1 || e.KeyModifiers != KeyModifiers.None || e.ClickCount == 2)
             Choose(index, e.KeyModifiers);
         if (e.ClickCount == 2 && Selection.Count == 1 && tile.Selected) {
             if (tile.IsPrefab)
@@ -127,14 +130,7 @@ internal sealed partial class AssetBrowser {
             if (bundleLib.Resolve(tile.Entry.Reference) is not { } path)
                 return;
             try {
-                if (tile.Entry.IsDirectory) {
-                    var members = Directory.EnumerateFiles(path)
-                        .OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal)
-                        .ToArray();
-                    await _library.ImportAlbumAsync(tile.Entry.Name, members, CancellationToken.None);
-                } else {
-                    await _library.ImportAsync(path, CancellationToken.None);
-                }
+                await _library.ImportAsync(path, CancellationToken.None);
             } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
                 Status.Text = ex.Message;
             }
@@ -377,12 +373,12 @@ internal sealed partial class AssetBrowser {
             return;
         e.Handled = true;
         switch (e.Key) {
-            case Key.A when _filter == null && e.KeyModifiers.HasFlag(KeyModifiers.Control):
+            case Key.A when CanSelectMultiple && e.KeyModifiers.HasFlag(KeyModifiers.Control):
                 CancelSelectionGesture();
                 _selected.UnionWith(_items.Select(tile => tile.Id));
                 Publish();
                 return;
-            case Key.Escape when _filter == null && (_press != null || _selected.Count != 0):
+            case Key.Escape when CanSelectMultiple && (_press != null || _selected.Count != 0):
                 CancelSelectionGesture();
                 ClearSelection();
                 return;

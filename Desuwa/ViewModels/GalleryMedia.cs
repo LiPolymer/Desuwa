@@ -60,7 +60,7 @@ internal sealed class GalleryMetadata {
         return MediaReference.Collect(registry, document, resolver);
     }
 
-    // Only visible covers need a complete album fingerprint, not a library-wide missing-file check.
+    // Only visible covers need a full directory fingerprint.
     internal Task<CoverKey?> FingerprintAsync(string id, CancellationToken token) =>
         _references.Length == 0 ? Task.FromResult<CoverKey?>(null)
             : Task.Run<CoverKey?>(() => CoverCache.Identify(id, [], _references, token), token);
@@ -126,18 +126,18 @@ public sealed partial class GalleryViewModel {
             return;
         }
         Progress = string.Empty;
-        var album = paths.Length > 1;
-        var scene = source.Factory == null;
+        var multiple = paths.Length > 1;
+        var scene = source.IsScene;
         var title = new TextBox { Text = source.Name, PlaceholderText = "壁纸名称", MaxLength = 128 };
         var copy = new CheckBox {
-            Content = "复制到素材库", IsChecked = album, IsEnabled = !album, IsVisible = !scene
+            Content = "复制到素材库", IsChecked = multiple, IsVisible = !scene
         };
         var description = scene ? "导入场景副本，保留其中的素材引用。"
-            : album ? $"将 {paths.Length} 张图片复制到素材库并按选择顺序轮播。"
-            : source.Factory!.Type.IsDirectory ? "默认跟随原文件夹更新。勾选后，仅复制当前的文件。"
+            : multiple ? $"按选择顺序轮播 {paths.Length} 个文件。勾选后会将文件分别导入同名分组。"
+            : source.Collection != null ? "默认跟随原文件夹更新。勾选后，仅复制当前的文件。"
             : "默认引用原文件。勾选后，移动或删除原文件不会影响壁纸。";
         var location = new TextBlock {
-            Text = paths[0], IsVisible = !album, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.75
+            Text = paths[0], IsVisible = !multiple, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.75
         };
         ToolTip.SetTip(location, paths[0]);
         var choice = await new FAContentDialog {
@@ -274,8 +274,6 @@ public sealed partial class GalleryViewModel {
                 statsParts.Add($"{prefabs.Length} 个预置");
             if (inspection.FileAssetCount > 0)
                 statsParts.Add($"{inspection.FileAssetCount} 个素材");
-            if (inspection.AlbumAssetCount > 0)
-                statsParts.Add($"{inspection.AlbumAssetCount} 个合集");
             statsParts.Add(WallpaperPackage.FormatBytes(inspection.TotalAssetBytes));
             var metaText = string.Join(" · ", statsParts);
             if (!string.IsNullOrWhiteSpace(manifest.Author))
@@ -366,7 +364,7 @@ public sealed partial class GalleryViewModel {
             ?? throw new IOException("没有插件支持使用此素材创建壁纸。");
         if (_assets.Resolve(entry.Reference) is not { } path || !factory.Type.Exists(path))
             throw new IOException("素材文件缺失，无法创建壁纸。");
-        var name = entry.IsDirectory ? entry.Name : Path.GetFileNameWithoutExtension(entry.Name);
+        var name = Path.GetFileNameWithoutExtension(entry.Name);
         var added = _library.Add(name, factory.Create(entry.Reference, name));
         ClearFilters();
         Refresh();
@@ -377,7 +375,7 @@ public sealed partial class GalleryViewModel {
     async Task AddAsync(WallpaperSource source, bool managed, bool apply, CancellationToken token) {
         Progress = managed ? "正在检查并复制素材…" : "正在检查壁纸…";
         token.ThrowIfCancellationRequested();
-        var scene = source.Factory == null;
+        var scene = source.IsScene;
         ScenePresetInfo added;
         if (scene) {
             added = _library.Import(source.Paths[0], source.Name);

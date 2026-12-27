@@ -19,12 +19,15 @@ internal static class SlideshowInspector {
         var nextButton = new Button { Content = "下一张" };
         nextButton.Click += (_, _) => target.RequestNext();
 
-        void Sync() {
-            var images = MediaFiles.ScanImages(target.Source.Resolve(context.Services));
-            countText.Text = target.Source is null
-                ? "请选择包含壁纸图片的本地文件夹。"
-                : $"共检测到 {images.Length} 张可用图片";
-            nextButton.IsEnabled = images.Length > 1;
+        async void Sync() {
+            var source = target.Source;
+            var token = context.Lifetime;
+            try {
+                int count = source == null ? 0 : (await source.ResolveAsync(MediaFiles.Image, context.Services, token)).Length;
+                if (target.Source != source || token.IsCancellationRequested) return;
+                countText.Text = source == null ? "请选择图片集合。" : $"共 {count} 张图片";
+                nextButton.IsEnabled = count > 1 || source is ResourceCollection.Query or ResourceCollection.Folder;
+            } catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         }
         void OnChanged(object? sender, PropertyChangedEventArgs e) {
             if (e.PropertyName is null or "" or nameof(SlideshowElement.Source))

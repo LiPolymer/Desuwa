@@ -42,11 +42,16 @@ public sealed class PreviewMedia : IDisposable {
 
     internal static Control Slideshow(SlideshowElement slideshow, ElementContext context) =>
         context.Purpose == ScenePurpose.Preview ? new SlideshowView() : For(context.Services).Add(
-            PreviewFrame.SlideshowAsync, slideshow.Source.Resolve(context.Services), slideshow.Stretch, slideshow.AlignmentX, slideshow.AlignmentY);
+            slideshow.Source is { } source ? token => PreviewFrame.SlideshowAsync(source, context.Services, token) : null,
+            slideshow.Stretch, slideshow.AlignmentX, slideshow.AlignmentY);
 
     Control Add(Func<string, CancellationToken, Task<Bitmap>> load, string? path, Stretch stretch, AlignmentX x, AlignmentY y,
+        BitmapInterpolationMode interpolation = BitmapInterpolationMode.Unspecified) =>
+        Add(string.IsNullOrWhiteSpace(path) ? null : token => load(path, token), stretch, x, y, interpolation);
+
+    Control Add(Func<CancellationToken, Task<Bitmap>>? load, Stretch stretch, AlignmentX x, AlignmentY y,
         BitmapInterpolationMode interpolation = BitmapInterpolationMode.Unspecified) {
-        var still = new Still(load, path, stretch, x, y);
+        var still = new Still(load, stretch, x, y);
         RenderOptions.SetBitmapInterpolationMode(still, interpolation);
         _stills.Add(still);
         return still;
@@ -72,13 +77,12 @@ public sealed class PreviewMedia : IDisposable {
         _brushes.Clear();
     }
 
-    sealed class Still(Func<string, CancellationToken, Task<Bitmap>> load, string? path,
+    sealed class Still(Func<CancellationToken, Task<Bitmap>>? load,
         Stretch stretch, AlignmentX x, AlignmentY y) : Control {
         internal Bitmap? Frame { get; private set; }
 
         internal async Task LoadAsync(CancellationToken token) {
-            if (!string.IsNullOrWhiteSpace(path))
-                Frame = await load(path, token);
+            if (load != null) Frame = await load(token);
         }
 
         protected override Size MeasureOverride(Size availableSize) =>

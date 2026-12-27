@@ -65,7 +65,7 @@ public sealed class SlideshowView : Control, IElementView<SlideshowElement> {
         }
 
         context.DrawRectangle(PlaceholderFill, PlaceholderBorder, new RoundedRect(bounds.Deflate(0.5), 8));
-        var message = Playback?.Loading == true ? "正在加载图片…" : frame.HasSource ? "文件夹中未找到可用图片" : "尚未选择壁纸文件夹";
+        var message = Playback?.Loading == true ? "正在加载图片…" : frame.HasSource ? "集合中未找到可用图片" : "尚未选择图片集合";
         var text = new FormattedText(message, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             Typeface.Default, 13, PlaceholderText);
         context.DrawText(text, new Point((bounds.Width - text.Width) / 2, (bounds.Height - text.Height) / 2));

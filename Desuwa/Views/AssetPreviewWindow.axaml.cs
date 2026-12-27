@@ -100,7 +100,7 @@ public partial class AssetPreviewWindow : Window {
 
         var path = _library.Resolve(entry.Reference);
         var kind = _library.Kind(entry);
-        var exists = path != null && (kind?.Type.Exists(path) ?? (entry.IsDirectory ? Directory.Exists(path) : File.Exists(path)));
+        var exists = File.Exists(path);
 
         if (!exists || path == null) {
             _preview = new StaticMessagePreview("素材文件缺失，无法预览。");
@@ -142,7 +142,7 @@ public partial class AssetPreviewWindow : Window {
             return;
         var kindName = _library.Kind(entry)?.Type.Name ?? "未知类型";
         var path = _library.Resolve(entry.Reference);
-        var size = path != null ? FormatFileSize(path, entry.IsDirectory) : null;
+        var size = path != null ? FormatFileSize(path) : null;
         var extra = _preview?.Details;
         var parts = new List<string>(3);
         parts.Add(kindName);
@@ -156,10 +156,8 @@ public partial class AssetPreviewWindow : Window {
         ToolTip.SetTip(MetaText, MetaText.Text);
     }
 
-    static string? FormatFileSize(string path, bool directory) {
+    static string? FormatFileSize(string path) {
         try {
-            if (directory)
-                return null;
             var bytes = new FileInfo(path).Length;
             return bytes switch {
                 >= 1073741824 => $"{bytes / 1073741824d:0.#} GiB",

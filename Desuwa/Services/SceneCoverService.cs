@@ -7,6 +7,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
+using Desuwa.Framework.Assets;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
@@ -88,13 +90,16 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
         await _render.WaitAsync(token);
         try {
             var startVersion = GetStaleVersion(id);
-            var (document, overrides, scoped, key, cached) = await Task.Run(() => {
+            var (document, overrides, scoped, key, cached) = await Task.Run(async () => {
                 var scene = file.Load(out var bytes) ?? throw new IOException(file.Notice ?? "找不到场景。");
                 var overrideBytes = library.Overrides.ReadRawBytes(id);
                 var overrideMap = library.Overrides.Load(id);
                 var bundle = library.Bundles.GetBundle(id);
                 var scoped = new ScopedAssetServices(bundle, assets.Library, assets.Prefabs, Registry);
                 try {
+                    // The thumbnail is sampled once, before its clock can run. Resolve dynamic
+                    // sources on this private document so the fingerprint and first sample agree.
+                    await ResolveCoverCollectionsAsync(scene, scoped, token);
                     var prefabPayloads = CollectPrefabBytesForCover(scene, scoped);
                     var key = CoverCache.Identify(id, bytes!, MediaReference.Collect(Registry, scene, scoped), token, overrideBytes, prefabPayloads);
                     return (scene, overrideMap, scoped, key, _cache.Read(key));
@@ -123,6 +128,23 @@ internal sealed class SceneCoverService(SceneLibrary library, AssetServices asse
             }
         } finally {
             _render.Release();
+        }
+    }
+
+    static async Task ResolveCoverCollectionsAsync(SceneDocument scene, ScopedAssetServices scoped, CancellationToken token) {
+        List<(ModelNode Model, ModelField Field, ResourceCollection Source)>? pending = null;
+        ContentGraph.Walk(scene, Registry, node => {
+            if (node.Registration == null) return;
+            var fields = node.Model is Driver driver ? driver.GetFields() : node.Registration.GetFields();
+            foreach (var field in fields)
+                if (field.Hints.Collection != null && field.IsBound && field.IsWritable &&
+                    field.ReadObject(node.Model) is ResourceCollection source and not ResourceCollection.Snapshot)
+                    (pending ??= []).Add((node.Model, field, source));
+        });
+        if (pending == null) return;
+        foreach (var (model, field, source) in pending) {
+            var items = await source.ResolveAsync(field.Hints.Collection!, scoped, token);
+            field.WriteObject(model, new ResourceCollection.Snapshot(items));
         }
     }
 

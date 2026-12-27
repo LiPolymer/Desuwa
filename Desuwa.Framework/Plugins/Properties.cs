@@ -266,6 +266,19 @@ public static class Properties {
                 RemapFiles: static (file, remap) => file == null ? null : remap(file)));
     }
 
+    public static PropertyType<ResourceCollection?> Collection(ResourceConstraint constraint) => new(
+        new(value => value?.Encode(constraint), node => node == null ? null : ResourceCollection.Decode(node, constraint)),
+        new PropertyHints(Collection: constraint),
+        references: new(Collect: (value, visit) => {
+            if (value is ResourceCollection.Snapshot snapshot)
+                foreach (var item in snapshot.Items)
+                    visit(new(ReferenceKind.File, File: item, AssetId: (item as FileReference.Managed)?.AssetId, FileSlotType: constraint.Files));
+            if (value is ResourceCollection.Folder folder)
+                visit(new(ReferenceKind.File, File: new FileReference.External(folder.Path), FileSlotType: constraint.FolderSlot));
+        }, RemapIds: static (value, map) => value?.Remap(item => item is FileReference.Managed file && map(file.AssetId.Value) is { } id
+            ? new FileReference.Managed(new AssetId(id), file.Extension) : item),
+            RemapFiles: static (value, map) => value?.Remap(map)));
+
     /// <summary>Persistent file base with a typed runtime resource signal.</summary>
     public static PropertyType<ResourceReference?> Resource(ResourceConstraint type) {
         var file = File(type.Files);

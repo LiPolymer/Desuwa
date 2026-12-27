@@ -22,7 +22,6 @@ internal sealed record PackageManifest(
     bool HasCover,
     string[] Plugins,
     PackageAsset[] Assets,
-    PackageAlbum[] Albums,
     string? Author = null,
     string? Description = null,
     string[]? MissingAssets = null,
@@ -42,16 +41,9 @@ internal sealed record PackageAsset(
     string Name,
     string? KindId,
     string[] Tags,
-    bool IsDirectory,
     string Sha256,
     string Extension,
     long Size);
-
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record PackageAlbumEntry(string Sha256, string Extension);
-
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record PackageAlbum(string Sha256, PackageAlbumEntry[] Entries);
 
 internal sealed record PackageExportOptions(
     string? Author = null,
@@ -76,21 +68,19 @@ internal sealed class PackageInspection(
     Bitmap? cover,
     string[] missingPlugins,
     long totalAssetBytes,
-    int fileAssetCount,
-    int albumAssetCount) : IDisposable {
+    int fileAssetCount) : IDisposable {
     internal PackageManifest Manifest { get; } = manifest;
     internal Bitmap? Cover { get; } = cover;
     internal string[] MissingPlugins { get; } = missingPlugins;
     internal long TotalAssetBytes { get; } = totalAssetBytes;
     internal int FileAssetCount { get; } = fileAssetCount;
-    internal int AlbumAssetCount { get; } = albumAssetCount;
 
     public void Dispose() => Cover?.Dispose();
 }
 
 internal static class WallpaperPackage {
     internal const string FormatId = "desuwa.package";
-    internal const int CurrentFormatVersion = 2;
+    internal const int CurrentFormatVersion = 3;
     internal const string Extension = ".desu.zip";
     internal const string ManifestEntry = "manifest.json";
     internal const string SceneEntry = "scene.json";
@@ -115,9 +105,6 @@ internal static class WallpaperPackage {
 
     internal static string FileEntryPath(string sha256, string extension) =>
         $"assets/files/{sha256}/media{extension.ToLowerInvariant()}";
-
-    internal static string AlbumEntryPath(string sha256) =>
-        $"assets/albums/{sha256}.json";
 
     internal static string PrefabEntryPath(Guid id) =>
         $"prefabs/{id:D}.prefab.json";
@@ -163,19 +150,6 @@ internal static class WallpaperPackage {
         >= 1024 => $"{bytes / 1024d:0.#} KB",
         _ => $"{bytes} B"
     };
-
-    internal static string ComputeAlbumSha256(IEnumerable<string> memberDigests) {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        Span<byte> raw = stackalloc byte[SHA256.HashSizeInBytes];
-        foreach (var digest in memberDigests) {
-            if (!IsValidSha256(digest))
-                throw new InvalidDataException("合集成员摘要无效。");
-            Convert.FromHexString(digest, raw, out _, out _);
-            hash.AppendData(raw);
-        }
-        hash.GetHashAndReset(raw);
-        return Convert.ToHexStringLower(raw);
-    }
 
     internal static async Task<byte[]> ReadBoundedEntryAsync(ZipArchiveEntry entry, int maxBytes, bool checkExpansion,
         CancellationToken token) {

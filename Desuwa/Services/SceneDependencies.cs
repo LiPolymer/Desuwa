@@ -136,7 +136,7 @@ internal sealed class SceneDependencies {
                     if (value == Guid.Empty)
                         throw new JsonException("无效素材标识。");
                     result.Managed.Add((new AssetId(value), site));
-                } else if (property.NameEquals("$file"u8)) {
+                } else if (property.NameEquals("$file"u8) || property.NameEquals("folder"u8) && node.TryGetProperty("$collection", out _)) {
                     externalCount++;
                 } else if (property.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) {
                     Scan(property.Value, site);

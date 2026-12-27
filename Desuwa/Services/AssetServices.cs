@@ -19,8 +19,8 @@ internal sealed class AssetServices : IServiceProvider {
     }
 
     public object? GetService(Type serviceType) =>
-        serviceType == typeof(IFileResolver) || serviceType == typeof(AssetLibrary) ? Library :
+        serviceType == typeof(IFileResolver) || serviceType == typeof(IResourceCatalog) || serviceType == typeof(AssetLibrary) ? Library :
         serviceType == typeof(PrefabLibrary) ? Prefabs :
-        serviceType == typeof(IFilePickerService) ? _picker :
+        serviceType == typeof(IFilePickerService) || serviceType == typeof(ICollectionPickerService) ? _picker :
         serviceType == typeof(AssetServices) ? this : null;
 }

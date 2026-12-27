@@ -47,6 +47,11 @@ public static class EditorRegistry {
             return true;
         }
 
+        if (hints.Collection is { } collection) {
+            control = CollectionPicker.Create(binding, collection, context);
+            return true;
+        }
+
         if (hints.Choice is { Choices.Length: > 0 } choices) {
             control = CreateChoiceEditor(binding, choices);
             return true;

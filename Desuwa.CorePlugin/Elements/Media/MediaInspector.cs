@@ -53,21 +53,8 @@ internal static class MediaInspector {
         return panel;
     }
 
-    internal static Control BuildAdvanced(MediaElement target, InspectorContext context) {
-        var advanced = new Expander {
-            Header = "视频高级设置", HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Content = new StackPanel { Spacing = 8, Children = {
-                context.EditFields(target, MediaElement.DisableAlphaField), BuildSyncGroupEditor(target, context)
-            } }, IsVisible = target.CanVideo
-        };
-        void Refresh(object? sender, PropertyChangedEventArgs e) => advanced.IsVisible = target.CanVideo;
-        target.PropertyChanged += Refresh;
-        context.Lifetime.Register(() => target.PropertyChanged -= Refresh);
-        return advanced;
-    }
-
-    static Control BuildSyncGroupEditor(MediaElement target, InspectorContext context) {
+    internal static Control BuildSyncGroupEditor(MediaElement target, InspectorContext context) {
+        var root = new StackPanel { Spacing = 4, IsVisible = target.CanVideo };
         var groups = context.Services.Get<VideoSyncGroups>();
         var box = new SyncGroupBox {
             MinimumPrefixLength = 1,
@@ -94,6 +81,7 @@ internal static class MediaInspector {
         box.Canceled += () => box.Text = target.SyncGroup;
 
         void OnChanged(object? sender, PropertyChangedEventArgs e) {
+            root.IsVisible = target.CanVideo;
             if (e.PropertyName == nameof(MediaElement.SyncGroup) &&
                 !box.IsKeyboardFocusWithin && !box.IsDropDownOpen && box.Text != target.SyncGroup)
                 box.Text = target.SyncGroup;
@@ -105,13 +93,8 @@ internal static class MediaInspector {
         });
         RefreshChoices();
 
-        var root = new StackPanel {
-            Spacing = 4,
-            Children = {
-                new TextBlock { Text = "同步组", FontSize = 12 },
-                box
-            }
-        };
+        root.Children.Add(new TextBlock { Text = "同步组", FontSize = 12 });
+        root.Children.Add(box);
         FieldHost.Identify(root, target, MediaElement.SyncGroupField.Id);
         return root;
     }

@@ -54,7 +54,8 @@ public sealed record PropertyHints(
     FileHints? File = null,
     bool IsOptional = false,
     PropertyType? InnerType = null,
-    object? EnabledDefault = null);
+    object? EnabledDefault = null,
+    ResourceConstraint? Collection = null);
 
 /// <summary>Bridges a signal-compatible <see cref="PropertyType{T}"/> to <see cref="DriverValue"/> and <see cref="DriverSlot"/>.</summary>
 public sealed record SignalAdapter<T>(

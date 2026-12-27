@@ -145,17 +145,9 @@ internal sealed partial class AssetBrowser : UserControl {
         Reload();
     }
 
-    static string DescribeSize(string path, bool directory, CancellationToken token) {
+    static string DescribeSize(string path) {
         try {
-            long bytes = 0;
-            if (directory) {
-                foreach (var file in new DirectoryInfo(path).EnumerateFiles()) {
-                    token.ThrowIfCancellationRequested();
-                    bytes += file.Length;
-                }
-            } else {
-                bytes = new FileInfo(path).Length;
-            }
+            var bytes = new FileInfo(path).Length;
             return bytes switch {
                 >= 1073741824 => $"{bytes / 1073741824d:0.#} GiB",
                 >= 1048576 => $"{bytes / 1048576d:0.#} MiB",
@@ -185,8 +177,6 @@ internal sealed partial class AssetBrowser : UserControl {
                 var result = new Dictionary<AssetId, AssetTile>(entries.Count);
                 foreach (var entry in entries) {
                     request.Token.ThrowIfCancellationRequested();
-                    if (_filter != null && _filter.IsDirectory != entry.IsDirectory)
-                        continue;
                     if (known.TryGetValue(entry.Reference.AssetId, out var old) && old.Entry.KindId == entry.KindId &&
                         old.Entry.Reference == entry.Reference) {
                         result.Add(old.Id, new AssetTile(entry, old.Kind, old.Missing, thumbnails, old.FileSize, old.Playable));
@@ -196,8 +186,7 @@ internal sealed partial class AssetBrowser : UserControl {
                     if (_filter != null && (path == null || !_filter.Accepts(path)))
                         continue;
                     var kind = _library.Kind(entry);
-                    var missing = path == null || !((_filter ?? kind?.Type)?.Exists(path) ??
-                        (entry.IsDirectory ? Directory.Exists(path) : File.Exists(path)));
+                    var missing = !File.Exists(path);
                     if (_filter != null && missing)
                         continue;
                     if (_filter?.Constraint is { } constraint) {
@@ -208,7 +197,7 @@ internal sealed partial class AssetBrowser : UserControl {
                             continue;
                         }
                     }
-                    var size = missing ? "缺失" : DescribeSize(path!, entry.IsDirectory, request.Token);
+                    var size = missing ? "缺失" : DescribeSize(path!);
                     result.Add(entry.Reference.AssetId, new AssetTile(entry, kind?.Type.Name ?? entry.KindId ?? "未知类型", missing, thumbnails,
                         size, kind?.IsPlayable == true));
                 }
@@ -223,9 +212,8 @@ internal sealed partial class AssetBrowser : UserControl {
                                 continue;
                             var path = bundleAssets.Resolve(entry.Reference);
                             var kind = bundleAssets.Kind(entry);
-                            var missing = path == null || !(kind?.Type.Exists(path) ??
-                                (entry.IsDirectory ? Directory.Exists(path) : File.Exists(path)));
-                            var size = missing ? "缺失" : DescribeSize(path!, entry.IsDirectory, request.Token);
+                            var missing = !File.Exists(path);
+                            var size = missing ? "缺失" : DescribeSize(path!);
                             result.Add(entry.Reference.AssetId, new AssetTile(entry, kind?.Type.Name ?? entry.KindId ?? "未知类型",
                                 missing, bundleThumbs, size, kind?.IsPlayable == true) {
                                 IsSceneBundle = true,
@@ -247,7 +235,7 @@ internal sealed partial class AssetBrowser : UserControl {
                         bool modifier = row.Kind == PrefabKind.Modifier;
                         var synth = new AssetEntry(
                             new FileReference.Managed(assetId, PrefabSerializer.FileExtension),
-                            row.Name, IsDirectory: false, KindId: modifier ? PrefabPlugin.ModifierTypeId : PrefabPlugin.ElementTypeId, IsFavorite: false,
+                            row.Name, KindId: modifier ? PrefabPlugin.ModifierTypeId : PrefabPlugin.ElementTypeId, IsFavorite: false,
                             Tags: ["预置"], GroupId: null, Group: groupName,
                             AddedAt: row.UpdatedAt ?? DateTimeOffset.UnixEpoch, LastUsedAt: null);
                         result.Add(assetId, new AssetTile(synth, modifier ? "修饰器预置" : "元素预置", false, thumbnails, "预置", false) {

@@ -24,7 +24,6 @@ public static class MediaFiles {
 
     public static FileSlotType ImageSlot => Image.Files;
     public static FileSlotType VideoSlot => Video.Files;
-    public static FileSlotType AlbumSlot { get; } = new("图片文件夹", ImageSlot);
 
     static ValueTask<ResourceMetadata> ImageFacts(ResourceProbe source, ResourceMetadata facts, CancellationToken token) {
         token.ThrowIfCancellationRequested();
@@ -62,9 +61,6 @@ public static class MediaFiles {
         }
         return false;
     }
-
-    public static string[] ScanImages(string? folder) =>
-        string.IsNullOrWhiteSpace(folder) ? [] : AlbumSlot.Scan(folder);
 
     public static Task ValidateImageAsync(string path, CancellationToken cancellationToken) =>
         Task.Run(() => DecodeImage(path, cancellationToken, preview: false), cancellationToken);

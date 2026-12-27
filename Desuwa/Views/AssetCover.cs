@@ -32,7 +32,6 @@ internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, Ass
         ? entry.Group
         : IsSceneBundle ? "当前壁纸"
         : (entry.Group.Length == 0 ? "未分组" : entry.Group);
-    public bool Album => entry.IsDirectory;
     public bool Playable => playable;
     internal bool Missing => missing;
     internal AssetThumbnails Thumbnails => thumbnails;
@@ -99,7 +98,7 @@ internal sealed class AssetCover : Grid {
         }
         _fallback.FontSize = 20;
         _fallback.Opacity = 0.6;
-        _fallback.Icon = tile?.Missing == true ? Icon.Warning : tile?.Entry.IsDirectory == true ? Icon.Folder : Icon.ImageMultiple;
+        _fallback.Icon = tile?.Missing == true ? Icon.Warning : Icon.ImageMultiple;
         if (tile == null || tile.Missing)
             return;
         using var request = _loading = new CancellationTokenSource();

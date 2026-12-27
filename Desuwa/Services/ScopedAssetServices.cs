@@ -72,11 +72,11 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
     public object? GetService(Type serviceType) {
         if (serviceType == typeof(IFileResolver) || serviceType == typeof(IPrefabResolver) || serviceType == typeof(ScopedAssetServices))
             return this;
-        if (serviceType == typeof(AssetLibrary))
+        if (serviceType == typeof(AssetLibrary) || serviceType == typeof(IResourceCatalog))
             return _globalAssets;
         if (serviceType == typeof(PrefabLibrary))
             return _globalPrefabs;
-        if (serviceType == typeof(IFilePickerService))
+        if (serviceType == typeof(IFilePickerService) || serviceType == typeof(ICollectionPickerService))
             return _picker;
         return null;
     }
@@ -247,16 +247,7 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
                 continue;
             if (bundle.Assets.FindIncludingRemoved(id) is not { } local)
                 continue;
-            var (entry, path) = local;
-            FileReference.Managed promoted;
-            if (entry.IsDirectory) {
-                var memberFiles = Directory.EnumerateFiles(path)
-                    .OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal)
-                    .ToArray();
-                promoted = await globalAssets.ImportAlbumAsync(entry.Name, memberFiles, token).ConfigureAwait(false);
-            } else {
-                promoted = await globalAssets.ImportAsync(path, token).ConfigureAwait(false);
-            }
+            var promoted = await globalAssets.ImportAsync(local.Path, token).ConfigureAwait(false);
             remap[id.Value] = promoted;
         }
 
