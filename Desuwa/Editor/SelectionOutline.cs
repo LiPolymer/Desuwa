@@ -201,7 +201,7 @@ internal sealed class SelectionOutline : Control {
         if (distance < 18)
             return;
         var mid = new Point((p0.X + p1.X) * 0.5, (p0.Y + p1.Y) * 0.5);
-        DrawCenteredPill(context, mid, $"{distance:0.#}", MeasureAccent);
+        DrawMeasurePill(context, mid, horizontal, $"{distance:0.#}", MeasureAccent);
     }
 
     void DrawSizePill(DrawingContext context, Rect rect, string text, IBrush background) {
@@ -230,15 +230,25 @@ internal sealed class SelectionOutline : Control {
         context.DrawText(ft, new Point(pill.X + 5, pill.Y + 2));
     }
 
-    void DrawCenteredPill(DrawingContext context, Point center, string text, IBrush background) {
+    void DrawMeasurePill(DrawingContext context, Point mid, bool horizontal, string text, IBrush background) {
         var ft = MakeText(text);
-        double w = ft.Width + 8;
-        double h = ft.Height + 2;
-        double x = Math.Clamp(center.X - w * 0.5, 2, Math.Max(2, Bounds.Width - w - 2));
-        double y = Math.Clamp(center.Y - h * 0.5, 2, Math.Max(2, Bounds.Height - h - 2));
+        double w = ft.Width + 10;
+        double h = ft.Height + 4;
+        double x, y;
+        if (horizontal) {
+            x = Math.Clamp(mid.X - w * 0.5, 4, Math.Max(4, Bounds.Width - w - 4));
+            y = mid.Y - h - 5;
+            if (y < 4)
+                y = Math.Min(Bounds.Height - h - 4, mid.Y + 5);
+        } else {
+            x = mid.X + 6;
+            if (x + w > Bounds.Width - 4)
+                x = Math.Max(4, mid.X - w - 6);
+            y = Math.Clamp(mid.Y - h * 0.5, 4, Math.Max(4, Bounds.Height - h - 4));
+        }
         var pill = new Rect(x, y, w, h);
-        context.DrawRectangle(background, null, pill, 3, 3);
-        context.DrawText(ft, new Point(pill.X + 4, pill.Y + 1));
+        context.DrawRectangle(background, null, pill, 3.5, 3.5);
+        context.DrawText(ft, new Point(pill.X + 5, pill.Y + 2));
     }
 
     static FormattedText MakeText(string text) => new(
