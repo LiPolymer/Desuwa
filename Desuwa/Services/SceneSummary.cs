@@ -26,6 +26,9 @@ public sealed record SceneSummary(
         (DriverSlotCount > 0 ? $" · 驱动槽 {DriverSlotCount}" : "") +
         (VariableCount > 0 ? $" · 变量 {VariableCount}" : "");
 
+    public bool HasPrefabs => PrefabCount > 0;
+    public bool HasDrivers => DriverSlotCount > 0;
+    public bool HasVariables => VariableCount > 0;
     public string PluginsLine => Plugins.Count == 0 ? "仅基础容器" : string.Join("、", Plugins);
     public string FileSizeLine => WallpaperPackage.FormatBytes(FileSizeBytes);
 

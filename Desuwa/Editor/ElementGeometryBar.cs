@@ -2,17 +2,21 @@ using System;
 using System.ComponentModel;
 using System.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.Editor;
 
 /// <summary>
 /// Compact creator-facing geometry and composition readout shown under <see cref="IExperienceSettings.PowerMode"/>:
-/// live rendered size (DIP + physical pixels), position, active modifier count, and bound driver count.
+/// live rendered size (DIP + physical pixels), position, and icon-badged modifier/driver counts.
 /// </summary>
 internal sealed class ElementGeometryBar : Border, IDisposable {
     static readonly FontFamily Mono = new("Cascadia Mono, Consolas, monospace");
@@ -21,7 +25,11 @@ internal sealed class ElementGeometryBar : Border, IDisposable {
     readonly Element _element;
     readonly IExperienceSettings? _experience;
     readonly TextBlock _sizeText;
-    readonly TextBlock _metaText;
+    readonly TextBlock _posText;
+    readonly StackPanel _modBadge;
+    readonly TextBlock _modText;
+    readonly StackPanel _driverBadge;
+    readonly TextBlock _driverText;
     readonly DispatcherTimer _timer;
     bool _disposed;
 
@@ -35,11 +43,23 @@ internal sealed class ElementGeometryBar : Border, IDisposable {
         Bind(BackgroundProperty, this.GetResourceObservable("SubtleFillColorSecondaryBrush"));
 
         _sizeText = new TextBlock { FontFamily = Mono, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
-        _metaText = new TextBlock { FontFamily = Mono, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.8 };
         _sizeText.Bind(TextBlock.ForegroundProperty, _sizeText.GetResourceObservable("TextFillColorPrimaryBrush"));
-        _metaText.Bind(TextBlock.ForegroundProperty, _metaText.GetResourceObservable("TextFillColorSecondaryBrush"));
 
-        Child = new StackPanel { Spacing = 2, Children = { _sizeText, _metaText } };
+        _posText = new TextBlock { FontFamily = Mono, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        _posText.Bind(TextBlock.ForegroundProperty, _posText.GetResourceObservable("TextFillColorSecondaryBrush"));
+
+        (_modBadge, _modText) = MakeMetric(Icon.Layer, "修饰器（启用 / 总计）");
+        (_driverBadge, _driverText) = MakeMetric(Icon.MathFormula, "已绑定驱动槽");
+
+        var metaRow = new Grid {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+            ColumnSpacing = 10,
+            Children = { _posText, _modBadge, _driverBadge }
+        };
+        Grid.SetColumn(_modBadge, 1);
+        Grid.SetColumn(_driverBadge, 2);
+
+        Child = new StackPanel { Spacing = 3, Children = { _sizeText, metaRow } };
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _timer.Tick += (_, _) => Refresh();
@@ -48,6 +68,22 @@ internal sealed class ElementGeometryBar : Border, IDisposable {
             _experience.PropertyChanged += OnExperienceChanged;
 
         SyncVisibility();
+    }
+
+    static (StackPanel Panel, TextBlock Value) MakeMetric(Icon icon, string tooltip) {
+        var glyph = new FluentIcon { Icon = icon, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        glyph.Bind(FluentIcon.ForegroundProperty, glyph.GetResourceObservable("TextFillColorSecondaryBrush"));
+        var value = new TextBlock { FontFamily = Mono, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        value.Bind(TextBlock.ForegroundProperty, value.GetResourceObservable("TextFillColorSecondaryBrush"));
+        var panel = new StackPanel {
+            Orientation = Orientation.Horizontal,
+            Spacing = 3,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { glyph, value }
+        };
+        ToolTip.SetTip(panel, tooltip);
+        AutomationProperties.SetName(panel, tooltip);
+        return (panel, value);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
@@ -93,12 +129,23 @@ internal sealed class ElementGeometryBar : Border, IDisposable {
             } else {
                 _sizeText.Text = dip;
             }
-            string pos = $"X {bounds.X:0.#}  Y {bounds.Y:0.#}";
-            _metaText.Text = $"{pos}  ·  {FormatCompositionSummary(_element)}";
+            _posText.Text = $"X {bounds.X:0.#}  Y {bounds.Y:0.#}";
         } else {
             _sizeText.Text = "未渲染（已停用或不可见）";
-            _metaText.Text = FormatCompositionSummary(_element);
+            _posText.Text = "—";
         }
+
+        int totalMods = _element.Modifiers.Count;
+        int activeMods = _element.Modifiers.Count(static m => m.IsEnabled);
+        int driverSlots = CountBoundDriverSlots(_element);
+
+        _modText.Text = activeMods == totalMods ? totalMods.ToString() : $"{activeMods}/{totalMods}";
+        _modBadge.Opacity = totalMods > 0 ? 1.0 : 0.45;
+        ToolTip.SetTip(_modBadge, totalMods == 0 ? "无修饰器" : $"修饰器：已启用 {activeMods} / 共 {totalMods}");
+
+        _driverText.Text = driverSlots.ToString();
+        _driverBadge.Opacity = driverSlots > 0 ? 1.0 : 0.45;
+        ToolTip.SetTip(_driverBadge, driverSlots == 0 ? "无已绑定驱动槽" : $"已绑定驱动槽：{driverSlots}");
     }
 
     internal static string FormatCompositionSummary(Element element) {

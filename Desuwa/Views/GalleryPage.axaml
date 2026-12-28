@@ -456,7 +456,39 @@
                                             Command="{Binding #Root.((vm:GalleryViewModel)DataContext).OpenSelectedSceneFolderCommand}"
                                             ToolTip.Tip="在资源管理器中定位场景文件" />
                                 </Grid>
-                                <TextBlock Text="{Binding StructureLine}" FontSize="12" TextWrapping="Wrap" />
+                                <WrapPanel Orientation="Horizontal" ItemSpacing="12" LineSpacing="4"
+                                           AutomationProperties.Name="{Binding StructureLine}">
+                                    <StackPanel Orientation="Horizontal" Spacing="4" ToolTip.Tip="元素数量">
+                                        <fluenticons:FluentIcon Icon="Apps" FontSize="13" VerticalAlignment="Center"
+                                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{Binding ElementCount}" FontSize="12" VerticalAlignment="Center"
+                                                   FontFamily="Cascadia Mono, Consolas, monospace" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" ToolTip.Tip="修饰器数量">
+                                        <fluenticons:FluentIcon Icon="Layer" FontSize="13" VerticalAlignment="Center"
+                                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{Binding ModifierCount}" FontSize="12" VerticalAlignment="Center"
+                                                   FontFamily="Cascadia Mono, Consolas, monospace" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasPrefabs}" ToolTip.Tip="预置实例">
+                                        <fluenticons:FluentIcon Icon="Cube" FontSize="13" VerticalAlignment="Center"
+                                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{Binding PrefabCount}" FontSize="12" VerticalAlignment="Center"
+                                                   FontFamily="Cascadia Mono, Consolas, monospace" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasDrivers}" ToolTip.Tip="已绑定驱动槽">
+                                        <fluenticons:FluentIcon Icon="MathFormula" FontSize="13" VerticalAlignment="Center"
+                                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{Binding DriverSlotCount}" FontSize="12" VerticalAlignment="Center"
+                                                   FontFamily="Cascadia Mono, Consolas, monospace" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasVariables}" ToolTip.Tip="暴露变量">
+                                        <fluenticons:FluentIcon Icon="Braces" FontSize="13" VerticalAlignment="Center"
+                                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{Binding VariableCount}" FontSize="12" VerticalAlignment="Center"
+                                                   FontFamily="Cascadia Mono, Consolas, monospace" />
+                                    </StackPanel>
+                                </WrapPanel>
                                 <StackPanel Spacing="2">
                                     <TextBlock Text="依赖插件" FontSize="11"
                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
