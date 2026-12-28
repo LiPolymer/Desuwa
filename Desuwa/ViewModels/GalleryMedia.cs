@@ -516,6 +516,7 @@ public sealed partial class GalleryViewModel {
         if (_visible == visible)
             return;
         _visible = visible;
+        RefreshSelectedSceneSummary();
         if (visible) {
             _owner.Activated += OnActivated;
             _owner.Deactivated += OnDeactivated;

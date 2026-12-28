@@ -9,7 +9,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
@@ -48,8 +47,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     (bool Missing, int Count, string? SourceId)? _buttonIconKey;
 
     TextBlock? _liveReadout;
-    DispatcherTimer? _liveReadoutTimer;
-    bool _attached;
+    PowerReadout? _readout;
     SceneVariable? _drop;
     bool _disposed;
     bool _editingParameter;
@@ -128,20 +126,9 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             IsVisible = false
         };
         _liveReadout.Bind(TextBlock.ForegroundProperty, _liveReadout.GetResourceObservable("TextFillColorSecondaryBrush"));
+        _readout = new PowerReadout(_liveReadout, RefreshLiveReadout);
         UpdateAppearance();
         return _liveReadout;
-    }
-
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
-        base.OnAttachedToVisualTree(e);
-        _attached = true;
-        UpdateAppearance();
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
-        _attached = false;
-        StopLiveReadoutTimer();
-        base.OnDetachedFromVisualTree(e);
     }
 
     void OnExperienceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
@@ -237,9 +224,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
 
         if (showLiveReadout) {
             UpdateLiveReadout(_slots[0], layers);
-            EnsureLiveReadoutTimer();
         } else {
-            StopLiveReadoutTimer();
             var label = _slots.Count == 1 ? _slots[0].Label : "属性";
             var tip = active ? $"{label} · {string.Join("、", layers.Select(Describe))}" : $"驱动{label} · 选择来源或拖入变量";
             AutomationProperties.SetName(this, tip);
@@ -256,28 +241,10 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         Classes.Set("fieldHover", !active && !missing && !_highlight && _field?.IsPointerOver == true);
     }
 
-    void EnsureLiveReadoutTimer() {
-        if (!_attached || _disposed) return;
-        if (_liveReadoutTimer == null) {
-            _liveReadoutTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
-            _liveReadoutTimer.Tick += (_, _) => {
-                if (_disposed || !_attached || _experience?.PowerMode != true || _slots.Count != 1) {
-                    StopLiveReadoutTimer();
-                    return;
-                }
-                var layers = _model.Drivers.Get(_slots[0].Id);
-                if (layers.Count == 0) {
-                    StopLiveReadoutTimer();
-                    return;
-                }
-                UpdateLiveReadout(_slots[0], layers);
-            };
-        }
-        if (!_liveReadoutTimer.IsEnabled)
-            _liveReadoutTimer.Start();
+    void RefreshLiveReadout() {
+        var slot = _slots[0];
+        UpdateLiveReadout(slot, _model.Drivers.Get(slot.Id));
     }
-
-    void StopLiveReadoutTimer() => _liveReadoutTimer?.Stop();
 
     void UpdateLiveReadout(DriverSlot slot, IReadOnlyList<Driver> layers) {
         string text;
@@ -665,8 +632,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         if (_disposed)
             return;
         _disposed = true;
-        StopLiveReadoutTimer();
-        _liveReadoutTimer = null;
+        _readout?.Dispose();
         _stack?.Close();
         _flyout.Hide();
         if (_variables is INotifyCollectionChanged observable) observable.CollectionChanged -= OnVariablesChanged;

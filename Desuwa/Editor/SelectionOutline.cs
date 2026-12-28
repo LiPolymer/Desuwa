@@ -97,36 +97,28 @@ internal sealed class SelectionOutline : Control {
     }
 
     void RenderPowerHud(DrawingContext context, IReadOnlyList<ElementHost> selected, ElementHost? hovered) {
+        // Labels and distances share canvas coordinates, including rotation and scale.
+        var hRect = default(Rect);
+        bool measureHover = hovered != null && TryGetOverlayRect(hovered, out hRect);
         if (selected.Count == 1 && TryGetOverlayRect(selected[0], out var selRect)) {
             DrawCrosshair(context, selRect.Center);
-            DrawSizePill(context, selRect, $"{selected[0].Bounds.Width:0.#} × {selected[0].Bounds.Height:0.#}", _accentBrush);
-
-            if (hovered != null && TryGetOverlayRect(hovered, out var hovRect)) {
-                DrawSpacingBetween(context, selRect, hovRect);
-            } else if (selected[0].GetVisualParent() is Visual parent && TryGetVisualOverlayRect(parent, out var parentRect)) {
+            if (measureHover) {
+                DrawSpacingBetween(context, selRect, hRect);
+            } else if (selected[0].GetVisualParent() is Visual parent && TryGetOverlayRect(parent, out var parentRect)) {
                 DrawParentGuides(context, selRect, parentRect);
             }
+            DrawSizePill(context, selRect, $"{selRect.Width:0.#} × {selRect.Height:0.#}", _accentBrush);
         }
 
-        if (hovered != null && TryGetOverlayRect(hovered, out var hRect)) {
-            var name = hovered.Context.Element.Name;
-            var label = string.IsNullOrWhiteSpace(name)
-                ? $"{hovered.Bounds.Width:0.#} × {hovered.Bounds.Height:0.#}"
-                : $"{name} · {hovered.Bounds.Width:0.#} × {hovered.Bounds.Height:0.#}";
+        if (measureHover) {
+            var name = hovered!.Context.Element.Name;
+            var size = $"{hRect.Width:0.#} × {hRect.Height:0.#}";
+            var label = string.IsNullOrWhiteSpace(name) ? size : $"{name} · {size}";
             DrawTopPill(context, hRect, label, HoverBadgeBg);
         }
     }
 
-    bool TryGetOverlayRect(ElementHost host, out Rect rect) {
-        if (!host.IsEffectivelyVisible || host.Bounds.Size == default) {
-            rect = default;
-            return false;
-        }
-        rect = new Rect(host.Bounds.Size).TransformToAABB(_layer.Transform(host));
-        return rect.Width > 0 && rect.Height > 0;
-    }
-
-    bool TryGetVisualOverlayRect(Visual visual, out Rect rect) {
+    bool TryGetOverlayRect(Visual visual, out Rect rect) {
         if (!visual.IsEffectivelyVisible || visual.Bounds.Size == default) {
             rect = default;
             return false;
@@ -162,29 +154,23 @@ internal sealed class SelectionOutline : Control {
 
     void DrawSpacingBetween(DrawingContext context, Rect a, Rect b) {
         const double minGap = 2;
-        // Horizontal gap
-        if (b.Left >= a.Right + minGap) {
-            double y = MidOverlap(a.Top, a.Bottom, b.Top, b.Bottom);
-            DrawMeasureSegment(context, new Point(a.Right, y), new Point(b.Left, y), b.Left - a.Right, MeasureLinePen);
-        } else if (a.Left >= b.Right + minGap) {
-            double y = MidOverlap(a.Top, a.Bottom, b.Top, b.Bottom);
-            DrawMeasureSegment(context, new Point(b.Right, y), new Point(a.Left, y), a.Left - b.Right, MeasureLinePen);
-        }
+        double left = Math.Max(a.Left, b.Left), right = Math.Min(a.Right, b.Right);
+        double top = Math.Max(a.Top, b.Top), bottom = Math.Min(a.Bottom, b.Bottom);
+        double x = left <= right ? (left + right) / 2 : a.Center.X;
+        double y = top <= bottom ? (top + bottom) / 2 : a.Center.Y;
 
-        // Vertical gap
-        if (b.Top >= a.Bottom + minGap) {
-            double x = MidOverlap(a.Left, a.Right, b.Left, b.Right);
-            DrawMeasureSegment(context, new Point(x, a.Bottom), new Point(x, b.Top), b.Top - a.Bottom, MeasureLinePen);
-        } else if (a.Top >= b.Bottom + minGap) {
-            double x = MidOverlap(a.Left, a.Right, b.Left, b.Right);
-            DrawMeasureSegment(context, new Point(x, b.Bottom), new Point(x, a.Top), a.Top - b.Bottom, MeasureLinePen);
+        // Disjoint projections: extend the hovered corner to both dimension lines.
+        if (left > right && top > bottom) {
+            var corner = new Point(b.Left > a.Right ? b.Left : b.Right, b.Top > a.Bottom ? b.Top : b.Bottom);
+            if (left - right >= minGap)
+                context.DrawLine(ParentGuidePen, corner, new Point(corner.X, y));
+            if (top - bottom >= minGap)
+                context.DrawLine(ParentGuidePen, corner, new Point(x, corner.Y));
         }
-    }
-
-    static double MidOverlap(double a0, double a1, double b0, double b1) {
-        double lo = Math.Max(a0, b0);
-        double hi = Math.Min(a1, b1);
-        return hi >= lo ? (lo + hi) * 0.5 : (a0 + a1) * 0.5;
+        if (left - right >= minGap)
+            DrawMeasureSegment(context, new Point(right, y), new Point(left, y), left - right, MeasureLinePen);
+        if (top - bottom >= minGap)
+            DrawMeasureSegment(context, new Point(x, bottom), new Point(x, top), top - bottom, MeasureLinePen);
     }
 
     void DrawMeasureSegment(DrawingContext context, Point p0, Point p1, double distance, Pen pen) {

@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -138,6 +139,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     internal GalleryPreviews Previews => _previews;
     readonly List<ScenePresetItemViewModel> _allPresets = [];
     bool _autoCollapsedDetail;
+    CancellationTokenSource? _summaryRequest;
 
     internal event Action? LibraryChanged;
 
@@ -188,18 +190,27 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             return;
         OnPropertyChanged(nameof(IsPowerMode));
         RefreshSelectedSceneSummary();
-        OnPropertyChanged(nameof(ShowSceneSummary));
     }
 
     void RefreshSelectedSceneSummary() {
-        if (!IsPowerMode || SelectedPreset is not { } preset) {
-            SelectedSceneSummary = null;
-            return;
-        }
+        _summaryRequest?.Cancel();
+        SelectedSceneSummary = null;
+        if (!_visible || !IsDetailOpen || !IsPowerMode || SelectedPreset is not { } preset) return;
+        _ = LoadSummaryAsync(preset.Id);
+    }
+
+    async Task LoadSummaryAsync(string id) {
+        using var request = new CancellationTokenSource();
+        _summaryRequest = request;
         try {
-            SelectedSceneSummary = SceneSummary.TryReadFile(_library.GetScenePath(preset.Id));
+            var summary = await SceneSummary.TryReadFileAsync(_library.GetScenePath(id), request.Token);
+            if (!request.IsCancellationRequested)
+                SelectedSceneSummary = summary;
+        } catch (OperationCanceledException) when (request.IsCancellationRequested) {
         } catch (KeyNotFoundException) {
-            SelectedSceneSummary = null;
+            // The selected preset was removed during a library refresh.
+        } finally {
+            if (_summaryRequest == request) _summaryRequest = null;
         }
     }
 
@@ -261,6 +272,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     }
 
     partial void OnIsDetailOpenChanged(bool value) {
+        RefreshSelectedSceneSummary();
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(DetailToggleTooltip));
     }

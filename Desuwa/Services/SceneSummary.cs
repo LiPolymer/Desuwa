@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Services;
@@ -32,18 +34,19 @@ public sealed record SceneSummary(
     public string PluginsLine => Plugins.Count == 0 ? "仅基础容器" : string.Join("、", Plugins);
     public string FileSizeLine => WallpaperPackage.FormatBytes(FileSizeBytes);
 
-    internal static SceneSummary? TryReadFile(string path) {
-        try {
-            if (!File.Exists(path))
+    internal static Task<SceneSummary?> TryReadFileAsync(string path, CancellationToken token) =>
+        Task.Run(async () => {
+            try {
+                var bytes = await File.ReadAllBytesAsync(path, token);
+                token.ThrowIfCancellationRequested();
+                return Read(bytes, path, token);
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) {
+                // A valid JSON document can still have malformed scene records.
                 return null;
-            var bytes = File.ReadAllBytes(path);
-            return Read(bytes, path);
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
-            return null;
-        }
-    }
+            }
+        }, token);
 
-    internal static SceneSummary Read(byte[] bytes, string path) {
+    static SceneSummary Read(byte[] bytes, string path, CancellationToken token) {
         using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 256, AllowDuplicateProperties = false });
         var data = json.RootElement;
         int elements = 0;
@@ -119,6 +122,7 @@ public sealed record SceneSummary(
         }
 
         void CountDrivers(JsonElement obj) {
+            token.ThrowIfCancellationRequested();
             if (obj.ValueKind != JsonValueKind.Object ||
                 !obj.TryGetProperty("drivers", out var drv) ||
                 drv.ValueKind != JsonValueKind.Object)
@@ -136,8 +140,9 @@ public sealed record SceneSummary(
             foreach (var op in arr.EnumerateArray()) {
                 if (op.ValueKind != JsonValueKind.Object)
                     continue;
-                if (op.TryGetProperty("source", out var src) && src.GetString() is { } srcId)
+                if (op.TryGetProperty("operation", out var src) && src.GetString() is { } srcId)
                     RecordPlugin(srcId);
+                CountDrivers(op);
                 if (op.TryGetProperty("stacks", out var stacks) && stacks.ValueKind == JsonValueKind.Object) {
                     foreach (var stack in stacks.EnumerateObject()) {
                         if (stack.Value.ValueKind == JsonValueKind.Array)

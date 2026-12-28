@@ -6,7 +6,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using FluentIcons.Avalonia.Fluent;
@@ -16,7 +15,7 @@ namespace Desuwa.Editor;
 
 /// <summary>
 /// Compact creator-facing geometry and composition readout shown under <see cref="IExperienceSettings.PowerMode"/>:
-/// live rendered size (DIP + physical pixels), position, and icon-badged modifier/driver counts.
+/// layout size (DIP + physical pixels), parent-relative position, and modifier/driver counts.
 /// </summary>
 internal sealed class ElementGeometryBar : Border, IDisposable {
     static readonly FontFamily Mono = new("Cascadia Mono, Consolas, monospace");
@@ -30,7 +29,7 @@ internal sealed class ElementGeometryBar : Border, IDisposable {
     readonly TextBlock _modText;
     readonly StackPanel _driverBadge;
     readonly TextBlock _driverText;
-    readonly DispatcherTimer _timer;
+    readonly PowerReadout _readout;
     bool _disposed;
 
     internal ElementGeometryBar(EditorWorkspace workspace, Element element, IExperienceSettings? experience) {
@@ -61,8 +60,8 @@ internal sealed class ElementGeometryBar : Border, IDisposable {
 
         Child = new StackPanel { Spacing = 3, Children = { _sizeText, metaRow } };
 
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
-        _timer.Tick += (_, _) => Refresh();
+        ToolTip.SetTip(_sizeText, "布局尺寸与位置相对父级，画布标注为变换后的外接框尺寸。");
+        _readout = new PowerReadout(this, Refresh);
 
         if (_experience != null)
             _experience.PropertyChanged += OnExperienceChanged;
@@ -86,34 +85,16 @@ internal sealed class ElementGeometryBar : Border, IDisposable {
         return (panel, value);
     }
 
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
-        base.OnAttachedToVisualTree(e);
-        SyncVisibility();
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
-        _timer.Stop();
-        base.OnDetachedFromVisualTree(e);
-    }
-
     void OnExperienceChanged(object? sender, PropertyChangedEventArgs e) {
         if (!_disposed && e.PropertyName is null or "" or nameof(IExperienceSettings.PowerMode))
             SyncVisibility();
     }
 
     void SyncVisibility() {
-        bool show = !_disposed && _experience?.PowerMode == true;
-        IsVisible = show;
-        if (show) {
-            Refresh();
-            if (!_timer.IsEnabled)
-                _timer.Start();
-        } else {
-            _timer.Stop();
-        }
+        IsVisible = !_disposed && _experience?.PowerMode == true;
     }
 
-    internal void Refresh() {
+    void Refresh() {
         if (_disposed || !IsVisible)
             return;
 
@@ -121,7 +102,7 @@ internal sealed class ElementGeometryBar : Border, IDisposable {
         if (host != null) {
             var bounds = host.Bounds;
             double scale = TopLevel.GetTopLevel(host)?.RenderScaling ?? 1.0;
-            string dip = $"{bounds.Width:0.#} × {bounds.Height:0.#} DIP";
+            string dip = $"布局 {bounds.Width:0.#} × {bounds.Height:0.#} DIP";
             if (Math.Abs(scale - 1.0) > 0.01) {
                 int pxW = (int)Math.Round(bounds.Width * scale);
                 int pxH = (int)Math.Round(bounds.Height * scale);
@@ -168,7 +149,7 @@ internal sealed class ElementGeometryBar : Border, IDisposable {
         if (_disposed)
             return;
         _disposed = true;
-        _timer.Stop();
+        _readout.Dispose();
         if (_experience != null)
             _experience.PropertyChanged -= OnExperienceChanged;
     }

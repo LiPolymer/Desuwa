@@ -96,14 +96,14 @@ public sealed class ExperienceSettingsTests : IDisposable {
     }
 
     [Fact]
-    public void SceneSummary_ExtractsCountsPluginsAndDriversWithoutInstantiatingModels() {
+    public async Task SceneSummary_ExtractsCountsPluginsAndDriversWithoutInstantiatingModels() {
         var registry = TestRegistry.CreateCore();
         var doc = SceneTemplates.Create(SceneTemplate.GradientClock).Document;
         var bytes = new SceneSerializer(registry).Serialize(doc);
         var path = Path.Combine(_dir.FullName, "sample.json");
         File.WriteAllBytes(path, bytes);
 
-        var summary = SceneSummary.TryReadFile(path);
+        var summary = await SceneSummary.TryReadFileAsync(path, default);
         Assert.NotNull(summary);
         Assert.True(summary.ElementCount >= 2);
         Assert.Contains("desuwa.core", summary.Plugins);
@@ -113,11 +113,68 @@ public sealed class ExperienceSettingsTests : IDisposable {
     }
 
     [Fact]
+    public async Task SummaryIncludesParameterDriversAndContainerOperationsButNotEmptySlots() {
+        File.WriteAllText(FilePath, """
+            {"root":{"type":"base:panel","drivers":{"width":[
+              {"operation":"mix:group","drivers":{"amount":[{"operation":"signal:beat"}]},
+               "stacks":{"body":[{"operation":"math:scale"}]}}
+            ],"height":[]}}}
+            """);
+        var summary = await SceneSummary.TryReadFileAsync(FilePath, default);
+        Assert.NotNull(summary);
+        Assert.Equal(2, summary.DriverSlotCount);
+        Assert.Equal(["base", "math", "mix", "signal"], summary.Plugins);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            SceneSummary.TryReadFileAsync(FilePath, new CancellationToken(true)));
+        File.WriteAllText(FilePath, """{"root":{"children":[null]}}""");
+        Assert.Null(await SceneSummary.TryReadFileAsync(FilePath, default));
+    }
+
+    [Fact]
     public void ElementGeometryBar_FormatsModifierAndDriverSummary() {
         var registry = TestRegistry.CreateCore();
         var doc = SceneTemplates.Create(SceneTemplate.GradientClock).Document;
         var summary = Desuwa.Editor.ElementGeometryBar.FormatCompositionSummary(doc.Root);
         Assert.Contains("修饰器", summary, StringComparison.Ordinal);
         Assert.Contains("驱动", summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ExperienceRequirement_EvaluatesFlagsAndRegistersOnGizmos() {
+        var settings = new AppSettings();
+        var exp = new ExperienceSettings(settings, FilePath);
+
+        Assert.True(ExperienceRequirement.None.IsSatisfiedBy(null));
+        Assert.False(ExperienceRequirement.PowerMode.IsSatisfiedBy(null));
+        Assert.False(ExperienceRequirement.PowerMode.IsSatisfiedBy(exp));
+        Assert.False(ExperienceRequirement.DevMode.IsSatisfiedBy(exp));
+
+        exp.PowerMode = true;
+        Assert.True(ExperienceRequirement.PowerMode.IsSatisfiedBy(exp));
+        Assert.False((ExperienceRequirement.PowerMode | ExperienceRequirement.DevMode).IsSatisfiedBy(exp));
+
+        exp.DevMode = true;
+        Assert.True((ExperienceRequirement.PowerMode | ExperienceRequirement.DevMode).IsSatisfiedBy(exp));
+
+        var loader = new PluginLoader(_dir.FullName);
+        loader.Load(new GizmoRequirementPlugin());
+        var el = Assert.IsType<ElementRegistration>(loader.Registry.Find("gizmo.req:el"));
+        Assert.Equal(2, el.Gizmos.Length);
+        Assert.Equal(ExperienceRequirement.None, el.Gizmos[0].Requirement);
+        Assert.Equal(ExperienceRequirement.PowerMode, el.Gizmos[1].Requirement);
+    }
+
+    sealed class DummyGizmoElement : Desuwa.Framework.Elements.Element;
+    sealed class DummyGizmo : Desuwa.Framework.Editing.IGizmo<DummyGizmoElement> {
+        public void Mount(DummyGizmoElement target, Desuwa.Framework.Editing.GizmoContext context) { }
+        public void Unmount() { }
+    }
+    sealed class GizmoRequirementPlugin : IPlugin {
+        public string Id => "gizmo.req";
+        public void Register(PluginBuilder builder) {
+            builder.Element<DummyGizmoElement>("el")
+                .Gizmo<DummyGizmo>(Desuwa.Framework.Editing.GizmoActivation.Selected)
+                .Gizmo<DummyGizmo>(Desuwa.Framework.Editing.GizmoActivation.Selected, ExperienceRequirement.PowerMode);
+        }
     }
 }

@@ -47,9 +47,10 @@ public sealed class ModifierBuilder<T> : InspectableModelBuilder<T, ModifierBuil
         return this;
     }
 
-    public ModifierBuilder<T> Gizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected)
+    public ModifierBuilder<T> Gizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected,
+        ExperienceRequirement requirement = ExperienceRequirement.None)
         where TGizmo : IGizmo<T>, new() {
-        Entry.AddGizmo<T, TGizmo>(activation);
+        Entry.AddGizmo<T, TGizmo>(activation, requirement);
         return this;
     }
 }
