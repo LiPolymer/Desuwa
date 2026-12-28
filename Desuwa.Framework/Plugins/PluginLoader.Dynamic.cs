@@ -2,7 +2,7 @@ using System.Reflection;
 
 namespace Desuwa.Framework.Plugins;
 
-public sealed partial class PluginLoader {
+internal sealed partial class PluginLoader {
 
     public IReadOnlyList<PluginLoadResult> LoadFromDirectory(string pluginsDirectory,
         IReadOnlySet<string>? disabledPluginIds = null, IReadOnlyList<string>? externalPluginDirectories = null) =>

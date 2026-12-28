@@ -11,7 +11,7 @@ flowchart TB
     subgraph boot["01 · Desuwa 启动与注册"]
         direction TB
         app[App] -->|Initialize| loader[PluginLoader]
-        loader -->|Load| plugins[CorePlugin / MissingContentPlugin]
+        loader -->|Load| plugins[CorePlugin / DesuwaFrameworkPlugin]
         plugins -->|Register| builder[PluginBuilder]
         builder --> registry["PluginRegistry<br/>元素、布局、修饰器、服务、迁移"]
         app -->|OnFrameworkInitializationCompleted| env["AppSettings · SceneLibrary · MainWindow"]

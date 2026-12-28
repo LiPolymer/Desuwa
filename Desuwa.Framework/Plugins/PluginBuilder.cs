@@ -22,7 +22,7 @@ public sealed class PluginBuilder {
         _pluginId = pluginId;
         Environment = environment ?? new PluginEnvironment(
             pluginId,
-            Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData), "Desuwa", "plugin-data", pluginId),
+            Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Desuwa", "plugin-data", pluginId),
             isBuiltIn: true);
     }
 
@@ -88,29 +88,6 @@ public sealed class PluginBuilder {
     internal List<PageRegistration> Pages { get; } = [];
     internal List<SettingsPageRegistration> SettingsPages { get; } = [];
     internal List<(string PluginId, Func<IServiceProvider, IPluginHostedService> Factory)> HostedServices { get; } = [];
-    internal Func<PageContext, Control>? SettingsFactory { get; private set; }
-
-    /// <summary>
-    /// Registers a plugin-scoped settings view rendered in both the Settings sub-navigation
-    /// and the Plugin Manager's Settings tab.
-    /// </summary>
-    public void Settings(Func<PageContext, Control> factory) {
-        EnsureMutable();
-        ArgumentNullException.ThrowIfNull(factory);
-        if (SettingsFactory != null)
-            throw new InvalidOperationException($"Settings view is already registered for plugin '{_pluginId}'.");
-        SettingsFactory = factory;
-        var title = string.IsNullOrWhiteSpace(Environment.Manifest?.Name) ? _pluginId : Environment.Manifest!.Name;
-        var entry = new SettingsPageRegistration(Qualify("settings"), _pluginId, title) {
-            Placement = SettingsPagePlacement.Plugin,
-            ContentFactory = factory
-        };
-        SettingsPages.Add(entry);
-    }
-
-    /// <summary>Registers a parameterless plugin-scoped settings control.</summary>
-    public void Settings<TControl>() where TControl : Control, new() =>
-        Settings(static _ => new TControl());
 
     /// <summary>Registers a settings sub-page inside the host's Settings navigation.</summary>
     public SettingsPageBuilder SettingsPage(string id, string title) {
@@ -191,7 +168,7 @@ public sealed class PluginBuilder {
     public ElementBuilder<T> Element<T>(string id) where T : Element, new() =>
         new(Add(new ElementRegistration(Qualify(id), typeof(T), static () => new T())));
 
-    /// <summary>Registers an <see cref="Element"/> using its <see cref="ElementAttribute"/> metadata.</summary>
+    /// <summary>Registers an <see cref="Elements.Element"/> using its <see cref="ElementAttribute"/> metadata.</summary>
     public ElementBuilder<T> Element<T>() where T : Element, new() {
         var attr = typeof(T).GetCustomAttribute<ElementAttribute>(inherit: false)
             ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Element(\"id\")] to use Element<T>().");
@@ -201,7 +178,7 @@ public sealed class PluginBuilder {
         return builder;
     }
 
-    /// <summary>Registers an <see cref="Element"/> and its <typeparamref name="TView"/> using <see cref="ElementAttribute"/> metadata.</summary>
+    /// <summary>Registers an <see cref="Elements.Element"/> and its <typeparamref name="TView"/> using <see cref="ElementAttribute"/> metadata.</summary>
     public ElementBuilder<TElement> Element<TElement, TView>()
         where TElement : Element, new()
         where TView : Control, new() =>
@@ -210,7 +187,7 @@ public sealed class PluginBuilder {
     public ArrangementBuilder<T> Arrangement<T>(string id) where T : Arrangement, new() =>
         new(Add(new ArrangementRegistration(Qualify(id), typeof(T), static () => new T())));
 
-    /// <summary>Registers an <see cref="Arrangement"/> using its <see cref="ArrangementAttribute"/> metadata.</summary>
+    /// <summary>Registers an <see cref="Arrangements.Arrangement"/> using its <see cref="ArrangementAttribute"/> metadata.</summary>
     public ArrangementBuilder<T> Arrangement<T>() where T : Arrangement, new() {
         var attr = typeof(T).GetCustomAttribute<ArrangementAttribute>(inherit: false)
             ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Arrangement(\"id\")] to use Arrangement<T>().");
@@ -223,7 +200,7 @@ public sealed class PluginBuilder {
     public ModifierBuilder<T> Modifier<T>(string id) where T : Modifier, new() =>
         new(Add(new ModifierRegistration(Qualify(id), typeof(T), static () => new T())));
 
-    /// <summary>Registers a <see cref="Modifier"/> using its <see cref="ModifierAttribute"/> metadata.</summary>
+    /// <summary>Registers a <see cref="Modifiers.Modifier"/> using its <see cref="ModifierAttribute"/> metadata.</summary>
     public ModifierBuilder<T> Modifier<T>() where T : Modifier, new() {
         var attr = typeof(T).GetCustomAttribute<ModifierAttribute>(inherit: false)
             ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Modifier(\"id\")] to use Modifier<T>().");
@@ -233,7 +210,7 @@ public sealed class PluginBuilder {
         return builder;
     }
 
-    /// <summary>Registers a <see cref="Modifier"/> and its <typeparamref name="TRuntime"/> using <see cref="ModifierAttribute"/> metadata.</summary>
+    /// <summary>Registers a <see cref="Modifiers.Modifier"/> and its <typeparamref name="TRuntime"/> using <see cref="ModifierAttribute"/> metadata.</summary>
     public ModifierBuilder<TModifier> Modifier<TModifier, TRuntime>()
         where TModifier : Modifier, new()
         where TRuntime : class, IModifierRuntime<TModifier>, new() =>
@@ -271,7 +248,7 @@ public sealed class PluginBuilder {
     public DriverBuilder<T> Driver<T>(string id) where T : Driver, new() =>
         new(Add(new DriverRegistration(Qualify(id), typeof(T), static () => new T())));
 
-    /// <summary>Registers a <see cref="Driver"/> using its <see cref="DriverAttribute"/> metadata.</summary>
+    /// <summary>Registers a <see cref="Driving.Driver"/> using its <see cref="DriverAttribute"/> metadata.</summary>
     public DriverBuilder<T> Driver<T>() where T : Driver, new() {
         var attr = typeof(T).GetCustomAttribute<DriverAttribute>(inherit: false)
             ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Driver(\"id\")] to use Driver<T>().");

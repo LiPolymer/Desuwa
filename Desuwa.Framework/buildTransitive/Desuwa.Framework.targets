@@ -1,0 +1,29 @@
+<Project>
+    <!--
+        Exclude host-shared framework and UI assemblies from plugin output directories
+        when building an isolated AssemblyLoadContext plugin (EnableDynamicLoading=true).
+        Matches PluginAssemblyLoadContext.IsHostSharedAssembly.
+    -->
+    <Target Name="DesuwaExcludeHostSharedAssemblies"
+            AfterTargets="ResolveAssemblyReferences"
+            BeforeTargets="_CopyFilesMarkedCopyLocal;GenerateBuildDependencyFile"
+            Condition="'$(EnableDynamicLoading)' == 'true'">
+        <ItemGroup>
+            <_DesuwaHostSharedCopyLocal Include="@(ReferenceCopyLocalPaths)"
+                                        Condition="'%(Filename)' == 'Desuwa.Framework'
+                                                Or '%(Filename)' == 'CommunityToolkit.Mvvm'
+                                                Or '%(Filename)' == 'Microsoft.Extensions.Logging.Abstractions'
+                                                Or '%(Filename)' == 'Avalonia'
+                                                Or $([System.String]::Copy('%(Filename)').StartsWith('Avalonia.', System.StringComparison.OrdinalIgnoreCase))
+                                                Or '%(Filename)' == 'FluentAvalonia'
+                                                Or $([System.String]::Copy('%(Filename)').StartsWith('FluentAvalonia.', System.StringComparison.OrdinalIgnoreCase))
+                                                Or '%(Filename)' == 'FluentIcons'
+                                                Or $([System.String]::Copy('%(Filename)').StartsWith('FluentIcons.', System.StringComparison.OrdinalIgnoreCase))
+                                                Or '%(Filename)' == 'SkiaSharp'
+                                                Or $([System.String]::Copy('%(Filename)').StartsWith('SkiaSharp.', System.StringComparison.OrdinalIgnoreCase))
+                                                Or '%(Filename)' == 'HarfBuzzSharp'
+                                                Or $([System.String]::Copy('%(Filename)').StartsWith('HarfBuzzSharp.', System.StringComparison.OrdinalIgnoreCase))" />
+            <ReferenceCopyLocalPaths Remove="@(_DesuwaHostSharedCopyLocal)" />
+        </ItemGroup>
+    </Target>
+</Project>

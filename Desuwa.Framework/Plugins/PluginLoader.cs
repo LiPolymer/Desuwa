@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Desuwa.Framework.Plugins;
 
-public enum PluginLoadStatus {
+internal enum PluginLoadStatus {
     Loaded,
     Disabled,
     Incompatible,
@@ -13,7 +13,7 @@ public enum PluginLoadStatus {
     SafeMode
 }
 
-public sealed record PluginLoadResult(
+internal sealed record PluginLoadResult(
     string PluginId,
     PluginLoadStatus Status,
     PluginManifest? Manifest = null,
@@ -26,7 +26,7 @@ public sealed record PluginLoadResult(
     public Type? EntryType { get; init; }
 }
 
-public sealed partial class PluginLoader {
+internal sealed partial class PluginLoader {
     readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
     readonly List<PluginLoadResult> _results = [];
     readonly string _pluginDataRoot;
@@ -35,7 +35,7 @@ public sealed partial class PluginLoader {
 
     public PluginLoader(string? pluginDataRoot = null, ILoggerFactory? loggerFactory = null) {
         _pluginDataRoot = string.IsNullOrWhiteSpace(pluginDataRoot)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Desuwa", "plugin-data")
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Desuwa", "plugin-data")
             : Path.GetFullPath(pluginDataRoot);
         _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         _log = _loggerFactory.CreateLogger("PluginLoader");

@@ -1,10 +1,10 @@
 namespace Desuwa.Framework.Plugins;
 
-public enum PluginOrigin { Installed, Development }
-public sealed record PluginCandidate(PluginManifest Manifest, string Directory, PluginOrigin Origin);
-public sealed record PluginDiscovery(IReadOnlyList<PluginCandidate> Candidates, IReadOnlyList<PluginLoadResult> Errors);
+internal enum PluginOrigin { Installed, Development }
+internal sealed record PluginCandidate(PluginManifest Manifest, string Directory, PluginOrigin Origin);
+internal sealed record PluginDiscovery(IReadOnlyList<PluginCandidate> Candidates, IReadOnlyList<PluginLoadResult> Errors);
 
-public sealed partial class PluginLoader {
+internal sealed partial class PluginLoader {
     public static PluginDiscovery Discover(string pluginsDirectory, IReadOnlyList<string>? externalPluginDirectories = null) {
         var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var candidates = new List<PluginCandidate>();

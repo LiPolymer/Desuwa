@@ -1,9 +1,8 @@
 <Project>
     <!--
         Shared MSBuild defaults for external Desuwa plugins loaded via AssemblyLoadContext.
-        Import this file in a plugin .csproj (or consume Desuwa.Framework as a NuGet package)
-        to enable dynamic loading, wire Desuwa.SourceGenerators automatically, and avoid copying
-        host-provided framework assemblies into the plugin output directory.
+        Imported automatically when consuming Desuwa.Framework as a NuGet package, or directly
+        in source-tree plugin projects (such as samples/Desuwa.SamplePlugin).
     -->
     <PropertyGroup>
         <EnableDynamicLoading>true</EnableDynamicLoading>

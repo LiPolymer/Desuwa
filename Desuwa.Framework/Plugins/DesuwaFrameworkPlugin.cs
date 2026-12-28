@@ -6,7 +6,7 @@ namespace Desuwa.Framework.Plugins;
 /// <summary>
 /// Built-in framework plugin providing the prefab/template system and lossless missing-content compatibility layer.
 /// </summary>
-public sealed class DesuwaFrameworkPlugin : IPlugin {
+internal sealed class DesuwaFrameworkPlugin : IPlugin {
     public const string PluginId = "desuwa.framework";
     public const string PrefabElementLocalId = "prefab-element";
     public const string PrefabModifierLocalId = "prefab-modifier";

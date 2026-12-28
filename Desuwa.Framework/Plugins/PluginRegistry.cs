@@ -29,7 +29,6 @@ public sealed class PluginRegistry {
     readonly Dictionary<string, PageRegistration> _pagesById = new(StringComparer.Ordinal);
     readonly List<SettingsPageRegistration> _settingsPages = [];
     readonly Dictionary<string, SettingsPageRegistration> _settingsPagesById = new(StringComparer.Ordinal);
-    readonly Dictionary<string, Func<PageContext, Avalonia.Controls.Control>> _pluginSettings = new(StringComparer.Ordinal);
     readonly Dictionary<string, PluginEnvironment> _environments = new(StringComparer.Ordinal);
     readonly List<(string PluginId, Func<IServiceProvider, IPluginHostedService> Factory)> _hostedServices = [];
     readonly Dictionary<string, DriverRegistration> _drivers = new(StringComparer.Ordinal);
@@ -62,7 +61,6 @@ public sealed class PluginRegistry {
     public IReadOnlyList<SettingsPageRegistration> SettingsPages => _settingsPages;
     public SettingsPageRegistration? FindSettingsPage(string id) => _settingsPagesById.GetValueOrDefault(id);
     public PluginEnvironment? FindEnvironment(string pluginId) => _environments.GetValueOrDefault(pluginId);
-    public Func<PageContext, Avalonia.Controls.Control>? FindPluginSettings(string pluginId) => _pluginSettings.GetValueOrDefault(pluginId);
     public IReadOnlyDictionary<string, DriverRegistration> Drivers => _drivers;
     public DriverRegistration? FindDriver(string id) => _drivers.GetValueOrDefault(id);
 
@@ -132,7 +130,7 @@ public sealed class PluginRegistry {
         }
     }
 
-    public ServiceContainer CreateServiceScope(ServiceScope scope, IServiceProvider? parent = null) =>
+    internal ServiceContainer CreateServiceScope(ServiceScope scope, IServiceProvider? parent = null) =>
         new(this, scope, parent);
 
     internal PluginRegistry() { }
@@ -293,8 +291,6 @@ public sealed class PluginRegistry {
         _collectionScenes.AddRange(builder.CollectionScenes);
         _previewLoaders.AddRange(builder.PreviewLoaders);
         _diagnosticsProbes.AddRange(builder.DiagnosticsProbes);
-        if (builder.SettingsFactory != null)
-            _pluginSettings[builder.PluginId] = builder.SettingsFactory;
         if (builder.HostedServices.Count > 0)
             _hostedServices.AddRange(builder.HostedServices);
         if (builder.SettingsPages.Count > 0) {

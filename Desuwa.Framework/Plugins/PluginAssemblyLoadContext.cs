@@ -37,6 +37,10 @@ internal sealed class PluginAssemblyLoadContext : AssemblyLoadContext {
             || simpleName.Equals("Microsoft.Extensions.Logging.Abstractions", StringComparison.OrdinalIgnoreCase)
             || simpleName.Equals("Avalonia", StringComparison.OrdinalIgnoreCase)
             || simpleName.StartsWith("Avalonia.", StringComparison.OrdinalIgnoreCase)
+            || simpleName.Equals("FluentAvalonia", StringComparison.OrdinalIgnoreCase)
+            || simpleName.StartsWith("FluentAvalonia.", StringComparison.OrdinalIgnoreCase)
+            || simpleName.Equals("FluentIcons", StringComparison.OrdinalIgnoreCase)
+            || simpleName.StartsWith("FluentIcons.", StringComparison.OrdinalIgnoreCase)
             || simpleName.Equals("SkiaSharp", StringComparison.OrdinalIgnoreCase)
             || simpleName.Equals("HarfBuzzSharp", StringComparison.OrdinalIgnoreCase);
     }

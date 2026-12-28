@@ -21,28 +21,30 @@ public sealed class SamplePlugin : IPlugin {
                     new TextBlock { Text = $"已注册页面数：{ctx.Registry.Pages.Count}" }
                 }
             });
-        builder.Settings(static ctx => {
-            var env = ctx.Environment;
-            var cfg = env?.LoadConfig<SampleConfig>() ?? new SampleConfig();
-            var box = new TextBox { Text = cfg.DefaultGreeting, PlaceholderText = "默认问候语" };
-            var status = new TextBlock { FontSize = 12, Opacity = 0.75 };
-            var save = new Button { Content = "保存配置" };
-            save.Click += (_, _) => {
-                cfg.DefaultGreeting = box.Text ?? "";
-                env?.SaveConfig(cfg);
-                status.Text = "已保存到插件数据目录。";
-            };
-            return new StackPanel {
-                Spacing = 8,
-                Children = {
-                    new TextBlock { Text = "Sample Greeting Plugin 设置", FontSize = 15 },
-                    new TextBlock { Text = $"框架 API 版本：v{PluginApiVersion.Current}", Opacity = 0.75 },
-                    box,
-                    save,
-                    status
-                }
-            };
-        });
+        builder.SettingsPage("settings", "Sample Greeting")
+            .Placement(SettingsPagePlacement.Plugin)
+            .Content(static ctx => {
+                var env = ctx.Environment;
+                var cfg = env?.LoadConfig<SampleConfig>() ?? new SampleConfig();
+                var box = new TextBox { Text = cfg.DefaultGreeting, PlaceholderText = "默认问候语" };
+                var status = new TextBlock { FontSize = 12, Opacity = 0.75 };
+                var save = new Button { Content = "保存配置" };
+                save.Click += (_, _) => {
+                    cfg.DefaultGreeting = box.Text ?? "";
+                    env?.SaveConfig(cfg);
+                    status.Text = "已保存到插件数据目录。";
+                };
+                return new StackPanel {
+                    Spacing = 8,
+                    Children = {
+                        new TextBlock { Text = "Sample Greeting Plugin 设置", FontSize = 15 },
+                        new TextBlock { Text = $"框架 API 版本：v{PluginApiVersion.Current}", Opacity = 0.75 },
+                        box,
+                        save,
+                        status
+                    }
+                };
+            });
     }
 
     sealed class SampleConfig {

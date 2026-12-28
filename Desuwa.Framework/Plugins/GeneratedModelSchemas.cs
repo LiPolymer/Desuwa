@@ -9,6 +9,7 @@ namespace Desuwa.Framework.Plugins;
 /// Registry for compile-time <c>[ModelProperty]</c>, <c>[Owned]</c>, and <c>[OwnedCollection]</c> schemas.
 /// Pure content model (no UI dependencies).
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public static class GeneratedModelSchemas {
     static readonly ConcurrentDictionary<Type, ModelField[]> FieldSchemas = new();
     static readonly ConcurrentDictionary<Type, Action<ModelRegistration>[]> ChildSchemas = new();

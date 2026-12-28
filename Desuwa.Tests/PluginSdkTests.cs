@@ -288,7 +288,7 @@ public sealed class PluginSdkTests {
     }
 
     [Fact]
-    public void SettingsPages_OrderByPlacementAndRegisterViaSettingsShorthand() {
+    public void SettingsPages_OrderByPlacementAndRegisterViaSettingsPage() {
         var loader = new PluginLoader();
         loader.Load(new PageTestPlugin("p.host", static b => {
             b.SettingsPage<Avalonia.Controls.Border>("about", "关于")
@@ -297,14 +297,14 @@ public sealed class PluginSdkTests {
                 .Placement(SettingsPagePlacement.Primary, order: 10);
         }));
         loader.Load(new PageTestPlugin("p.ext", static b => {
-            b.Settings<Avalonia.Controls.Border>();
+            b.SettingsPage<Avalonia.Controls.Border>("settings", "扩展插件")
+                .Placement(SettingsPagePlacement.Plugin);
         }), new PluginManifest { Id = "p.ext", Name = "扩展插件", Version = "1.0.0" });
 
         Assert.Equal(
             ["p.host:general", "p.ext:settings", "p.host:about"],
             loader.Registry.SettingsPages.Select(p => p.Id));
         Assert.Equal("扩展插件", loader.Registry.FindSettingsPage("p.ext:settings")!.Title);
-        Assert.NotNull(loader.Registry.FindPluginSettings("p.ext"));
         Assert.NotNull(loader.Registry.FindEnvironment("p.ext"));
     }
 

@@ -8,4 +8,5 @@
   <Project Path="Desuwa.SourceGenerators/Desuwa.SourceGenerators.csproj" />
   <Project Path="Desuwa.Tests/Desuwa.Tests.csproj" />
   <Project Path="Desuwa/Desuwa.csproj" />
+  <Project Path="samples/Desuwa.SamplePlugin/Desuwa.SamplePlugin.csproj" />
 </Solution>
