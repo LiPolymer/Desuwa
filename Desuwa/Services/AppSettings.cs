@@ -15,6 +15,9 @@ public sealed class AppSettings {
 
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
+    internal ExperienceSettings Experience => field ??= new(this);
+    public bool PowerMode { get; set; }
+    public bool DevMode { get; set; }
     public int ThemeIndex { get; set; }
     public bool UseMica { get; set; } = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
     public DesktopMode DesktopMode { get; set; } = DesktopMode.Wallpaper;

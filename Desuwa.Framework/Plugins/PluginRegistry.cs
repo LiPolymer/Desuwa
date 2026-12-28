@@ -168,6 +168,12 @@ public sealed class PluginRegistry {
 
     public ModelRegistration? Find(string id) => _byId.GetValueOrDefault(id);
 
+    /// <summary>Enumerates the declared service contracts without resolving or constructing instances.</summary>
+    public IEnumerable<(Type Contract, ServiceScope Scope, bool Owned)> GetPluginServices(string pluginId) {
+        foreach (var (type, service) in _services)
+            if (service.PluginId == pluginId) yield return (type, service.Scope, service.Owned);
+    }
+
     internal bool TryGetService(Type type, out ServiceRegistration registration) =>
         _services.TryGetValue(type, out registration);
 
@@ -211,6 +217,7 @@ public sealed class PluginRegistry {
 
         builder.Published = true;
         foreach (var entry in entries) {
+            entry.PluginId = builder.PluginId;
             entry.Publish();
             _byId.Add(entry.Id, entry);
             _byType.Add(entry.ModelType, entry);

@@ -75,6 +75,7 @@ public partial class PluginsPage : UserControl {
             1 => SettingsTabItem,
             2 => DependenciesTabItem,
             3 => ErrorTabItem,
+            4 => InspectionTabItem,
             _ => OverviewTabItem
         };
         if (DetailTabs.SelectedItem != target)

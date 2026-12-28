@@ -33,6 +33,6 @@ public partial class MainViewModel : ViewModelBase {
         Plugins = new PluginsViewModel(pluginLoader, settings, restart, startup);
         Settings = new SettingsViewModel(displays, library, settings, covers, exit);
         Gallery.LibraryChanged += Settings.Displays.RefreshLibrary;
-        Diagnostics = new DiagnosticsViewModel(displays, logs);
+        Diagnostics = new DiagnosticsViewModel(displays, logs, settings.Experience);
     }
 }

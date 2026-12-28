@@ -21,7 +21,10 @@ public sealed record PluginLoadResult(
     Exception? Exception = null,
     bool IsBuiltIn = false,
     string? PluginDirectory = null,
-    bool IsDevOverride = false);
+    bool IsDevOverride = false) {
+    /// <summary>Actual entry type of a successfully registered plugin. Inspection never loads candidate assemblies.</summary>
+    public Type? EntryType { get; init; }
+}
 
 public sealed partial class PluginLoader {
     readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
@@ -115,7 +118,8 @@ public sealed partial class PluginLoader {
             plugin.Register(builder);
             Registry.Register(builder);
             _loaded.Add(id);
-            return AddResult(new(id, PluginLoadStatus.Loaded, manifest, IsBuiltIn: isBuiltIn, PluginDirectory: pluginDirectory, IsDevOverride: isDevOverride));
+            return AddResult(new(id, PluginLoadStatus.Loaded, manifest, IsBuiltIn: isBuiltIn,
+                PluginDirectory: pluginDirectory, IsDevOverride: isDevOverride) { EntryType = plugin.GetType() });
         } catch (Exception ex) {
             return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn, pluginDirectory, isDevOverride));
         }

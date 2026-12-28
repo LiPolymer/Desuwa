@@ -75,16 +75,18 @@ public sealed class InspectorMount : IDisposable {
 
     internal static InspectorMount CreateFields(IDrivable model, IReadOnlyList<ModelField> fields,
         InspectorContext context, bool explicitSelection = false) {
-        var panel = new StackPanel { Spacing = 6, DataContext = model };
-        var bindings = new List<IPropertyBinding>();
+        var layout = new InspectorLayout();
+        var bindings = new List<IDisposable>();
         var buildContext = new EditorBuildContext(context.Services, Inspector: context, Lifetime: context.Lifetime);
         foreach (var field in fields) {
             if (!explicitSelection && !field.ShowInInspector) continue;
             if (!field.IsWritable) continue;
             var binding = field.CreateModelBinding(model, context.EditSession);
             bindings.Add(binding);
-            panel.Children.Add(FieldHost.Bind(binding, buildContext with { Units = field.Slot }, null, false, model));
+            layout.Add(FieldHost.Bind(binding, buildContext with { Units = field.Slot }, null, false, model));
         }
+        var panel = layout.Build(context, bindings);
+        panel.DataContext = model;
         return new InspectorMount(panel, () => {
             foreach (var b in bindings) b.Dispose();
         });
@@ -92,16 +94,17 @@ public sealed class InspectorMount : IDisposable {
 
     internal static InspectorMount CreateMultiFields(IReadOnlyList<IDrivable> targets, IReadOnlyList<ModelField> fields,
         InspectorContext context, bool explicitSelection = false) {
-        var panel = new StackPanel { Spacing = 6 };
-        var bindings = new List<IPropertyBinding>();
+        var layout = new InspectorLayout();
+        var bindings = new List<IDisposable>();
         var buildContext = new EditorBuildContext(context.Services, Inspector: context, Lifetime: context.Lifetime);
         foreach (var field in fields) {
             if (!explicitSelection && !field.ShowInInspector) continue;
             if (!field.IsWritable) continue;
             var binding = field.CreateMultiBinding(targets, context.EditSession);
             bindings.Add(binding);
-            panel.Children.Add(FieldHost.Bind(binding, buildContext with { Units = field.Slot }, null, false, driverTarget: null));
+            layout.Add(FieldHost.Bind(binding, buildContext with { Units = field.Slot }, null, false, driverTarget: null));
         }
+        var panel = layout.Build(context, bindings);
         return new InspectorMount(panel, () => {
             foreach (var b in bindings) b.Dispose();
         });

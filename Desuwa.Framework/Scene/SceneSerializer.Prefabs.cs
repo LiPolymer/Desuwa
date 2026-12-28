@@ -28,6 +28,10 @@ public sealed partial class SceneSerializer {
         children.Insert(index, replacement);
     }
 
+    /// <summary>Serializes one element subtree using the document's normal persistence format.</summary>
+    public string SerializeElement(SceneDocument document, Element element) =>
+        WriteElementSnapshot(document, element).ToJsonString(Options);
+
     internal JsonObject WriteElementSnapshot(SceneDocument? document, Element element) {
         var context = new DriverStateContext(registry);
         return WriteElement(document, element, 0, context);

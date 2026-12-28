@@ -4,6 +4,8 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.Loader;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -35,6 +37,7 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
     internal PluginCandidate? Installed { get; }
     internal PluginChange? Pending { get; }
     internal PluginLoadResult? Runtime { get; }
+    internal PluginManifest? Manifest => _manifest;
     internal string Key { get; }
     public string Id { get; }
     public string Name => _manifest?.Name ?? Id;
@@ -264,7 +267,7 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     [ObservableProperty] public partial string SearchText { get; set; } = string.Empty;
     [ObservableProperty] public partial int FilterMode { get; set; } // 0=全部, 1=外部, 2=内置
     [ObservableProperty] public partial PluginItemViewModel? SelectedPlugin { get; set; }
-    [ObservableProperty] public partial int DetailTabIndex { get; set; } // 0=概览, 1=设置, 2=依赖, 3=错误
+    [ObservableProperty] public partial int DetailTabIndex { get; set; } // 0=概览, 1=设置, 2=依赖, 3=错误, 4=检查
     [ObservableProperty] public partial bool RestartRequired { get; set; }
     [ObservableProperty] public partial string? StatusMessage { get; set; }
 
@@ -272,10 +275,43 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     public bool IsSettingsTab => DetailTabIndex == 1;
     public bool IsDependenciesTab => DetailTabIndex == 2;
     public bool IsErrorTab => DetailTabIndex == 3;
+    public IExperienceSettings Experience => _settings.Experience;
+    public bool IsInspectionTab => DetailTabIndex == 4 && Experience.DevMode;
+
+    public string? Inspection {
+        get {
+            if (!IsInspectionTab || SelectedPlugin is not { } item) return null;
+            var text = new StringBuilder();
+            text.AppendLine($"{item.Id}  ·  {item.StatusLabel}");
+            if (item.Runtime?.EntryType is { } type) {
+                var assembly = type.Assembly;
+                text.AppendLine($"入口类型：{type.FullName}")
+                    .AppendLine($"程序集：{assembly.FullName}")
+                    .AppendLine($"加载上下文：{AssemblyLoadContext.GetLoadContext(assembly)?.Name}")
+                    .AppendLine($"位置：{assembly.Location}");
+                text.AppendLine().AppendLine("注册内容");
+                foreach (var reg in _loader.Registry.Registrations)
+                    if (reg.PluginId == item.Id) text.AppendLine($"{reg.Id} → {reg.ModelType.FullName}");
+                foreach (var page in _loader.Registry.Pages)
+                    if (page.PluginId == item.Id) text.AppendLine($"{page.Id} → {page.Title}");
+                foreach (var (contract, scope, owned) in _loader.Registry.GetPluginServices(item.Id))
+                    text.AppendLine($"{contract.FullName} · {scope} · {(owned ? "容器持有" : "外部实例")}");
+                text.AppendLine().AppendLine("程序集引用（声明版本）");
+                foreach (var reference in assembly.GetReferencedAssemblies().OrderBy(a => a.Name, StringComparer.Ordinal))
+                    text.AppendLine($"{reference.Name}  {reference.Version}");
+            }
+            if (item.Manifest != null) text.AppendLine().AppendLine("插件清单").AppendLine(item.Manifest.ToJson());
+            return text.ToString();
+        }
+    }
 
     internal PluginsViewModel(PluginLoader loader, AppSettings settings, Action restart, PluginStartup startup) {
         _loader = loader;
         _settings = settings;
+        Experience.PropertyChanged += (_, e) => {
+            if (e.PropertyName == nameof(IExperienceSettings.DevMode) && !Experience.DevMode && DetailTabIndex == 4)
+                DetailTabIndex = 0;
+        };
         _restart = restart;
         _startup = startup;
         _initialDisabled = new(settings.DisabledPlugins, StringComparer.Ordinal);
@@ -337,6 +373,7 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     partial void OnFilterModeChanged(int value) => ApplyFilter();
 
     partial void OnSelectedPluginChanged(PluginItemViewModel? value) {
+        OnPropertyChanged(nameof(Inspection));
         if (value == null) return;
         if (DetailTabIndex == 1 && !value.HasSettings)
             DetailTabIndex = 0;
@@ -349,6 +386,8 @@ public sealed partial class PluginsViewModel : ViewModelBase {
         OnPropertyChanged(nameof(IsSettingsTab));
         OnPropertyChanged(nameof(IsDependenciesTab));
         OnPropertyChanged(nameof(IsErrorTab));
+        OnPropertyChanged(nameof(IsInspectionTab));
+        OnPropertyChanged(nameof(Inspection));
     }
 
     void ApplyFilter() {
@@ -456,10 +495,9 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     };
 
     static IReadOnlyList<PluginContributionItem> CollectContributions(PluginRegistry registry, string pluginId) {
-        string prefix = pluginId + ":";
         var list = new List<PluginContributionItem>();
         foreach (var reg in registry.Registrations) {
-            if (!reg.Id.StartsWith(prefix, StringComparison.Ordinal))
+            if (reg.PluginId != pluginId)
                 continue;
             switch (reg) {
                 case ElementRegistration el:

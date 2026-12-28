@@ -73,7 +73,7 @@ public sealed partial class GenDerivedModel : GenBaseModel {
     [ModelProperty("count", "Count", Min = 0, Max = 10, Step = 1)]
     public partial int Count { get; set; } = 3;
 
-    [ModelProperty("detail", "Detail", Visible = nameof(ShowDetail))]
+    [ModelProperty("detail", "Detail", Advanced = true, Visible = nameof(ShowDetail))]
     public partial string Detail { get; set; } = "d";
 
     [ModelProperty("betaOnly", "Beta Only", Active = nameof(IsBeta))]
@@ -111,7 +111,7 @@ public sealed partial class GenOwnedElement : Element {
 }
 
 public sealed partial class GenTestElement : Element {
-    [ModelProperty("caption", "Caption")]
+    [ModelProperty("caption", "Caption", Advanced = true, ShowInInspector = false)]
     public partial string Caption { get; set; } = "cap";
 }
 
@@ -242,6 +242,36 @@ public sealed class ModelPropertyGeneratorTests {
         var angleSlot = Assert.Single(slots, s => s.Id == "angle");
         Assert.Equal("°", angleSlot.Unit);
         Assert.False(angleSlot.Clamp);
+    }
+
+    [Fact]
+    public void AdvancedGrouping_PreservesVisibilityAndExplicitEditorSelection() {
+        var registry = CreateRegistry();
+        var caption = Assert.Single(registry[typeof(GenTestElement)].GetFields());
+        Assert.True(caption.IsAdvanced);
+        Assert.False(caption.ShowInInspector);
+        Assert.NotNull(caption.Type.Hints.EditorKey);
+
+        var detail = Assert.Single(registry[typeof(GenDerivedModel)].GetFields(), f => f.Id == "detail");
+        Assert.True(detail.IsAdvanced);
+        Assert.True(detail.ShowInInspector);
+        var model = new GenDerivedModel();
+        using var binding = detail.CreateModelBinding(model);
+        Assert.False(binding.IsVisible);
+        Assert.True(detail.ShouldPersist(model));
+        model.Mode = SampleGenMode.Beta;
+        Assert.True(binding.IsVisible);
+    }
+
+    [Fact]
+    public void AdvancedDeclaration_DoesNotMutateSharedFieldOrLoseAccessors() {
+        var field = GenDerivedModel.AngleField.Advanced();
+        Assert.False(GenDerivedModel.AngleField.IsAdvanced);
+        Assert.True(field.IsAdvanced);
+        Assert.Same(GenDerivedModel.AngleField.Slot, field.Slot);
+        var model = new GenDerivedModel();
+        field.Write(model, 45);
+        Assert.Equal(45, model.Angle);
     }
 
     [Fact]

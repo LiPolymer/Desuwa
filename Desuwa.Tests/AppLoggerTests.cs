@@ -77,7 +77,7 @@ public sealed class AppLoggerTests {
         try {
             using var factory = AppLogging.CreateFactory(root.FullName, LogLevel.Information, out var provider, false, false);
             var loader = new PluginLoader(root.FullName, factory);
-            loader.Load(new HostShellPlugin(factory));
+            loader.Load(new HostShellPlugin(factory, new AppSettings().Experience));
             using (var standalone = loader.Registry.CreateServiceScope(ServiceScope.Scene))
                 Assert.Same(factory, standalone.GetService(typeof(ILoggerFactory)));
             var path = root.CreateSubdirectory("broken").FullName;
@@ -95,7 +95,7 @@ public sealed class AppLoggerTests {
             using var factory = AppLogging.CreateFactory(root.FullName, LogLevel.Information, out var provider, false, false, ringCapacity: 16);
             var loader = new PluginLoader(root.FullName, factory);
             loader.Load(new LoggingPlugin());
-            var model = new LogViewModel(provider);
+            var model = new LogViewModel(provider, new AppSettings().Experience);
             model.ShowPlugin("acme.logger");
             model.SetVisible(true);
             Assert.Equal(3, model.Rows.Count);
@@ -114,7 +114,7 @@ public sealed class AppLoggerTests {
             Assert.Contains("Scene=wallpaper", row.Context);
             Assert.Contains("File=image", row.Context);
             Assert.Contains("IOException: offline", model.CopyText());
-            model.Level = (int)LogLevel.Error + 1;
+            model.Level = model.Levels.IndexOf("错误");
             Assert.Empty(model.Rows);
             model.Source = model.Sources[0];
             model.Search = "";

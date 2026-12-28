@@ -42,6 +42,7 @@ public sealed class UiDecouplingGuardTests {
         typeof(PluginEnvironment),
         typeof(PluginLoadStatus),
         typeof(PluginLoadResult),
+        typeof(IExperienceSettings),
         typeof(PluginDiscovery),
         typeof(PluginCandidate),
         typeof(PluginOrigin),

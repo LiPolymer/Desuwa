@@ -75,6 +75,25 @@
                 </ui:FASettingsExpander.Footer>
             </ui:FASettingsExpander>
 
+            <TextBlock Classes="section" Text="高级" />
+            <ui:FASettingsExpander Header="高级模式" IconSource="{icx:FluentIconSource Icon=Options}"
+                                   Description="默认展开属性面板中的高级设置。关闭后仍可手动展开。">
+                <ui:FASettingsExpander.Footer>
+                    <ToggleSwitch AutomationProperties.Name="高级模式" OnContent="开" OffContent="关"
+                                  IsChecked="{Binding Experience.PowerMode, Mode=TwoWay}" />
+                </ui:FASettingsExpander.Footer>
+            </ui:FASettingsExpander>
+            <ui:FASettingsExpander Header="开发者模式" IconSource="{icx:FluentIconSource Icon=Code}"
+                                   Description="记录调试日志，显示插件和元素内部信息及崩溃测试工具。">
+                <ui:FASettingsExpander.Footer>
+                    <ToggleSwitch AutomationProperties.Name="开发者模式" OnContent="开" OffContent="关"
+                                  IsChecked="{Binding Experience.DevMode, Mode=TwoWay}" />
+                </ui:FASettingsExpander.Footer>
+            </ui:FASettingsExpander>
+            <TextBlock Text="{Binding Experience.SaveError}" TextWrapping="Wrap"
+                       Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                       IsVisible="{Binding Experience.SaveError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
             <TextBlock Classes="section" Text="关于" />
             <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="16">

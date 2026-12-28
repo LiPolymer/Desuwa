@@ -48,6 +48,7 @@ public sealed partial class SettingsViewModel : ViewModelBase {
     public IRelayCommand<string> OpenLinkCommand { get; }
     public IRelayCommand ExitCommand { get; }
     public DisplaySettingsViewModel Displays { get; }
+    internal ExperienceSettings Experience => _settings.Experience;
 
     [ObservableProperty] public partial ThemeOption Theme { get; set; }
     [ObservableProperty] public partial bool UseMica { get; set; }

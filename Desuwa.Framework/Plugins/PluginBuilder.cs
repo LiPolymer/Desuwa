@@ -229,7 +229,7 @@ public sealed class PluginBuilder {
         if (!Enum.IsDefined(scope))
             throw new ArgumentOutOfRangeException(nameof(scope));
         ArgumentNullException.ThrowIfNull(factory);
-        if (!_services.TryAdd(typeof(T), new ServiceRegistration(scope, factory, owned)))
+        if (!_services.TryAdd(typeof(T), new ServiceRegistration(PluginId, scope, factory, owned)))
             throw new InvalidOperationException($"Service '{typeof(T)}' is already registered.");
     }
 

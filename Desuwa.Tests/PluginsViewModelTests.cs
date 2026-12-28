@@ -34,6 +34,18 @@ public sealed class PluginsViewModelTests : IDisposable {
     }
 
     [Fact]
+    public async Task SafeModeInspectionUsesManifestWithoutAnEntryAssembly() {
+        Put("custom", "a");
+        _settings.DevMode = true;
+        var vm = await Start("--safe-mode");
+        Assert.Null(vm.Inspection);
+        vm.DetailTabIndex = 4;
+        Assert.Contains("main.dll", vm.Inspection);
+        Assert.DoesNotContain("入口类型", vm.Inspection);
+        Assert.Null(vm.SelectedPlugin!.Runtime?.EntryType);
+    }
+
+    [Fact]
     public async Task RestartTracksAllPendingItemsAndDisabledSettings() {
         Put("other", "b");
         var vm = await Start("--safe-mode");

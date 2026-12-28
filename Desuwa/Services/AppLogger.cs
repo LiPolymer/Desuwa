@@ -61,12 +61,15 @@ internal static class AppLogging {
         bool includeDebugSink = true,
         int retainedFiles = 14,
         int ringCapacity = 256,
-        Func<DateTimeOffset>? clock = null) {
+        Func<DateTimeOffset>? clock = null,
+        Func<bool>? debugEnabled = null) {
         var provider = new RollingFileLoggerProvider(logDirectory, minimumLevel, retainedFiles, ringCapacity, clock);
         fileProvider = provider;
         bool enableConsole = includeConsole ?? ConsoleHost.HasConsole;
         return LoggerFactory.Create(builder => {
             builder.SetMinimumLevel(minimumLevel);
+            if (debugEnabled != null)
+                builder.AddFilter((_, level) => level >= minimumLevel && (level >= LogLevel.Information || debugEnabled()));
             // Register via factory delegate so LoggerFactory owns and disposes the provider on shutdown.
             builder.Services.AddSingleton<ILoggerProvider>(_ => provider);
             if (enableConsole) {

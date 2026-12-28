@@ -5,12 +5,15 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Desuwa.Framework.Plugins;
 using Desuwa.Services;
 using Microsoft.Extensions.Logging;
 
 namespace Desuwa.ViewModels;
 
-internal sealed partial class LogViewModel(RollingFileLoggerProvider provider) : ObservableObject {
+internal sealed partial class LogViewModel : ObservableObject {
+    readonly RollingFileLoggerProvider _provider;
+    readonly IExperienceSettings _experience;
     const string All = "全部来源";
     const string PluginPrefix = "插件 · ";
     IReadOnlyList<LogEntry> _snapshot = [];
@@ -19,7 +22,28 @@ internal sealed partial class LogViewModel(RollingFileLoggerProvider provider) :
 
     public ObservableCollection<LogEntry> Rows { get; } = [];
     public ObservableCollection<string> Sources { get; } = [All];
-    public string[] Levels { get; } = ["全部级别", "跟踪", "调试", "信息", "警告", "错误", "严重"];
+    public ObservableCollection<string> Levels { get; } = ["全部级别", "信息", "警告", "错误", "严重"];
+    static readonly LogLevel[] LevelMap = [LogLevel.None, LogLevel.Information, LogLevel.Warning, LogLevel.Error, LogLevel.Critical, LogLevel.Debug];
+
+    internal LogViewModel(RollingFileLoggerProvider provider, IExperienceSettings experience) {
+        _provider = provider;
+        _experience = experience;
+        SyncLevels();
+        experience.PropertyChanged += (_, e) => {
+            if (e.PropertyName == nameof(IExperienceSettings.DevMode)) SyncLevels();
+        };
+    }
+
+    void SyncLevels() {
+        int debugIndex = LevelMap.Length - 1;
+        if (_experience.DevMode && Levels.Count == debugIndex) {
+            Levels.Add("调试");
+        } else if (!_experience.DevMode && Levels.Count > debugIndex) {
+            if (Level == debugIndex) Level = 0;
+            Levels.RemoveAt(debugIndex);
+        }
+        if (_snapshot.Count != 0) UpdateSources();
+    }
     [ObservableProperty] public partial string Search { get; set; } = "";
     [ObservableProperty] public partial string Source { get; set; } = All;
     [ObservableProperty] public partial int Level { get; set; }
@@ -52,10 +76,10 @@ internal sealed partial class LogViewModel(RollingFileLoggerProvider provider) :
         if (_visible == visible) return;
         _visible = visible;
         if (visible) {
-            provider.EntryWritten += MarkDirty;
+            _provider.EntryWritten += MarkDirty;
             _dirty = 1;
             Refresh();
-        } else provider.EntryWritten -= MarkDirty;
+        } else _provider.EntryWritten -= MarkDirty;
     }
 
     // Producers may run on arbitrary threads. The UI takes one bounded snapshot per dirty tick.
@@ -63,9 +87,14 @@ internal sealed partial class LogViewModel(RollingFileLoggerProvider provider) :
 
     internal void Refresh() {
         if (!_visible || Paused || Interlocked.Exchange(ref _dirty, 0) == 0) return;
-        _snapshot = provider.GetRecentEntries();
+        _snapshot = _provider.GetRecentEntries();
+        UpdateSources();
+    }
+
+    void UpdateSources() {
         var sources = new HashSet<string>(StringComparer.Ordinal) { All, Source };
         foreach (var row in _snapshot) {
+            if (!_experience.DevMode && row.Level < LogLevel.Information) continue;
             sources.Add(row.Category);
             if (row.PluginId != null) sources.Add(PluginPrefix + row.PluginId);
         }
@@ -81,7 +110,8 @@ internal sealed partial class LogViewModel(RollingFileLoggerProvider provider) :
         var plugin = Source.StartsWith(PluginPrefix, StringComparison.Ordinal) ? Source[PluginPrefix.Length..] : null;
         int index = 0;
         foreach (var row in _snapshot) {
-            if (Level > 0 && row.Level != (LogLevel)(Level - 1)) continue;
+            if (!_experience.DevMode && row.Level < LogLevel.Information) continue;
+            if (Level > 0 && row.Level != LevelMap[Level]) continue;
             if (plugin != null ? plugin != row.PluginId : Source != All && Source != row.Category) continue;
             if (query.Length != 0 && !row.Category.Contains(query, StringComparison.OrdinalIgnoreCase) &&
                 !row.Message.Contains(query, StringComparison.OrdinalIgnoreCase) &&

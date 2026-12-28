@@ -45,7 +45,7 @@ public sealed partial class AudioVisualizerElement : Element {
         ShowInInspector = false)]
     public partial double Sensitivity { get; set; } = 1.2;
     [ModelProperty("smoothing", "平滑阻尼", PropertyKind.Number, Min = MinSmoothing, Max = MaxSmoothing, Step = 0.01, LargeStep = 0.05, DragStep = 0.01, Format = "0.##",
-        ShowInInspector = false)]
+        ShowInInspector = false, Advanced = true)]
     public partial double Smoothing { get; set; } = 0.72;
     [ModelProperty("barSpacing", "条柱间距", PropertyKind.Number, Min = MinBarSpacing, Max = MaxBarSpacing, Step = 0.5, LargeStep = 2, DragStep = 0.5, Unit = "DIP", Format = "0.#",
         ShowInInspector = false, Visible = nameof(NotMirrorWave))]

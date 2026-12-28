@@ -11,6 +11,7 @@ using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
+using Desuwa.Framework.Runtime;
 using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
@@ -18,13 +19,14 @@ using FluentIcons.Common;
 namespace Desuwa.Editor;
 
 internal sealed class InspectorSession : IDisposable {
-    enum InspectorTab { Placement, Component, Layout, Modifiers }
+    enum InspectorTab { Placement, Component, Layout, Modifiers, Developer }
 
     readonly record struct TabSpec(InspectorTab Tab, string Title, int BadgeCount = 0);
 
     readonly EditorWorkspace _workspace;
     readonly PluginRegistry _registry;
     readonly EditorToolWindow _window;
+    readonly IExperienceSettings? _experience;
     readonly IPrefabResolver? _prefabResolver;
     readonly PrefabActions? _prefabActions;
     readonly List<InspectorSection> _sections = [];
@@ -57,10 +59,15 @@ internal sealed class InspectorSession : IDisposable {
             [InspectorTab.Placement] = window.PlacementTab,
             [InspectorTab.Component] = window.ComponentTab,
             [InspectorTab.Layout] = window.LayoutTab,
-            [InspectorTab.Modifiers] = window.ModifiersTab
+            [InspectorTab.Modifiers] = window.ModifiersTab,
+            [InspectorTab.Developer] = window.DeveloperTab
         };
         foreach (var (tab, item) in _tabItems)
             item.Tag = tab;
+        if (!workspace.EditingModifierPrefab)
+            _experience = workspace.Layers.FirstOrDefault()?.Surface.Services.Get<IExperienceSettings>();
+        if (_experience != null)
+            _experience.PropertyChanged += OnExperienceChanged;
         _window.InspectorNav.SelectionChanged += OnNavSelectionChanged;
         _workspace.SelectionChanged += OnSelectionChanged;
         _workspace.StructureChanged += RefreshSections;
@@ -87,6 +94,14 @@ internal sealed class InspectorSession : IDisposable {
         } else {
             _sections.FirstOrDefault(s => s.MatchesGizmo(_selection[0]))?.Locate(source);
         }
+    }
+
+    void OnExperienceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
+        if (e.PropertyName is not (null or "" or nameof(IExperienceSettings.DevMode))) return;
+        if (_preferredTab == InspectorTab.Developer && _experience?.DevMode != true)
+            _preferredTab = InspectorTab.Placement;
+        if (_selection.Count == 1)
+            RefreshSections();
     }
 
     void OnSelectionChanged() {
@@ -267,6 +282,8 @@ internal sealed class InspectorSession : IDisposable {
             Show(InspectorTab.Modifiers, _modifiers);
             _modifiers.Refresh();
             specs.Add(new TabSpec(InspectorTab.Modifiers, "修饰器", first.Modifiers.Count));
+            if (_experience?.DevMode == true)
+                specs.Add(new TabSpec(InspectorTab.Developer, "元素检查"));
         } else if (multiModifierCount > 0) {
             specs.Add(new TabSpec(InspectorTab.Modifiers, "修饰器", multiModifierCount));
         }
@@ -390,6 +407,15 @@ internal sealed class InspectorSession : IDisposable {
             _workspace.Focus(null);
             _window.SectionScroll.Offset = default;
         }
+        if (_activeTab != tab) {
+            if (_tabPages.Remove(InspectorTab.Developer, out var previous))
+                _window.Sections.Children.Remove(previous);
+            if (tab == InspectorTab.Developer) {
+                var page = new ElementInspection(_registry, _workspace.ActiveLayer.Surface.Document, _selection[0]);
+                _tabPages.Add(tab, page);
+                _window.Sections.Children.Add(page);
+            }
+        }
         _activeTab = tab;
         foreach (var (key, page) in _tabPages) {
             page.IsVisible = key == tab;
@@ -422,6 +448,8 @@ internal sealed class InspectorSession : IDisposable {
     }
 
     public void Dispose() {
+        if (_experience != null)
+            _experience.PropertyChanged -= OnExperienceChanged;
         _window.InspectorNav.SelectionChanged -= OnNavSelectionChanged;
         _workspace.SelectionChanged -= OnSelectionChanged;
         _workspace.StructureChanged -= RefreshSections;

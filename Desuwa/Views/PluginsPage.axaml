@@ -271,6 +271,8 @@
                                 <ui:FANavigationViewItem x:Name="DependenciesTabItem" Content="依赖项" Tag="2" />
                                 <ui:FANavigationViewItem x:Name="ErrorTabItem" Content="错误信息" Tag="3"
                                                          IsVisible="{Binding SelectedPlugin.HasError}" />
+                                <ui:FANavigationViewItem x:Name="InspectionTabItem" Content="检查" Tag="4"
+                                                         IsVisible="{Binding Experience.DevMode}" />
                             </ui:FANavigationView.MenuItems>
                         </ui:FANavigationView>
                     </Border>
@@ -321,6 +323,11 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
+                        </ScrollViewer>
+
+                        <ScrollViewer IsVisible="{Binding IsInspectionTab}" Padding="0,6,14,12">
+                            <SelectableTextBlock Text="{Binding Inspection}" TextWrapping="Wrap" FontSize="12"
+                                                 FontFamily="Cascadia Mono, Consolas, monospace" />
                         </ScrollViewer>
 
                         <!-- Tab 3: Error Details -->

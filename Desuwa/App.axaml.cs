@@ -31,13 +31,15 @@ public partial class App : Application {
     readonly ILogger _log;
     public PluginLoader Plugins { get; }
 
+    IExperienceSettings? _experience;
+
     public App() {
 #if DEBUG
-        const LogLevel minLevel = LogLevel.Debug;
+        LoggerFactory = AppLogging.CreateFactory(CrashReporter.LogDirectory, LogLevel.Debug, out var fileProvider);
 #else
-        const LogLevel minLevel = LogLevel.Information;
+        LoggerFactory = AppLogging.CreateFactory(CrashReporter.LogDirectory, LogLevel.Debug, out var fileProvider,
+            debugEnabled: () => _experience?.DevMode == true);
 #endif
-        LoggerFactory = AppLogging.CreateFactory(CrashReporter.LogDirectory, minLevel, out var fileProvider);
         FileLogProvider = fileProvider;
         AppLogging.SetGlobalFactory(LoggerFactory);
         _log = LoggerFactory.CreateLogger("App");
@@ -74,9 +76,9 @@ public partial class App : Application {
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
-    void RegisterBuiltIns() {
+    void RegisterBuiltIns(IExperienceSettings experience) {
         LoadBuiltIns(Plugins);
-        Plugins.Load(new HostShellPlugin(LoggerFactory), new PluginManifest {
+        Plugins.Load(new HostShellPlugin(LoggerFactory, experience), new PluginManifest {
             Id = HostShellPlugin.PluginId,
             Name = "Desuwa 主界面",
             Version = PluginApiVersion.Current.ToString(),
@@ -131,6 +133,7 @@ public partial class App : Application {
                 Environment.OSVersion.VersionString,
                 System.Runtime.InteropServices.RuntimeInformation.OSArchitecture);
             var settings = AppSettings.Load();
+            _experience = settings.Experience;
             var startup = new PluginStartup(AppSettings.DefaultDirectory, Plugins, settings, desktop.Args ?? []);
             desktop.Exit += (_, _) => startup.Dispose();
             var mode = await startup.DecideAsync();
@@ -147,7 +150,7 @@ public partial class App : Application {
                 return;
             }
             CrashReporter.PluginProgress = () => startup.Progress;
-            RegisterBuiltIns();
+            RegisterBuiltIns(_experience);
             startup.Start(mode);
             var library = new SceneLibrary(AppSettings.DefaultDirectory, Plugins.Registry);
 

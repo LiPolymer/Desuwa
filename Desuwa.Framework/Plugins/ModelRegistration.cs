@@ -15,6 +15,7 @@ public abstract class ModelRegistration {
     private protected ModelRegistration(string id, Type modelType) => (Id, ModelType) = (id, modelType);
 
     public string Id { get; }
+    public string PluginId { get; internal set; } = string.Empty;
     public Type ModelType { get; }
     public string? InspectorTitle { get; internal set; }
     internal bool Published { get; private set; }

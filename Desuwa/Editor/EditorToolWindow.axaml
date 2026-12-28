@@ -187,6 +187,7 @@
                             <ui:FANavigationViewItem x:Name="ComponentTab" Content="组件设置" IsVisible="False" />
                             <ui:FANavigationViewItem x:Name="LayoutTab" Content="容器布局" IconSource="{icx:FluentIconSource Icon=LayoutCellFour}" IsVisible="False" />
                             <ui:FANavigationViewItem x:Name="ModifiersTab" Content="修饰器" IconSource="{icx:FluentIconSource Icon=Layer}" IsVisible="False" />
+                            <ui:FANavigationViewItem x:Name="DeveloperTab" Content="元素检查" IconSource="{icx:FluentIconSource Icon=Code}" IsVisible="False" />
                         </ui:FANavigationView.MenuItems>
                         <Grid RowDefinitions="Auto,*">
                             <Border x:Name="InspectorHeaderHost" Padding="12,8,16,10"

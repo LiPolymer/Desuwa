@@ -8,7 +8,7 @@ public enum ServiceScope {
     Application,
 }
 
-internal readonly record struct ServiceRegistration(ServiceScope Scope, Func<IServiceProvider, object> Factory, bool Owned);
+internal readonly record struct ServiceRegistration(string PluginId, ServiceScope Scope, Func<IServiceProvider, object> Factory, bool Owned);
 
 public sealed class ServiceContainer : IServiceProvider, IDisposable {
     readonly PluginRegistry _registry;
