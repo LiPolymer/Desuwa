@@ -16,12 +16,14 @@ using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 using Desuwa.Models;
 using Desuwa.Views;
+using Microsoft.Extensions.Logging;
 using static Desuwa.Services.DisplayAssignmentStore;
 
 namespace Desuwa.Services;
 
 public sealed partial class DesktopService : ObservableObject, IDisposable {
     const string HotKeyUnavailable = "紧急快捷键不可用，请在壁纸库中停用桌面或从托盘退出。";
+    readonly ILogger _log = AppLogging.CreateLogger<DesktopService>();
     readonly Window _main;
     readonly SceneLibrary _library;
     readonly AppSettings _settings;
@@ -486,6 +488,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         };
 
         _displayErrors.Clear();
+        _log.LogInformation("Enabling desktop wallpaper (mode={Mode}).", target);
         try {
             if (_host is null) {
                 _host = new AvaloniaDesktopHost(CreateDesktopWindow) { ShowDetachedWindows = false };
@@ -498,6 +501,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 _host.SwitchMode(target);
             }
         } catch (Win32Exception ex) {
+            _log.LogError(ex, "Failed to enable desktop wallpaper (mode={Mode}).", target);
             Disable();
             Notice = $"无法启用桌面：{ex.Message}";
         }
@@ -511,6 +515,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         _playback.Stop();
         _displayErrors.Clear();
         if (_host is { } host) {
+            _log.LogInformation("Disabling desktop wallpaper.");
             _host = null;
             host.MonitorsUpdated -= OnMonitorsUpdated;
             host.StateChanged -= OnHostStateChanged;
@@ -1070,6 +1075,10 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
 
         if (host.CurrentMode == CoupMode.Detached) {
             var failure = host.AttachResults.Values.FirstOrDefault(static result => !result.Succeeded).FailureReason;
+            if (failure is null)
+                _log.LogInformation("Desktop host detached via panic hotkey.");
+            else
+                _log.LogError("Desktop host detached due to attach failure: {Failure}", failure);
             Disable();
             if (failure is null)
                 Status = "已通过快捷键停用";
@@ -1122,6 +1131,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         CloseIdentifiers();
         if (_host == null) {
             RefreshTopologySnapshot();
+            _log.LogDebug("Display topology changed ({Count} monitor(s)).", _monitors.Count);
             _assignments.EnsureKnownAssignments(_monitors, allowPersist: _library.RecoveryNotice == null);
             RefreshRuntimeState(notifyActiveChanged: true);
         }
@@ -1137,8 +1147,9 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             try {
                 _monitors = MonitorTopologyManager.EnumerateMonitors();
                 return;
-            } catch (Win32Exception) {
+            } catch (Win32Exception ex) {
                 // Fall back to Avalonia screen enumeration if Win32 monitor query fails.
+                _log.LogWarning(ex, "Win32 monitor enumeration failed; falling back to Avalonia screens.");
             }
         }
 

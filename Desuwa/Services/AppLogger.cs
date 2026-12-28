@@ -6,6 +6,8 @@ using System.Text;
 using System.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Console;
 
 namespace Desuwa.Services;
 
@@ -17,10 +19,23 @@ internal readonly record struct LogEntry(
     Exception? Exception = null);
 
 /// <summary>
-/// Builds the host <see cref="ILoggerFactory"/> backed by <see cref="RollingFileLoggerProvider"/>,
-/// plus Console + Debug providers in DEBUG builds.
+/// Builds and exposes the host <see cref="ILoggerFactory"/> backed by <see cref="RollingFileLoggerProvider"/>,
+/// plus fancy ANSI Console + Debug providers in DEBUG builds.
 /// </summary>
 internal static class AppLogging {
+    static volatile ILoggerFactory _factory = NullLoggerFactory.Instance;
+
+    internal static ILoggerFactory Factory => _factory;
+
+    internal static void SetGlobalFactory(ILoggerFactory factory) =>
+        _factory = factory ?? NullLoggerFactory.Instance;
+
+    internal static void ResetGlobalFactory() =>
+        _factory = NullLoggerFactory.Instance;
+
+    internal static ILogger CreateLogger(string category) => _factory.CreateLogger(category);
+    internal static ILogger CreateLogger<T>() => _factory.CreateLogger(typeof(T).FullName ?? typeof(T).Name);
+
     internal static ILoggerFactory CreateFactory(
         string logDirectory,
         LogLevel minimumLevel,
@@ -37,10 +52,8 @@ internal static class AppLogging {
             builder.Services.AddSingleton<ILoggerProvider>(_ => provider);
 #if DEBUG
             if (includeDebugSinks) {
-                builder.AddSimpleConsole(options => {
-                    options.SingleLine = true;
-                    options.TimestampFormat = "HH:mm:ss.fff ";
-                });
+                builder.AddConsoleFormatter<DesuwaConsoleFormatter, ConsoleFormatterOptions>();
+                builder.AddConsole(options => options.FormatterName = DesuwaConsoleFormatter.FormatterName);
                 builder.AddDebug();
             }
 #endif

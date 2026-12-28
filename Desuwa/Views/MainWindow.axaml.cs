@@ -16,10 +16,12 @@ using FluentAvalonia.UI.Controls;
 using FluentAvalonia.UI.Windowing;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Views;
 
 public partial class MainWindow : FAAppWindow {
+    readonly ILogger _log = AppLogging.CreateLogger<MainWindow>();
     readonly Dictionary<string, (PageRegistration Page, FANavigationViewItem Item)> _navItems = new(StringComparer.Ordinal);
     readonly Dictionary<string, Control> _pageCache = new(StringComparer.Ordinal);
     readonly CancellationTokenSource _lifetime = new();
@@ -66,6 +68,7 @@ public partial class MainWindow : FAAppWindow {
             NavigateTo(HostShellPlugin.GalleryPageId);
         else if (registry.Pages.Count > 0)
             NavigateTo(registry.Pages[0].Id);
+        _log.LogDebug("Initialized {Count} navigation page(s).", _navItems.Count);
     }
 
     internal void NavigateTo(string pageId) {
@@ -181,6 +184,7 @@ public partial class MainWindow : FAAppWindow {
                 _pageCache[pageId] = content;
             Navigation.Content = content;
         } catch (Exception ex) {
+            _log.LogError(ex, "Failed to load navigation page '{PageId}' ({Title}).", pageId, target.Page.Title);
             Navigation.Content = new Border {
                 Padding = new Thickness(32, 24),
                 Child = new StackPanel {

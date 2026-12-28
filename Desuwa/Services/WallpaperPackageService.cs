@@ -14,11 +14,13 @@ using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
 
 internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary assets, PrefabLibrary prefabs) {
     static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    readonly ILogger _log = AppLogging.CreateLogger<WallpaperPackageService>();
     readonly CatalogServices _catalog = new(assets);
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, MaxDepth = 256 };
     static readonly JsonDocumentOptions ParseOptions = new() { MaxDepth = 256, AllowDuplicateProperties = false };
@@ -78,6 +80,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         token.ThrowIfCancellationRequested();
         var preset = scenes.Presets.FirstOrDefault(p => p.Id == presetId)
             ?? throw new IOException("找不到要导出的壁纸。");
+        _log.LogInformation("Exporting wallpaper package '{Name}' ({Id}) to '{Path}'.", preset.Name, presetId, destinationPath);
         var snapshot = scenes.ReadSnapshot(presetId);
         var rootNode = ParseObject(snapshot, "场景文件无效。");
         ValidateSceneVersion(rootNode);
@@ -288,6 +291,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
 
     async Task<ScenePresetInfo> ImportCoreAsync(string packagePath, PackageImportOptions options, CancellationToken token) {
         token.ThrowIfCancellationRequested();
+        _log.LogInformation("Importing wallpaper package from '{Path}'.", packagePath);
         await using var stream = AssetStore.OpenRead(packagePath);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
         var entries = IndexArchive(archive);

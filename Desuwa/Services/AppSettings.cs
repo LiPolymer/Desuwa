@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Desuwa.Models;
+using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 
 namespace Desuwa.Services;
@@ -50,6 +51,7 @@ public sealed class AppSettings {
             }
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
             // Fall back to defaults if settings file is unreadable or corrupt.
+            AppLogging.CreateLogger<AppSettings>().LogWarning(ex, "Failed to load settings from '{Path}'; using defaults.", target);
         }
         return new AppSettings();
     }
@@ -59,6 +61,7 @@ public sealed class AppSettings {
             SaveChecked(path);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
             // Preferences are best-effort. Assignment transactions use SaveChecked.
+            AppLogging.CreateLogger<AppSettings>().LogWarning(ex, "Failed to save settings.");
         }
     }
 

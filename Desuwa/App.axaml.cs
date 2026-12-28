@@ -28,6 +28,7 @@ public partial class App : Application {
     bool _noticeShowing;
     internal ILoggerFactory LoggerFactory { get; }
     internal RollingFileLoggerProvider FileLogProvider { get; }
+    readonly ILogger _log;
     public PluginLoader Plugins { get; }
 
     public App() {
@@ -38,6 +39,8 @@ public partial class App : Application {
 #endif
         LoggerFactory = AppLogging.CreateFactory(CrashReporter.LogDirectory, minLevel, out var fileProvider);
         FileLogProvider = fileProvider;
+        AppLogging.SetGlobalFactory(LoggerFactory);
+        _log = LoggerFactory.CreateLogger("App");
         CrashReporter.Logger = LoggerFactory.CreateLogger("CrashReporter");
         Plugins = new PluginLoader(AppSettings.PluginDataDirectory, LoggerFactory);
     }
@@ -123,17 +126,23 @@ public partial class App : Application {
 
     async System.Threading.Tasks.Task StartDesktopAsync(IClassicDesktopStyleApplicationLifetime desktop) {
         try {
+            _log.LogInformation("Desuwa {Version} starting on {Os} ({Arch}).",
+                Telemetry.Version,
+                Environment.OSVersion.VersionString,
+                System.Runtime.InteropServices.RuntimeInformation.OSArchitecture);
             var settings = AppSettings.Load();
             var startup = new PluginStartup(AppSettings.DefaultDirectory, Plugins, settings, desktop.Args ?? []);
             desktop.Exit += (_, _) => startup.Dispose();
             var mode = await startup.DecideAsync();
             if (mode == PluginBootMode.Busy) {
+                _log.LogWarning("Another Desuwa instance holds the startup lock; aborting startup.");
                 if (!startup.Silent) await new PluginRecoveryWindow(null).ChooseAsync();
                 desktop.Shutdown();
                 return;
             }
             if (mode == PluginBootMode.Prompt) mode = await new PluginRecoveryWindow(startup.Previous).ChooseAsync();
             if (mode == PluginBootMode.Exit) {
+                _log.LogInformation("User chose to exit from plugin recovery prompt.");
                 desktop.Shutdown();
                 return;
             }
@@ -161,27 +170,34 @@ public partial class App : Application {
                 if (e.CloseReason == WindowCloseReason.WindowClosing) {
                     e.Cancel = true;
                     main.Hide();
+                    _log.LogDebug("Main window hidden to tray.");
                 }
             };
 
             desktop.ShutdownRequested += (_, e) => {
                 if (!_exiting && (!displays.CloseEditor() || !displays.FlushAll())) {
                     e.Cancel = true;
+                    _log.LogWarning("Shutdown paused: unsaved scenes or open editor.");
                     ShowMainWindowInternal(showGallery: true);
                 }
             };
             desktop.Exit += (_, _) => {
+                _log.LogInformation("Desuwa exiting (restart={Restart}).", _restartAfterExit);
                 model.Gallery.Dispose();
                 displays.Dispose();
                 appServices.Dispose();
                 Telemetry.Shutdown();
+                AppLogging.ResetGlobalFactory();
                 LoggerFactory.Dispose();
                 if (_restartAfterExit)
                     CrashReporter.StartSelf(startup.RestartArguments);
             };
 
             startup.Stage("Wallpaper");
-            if (!startup.SafeMode && settings.AutoEnableWallpaper) displays.Enable();
+            if (!startup.SafeMode && settings.AutoEnableWallpaper) {
+                _log.LogInformation("Auto-enabling desktop wallpaper on startup.");
+                displays.Enable();
+            }
             if (!startup.Silent || startup.SafeMode) {
                 desktop.MainWindow = main;
                 main.Show();

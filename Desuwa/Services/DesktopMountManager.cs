@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Desuwa.Coup;
 using Desuwa.Framework.Runtime;
 using Desuwa.Views;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
 
@@ -22,6 +23,7 @@ internal sealed class MountedMonitor(MonitorInfo monitor, SceneRuntimeInstance i
 // persistent assignment have succeeded, including when reloading the same scene ID.
 internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerChanged, Action<string> finishEditing,
     Action<string, Action> closed) {
+    readonly ILogger _log = AppLogging.CreateLogger<DesktopMountManager>();
     readonly Dictionary<nint, MountedMonitor> _entries = [];
     internal IReadOnlyDictionary<nint, MountedMonitor> Entries => _entries;
 
@@ -50,10 +52,14 @@ internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerC
                 var closingInstance = entry.Instance;
                 var closingSurface = entry.Surface;
                 closingSurface.PointerPreviewRequirementChanged -= pointerChanged;
+                _log.LogDebug("Closed wallpaper surface for scene '{SceneId}' on '{Display}'.", closingInstance.SceneId, monitor.DeviceName);
                 closed(closingInstance.SceneId, () => pool.ReleaseSurface(closingInstance, closingSurface));
             };
+            _log.LogInformation("Mounted scene '{SceneId}' on display '{Display}' ({Width}x{Height}@{Refresh}Hz).",
+                sceneId, monitor.DeviceName, monitor.MonitorBounds.Width, monitor.MonitorBounds.Height, monitor.RefreshRateHz);
             return window;
         } catch (Exception ex) when (ex is COMException or InvalidOperationException or IOException or UnauthorizedAccessException) {
+            _log.LogError(ex, "Failed to create wallpaper surface for scene '{SceneId}' on display '{Display}'.", sceneId, monitor.DeviceName);
             error = $"无法创建壁纸表面：{ex.Message}";
             if (surface == null)
                 pool.ReleaseIfUnused(sceneId);

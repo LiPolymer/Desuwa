@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
 
@@ -14,6 +15,7 @@ public sealed record ScenePresetInfo(string Id, string Name, DateTimeOffset Upda
 public sealed class SceneLibrary {
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
+    readonly ILogger _log = AppLogging.CreateLogger<SceneLibrary>();
     readonly string _scenesDir;
     readonly string _indexPath;
     readonly SceneSerializer _serializer;
@@ -39,6 +41,10 @@ public sealed class SceneLibrary {
         Bundles = new SceneBundleManager(_scenesDir, registry);
         Directory.CreateDirectory(_scenesDir);
         LoadIndex();
+        if (RecoveryNotice != null)
+            _log.LogWarning("Scene library recovery notice: {Notice}", RecoveryNotice);
+        else
+            _log.LogInformation("Loaded scene library ({Count} preset(s)).", _presets.Count);
         if (_presets.Count != 0 || RecoveryNotice != null)
             return;
 
@@ -120,6 +126,7 @@ public sealed class SceneLibrary {
             TryDeleteFile(path);
             throw;
         }
+        _log.LogInformation("Added scene preset '{Name}' ({Id}).", preset.Name, preset.Id);
         return preset;
     }
 
@@ -149,6 +156,7 @@ public sealed class SceneLibrary {
         TryDeleteFile(ScenePath(id) + ".bak");
         Overrides.Delete(id);
         Bundles.Delete(id);
+        _log.LogInformation("Deleted scene preset '{Id}'.", id);
         return true;
     }
 

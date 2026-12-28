@@ -1,6 +1,8 @@
+using Avalonia.Logging;
 using Desuwa.Framework.Plugins;
 using Desuwa.Services;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Desuwa.Tests;
@@ -72,6 +74,56 @@ public sealed class AppLoggerTests {
         public void Register(PluginBuilder builder) {
             builder.Environment.Logger.LogInformation("Plugin registering.");
             builder.Environment.CreateLogger("sub").LogInformation("Sub-logger ready.");
+        }
+    }
+
+    [Fact]
+    public void DesuwaConsoleFormatter_FormatsCategoryScopesAndException() {
+        var formatter = new DesuwaConsoleFormatter();
+        using var writer = new StringWriter();
+        var entry = new LogEntry<string>(
+            LogLevel.Warning,
+            "Desuwa.Services.DesktopService",
+            default,
+            "Monitor detached",
+            new InvalidOperationException("lost"),
+            static (s, _) => s);
+
+        formatter.Write(entry, scopeProvider: null, writer);
+        var output = writer.ToString();
+
+        Assert.Contains("WRN", output, StringComparison.Ordinal);
+        Assert.Contains("DesktopService", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Desuwa.Services.DesktopService", output, StringComparison.Ordinal);
+        Assert.Contains("Monitor detached", output, StringComparison.Ordinal);
+        Assert.Contains("    System.InvalidOperationException: lost", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AvaloniaLoggingSink_BridgesWarningsToAppLogging() {
+        var dir = Path.Combine(Path.GetTempPath(), "desuwa-avalonia-log-test-" + Guid.NewGuid().ToString("N"));
+        try {
+            using var factory = AppLogging.CreateFactory(dir, LogLevel.Warning, out var fileProvider, includeDebugSinks: false);
+            AppLogging.SetGlobalFactory(factory);
+            try {
+                var sink = new AvaloniaLoggingSink(LogEventLevel.Warning);
+                Assert.False(sink.IsEnabled(LogEventLevel.Information, "Binding"));
+                Assert.True(sink.IsEnabled(LogEventLevel.Warning, "Binding"));
+
+                sink.Log(LogEventLevel.Warning, "Binding", null, "Could not bind {Property} on {Target}", "Text", "TitleBlock");
+                fileProvider.Flush();
+
+                var entries = fileProvider.GetRecentEntries();
+                Assert.Contains(entries, e =>
+                    e.Category == "Avalonia" &&
+                    e.Level == LogLevel.Warning &&
+                    e.Message.Contains("[Binding] Could not bind 'Text' on 'TitleBlock'", StringComparison.Ordinal));
+            } finally {
+                AppLogging.ResetGlobalFactory();
+            }
+        } finally {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
         }
     }
 }

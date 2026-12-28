@@ -17,6 +17,7 @@ using Desuwa.Framework.Plugins;
 using Desuwa.Services;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.ViewModels;
 
@@ -148,7 +149,9 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
         if (DataDirectory == null) return;
         try {
             if (!Directory.CreateDirectory(DataDirectory).Attributes.HasFlag(FileAttributes.ReparsePoint)) OpenPath(DataDirectory);
-        } catch (Exception) { }
+        } catch (Exception ex) {
+            AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to open plugin data directory '{Directory}'.", DataDirectory);
+        }
     }
 
     [RelayCommand]
@@ -162,7 +165,9 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
     static void OpenPath(string target) {
         try {
             Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true });
-        } catch (Exception) { }
+        } catch (Exception ex) {
+            AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to open path '{Target}'.", target);
+        }
     }
 
     static string BuildSummary(IReadOnlyList<PluginContributionItem> items) {
@@ -196,7 +201,9 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
                 ctrl.HorizontalAlignment = HorizontalAlignment.Center;
                 ctrl.VerticalAlignment = VerticalAlignment.Center;
                 return ctrl;
-            } catch (Exception) { }
+            } catch (Exception ex) {
+                AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to create built-in icon for plugin '{PluginId}'.", Id);
+            }
         }
         if (IconBitmap != null) {
             return new Image {
@@ -375,9 +382,11 @@ public sealed partial class PluginsViewModel : ViewModelBase {
         try { _settings.SaveChecked(_startup.SettingsPath); }
         catch (Exception ex) when (PluginInstallStore.StorageError(ex)) {
             Set(!enabled);
+            AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to persist plugin toggle for '{PluginId}'.", item.Id);
             StatusMessage = $"无法保存启用状态：{ex.Message}";
             return false;
         }
+        AppLogging.CreateLogger<PluginsViewModel>().LogInformation("Plugin '{PluginId}' {State} (restart required).", item.Id, enabled ? "enabled" : "disabled");
         StatusMessage = null;
         UpdateRestartRequired();
         return true;
@@ -385,11 +394,17 @@ public sealed partial class PluginsViewModel : ViewModelBase {
 
     internal void Change(PluginItemViewModel row) {
         try {
-            if (row.Pending != null) Store.Cancel(row.Pending.Key);
-            else Store.StageRemoval(row.Installed!);
+            if (row.Pending != null) {
+                Store.Cancel(row.Pending.Key);
+                AppLogging.CreateLogger<PluginsViewModel>().LogInformation("Cancelled pending change for plugin '{PluginId}'.", row.Id);
+            } else {
+                Store.StageRemoval(row.Installed!);
+                AppLogging.CreateLogger<PluginsViewModel>().LogInformation("Staged removal for plugin '{PluginId}'.", row.Id);
+            }
             StatusMessage = null;
             Refresh(row.Key);
         } catch (Exception ex) when (PluginInstallStore.StorageError(ex)) {
+            AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to change plugin '{PluginId}'.", row.Id);
             StatusMessage = $"无法变更插件：{ex.Message}";
         }
     }
@@ -408,6 +423,7 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     internal async Task StageAsync(string path, PluginManifest manifest, CancellationToken token) {
         var builtIns = _startup.BuiltIns;
         var op = await Task.Run(() => Store.StageAsync(path, manifest, _startup.Discovery, builtIns, token), token);
+        AppLogging.CreateLogger<PluginsViewModel>().LogInformation("Staged plugin '{PluginId}' v{Version} ({Kind}).", manifest.Id, manifest.Version, op.Kind);
         StatusMessage = null;
         Refresh("installed:" + Path.Combine(PluginsDirectory, op.Folder));
     }
@@ -423,7 +439,9 @@ public sealed partial class PluginsViewModel : ViewModelBase {
                 FileName = PluginsDirectory,
                 UseShellExecute = true
             });
-        } catch (Exception) { }
+        } catch (Exception ex) {
+            AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to open plugins directory '{Directory}'.", PluginsDirectory);
+        }
     }
 
     [RelayCommand]

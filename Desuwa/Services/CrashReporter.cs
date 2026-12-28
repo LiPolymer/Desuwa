@@ -115,7 +115,7 @@ internal static class CrashReporter {
                 info.ArgumentList.Add(argument);
             Process.Start(info)?.Dispose();
         } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) {
-            Debug.WriteLine($"Could not restart Desuwa: {ex.Message}");
+            Logger?.LogError(ex, "Could not restart Desuwa.");
         }
     }
 
@@ -125,7 +125,7 @@ internal static class CrashReporter {
             Process.Start(new ProcessStartInfo(LogDirectory) { UseShellExecute = true })?.Dispose();
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
                                          or System.ComponentModel.Win32Exception) {
-            Debug.WriteLine($"Could not open the log folder: {ex.Message}");
+            Logger?.LogWarning(ex, "Could not open log folder '{LogDirectory}'.", LogDirectory);
         }
     }
 

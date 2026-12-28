@@ -1,4 +1,5 @@
 ﻿using Avalonia;
+using Avalonia.Logging;
 using System;
 using Desuwa.Coup.Avalonia;
 using Desuwa.Services;
@@ -24,8 +25,9 @@ sealed class Program {
         }
     }
 
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
+    public static AppBuilder BuildAvaloniaApp() {
+        Avalonia.Logging.Logger.Sink = new AvaloniaLoggingSink(LogEventLevel.Warning);
+        return AppBuilder.Configure<App>()
             .UsePlatformDetect()
             // Avalonia's default cache cannot retain even one 4K BGRA background
             // between video redraws. Budget for several layers, not a reservation.
@@ -35,4 +37,5 @@ sealed class Program {
             .WithDeveloperTools()
             #endif
             .LogToTrace();
+    }
 }
