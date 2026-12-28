@@ -13,6 +13,7 @@ sealed class Program {
         bool crashPage = CrashReporter.TryGetReportPath(args, out _);
         ConsoleHost.EnsureConsole();
         if (!crashPage) {
+            ConsoleHost.PrintSplash();
             Telemetry.Init(args);
             CrashReporter.InstallProcessHandlers();
         }

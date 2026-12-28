@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Services;
 
@@ -44,6 +45,53 @@ internal static class ConsoleHost {
         ConfigureConsole(rebindStreams: attachedToParent);
         HasConsole = true;
         return true;
+    }
+
+    internal static void PrintSplash() {
+        if (!HasConsole)
+            return;
+
+        string[] art = [
+            @" ___                           ",
+            @"| . \ ___  ___ _ _  _ _ _  ___ ",
+            @"| | |/ ._><_-<| | || | | |<_> |",
+            @"|___/\___./__/`___||__/_/ <___|"
+        ];
+
+        string[] lineColors = [
+            "\x1b[38;2;125;227;227m",
+            "\x1b[38;2;130;206;238m",
+            "\x1b[38;2;155;182;242m",
+            "\x1b[38;2;190;162;236m"
+        ];
+
+        const string reset = "\x1b[0m";
+        const string dim = "\x1b[38;2;128;134;145m";
+        const string accent = "\x1b[1;38;2;125;227;227m";
+#if DEBUG
+        const string config = "Debug";
+#else
+        const string config = "Release";
+#endif
+        var info = $"Desuwa {Telemetry.Version} ({config}) · API v{PluginApiVersion.Current} · {RuntimeInformation.FrameworkDescription}";
+
+        try {
+            bool ansi = EnableVirtualTerminalIfPossible();
+            Console.WriteLine();
+            for (int i = 0; i < art.Length; i++) {
+                if (ansi)
+                    Console.WriteLine($"{lineColors[i]}{art[i]}{reset}");
+                else
+                    Console.WriteLine(art[i]);
+            }
+            if (ansi)
+                Console.WriteLine($"{accent}▸{reset} {dim}{info}{reset}");
+            else
+                Console.WriteLine($"  {info}");
+            Console.WriteLine();
+        } catch {
+            // Splash output is purely cosmetic.
+        }
     }
 
     static bool IsStdoutRedirectedToPipeOrFile() {
