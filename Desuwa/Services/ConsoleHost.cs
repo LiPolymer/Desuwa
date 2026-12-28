@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Services;
 
@@ -73,7 +72,7 @@ internal static class ConsoleHost {
 #else
         const string config = "Release";
 #endif
-        var info = $"Desuwa {Telemetry.Version} ({config}) · API v{PluginApiVersion.Current} · {RuntimeInformation.FrameworkDescription}";
+        var info = $"Desuwa {Telemetry.Version} ({config}) · {RuntimeInformation.FrameworkDescription}";
 
         try {
             bool ansi = EnableVirtualTerminalIfPossible();
