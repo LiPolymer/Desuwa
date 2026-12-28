@@ -23,7 +23,7 @@ internal sealed class HostShellPlugin(ILoggerFactory? loggerFactory = null) : IP
     public string Id => PluginId;
 
     public void Register(PluginBuilder builder) {
-        builder.Service<ILoggerFactory>(ServiceScope.Application, () => loggerFactory ?? NullLoggerFactory.Instance);
+        builder.ServiceInstance(loggerFactory ?? NullLoggerFactory.Instance);
         builder.Page("gallery", "壁纸库")
             .Placement(PagePlacement.Primary, order: 10)
             .Icon(static selected => MakeIcon(Icon.ImageMultiple, selected))

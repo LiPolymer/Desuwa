@@ -8,7 +8,7 @@ public enum ServiceScope {
     Application,
 }
 
-internal readonly record struct ServiceRegistration(ServiceScope Scope, Func<IServiceProvider, object> Factory);
+internal readonly record struct ServiceRegistration(ServiceScope Scope, Func<IServiceProvider, object> Factory, bool Owned);
 
 public sealed class ServiceContainer : IServiceProvider, IDisposable {
     readonly PluginRegistry _registry;
@@ -54,7 +54,7 @@ public sealed class ServiceContainer : IServiceProvider, IDisposable {
             var instance = registration.Factory(this)
                 ?? throw new InvalidOperationException($"Service factory for '{serviceType.Name}' returned null.");
             _instances.Add(serviceType, instance);
-            if (instance is IDisposable disposable)
+            if (registration.Owned && instance is IDisposable disposable)
                 _disposables.Add(disposable);
             return instance;
         } finally {

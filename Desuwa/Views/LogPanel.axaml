@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Desuwa.ViewModels" xmlns:svc="using:Desuwa.Services"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
+             x:Class="Desuwa.Views.LogPanel" x:DataType="vm:LogViewModel">
+    <UserControl.Styles>
+        <Style Selector="ListBoxItem">
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="ListBoxItem TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="TextBlock.tag">
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TextBlock.tag.warn">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tag.error">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+        </Style>
+        <Style Selector="ListBoxItem:not(:selected) Grid.expanded">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="ListBoxItem:selected TextBlock.summary">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+    </UserControl.Styles>
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+        <Grid ColumnDefinitions="*,104,1*,Auto,Auto" ColumnSpacing="6">
+            <TextBox PlaceholderText="搜索日志…" Text="{Binding Search, Mode=TwoWay}" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Levels}" SelectedIndex="{Binding Level, Mode=TwoWay}"
+                      HorizontalAlignment="Stretch" />
+            <ComboBox Grid.Column="2" ItemsSource="{Binding Sources}" SelectedItem="{Binding Source, Mode=TwoWay}"
+                      HorizontalAlignment="Stretch" ToolTip.Tip="{Binding Source}" MaxDropDownHeight="320" />
+            <Button Grid.Column="3" Click="TogglePause" ToolTip.Tip="暂停或继续更新">
+                <Panel>
+                    <ui:FAIconSourceElement Width="16" Height="16" IsVisible="{Binding !Paused}" IconSource="{icx:FluentIconSource Icon=Pause}" />
+                    <ui:FAIconSourceElement Width="16" Height="16" IsVisible="{Binding Paused}" IconSource="{icx:FluentIconSource Icon=Play}" />
+                </Panel>
+            </Button>
+            <Button Grid.Column="4" Content="导出日志…" Click="Export" IsEnabled="{Binding HasRows}"
+                    ToolTip.Tip="导出脱敏后的筛选结果，分享前请检查内容" />
+        </Grid>
+        <Border Grid.Row="1" Classes="card" Padding="2" ClipToBounds="True">
+            <Panel>
+                <ListBox x:Name="Entries" ItemsSource="{Binding Rows}" Background="Transparent" SelectionMode="Toggle"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnSelectionChanged">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="svc:LogEntry">
+                            <Grid ColumnDefinitions="92,32,1*,3*" ColumnSpacing="8" RowDefinitions="Auto,Auto">
+                                <TextBlock Text="{Binding Time}" FontFamily="Cascadia Mono, Consolas, monospace" Opacity="0.65" />
+                                <TextBlock Grid.Column="1" Classes="tag" Classes.warn="{Binding Warning}" Classes.error="{Binding Error}" Text="{Binding Tag}" />
+                                <TextBlock Grid.Column="2" Text="{Binding Category}" Opacity="0.8" ToolTip.Tip="{Binding Category}" />
+                                <TextBlock Grid.Column="3" Classes="summary" Text="{Binding Message}" MaxLines="1" />
+                                <Grid Grid.Row="1" Grid.ColumnSpan="4" Classes="expanded" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,6,0,4">
+                                    <SelectableTextBlock FontSize="12" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas, monospace" Text="{Binding Details}" />
+                                    <Button Grid.Column="1" Content="复制" Click="Copy" VerticalAlignment="Top" ToolTip.Tip="复制此条原始日志" />
+                                </Grid>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Classes="detail" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Text="没有匹配的日志" IsVisible="{Binding !HasRows}" />
+            </Panel>
+        </Border>
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Classes="detail" Text="{Binding CountLabel}" />
+                <TextBlock Classes="detail" Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+            <WrapPanel Grid.Column="1" ItemSpacing="6">
+                <Button Content="回到最新" Click="ResumeFollow" IsVisible="{Binding !Follow}" />
+                <Button Content="复制筛选结果" IsEnabled="{Binding HasRows}" Click="Copy" ToolTip.Tip="复制原始日志，可能包含本地路径" />
+                <Button Content="打开日志目录" Click="OpenFolder" />
+            </WrapPanel>
+        </Grid>
+    </Grid>
+</UserControl>

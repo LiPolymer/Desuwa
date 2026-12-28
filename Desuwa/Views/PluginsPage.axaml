@@ -228,6 +228,7 @@
                                         <MenuItem Header="查看注册内容…"
                                                   IsEnabled="{Binding SelectedPlugin.HasContributions}"
                                                   Click="OnShowContributionsClick" />
+                                        <MenuItem Header="查看日志" Click="OnShowLogsClick" />
                                         <Separator />
                                         <MenuItem Header="打开插件目录"
                                                   IsEnabled="{Binding SelectedPlugin.HasPluginDirectory}"

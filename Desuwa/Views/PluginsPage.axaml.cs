@@ -180,6 +180,13 @@ public partial class PluginsPage : UserControl {
         }
     }
 
+    void OnShowLogsClick(object? sender, RoutedEventArgs e) {
+        if (_vm?.SelectedPlugin is not { } plugin || _pageContext?.Owner.DataContext is not MainViewModel main) return;
+        main.Diagnostics.Logs.ShowPlugin(plugin.Id);
+        main.Diagnostics.ShowingLogs = true;
+        _pageContext.Navigate(HostShellPlugin.DiagnosticsPageId);
+    }
+
     async void OnShowContributionsClick(object? sender, RoutedEventArgs e) {
         if (_vm?.SelectedPlugin is not { HasContributions: true } plugin || _pageContext?.Owner is not { } owner)
             return;

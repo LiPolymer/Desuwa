@@ -215,12 +215,21 @@ public sealed class PluginBuilder {
     public void Service<T>(Func<IServiceProvider, T> factory) where T : class =>
         Service(ServiceScope.Scene, factory);
 
-    public void Service<T>(ServiceScope scope, Func<IServiceProvider, T> factory) where T : class {
+    public void Service<T>(ServiceScope scope, Func<IServiceProvider, T> factory) where T : class =>
+        AddService(scope, factory, owned: true);
+
+    /// <summary>Shares an existing application service. Its owner, not the service container, disposes it.</summary>
+    public void ServiceInstance<T>(T instance) where T : class {
+        ArgumentNullException.ThrowIfNull(instance);
+        AddService<T>(ServiceScope.Application, _ => instance, owned: false);
+    }
+
+    void AddService<T>(ServiceScope scope, Func<IServiceProvider, T> factory, bool owned) where T : class {
         EnsureMutable();
         if (!Enum.IsDefined(scope))
             throw new ArgumentOutOfRangeException(nameof(scope));
         ArgumentNullException.ThrowIfNull(factory);
-        if (!_services.TryAdd(typeof(T), new ServiceRegistration(scope, factory)))
+        if (!_services.TryAdd(typeof(T), new ServiceRegistration(scope, factory, owned)))
             throw new InvalidOperationException($"Service '{typeof(T)}' is already registered.");
     }
 

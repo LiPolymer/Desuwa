@@ -24,20 +24,24 @@ sealed class Program {
             var record = CrashReporter.Capture(ex, "Program.Main", fatal: true);
             CrashReporter.Relaunch(record);
             Environment.ExitCode = 1;
+        } finally {
+            CrashReporter.Logger = null;
+            AppLogging.Factory.Dispose();
+            AppLogging.ResetGlobalFactory();
         }
     }
 
     public static AppBuilder BuildAvaloniaApp() {
-        Avalonia.Logging.Logger.Sink = new AvaloniaLoggingSink(LogEventLevel.Warning);
-        return AppBuilder.Configure<App>()
+        var builder = AppBuilder.Configure<App>()
             .UsePlatformDetect()
             // Avalonia's default cache cannot retain even one 4K BGRA background
             // between video redraws. Budget for several layers, not a reservation.
             .With(new SkiaOptions { MaxGpuResourceSizeBytes = 192L * 1024 * 1024 })
-            .UseDesuwaCoup(enableTransparency: true)
-            #if DEBUG
-            .WithDeveloperTools()
-            #endif
-            .LogToTrace();
+            .UseDesuwaCoup(enableTransparency: true);
+#if DEBUG
+        builder.WithDeveloperTools();
+#endif
+        Logger.Sink = new AvaloniaLoggingSink(LogEventLevel.Warning);
+        return builder;
     }
 }

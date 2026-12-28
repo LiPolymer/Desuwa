@@ -37,7 +37,20 @@ public sealed class PluginEnvironment {
     /// <summary>Creates a sub-category logger scoped under this plugin (<c>plugin:&lt;id&gt;.&lt;subCategory&gt;</c>).</summary>
     public ILogger CreateLogger(string subCategory) {
         ArgumentException.ThrowIfNullOrWhiteSpace(subCategory);
-        return _loggerFactory.CreateLogger($"plugin:{PluginId}.{subCategory.Trim()}");
+        return new SubLogger(_loggerFactory.CreateLogger($"plugin:{PluginId}.{subCategory.Trim()}"), PluginId);
+    }
+
+    // A dotted category alone cannot distinguish plugin "a.b" from subcategory "b" of "a".
+    sealed class SubLogger(ILogger inner, string id) : ILogger {
+        readonly KeyValuePair<string, object?>[] _scope = [new("PluginId", id)];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => inner.BeginScope(state);
+        public bool IsEnabled(LogLevel level) => inner.IsEnabled(level);
+        public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) {
+            if (!inner.IsEnabled(level)) return;
+            using var scope = inner.BeginScope(_scope);
+            inner.Log(level, eventId, state, exception, formatter);
+        }
     }
 
     /// <summary>Directory containing the plugin's assembly and bundled static assets, or <see langword="null"/> for built-in plugins.</summary>

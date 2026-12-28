@@ -11,12 +11,29 @@ using Microsoft.Extensions.Logging.Console;
 
 namespace Desuwa.Services;
 
-internal readonly record struct LogEntry(
-    DateTimeOffset Timestamp,
-    LogLevel Level,
-    string Category,
-    string Message,
-    Exception? Exception = null);
+internal sealed record LogEntry(
+    DateTimeOffset Timestamp, LogLevel Level, string Category, string Message,
+    string? Exception, string? Context, string? PluginId) {
+    public string Time => Timestamp.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+    public string Tag => Level switch {
+        LogLevel.Trace => "TRC",
+        LogLevel.Debug => "DBG",
+        LogLevel.Information => "INF",
+        LogLevel.Warning => "WRN",
+        LogLevel.Error => "ERR",
+        LogLevel.Critical => "CRT",
+        _ => "—"
+    };
+    public bool Warning => Level == LogLevel.Warning;
+    public bool Error => Level >= LogLevel.Error;
+    public string Details => (Context, Exception) switch {
+        (null, null) => Message,
+        (null, _) => $"{Message}{Environment.NewLine}{Exception}",
+        (_, null) => $"{Message}{Environment.NewLine}{Context}",
+        _ => $"{Message}{Environment.NewLine}{Context}{Environment.NewLine}{Exception}"
+    };
+    public string Line => $"{Timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff zzz", CultureInfo.InvariantCulture)} [{Tag}] [{Category}] {Details}";
+}
 
 /// <summary>
 /// Builds and exposes the host <see cref="ILoggerFactory"/> backed by <see cref="RollingFileLoggerProvider"/>,
@@ -68,7 +85,9 @@ internal static class AppLogging {
 /// Thread-safe daily rolling UTF-8 file <see cref="ILoggerProvider"/> with an in-memory ring buffer.
 /// Never throws on storage/IO failures so logging cannot destabilize the host.
 /// </summary>
-internal sealed class RollingFileLoggerProvider : ILoggerProvider {
+internal sealed class RollingFileLoggerProvider : ILoggerProvider, ISupportExternalScope {
+    IExternalScopeProvider _scopes = new LoggerExternalScopeProvider();
+    public void SetScopeProvider(IExternalScopeProvider scopeProvider) => _scopes = scopeProvider;
     readonly Lock _gate = new();
     readonly string _logDirectory;
     readonly LogLevel _minimumLevel;
@@ -128,13 +147,8 @@ internal sealed class RollingFileLoggerProvider : ILoggerProvider {
 
     bool IsEnabled(LogLevel level) => !_disposed && level != LogLevel.None && level >= _minimumLevel;
 
-    void Write(LogLevel level, string category, string message, Exception? exception) {
-        if (!IsEnabled(level))
-            return;
-
-        var now = _clock();
-        var entry = new LogEntry(now, level, category, message ?? string.Empty, exception);
-        var formatted = FormatLine(entry);
+    void Write(LogEntry entry) {
+        var formatted = entry.Line;
 
         lock (_gate) {
             if (_disposed) return;
@@ -143,9 +157,9 @@ internal sealed class RollingFileLoggerProvider : ILoggerProvider {
             _ring.Enqueue(entry);
 
             try {
-                EnsureWriter(DateOnly.FromDateTime(now.LocalDateTime));
+                EnsureWriter(DateOnly.FromDateTime(entry.Timestamp.LocalDateTime));
                 _writer?.WriteLine(formatted);
-                if (level >= LogLevel.Warning)
+                if (entry.Level >= LogLevel.Warning)
                     _writer?.Flush();
             } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
                 try { _writer?.Dispose(); } catch { }
@@ -189,24 +203,28 @@ internal sealed class RollingFileLoggerProvider : ILoggerProvider {
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    internal static string FormatLine(in LogEntry entry) {
-        var tag = entry.Level switch {
-            LogLevel.Trace => "TRC",
-            LogLevel.Debug => "DBG",
-            LogLevel.Information => "INF",
-            LogLevel.Warning => "WRN",
-            LogLevel.Error => "ERR",
-            LogLevel.Critical => "CRT",
-            _ => "INF"
-        };
-        var ts = entry.Timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff zzz", CultureInfo.InvariantCulture);
-        if (entry.Exception == null)
-            return $"{ts} [{tag}] [{entry.Category}] {entry.Message}";
-        return $"{ts} [{tag}] [{entry.Category}] {entry.Message}{Environment.NewLine}{entry.Exception}";
+    // Snapshot values on the producer thread, without retaining plugin objects or exceptions.
+    sealed class Context {
+        StringBuilder? _fields;
+        public string? PluginId { get; private set; }
+        public string? Text => _fields?.ToString();
+
+        public void Append(object? state, bool scope) {
+            if (state is IEnumerable<KeyValuePair<string, object?>> values) {
+                foreach (var (key, value) in values) {
+                    if (key == "{OriginalFormat}") continue;
+                    if (key == "PluginId" && value is string id) PluginId = id;
+                    try { Add().Append(key).Append('=').Append(value); }
+                    catch (Exception) { Add().Append("<unavailable>"); }
+                }
+            } else if (scope) Add().Append(state);
+        }
+
+        StringBuilder Add() => _fields == null ? _fields = new() : _fields.Append(" · ");
     }
 
     sealed class CategoryLogger(RollingFileLoggerProvider owner, string category) : ILogger {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => owner._scopes.Push(state);
         public bool IsEnabled(LogLevel level) => owner.IsEnabled(level);
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
@@ -215,7 +233,11 @@ internal sealed class RollingFileLoggerProvider : ILoggerProvider {
             var message = formatter(state, exception);
             if (string.IsNullOrEmpty(message) && exception == null)
                 return;
-            owner.Write(logLevel, category, message, exception);
+            var context = new Context();
+            owner._scopes.ForEachScope(static (scope, fields) => fields.Append(scope, true), context);
+            if (category != "Avalonia") context.Append(state, false);
+            var plugin = context.PluginId ?? (category.StartsWith("plugin:", StringComparison.Ordinal) ? category[7..] : null);
+            owner.Write(new(owner._clock(), logLevel, category, message, exception?.ToString(), context.Text, plugin));
         }
     }
 }

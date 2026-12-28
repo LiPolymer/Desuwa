@@ -50,7 +50,7 @@ public sealed partial class PluginLoader {
     public IReadOnlyList<PluginLoadResult> LoadDiscovered(PluginDiscovery discovery,
         IReadOnlySet<string>? disabledPluginIds = null, bool safeMode = false, Action<PluginCandidate>? beforeLoad = null) {
         int start = _results.Count;
-        _results.AddRange(discovery.Errors);
+        foreach (var error in discovery.Errors) AddResult(error);
         var executable = new Dictionary<string, PluginCandidate>(StringComparer.Ordinal);
         var reserved = new HashSet<string>(_loaded, StringComparer.OrdinalIgnoreCase);
         foreach (var group in discovery.Candidates.GroupBy(c => c.Manifest.Id, StringComparer.OrdinalIgnoreCase)) {

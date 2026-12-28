@@ -157,7 +157,7 @@ public partial class App : Application {
             var appServices = Plugins.Registry.CreateServiceScope(ServiceScope.Application, assets);
             var displays = new DesktopService(main, library, appServices, settings);
             _displays = displays;
-            var model = new MainViewModel(displays, library, assets, Plugins, settings, main, RequestExit, RequestRestart, startup);
+            var model = new MainViewModel(displays, library, assets, Plugins, settings, main, RequestExit, RequestRestart, startup, FileLogProvider);
             main.DataContext = model;
             startup.Stage("Navigation");
             main.InitializePages(Plugins.Registry, appServices);
@@ -187,8 +187,6 @@ public partial class App : Application {
                 displays.Dispose();
                 appServices.Dispose();
                 Telemetry.Shutdown();
-                AppLogging.ResetGlobalFactory();
-                LoggerFactory.Dispose();
                 if (_restartAfterExit)
                     CrashReporter.StartSelf(startup.RestartArguments);
             };

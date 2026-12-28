@@ -21,7 +21,8 @@ public partial class MainViewModel : ViewModelBase {
         MainWindow owner,
         Action exit,
         Action restart,
-        PluginStartup startup) {
+        PluginStartup startup,
+        RollingFileLoggerProvider logs) {
         var covers = new SceneCoverService(library, assets);
         Gallery = new GalleryViewModel(displays, library, owner, assets, covers);
         var dependencies = new AssetDependencyIndex(library, assets.Library, displays);
@@ -32,6 +33,6 @@ public partial class MainViewModel : ViewModelBase {
         Plugins = new PluginsViewModel(pluginLoader, settings, restart, startup);
         Settings = new SettingsViewModel(displays, library, settings, covers, exit);
         Gallery.LibraryChanged += Settings.Displays.RefreshLibrary;
-        Diagnostics = new DiagnosticsViewModel(displays);
+        Diagnostics = new DiagnosticsViewModel(displays, logs);
     }
 }

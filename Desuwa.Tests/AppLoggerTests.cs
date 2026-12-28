@@ -1,6 +1,7 @@
 using Avalonia.Logging;
 using Desuwa.Framework.Plugins;
 using Desuwa.Services;
+using Desuwa.ViewModels;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -68,6 +69,78 @@ public sealed class AppLoggerTests {
             if (Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void BorrowedFactorySurvivesScopeDisposalAndReportsDiscoveryErrors() {
+        var root = Directory.CreateTempSubdirectory();
+        try {
+            using var factory = AppLogging.CreateFactory(root.FullName, LogLevel.Information, out var provider, false, false);
+            var loader = new PluginLoader(root.FullName, factory);
+            loader.Load(new HostShellPlugin(factory));
+            using (var standalone = loader.Registry.CreateServiceScope(ServiceScope.Scene))
+                Assert.Same(factory, standalone.GetService(typeof(ILoggerFactory)));
+            var path = root.CreateSubdirectory("broken").FullName;
+            File.WriteAllText(Path.Combine(path, "plugin.json"), "{");
+            loader.LoadFromDirectory(root.FullName);
+            var failure = Assert.Single(provider.GetRecentEntries(), entry => entry.Level == LogLevel.Error);
+            Assert.Contains(path, failure.Message);
+        } finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void ViewerFiltersByPluginIdentityIncludingLoaderAndSubcategoriesAndFreezesWhilePaused() {
+        var root = Directory.CreateTempSubdirectory();
+        try {
+            using var factory = AppLogging.CreateFactory(root.FullName, LogLevel.Information, out var provider, false, false, ringCapacity: 16);
+            var loader = new PluginLoader(root.FullName, factory);
+            loader.Load(new LoggingPlugin());
+            var model = new LogViewModel(provider);
+            model.ShowPlugin("acme.logger");
+            model.SetVisible(true);
+            Assert.Equal(3, model.Rows.Count);
+            model.Paused = true;
+            var other = new PluginEnvironment("acme.logger.sub", root.FullName, loggerFactory: factory);
+            other.Logger.LogError("unrelated");
+            var log = new PluginEnvironment("acme.logger", root.FullName, loggerFactory: factory).CreateLogger("network");
+            using (log.BeginScope("scene {Scene}", "wallpaper"))
+                log.LogWarning(new IOException("offline"), "Download {File}", "image");
+            model.Refresh();
+            Assert.Equal(3, model.Rows.Count);
+            model.Paused = false;
+            Assert.Equal(4, model.Rows.Count);
+            model.Search = "OFFLINE";
+            var row = Assert.Single(model.Rows);
+            Assert.Contains("Scene=wallpaper", row.Context);
+            Assert.Contains("File=image", row.Context);
+            Assert.Contains("IOException: offline", model.CopyText());
+            model.Level = (int)LogLevel.Error + 1;
+            Assert.Empty(model.Rows);
+            model.Source = model.Sources[0];
+            model.Search = "";
+            Assert.Equal("unrelated", Assert.Single(model.Rows).Message);
+            model.Level = 0;
+            model.SetVisible(false);
+            for (int i = 0; i < 20; i++) log.LogInformation("message {Index}", i);
+            model.Refresh();
+            Assert.Equal(5, model.Rows.Count);
+            model.SetVisible(true);
+            Assert.Equal(16, model.Rows.Count);
+            Assert.Equal("message 4", model.Rows[0].Message);
+            Assert.Equal("message 19", model.Rows[^1].Message);
+            model.SetVisible(false);
+        } finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void ExportRemovesLocalPathsAndCredentialsWithoutLosingOtherLines() {
+        var text = LogViewModel.Scrub("at D:\\Private folder\\scene.json\nAuthorization: Bearer abc123\nhttps://example.org/?token=abcdef\n{\"password\":\"hide-me\"}\nother line");
+        Assert.DoesNotContain("Private folder", text);
+        Assert.DoesNotContain("abc123", text);
+        Assert.DoesNotContain("abcdef", text);
+        Assert.DoesNotContain("hide-me", text);
+        Assert.Contains("https://example.org/", text);
+        Assert.Contains("other line", text);
     }
 
     sealed class LoggingPlugin : IPlugin {
