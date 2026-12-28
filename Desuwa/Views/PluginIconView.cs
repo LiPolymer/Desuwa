@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -63,6 +64,12 @@ public sealed class PluginIconView : ContentControl {
             return;
 
         var descriptor = Descriptor ?? PluginIconDescriptor.Default;
+        if (descriptor.ResourceGeometryKey is { } geometryKey && this.FindResource(geometryKey) is Geometry geometry) {
+            ReleaseBitmap();
+            Content = CreateVectorIcon(geometry);
+            return;
+        }
+
         if (descriptor.BuiltInIcon is { } builtIn) {
             ReleaseBitmap();
             Content = CreateGlyph(builtIn);
@@ -79,6 +86,20 @@ public sealed class PluginIconView : ContentControl {
 
         ReleaseBitmap();
         Content = CreateGlyph(Icon.PlugConnected);
+    }
+
+    Viewbox CreateVectorIcon(Geometry geometry) {
+        var path = new Avalonia.Controls.Shapes.Path { Data = geometry };
+        path.Bind(Shape.FillProperty, this.GetResourceObservable("TextFillColorPrimaryBrush"));
+        var canvas = new Canvas { Width = 16, Height = 16 };
+        canvas.Children.Add(path);
+        return new Viewbox {
+            Width = GlyphSize,
+            Height = GlyphSize,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = canvas
+        };
     }
 
     FluentIcon CreateGlyph(Icon icon) => new() {

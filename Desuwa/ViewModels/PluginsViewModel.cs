@@ -24,7 +24,7 @@ public sealed record PluginContributionGroup(string Kind, string Header, IReadOn
 
 public sealed record PluginDependencyItem(string Id, string StatusLabel, bool IsLoaded, bool IsMissing);
 
-public sealed record PluginIconDescriptor(string? ImagePath, Icon? BuiltInIcon) {
+public sealed record PluginIconDescriptor(string? ImagePath, Icon? BuiltInIcon, string? ResourceGeometryKey = null) {
     public static readonly PluginIconDescriptor Default = new(null, FluentIcons.Common.Icon.PlugConnected);
 }
 
@@ -98,7 +98,7 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
 
     internal PluginItemViewModel(PluginsViewModel owner, PluginLoadResult? runtime, PluginCandidate? installed,
         PluginChange? pending, PluginChange? last, string key, bool enabled,
-        Icon? builtInIcon, string dataRoot, IReadOnlyList<PluginContributionItem> contributions,
+        PluginIconDescriptor? builtInIcon, string dataRoot, IReadOnlyList<PluginContributionItem> contributions,
         IReadOnlyList<PluginDependencyItem> dependencies) {
         _owner = owner;
         _enabled = enabled;
@@ -126,9 +126,7 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
             .Select(g => new PluginContributionGroup(g.Key, $"{g.Key} ({g.Count()})", g.ToArray())).ToArray();
         Dependencies = dependencies;
         Summary = BuildSummary(contributions);
-        Icon = builtInIcon.HasValue
-            ? new PluginIconDescriptor(null, builtInIcon)
-            : new PluginIconDescriptor(_manifest == null ? null : ResolveIconPath(PluginDirectory, _manifest.Icon), null);
+        Icon = builtInIcon ?? new PluginIconDescriptor(_manifest == null ? null : ResolveIconPath(PluginDirectory, _manifest.Icon), null);
     }
 
     [RelayCommand]
@@ -446,10 +444,10 @@ public sealed partial class PluginsViewModel : ViewModelBase, IDisposable {
     [RelayCommand]
     void RestartApp() => _restart();
 
-    static Icon? ResolveBuiltInIcon(string pluginId) => pluginId switch {
-        "desuwa.core" => Icon.Sparkle,
-        "desuwa.host" => Icon.WindowApps,
-        "desuwa.framework" => Icon.Cube,
+    static PluginIconDescriptor? ResolveBuiltInIcon(string pluginId) => pluginId switch {
+        "desuwa.core" => new(null, Icon.Sparkle),
+        "desuwa.host" => new(null, Icon.WindowApps),
+        "desuwa.framework" => new(null, null, "DesuwaLogoGeometry"),
         _ => null
     };
 
