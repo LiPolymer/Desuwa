@@ -89,8 +89,10 @@ public sealed class InspectorForm<T> where T : class {
         ArgumentNullException.ThrowIfNull(build);
         var row = new InspectorForm<T>(row: true);
         build(row);
-        _items.Add(new Item(row.CanRenderMulti, (mount, multi, layout) =>
-            layout.AddRow(row.RenderItems(mount, multi))));
+        _items.Add(new Item(
+            SupportsMulti: row.CanRenderMulti,
+            RenderSingle: mount => row.Render(mount, multi: false),
+            RenderMulti: mount => row.Render(mount, multi: true)));
     }
 
     public void Group(string title, Action<InspectorForm<T>> build) {
@@ -142,26 +144,21 @@ public sealed class InspectorForm<T> where T : class {
         };
     }
 
-    static Control? WrapGroup(string title, StackPanel body) {
-        if (body.Children.Count == 0) return null;
-        var group = new StackPanel {
+    static Control? WrapGroup(string title, Control? body) {
+        if (body == null) return null;
+        return new StackPanel {
             Spacing = 6,
             Children = {
                 new TextBlock { Text = title, FontSize = 12, FontWeight = FontWeight.SemiBold },
                 body
             }
         };
-        InspectorLayout.WatchVisibility(body, () => group.IsVisible = body.Children.Any(static c => c.IsVisible));
-        return group;
     }
 
-    sealed record Item(bool SupportsMulti, Action<Mount, bool, InspectorLayout> Render) {
-        public Item(bool SupportsMulti, Func<Mount, Control?> RenderSingle, Func<Mount, Control?> RenderMulti)
-            : this(SupportsMulti, (mount, multi, layout) => {
-                var control = multi ? RenderMulti(mount) : RenderSingle(mount);
-                if (control != null) layout.Add(control);
-            }) { }
-    }
+    sealed record Item(
+        bool SupportsMulti,
+        Func<Mount, Control?> RenderSingle,
+        Func<Mount, Control?> RenderMulti);
 
     sealed record Mount(
         IReadOnlyList<T> Targets,
@@ -169,18 +166,29 @@ public sealed class InspectorForm<T> where T : class {
         IReadOnlyList<ModelField> Fields,
         List<IDisposable> Disposables);
 
-    InspectorLayout RenderItems(Mount mount, bool multi) {
-        var layout = new InspectorLayout(_row);
-        foreach (var item in _items) item.Render(mount, multi, layout);
-        return layout;
+    Control? Render(Mount mount, bool multi) {
+        if (!_row) {
+            var panel = new StackPanel { Spacing = 6 };
+            foreach (var item in _items) {
+                var control = multi ? item.RenderMulti(mount) : item.RenderSingle(mount);
+                if (control != null) panel.Children.Add(control);
+            }
+            return panel.Children.Count == 0 ? null : panel;
+        }
+        var grid = new Grid { ColumnSpacing = 8 };
+        foreach (var item in _items) {
+            var child = multi ? item.RenderMulti(mount) : item.RenderSingle(mount);
+            if (child == null) continue;
+            Grid.SetColumn(child, grid.Children.Count);
+            grid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            grid.Children.Add(child);
+        }
+        return grid.Children.Count == 0 ? null : grid;
     }
-
-    StackPanel Render(Mount mount, bool multi) =>
-        RenderItems(mount, multi).Build(mount.Context, mount.Disposables);
 
     internal InspectorMount CreateSingle(T model, InspectorContext context, IReadOnlyList<ModelField> fields) {
         var mount = new Mount([model], context, fields, []);
-        var view = Render(mount, multi: false);
+        var view = Render(mount, multi: false) ?? new StackPanel { Spacing = 6 };
         view.DataContext = model;
         return new InspectorMount(view, () => {
             foreach (var d in mount.Disposables) d.Dispose();
@@ -189,7 +197,7 @@ public sealed class InspectorForm<T> where T : class {
 
     internal InspectorMount CreateMulti(IReadOnlyList<T> targets, InspectorContext context, IReadOnlyList<ModelField> fields) {
         var mount = new Mount(targets, context, fields, []);
-        var view = Render(mount, multi: true);
+        var view = Render(mount, multi: true) ?? new StackPanel { Spacing = 6 };
         return new InspectorMount(view, () => {
             foreach (var d in mount.Disposables) d.Dispose();
         });

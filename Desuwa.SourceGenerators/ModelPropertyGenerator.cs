@@ -211,7 +211,6 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             Drivable: named.Drivable,
             Transient: named.Transient,
             ShowInInspector: named.ShowInInspector,
-            Advanced: named.Advanced,
             Exposable: named.Exposable,
             VisibleExpr: visibleExpr,
             ActiveExpr: activeExpr,
@@ -305,7 +304,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             if (prop.UseSlotUnitsExpr != null) sb.Append(", useSlotUnits: ").Append(prop.UseSlotUnitsExpr);
             if (prop.SlotExpr != null) sb.Append(", slot: ").Append(prop.SlotExpr);
 
-            sb.AppendLine(prop.Advanced ? ").Advanced();" : ");");
+            sb.AppendLine(");");
         }
 
         sb.AppendLine();
@@ -431,7 +430,6 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
                 case "Drivable": if (val.Value is bool drivable) result.Drivable = drivable; break;
                 case "Transient": if (val.Value is bool transient) result.Transient = transient; break;
                 case "ShowInInspector": if (val.Value is bool show) result.ShowInInspector = show; break;
-                case "Advanced": if (val.Value is bool advanced) result.Advanced = advanced; break;
                 case "Exposable": if (val.Value is bool exposable) result.Exposable = exposable; break;
                 case "UseSlotUnits": if (val.Value is bool useSlotUnits) result.UseSlotUnits = useSlotUnits; break;
                 case "UseSlotUnitsWhen": result.UseSlotUnitsWhen = val.Value as string; break;
@@ -824,7 +822,6 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         public bool Drivable;
         public bool Transient;
         public bool ShowInInspector = true;
-        public bool Advanced;
         public bool Exposable = true;
         public bool UseSlotUnits;
         public string? UseSlotUnitsWhen;
@@ -871,7 +868,6 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         bool Drivable,
         bool Transient,
         bool ShowInInspector,
-        bool Advanced,
         bool Exposable,
         string? VisibleExpr,
         string? ActiveExpr,

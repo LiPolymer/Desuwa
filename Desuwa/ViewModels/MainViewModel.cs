@@ -24,7 +24,7 @@ public partial class MainViewModel : ViewModelBase {
         PluginStartup startup,
         RollingFileLoggerProvider logs) {
         var covers = new SceneCoverService(library, assets);
-        Gallery = new GalleryViewModel(displays, library, owner, assets, covers);
+        Gallery = new GalleryViewModel(displays, library, owner, assets, covers, settings.Experience);
         var dependencies = new AssetDependencyIndex(library, assets.Library, displays);
         Assets = new AssetPageViewModel(assets.Library, library.Registry, dependencies, owner, entry => {
             Gallery.CreateFromAsset(entry);

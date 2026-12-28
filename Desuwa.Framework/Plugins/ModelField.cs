@@ -22,7 +22,6 @@ public abstract record ModelField {
     public bool Drivable { get; init; }
     public bool Transient { get; init; }
     public bool ShowInInspector { get; init; } = true;
-    public bool IsAdvanced { get; init; }
     public bool Exposable { get; init; } = true;
     public Func<IDrivable, bool>? Visible { get; internal init; }
     public Func<IDrivable, bool>? Active { get; internal init; }
@@ -184,10 +183,6 @@ public sealed record ModelField<T> : ModelField {
     public PropertyType<T> TypedType { get; internal init; }
     internal ModelField<T> WithType(PropertyType<T> type) => this with { Type = type, TypedType = type };
     public T DefaultValue { get; }
-
-    /// <summary>Group this field under advanced settings without changing its visibility or persistence.</summary>
-    public ModelField<T> Advanced() => IsAdvanced ? this : this with { IsAdvanced = true };
-
     internal Func<IDrivable, T>? TypedGetter { get; init; }
     internal Action<IDrivable, T>? TypedSetter { get; init; }
 

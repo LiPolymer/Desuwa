@@ -445,6 +445,35 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- 高级模式：场景结构与依赖摘要 -->
+                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Padding="0,12,0,0"
+                                IsVisible="{Binding #Root.((vm:GalleryViewModel)DataContext).ShowSceneSummary}">
+                            <StackPanel Spacing="6" x:DataType="services:SceneSummary"
+                                        DataContext="{Binding #Root.((vm:GalleryViewModel)DataContext).SelectedSceneSummary}">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <TextBlock Text="场景结构与依赖" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" Content="打开位置" Padding="8,2" MinHeight="24" FontSize="12"
+                                            Command="{Binding #Root.((vm:GalleryViewModel)DataContext).OpenSelectedSceneFolderCommand}"
+                                            ToolTip.Tip="在资源管理器中定位场景文件" />
+                                </Grid>
+                                <TextBlock Text="{Binding StructureLine}" FontSize="12" TextWrapping="Wrap" />
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="依赖插件" FontSize="11"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="{Binding PluginsLine}" FontSize="12" TextWrapping="Wrap"
+                                               FontFamily="Cascadia Mono, Consolas, monospace" />
+                                </StackPanel>
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                    <TextBlock Text="{Binding FileSizeLine}" FontSize="11"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding FilePath}" FontSize="11"
+                                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FilePath}"
+                                               FontFamily="Cascadia Mono, Consolas, monospace"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
                         <!-- 资源状态区 -->
                         <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Padding="0,12,0,0">
                             <StackPanel Spacing="8">

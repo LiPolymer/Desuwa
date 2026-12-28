@@ -94,4 +94,30 @@ public sealed class ExperienceSettingsTests : IDisposable {
         public void Register(PluginBuilder builder) => builder.Service<IDisposable>(ServiceScope.Workspace,
             () => throw new InvalidOperationException("Inspection must not resolve a service."));
     }
+
+    [Fact]
+    public void SceneSummary_ExtractsCountsPluginsAndDriversWithoutInstantiatingModels() {
+        var registry = TestRegistry.CreateCore();
+        var doc = SceneTemplates.Create(SceneTemplate.GradientClock).Document;
+        var bytes = new SceneSerializer(registry).Serialize(doc);
+        var path = Path.Combine(_dir.FullName, "sample.json");
+        File.WriteAllBytes(path, bytes);
+
+        var summary = SceneSummary.TryReadFile(path);
+        Assert.NotNull(summary);
+        Assert.True(summary.ElementCount >= 2);
+        Assert.Contains("desuwa.core", summary.Plugins);
+        Assert.Equal(bytes.LongLength, summary.FileSizeBytes);
+        Assert.Equal(path, summary.FilePath);
+        Assert.Contains($"元素 {summary.ElementCount}", summary.StructureLine, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ElementGeometryBar_FormatsModifierAndDriverSummary() {
+        var registry = TestRegistry.CreateCore();
+        var doc = SceneTemplates.Create(SceneTemplate.GradientClock).Document;
+        var summary = Desuwa.Editor.ElementGeometryBar.FormatCompositionSummary(doc.Root);
+        Assert.Contains("修饰器", summary, StringComparison.Ordinal);
+        Assert.Contains("驱动", summary, StringComparison.Ordinal);
+    }
 }

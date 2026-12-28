@@ -41,6 +41,7 @@ internal sealed class InspectorSession : IDisposable {
     };
 
     IReadOnlyList<Element> _selection = [];
+    ElementGeometryBar? _geometryBar;
     ArrangementPicker? _picker;
     ModifierStack? _modifiers;
     ElementCatalogEntry? _componentCatalog;
@@ -120,7 +121,8 @@ internal sealed class InspectorSession : IDisposable {
             var header = new InspectorHeader();
             header.ShowElement(_selection[0], _registry);
             header.GotFocus += (_, _) => _workspace.Focus(null);
-            _window.InspectorHeaderHost.Child = header;
+            _geometryBar = new ElementGeometryBar(_workspace, _selection[0], _experience);
+            _window.InspectorHeaderHost.Child = new StackPanel { Spacing = 8, Children = { header, _geometryBar } };
         } else {
             var header = new StackPanel { Spacing = 2 };
             header.Children.Add(new TextBlock {
@@ -427,6 +429,8 @@ internal sealed class InspectorSession : IDisposable {
     void Clear() {
         _syncingNav = true;
         try {
+            _geometryBar?.Dispose();
+            _geometryBar = null;
             _picker = null;
             _prefabSection?.Dispose();
             _prefabSection = null;

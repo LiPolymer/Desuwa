@@ -51,7 +51,6 @@ public sealed class ModelPropertyAttribute : Attribute {
     public bool Drivable { get; init; }
     public bool Transient { get; init; }
     public bool ShowInInspector { get; init; } = true;
-    public bool Advanced { get; init; }
     public bool Exposable { get; init; } = true;
     public bool UseSlotUnits { get; init; }
     public string? UseSlotUnitsWhen { get; init; }

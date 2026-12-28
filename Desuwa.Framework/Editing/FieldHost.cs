@@ -12,8 +12,6 @@ public sealed record FieldTarget(IDrivable Model, string? FieldId);
 
 /// <summary>Hosts one editor. Binds against <see cref="IPropertyBinding"/> for single, multi, override, and preview contexts.</summary>
 public sealed class FieldHost : Decorator {
-    internal bool IsAdvanced { get; }
-
     static readonly AttachedProperty<FieldTarget?> TargetProperty =
         AvaloniaProperty.RegisterAttached<FieldHost, Control, FieldTarget?>("Target");
 
@@ -30,7 +28,6 @@ public sealed class FieldHost : Decorator {
     }
 
     public FieldHost(IDrivable? model, ModelField field, Control editor, string? label = null, bool stacked = false) {
-        IsAdvanced = field.IsAdvanced;
         bool isDirectToggle = editor is ToggleSwitch;
         bool isBool = isDirectToggle || (editor is DriverField df && df.Editor is ToggleSwitch);
         bool isFilePicker = editor is FilePicker || (editor is DriverField dfFile && dfFile.Editor is FilePicker);

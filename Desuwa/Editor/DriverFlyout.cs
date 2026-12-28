@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
@@ -31,6 +32,8 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     readonly IReadOnlyList<SceneVariable> _variables;
     readonly bool _allowHostSources;
     readonly bool _showBadgeCount;
+    readonly bool _isInline;
+    readonly IExperienceSettings? _experience;
     readonly Flyout _flyout;
     readonly StackPanel _panel = new() { Spacing = 6, Width = 292 };
     readonly ScrollViewer _scroll;
@@ -41,9 +44,11 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         VerticalAlignment = VerticalAlignment.Center
     };
     readonly Decorator _buttonIconHost = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock _buttonBadge = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _buttonBadge = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 84, TextTrimming = TextTrimming.CharacterEllipsis };
     (bool Missing, int Count, string? SourceId)? _buttonIconKey;
 
+    DispatcherTimer? _liveReadoutTimer;
+    bool _attached;
     SceneVariable? _drop;
     bool _disposed;
     bool _editingParameter;
@@ -59,6 +64,8 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _variables = section?.ParameterVariables ?? surface.Document.Variables;
         _allowHostSources = allowHostSources;
         _showBadgeCount = showBadgeCount;
+        _isInline = isInline;
+        _experience = surface.Services.Get<IExperienceSettings>();
 
         Classes.Add("driverSlot");
         Height = isInline ? 32 : 28;
@@ -101,6 +108,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
 
         model.Drivers.Changed += OnModelChanged;
         if (_variables is INotifyCollectionChanged observable) observable.CollectionChanged += OnVariablesChanged;
+        if (_experience != null) _experience.PropertyChanged += OnExperienceChanged;
         ListenForDrop(this);
         VariableDrag.Changed += OnDragChanged;
         PointerEntered += OnFieldHover;
@@ -110,7 +118,19 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
         base.OnAttachedToVisualTree(e);
+        _attached = true;
         UpdateAppearance();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {
+        _attached = false;
+        StopLiveReadoutTimer();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    void OnExperienceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
+        if (!_disposed && e.PropertyName is null or "" or nameof(IExperienceSettings.PowerMode))
+            UpdateAppearance();
     }
 
     void OnModelChanged() {
@@ -190,24 +210,74 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
                 _ => MakeIcon(FluentGlyph.Layer, 14)
             };
         }
-        bool showCount = _showBadgeCount && layers.Count > 1;
-        _buttonBadge.IsVisible = showCount;
-        if (showCount)
-            _buttonBadge.Text = layers.Count.ToString();
-
-        var label = _slots.Count == 1 ? _slots[0].Label : "属性";
-        var tip = active ? $"{label} · {string.Join("、", layers.Select(Describe))}" : $"驱动{label} · 选择来源或拖入变量";
-        AutomationProperties.SetName(this, tip);
-        if (active && _slots.Count == 1 && _slots[0].ReadBase?.Invoke(_model) is { } basis) {
-            var result = EvaluateSlot(_slots[0], basis);
-            tip += $"\n基础值 {Display(_slots[0], basis)}  →  当前 {Display(_slots[0], result)}";
+        bool showLiveReadout = _isInline && _slots.Count == 1 && active && !missing && _experience?.PowerMode == true;
+        bool showCount = !showLiveReadout && _showBadgeCount && layers.Count > 1;
+        _buttonBadge.IsVisible = showLiveReadout || showCount;
+        if (showLiveReadout) {
+            UpdateLiveReadout(_slots[0], layers);
+            EnsureLiveReadoutTimer();
+        } else {
+            StopLiveReadoutTimer();
+            if (showCount)
+                _buttonBadge.Text = layers.Count.ToString();
         }
-        ToolTip.SetTip(this, tip);
+
+        if (!showLiveReadout) {
+            var label = _slots.Count == 1 ? _slots[0].Label : "属性";
+            var tip = active ? $"{label} · {string.Join("、", layers.Select(Describe))}" : $"驱动{label} · 选择来源或拖入变量";
+            AutomationProperties.SetName(this, tip);
+            if (active && _slots.Count == 1 && _slots[0].ReadBase?.Invoke(_model) is { } basis) {
+                var result = EvaluateSlot(_slots[0], basis);
+                tip += $"\n基础值 {Display(_slots[0], basis)}  →  当前 {Display(_slots[0], result)}";
+            }
+            ToolTip.SetTip(this, tip);
+        }
 
         Classes.Set("active", active && !missing);
         Classes.Set("missing", missing);
         Classes.Set("dropTarget", _highlight);
         Classes.Set("fieldHover", !active && !missing && !_highlight && _field?.IsPointerOver == true);
+    }
+
+    void EnsureLiveReadoutTimer() {
+        if (!_attached || _disposed) return;
+        if (_liveReadoutTimer == null) {
+            _liveReadoutTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            _liveReadoutTimer.Tick += (_, _) => {
+                if (_disposed || !_attached || _experience?.PowerMode != true || _slots.Count != 1) {
+                    StopLiveReadoutTimer();
+                    return;
+                }
+                var layers = _model.Drivers.Get(_slots[0].Id);
+                if (layers.Count == 0) {
+                    StopLiveReadoutTimer();
+                    return;
+                }
+                UpdateLiveReadout(_slots[0], layers);
+            };
+        }
+        if (!_liveReadoutTimer.IsEnabled)
+            _liveReadoutTimer.Start();
+    }
+
+    void StopLiveReadoutTimer() => _liveReadoutTimer?.Stop();
+
+    void UpdateLiveReadout(DriverSlot slot, IReadOnlyList<Driver> layers) {
+        string text;
+        string tip = $"{slot.Label} · {string.Join(" → ", layers.Select(Describe))}";
+        if (slot.Active?.Invoke(_model) == false) {
+            text = "停用";
+            tip += "\n当前条件不满足，驱动未生效";
+        } else if (slot.ReadBase?.Invoke(_model) is { } basis) {
+            var result = EvaluateSlot(slot, basis);
+            text = Display(slot, result);
+            tip += $"\n基础值 {Display(slot, basis)}  →  当前 {text}";
+        } else {
+            text = "—";
+        }
+        _buttonBadge.Text = text;
+        AutomationProperties.SetName(this, tip);
+        ToolTip.SetTip(this, tip);
     }
 
     static TextBlock Label(string text, bool heading = false, bool secondary = false) {
@@ -575,9 +645,12 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         if (_disposed)
             return;
         _disposed = true;
+        StopLiveReadoutTimer();
+        _liveReadoutTimer = null;
         _stack?.Close();
         _flyout.Hide();
         if (_variables is INotifyCollectionChanged observable) observable.CollectionChanged -= OnVariablesChanged;
+        if (_experience != null) _experience.PropertyChanged -= OnExperienceChanged;
         _model.Drivers.Changed -= OnModelChanged;
         VariableDrag.Changed -= OnDragChanged;
         StopListening(this);
