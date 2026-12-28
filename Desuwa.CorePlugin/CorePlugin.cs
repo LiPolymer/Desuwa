@@ -165,16 +165,10 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 return source == null ? null : MediaElement.FromSource(source);
             })
             .Preview(PreviewMedia.Media)
-            .Field(SequenceControls.IntervalField, static m => m.Interval, static (m, v) => m.Interval = v,
-                visible: static m => m.CanSequence)
-            .Field(SequenceControls.ShuffleField, static m => m.Shuffle, static (m, v) => m.Shuffle = v,
-                visible: static m => m.CanSequence)
-            .Field(MediaElement.VolumeField, static m => m.Volume, static (m, v) => m.Volume = v,
-                visible: static m => m.CanAudio && (!m.IsMuted || m.Drivers.Get("isMuted").Count != 0))
             .Inspector("媒体设置", static ui => {
                 ui.Field(MediaElement.SourceField);
-                ui.Field(SequenceControls.IntervalField);
-                ui.Field(SequenceControls.ShuffleField);
+                ui.Field(MediaElement.IntervalField);
+                ui.Field(MediaElement.ShuffleField);
                 ui.Custom(MediaInspector.BuildNext);
                 ui.Custom(static (target, context) => MediaInspector.BuildStatus(target, context.Lifetime));
                 ui.Row(static r => {
@@ -428,9 +422,9 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         var element = $"element:{media.Id:D}";
         document.Parameters = [
             new(SlideshowSource, "媒体来源", "", $"{element}/field:{MediaElement.SourceField.Id}"),
-            new(new Guid("63ddff05-bd2f-4ebd-92f2-f3db6c234cbc"), "切换间隔（秒）", "", $"{element}/field:{SequenceControls.IntervalField.Id}"),
+            new(new Guid("63ddff05-bd2f-4ebd-92f2-f3db6c234cbc"), "切换间隔（秒）", "", $"{element}/field:{MediaElement.IntervalField.Id}"),
             new(new Guid("fff6709f-644a-42df-98d5-7ce225249919"), "过渡时长（秒）", "", $"{element}/owned:transition/field:{MediaTransition.DurationField.Id}"),
-            new(new Guid("efa47d84-0b32-473f-ac17-36c95b4fc032"), "随机播放", "", $"{element}/field:{SequenceControls.ShuffleField.Id}"),
+            new(new Guid("efa47d84-0b32-473f-ac17-36c95b4fc032"), "随机播放", "", $"{element}/field:{MediaElement.ShuffleField.Id}"),
             new(new Guid("7dcb9f65-800c-46c1-b60e-a506d922d024"), "缩放模式", "", $"{element}/field:{MediaElement.StretchField.Id}"),
             new(new Guid("59613d1d-3037-4126-99b6-75acdf71adeb"), "水平对齐", "", $"{element}/field:{MediaElement.AlignmentXField.Id}"),
             new(new Guid("41c7c5df-f858-4c2d-8673-e2658260de09"), "垂直对齐", "", $"{element}/field:{MediaElement.AlignmentYField.Id}")

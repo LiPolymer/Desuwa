@@ -49,24 +49,26 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
             .Select(static (item, _) => item!);
 
         var all = owned.Collect().Combine(collections.Collect()).Select(static (pair, _) => {
-            var map = new Dictionary<string, ChildGroup>(StringComparer.Ordinal);
+            var map = new Dictionary<string, (TypeModelInfo TypeInfo, ImmutableArray<ChildInfo>.Builder Children)>(StringComparer.Ordinal);
             var order = new List<string>();
             void AddRange(ImmutableArray<ChildInfo> list) {
                 foreach (var item in list) {
-                    if (!map.TryGetValue(item.TypeKey, out var group)) {
-                        group = new ChildGroup(item.TypeInfo);
-                        map[item.TypeKey] = group;
+                    if (!map.TryGetValue(item.TypeKey, out var entry)) {
+                        entry = (item.TypeInfo, ImmutableArray.CreateBuilder<ChildInfo>());
+                        map[item.TypeKey] = entry;
                         order.Add(item.TypeKey);
                     }
-                    group.Children.Add(item);
+                    entry.Children.Add(item);
                 }
             }
             AddRange(pair.Left);
             AddRange(pair.Right);
             var result = ImmutableArray.CreateBuilder<ChildGroup>(order.Count);
-            foreach (var key in order)
-                result.Add(map[key]);
-            return result.MoveToImmutable();
+            foreach (var key in order) {
+                var entry = map[key];
+                result.Add(new ChildGroup(entry.TypeInfo, EquatableArray.From(entry.Children.ToImmutable())));
+            }
+            return EquatableArray.From(result.MoveToImmutable());
         });
 
         context.RegisterSourceOutput(all, static (spc, groups) => {
@@ -85,17 +87,21 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
         if (containing == null)
             return null;
 
-        var diagnostics = new List<DiagnosticSpec>();
-        var location = prop.Locations.FirstOrDefault() ?? Location.None;
+        var diagnostics = ImmutableArray.CreateBuilder<DiagnosticSpec>();
+        var location = LocationInfo.From(prop.Locations.FirstOrDefault());
 
-        if (!IsPartialType(containing) || !InheritsFrom(containing, ModelNodeMetadataName))
-            diagnostics.Add(new(ContainingTypeMustBePartialModelNode, containing.Locations.FirstOrDefault() ?? location, [containing.Name]));
+        if (!GeneratorHelpers.IsPartialType(containing) || !GeneratorHelpers.InheritsFrom(containing, ModelNodeMetadataName)) {
+            var typeLocation = LocationInfo.From(containing.Locations.FirstOrDefault());
+            if (!typeLocation.HasLocation)
+                typeLocation = location;
+            diagnostics.Add(new(ContainingTypeMustBePartialModelNode.Id, typeLocation, EquatableArray.Create(containing.Name)));
+        }
 
         bool isPartial = syntax.Modifiers.Any(SyntaxKind.PartialKeyword);
         if (prop.IsStatic || prop.GetMethod == null)
-            diagnostics.Add(new(InvalidOwnedProperty, location, [prop.Name, "property must be a non-static readable property"]));
+            diagnostics.Add(new(InvalidOwnedProperty.Id, location, EquatableArray.Create(prop.Name, "property must be a non-static readable property")));
         if (isPartial && prop.SetMethod != null)
-            diagnostics.Add(new(InvalidOwnedProperty, location, [prop.Name, "partial [Owned]/[OwnedCollection] properties must be getter-only"]));
+            diagnostics.Add(new(InvalidOwnedProperty.Id, location, EquatableArray.Create(prop.Name, "partial [Owned]/[OwnedCollection] properties must be getter-only")));
 
         ChildKind kind = ChildKind.Fixed;
         string childTypeFull = string.Empty;
@@ -105,30 +111,33 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
             if (prop.Type is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } named &&
                 named.OriginalDefinition.MetadataName == "OwnedList`1" &&
                 named.ContainingNamespace?.ToDisplayString() == PluginsNamespace &&
-                InheritsFrom(named.TypeArguments[0], OwnedModelMetadataName)) {
+                GeneratorHelpers.InheritsFrom(named.TypeArguments[0], OwnedModelMetadataName)) {
                 kind = ChildKind.List;
                 childTypeFull = named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             } else {
-                diagnostics.Add(new(InvalidOwnedProperty, location, [prop.Name, "[OwnedCollection] requires an OwnedList<T> property where T : OwnedModel"]));
+                diagnostics.Add(new(InvalidOwnedProperty.Id, location, EquatableArray.Create(prop.Name, "[OwnedCollection] requires an OwnedList<T> property where T : OwnedModel")));
             }
         } else {
             if (prop.Type is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } named &&
                 named.OriginalDefinition.MetadataName == "OwnedSlot`1" &&
                 named.ContainingNamespace?.ToDisplayString() == PluginsNamespace &&
-                InheritsFrom(named.TypeArguments[0], OwnedModelMetadataName)) {
+                GeneratorHelpers.InheritsFrom(named.TypeArguments[0], OwnedModelMetadataName)) {
                 kind = ChildKind.Slot;
                 childTypeFull = named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            } else if (InheritsFrom(prop.Type, OwnedModelMetadataName)) {
+            } else if (GeneratorHelpers.InheritsFrom(prop.Type, OwnedModelMetadataName)) {
                 kind = ChildKind.Fixed;
                 childTypeFull = propTypeFull;
                 if (isPartial && prop.Type is INamedTypeSymbol fixedType && !HasParameterlessCtor(fixedType))
-                    diagnostics.Add(new(InvalidOwnedProperty, location, [prop.Name, $"partial [Owned] type '{fixedType.Name}' must have an accessible parameterless constructor"]));
+                    diagnostics.Add(new(InvalidOwnedProperty.Id, location, EquatableArray.Create(prop.Name, $"partial [Owned] type '{fixedType.Name}' must have an accessible parameterless constructor")));
             } else {
-                diagnostics.Add(new(InvalidOwnedProperty, location, [prop.Name, "[Owned] requires an OwnedModel or OwnedSlot<T> property"]));
+                diagnostics.Add(new(InvalidOwnedProperty.Id, location, EquatableArray.Create(prop.Name, "[Owned] requires an OwnedModel or OwnedSlot<T> property")));
             }
         }
 
         string key = ReadKey(ctx.Attributes[0], prop.Name);
+        if (HasInheritedChildKey(containing, key))
+            diagnostics.Add(new(InvalidOwnedProperty.Id, location, EquatableArray.Create(prop.Name, $"duplicate owned child key '{key}' inherited from a base class")));
+
         var ns = containing.ContainingNamespace is { IsGlobalNamespace: false } nsSym
             ? nsSym.ToDisplayString()
             : null;
@@ -138,10 +147,10 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
             : "<" + string.Join(", ", containing.TypeParameters.Select(static tp => tp.Name)) + ">";
         var typeInfo = new TypeModelInfo(
             Namespace: ns,
-            HintName: SanitizeHintName(containing.ToDisplayString()),
+            HintName: GeneratorHelpers.SanitizeHintName(containing.ToDisplayString()),
             ClassName: containing.Name,
             ClassNameWithTypeParams: containing.Name + typeParams,
-            TypeChain: BuildTypeChain(containing));
+            TypeChain: GeneratorHelpers.BuildTypeChain(containing));
 
         return new ChildInfo(
             TypeKey: typeKey,
@@ -150,12 +159,12 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
             Key: key,
             Kind: kind,
             IsPartial: isPartial,
-            Accessibility: AccessibilityToString(prop.DeclaredAccessibility),
+            Accessibility: GeneratorHelpers.AccessibilityToString(prop.DeclaredAccessibility),
             PropertyTypeFull: propTypeFull,
             ChildTypeFull: childTypeFull,
-            BackingFieldName: "__owned_" + ToCamelCase(prop.Name),
+            BackingFieldName: "__owned_" + GeneratorHelpers.ToCamelCase(prop.Name),
             Location: location,
-            Diagnostics: diagnostics);
+            Diagnostics: EquatableArray.From(diagnostics.ToImmutable()));
     }
 
     static void EmitGroup(SourceProductionContext spc, ChildGroup group) {
@@ -164,11 +173,11 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
         foreach (var child in group.Children) {
             if (!seenKeys.Add(child.Key)) {
                 hasError = true;
-                spc.ReportDiagnostic(Diagnostic.Create(InvalidOwnedProperty, child.Location, child.Name, $"duplicate owned child key '{child.Key}'"));
+                spc.ReportDiagnostic(Diagnostic.Create(InvalidOwnedProperty, child.Location.ToLocation(), child.Name, $"duplicate owned child key '{child.Key}'"));
             }
             foreach (var diag in child.Diagnostics) {
                 hasError = true;
-                spc.ReportDiagnostic(Diagnostic.Create(diag.Descriptor, diag.Location, diag.MessageArgs));
+                spc.ReportDiagnostic(GeneratorHelpers.CreateDiagnostic(ResolveDescriptor(diag.Id), diag));
             }
         }
         if (hasError)
@@ -187,7 +196,7 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
 
         int indent = 0;
         foreach (var header in info.TypeChain) {
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.Append(header).AppendLine(" {");
             indent++;
         }
@@ -196,9 +205,9 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
         foreach (var child in group.Children) {
             if (!child.IsPartial)
                 continue;
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.Append("private ").Append(child.PropertyTypeFull).Append("? ").Append(child.BackingFieldName).AppendLine(";");
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.Append(child.Accessibility).Append(" partial ").Append(child.PropertyTypeFull).Append(' ').Append(child.Name).Append(" => ")
               .Append(child.BackingFieldName).Append(" ??= ");
             if (child.Kind == ChildKind.Fixed)
@@ -209,15 +218,15 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
         }
 
         // 2. Emit automatic owned-children registration sentinel
-        AppendIndent(sb, indent);
+        GeneratorHelpers.AppendIndent(sb, indent);
         sb.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-        AppendIndent(sb, indent);
+        GeneratorHelpers.AppendIndent(sb, indent);
         sb.Append("private static readonly bool __desuwaGeneratedChildren = global::Desuwa.Framework.Plugins.GeneratedModelSchemas.RegisterChildren<")
           .Append(info.ClassNameWithTypeParams)
           .AppendLine(">(");
-        for (int i = 0; i < group.Children.Count; i++) {
+        for (int i = 0; i < group.Children.Length; i++) {
             var child = group.Children[i];
-            AppendIndent(sb, indent + 1);
+            GeneratorHelpers.AppendIndent(sb, indent + 1);
             var method = child.Kind switch {
                 ChildKind.Fixed => "Owned",
                 ChildKind.Slot => "OwnedSlot",
@@ -228,23 +237,29 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
               .Append('<').Append(info.ClassNameWithTypeParams).Append(", ").Append(child.ChildTypeFull).Append(">(")
               .Append(SymbolDisplay.FormatLiteral(child.Key, quote: true))
               .Append(", static m => m.").Append(child.Name).Append(')');
-            if (i < group.Children.Count - 1) sb.Append(',');
+            if (i < group.Children.Length - 1) sb.Append(',');
             sb.AppendLine();
         }
-        AppendIndent(sb, indent);
+        GeneratorHelpers.AppendIndent(sb, indent);
         sb.AppendLine(");");
 
         while (indent > 0) {
             indent--;
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.AppendLine("}");
         }
 
         spc.AddSource($"{info.HintName}.OwnedChildren.g.cs", SourceText.From(sb.ToString(), Encoding.UTF8));
     }
 
+    static DiagnosticDescriptor ResolveDescriptor(string id) => id switch {
+        "DSW007" => InvalidOwnedProperty,
+        "DSW008" => ContainingTypeMustBePartialModelNode,
+        _ => throw new InvalidOperationException($"Unknown diagnostic id '{id}'.")
+    };
+
     static string ReadKey(AttributeData attr, string propName) {
-        string key = ToCamelCase(propName);
+        string key = GeneratorHelpers.ToCamelCase(propName);
         if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is string ctorId && !string.IsNullOrWhiteSpace(ctorId))
             key = ctorId;
         foreach (var pair in attr.NamedArguments) {
@@ -254,78 +269,29 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
         return key;
     }
 
+    static bool HasInheritedChildKey(INamedTypeSymbol containing, string key) {
+        for (INamedTypeSymbol? cur = containing.BaseType; cur != null; cur = cur.BaseType) {
+            foreach (var member in cur.GetMembers()) {
+                if (member is not IPropertySymbol baseProp)
+                    continue;
+                foreach (var attr in baseProp.GetAttributes()) {
+                    var attrName = attr.AttributeClass?.ToDisplayString();
+                    if (attrName != OwnedAttributeName && attrName != OwnedCollectionAttributeName)
+                        continue;
+                    if (string.Equals(ReadKey(attr, baseProp.Name), key, StringComparison.Ordinal))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
     static bool HasParameterlessCtor(INamedTypeSymbol type) =>
         type.InstanceConstructors.Any(static c =>
             c.Parameters.Length == 0 &&
             c.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal);
 
-    static bool IsPartialType(INamedTypeSymbol type) {
-        for (INamedTypeSymbol? cur = type; cur != null; cur = cur.ContainingType) {
-            bool anyPartial = false;
-            foreach (var r in cur.DeclaringSyntaxReferences) {
-                if (r.GetSyntax() is TypeDeclarationSyntax td && td.Modifiers.Any(SyntaxKind.PartialKeyword)) {
-                    anyPartial = true;
-                    break;
-                }
-            }
-            if (!anyPartial) return false;
-        }
-        return true;
-    }
-
-    static bool InheritsFrom(ITypeSymbol type, string metadataName) {
-        for (ITypeSymbol? cur = type; cur != null; cur = cur.BaseType) {
-            if (cur.ToDisplayString() == metadataName)
-                return true;
-        }
-        return false;
-    }
-
-    static ImmutableArray<string> BuildTypeChain(INamedTypeSymbol type) {
-        var stack = new Stack<string>();
-        for (INamedTypeSymbol? cur = type; cur != null; cur = cur.ContainingType) {
-            var keyword = cur.TypeKind == TypeKind.Struct ? "struct" : "class";
-            var typeParams = cur.TypeParameters.Length == 0
-                ? string.Empty
-                : "<" + string.Join(", ", cur.TypeParameters.Select(static tp => tp.Name)) + ">";
-            stack.Push($"partial {keyword} {cur.Name}{typeParams}");
-        }
-        return [.. stack];
-    }
-
-    static string AccessibilityToString(Accessibility accessibility) => accessibility switch {
-        Accessibility.Public => "public",
-        Accessibility.Internal => "internal",
-        Accessibility.Protected => "protected",
-        Accessibility.ProtectedOrInternal => "protected internal",
-        Accessibility.ProtectedAndInternal => "private protected",
-        Accessibility.Private => "private",
-        _ => "internal"
-    };
-
-    static string ToCamelCase(string name) {
-        if (string.IsNullOrEmpty(name) || !char.IsUpper(name[0]))
-            return name;
-        if (name.Length == 1)
-            return char.ToLowerInvariant(name[0]).ToString();
-        return char.ToLowerInvariant(name[0]) + name.Substring(1);
-    }
-
-    static string SanitizeHintName(string name) =>
-        name.Replace('<', '_').Replace('>', '_').Replace(',', '_').Replace(' ', '_').Replace(':', '_');
-
-    static void AppendIndent(StringBuilder sb, int level) {
-        for (int i = 0; i < level; i++)
-            sb.Append("    ");
-    }
-
-    sealed class ChildGroup(TypeModelInfo typeInfo) {
-        public TypeModelInfo TypeInfo { get; } = typeInfo;
-        public List<ChildInfo> Children { get; } = [];
-    }
-
-    sealed record TypeModelInfo(string? Namespace, string HintName, string ClassName, string ClassNameWithTypeParams, ImmutableArray<string> TypeChain);
-    sealed record DiagnosticSpec(DiagnosticDescriptor Descriptor, Location Location, object[] MessageArgs);
+    sealed record ChildGroup(TypeModelInfo TypeInfo, EquatableArray<ChildInfo> Children);
 
     sealed record ChildInfo(
         string TypeKey,
@@ -338,6 +304,6 @@ public sealed class OwnedPropertyGenerator : IIncrementalGenerator {
         string PropertyTypeFull,
         string ChildTypeFull,
         string BackingFieldName,
-        Location Location,
-        List<DiagnosticSpec> Diagnostics);
+        LocationInfo Location,
+        EquatableArray<DiagnosticSpec> Diagnostics);
 }

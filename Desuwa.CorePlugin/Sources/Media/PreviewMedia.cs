@@ -29,7 +29,7 @@ public sealed class PreviewMedia : IDisposable {
         var source = element.Source;
         if (context.Purpose == ScenePurpose.Preview && (element.DynamicSource || source is ResourceCollection)) return new MediaView();
         if (element.DynamicSource)
-            context.BindDrivers(values => source = values.Get(MediaElement.SourceField, element.Source));
+            context.BindDrivers(values => source = values.Get(MediaElement.SourceField));
         if (source is ResourceCollection collection) {
             return preview.Add(async token => {
                 var items = await collection.ResolveAsync(MediaFiles.Image, context.Services, token);

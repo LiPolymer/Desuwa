@@ -1,6 +1,5 @@
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Elements;
@@ -19,14 +18,13 @@ public sealed partial class MediaElement : Element {
     static readonly PropertyType<ResourceReference?> SourceType = Properties.Resource(MediaFiles.Media);
     static readonly PropertyType<string> SyncGroupType = Properties.Text.WithCoerce(static s => (s ?? string.Empty).Trim());
 
-    internal static readonly ModelField<double> VolumeField = new(
-        "volume", "音量", Properties.Ratio, 0.5, drivable: true);
-
     [Owned]
     public partial MediaTransition Transition { get; }
     internal SequenceControls Slides => field ??= new();
-    [ObservableProperty] public partial double Interval { get; set; } = 30;
-    [ObservableProperty] public partial bool Shuffle { get; set; }
+    [ModelProperty("interval", "切换间隔（秒）", Min = 1, Max = 86400, Unit = "s", Drivable = true, Visible = nameof(CanSequence))]
+    public partial double Interval { get; set; } = 30;
+    [ModelProperty("shuffle", "随机播放", Drivable = true, Visible = nameof(CanSequence))]
+    public partial bool Shuffle { get; set; }
     bool _drivenCollection;
     internal bool CanSequence => DynamicSource ? _drivenCollection : Source is ResourceCollection;
     internal void SetDrivenCollection(bool value) {
@@ -48,6 +46,7 @@ public sealed partial class MediaElement : Element {
     internal bool CanAnimate => CanVideo || FrameCount > 1 || FrameCount == 0 && MediaFiles.MayAnimate(Source);
     internal bool CanPlay => CanSequence || CanAnimate;
     internal bool CanAudio => CanVideo && (DynamicSource || HasAudio != false);
+    bool CanVolume => CanAudio && (!IsMuted || Drivers.Get(IsMutedField.Id).Count != 0);
     internal bool CanChangeSpeed => !MediaFiles.UsesVideo(Source) || DynamicSource || SyncGroup.Length == 0;
     bool CanEditSpeed => CanAnimate && CanChangeSpeed;
     public override PresentationActivity Activity => CanPlay && (IsPlaying || Drivers.Get(IsPlayingField.Id).Count != 0)
@@ -75,7 +74,8 @@ public sealed partial class MediaElement : Element {
     public partial double PlaybackSpeed { get; set; } = 1.0;
     [ModelProperty("isMuted", "静音", Drivable = true, Visible = nameof(CanAudio))]
     public partial bool IsMuted { get; set; } = true;
-    [ObservableProperty] public partial double Volume { get; set; } = 0.5;
+    [ModelProperty("volume", "音量", PropertyKind.Ratio, Drivable = true, Visible = nameof(CanVolume))]
+    public partial double Volume { get; set; } = 0.5;
     [ModelProperty("disableAlpha", "禁用透明通道", Visible = nameof(CanVideo))]
     public partial bool DisableAlpha { get; set; }
 

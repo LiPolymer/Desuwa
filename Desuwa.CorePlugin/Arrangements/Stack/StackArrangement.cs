@@ -52,11 +52,11 @@ internal sealed class StackArrangementPresenter : StackPanel, IArrangementPresen
         _layout = layout;
         layout.PropertyChanged += OnChanged;
         if (context != null)
-            _drivers = context.BindDrivers(layout, values => Spacing = values.Get(StackArrangement.SpacingField, layout.Spacing), out _driverHandle);
+            _drivers = context.BindDrivers(layout, values => Spacing = values.Get(StackArrangement.SpacingField), out _driverHandle);
         Apply();
     }
 
-    void ApplySpacing() => Spacing = _drivers?.Get(StackArrangement.SpacingField, _layout.Spacing) ?? _layout.Spacing;
+    void ApplySpacing() => Spacing = _drivers?.Get(StackArrangement.SpacingField) ?? _layout.Spacing;
 
     void OnChanged(object? sender, PropertyChangedEventArgs args) {
         if (args.PropertyName == nameof(StackArrangement.Spacing))

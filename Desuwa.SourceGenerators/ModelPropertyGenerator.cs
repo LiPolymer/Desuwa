@@ -75,20 +75,22 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             .Select(static (info, _) => info!);
 
         var grouped = candidates.Collect().Select(static (items, _) => {
-            var map = new Dictionary<string, ModelGroup>(StringComparer.Ordinal);
+            var map = new Dictionary<string, (TypeModelInfo TypeInfo, ImmutableArray<PropertyInfo>.Builder Properties)>(StringComparer.Ordinal);
             var order = new List<string>();
             foreach (var item in items) {
-                if (!map.TryGetValue(item.TypeKey, out var group)) {
-                    group = new ModelGroup(item.TypeInfo);
-                    map[item.TypeKey] = group;
+                if (!map.TryGetValue(item.TypeKey, out var entry)) {
+                    entry = (item.TypeInfo, ImmutableArray.CreateBuilder<PropertyInfo>());
+                    map[item.TypeKey] = entry;
                     order.Add(item.TypeKey);
                 }
-                group.Add(item);
+                entry.Properties.Add(item);
             }
             var result = ImmutableArray.CreateBuilder<ModelGroup>(order.Count);
-            foreach (var key in order)
-                result.Add(map[key]);
-            return result.MoveToImmutable();
+            foreach (var key in order) {
+                var entry = map[key];
+                result.Add(new ModelGroup(entry.TypeInfo, EquatableArray.From(entry.Properties.ToImmutable())));
+            }
+            return EquatableArray.From(result.MoveToImmutable());
         });
 
         context.RegisterSourceOutput(grouped, static (spc, groups) => {
@@ -107,22 +109,26 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         if (containing == null)
             return null;
 
-        var diagnostics = new List<DiagnosticSpec>();
-        var location = prop.Locations.FirstOrDefault() ?? Location.None;
+        var diagnostics = ImmutableArray.CreateBuilder<DiagnosticSpec>();
+        var location = LocationInfo.From(prop.Locations.FirstOrDefault());
 
         bool isPartial = syntax.Modifiers.Any(SyntaxKind.PartialKeyword);
         bool hasGet = prop.GetMethod != null;
         bool hasSet = prop.SetMethod != null;
         if (prop.IsStatic || !isPartial || !hasGet || !hasSet)
-            diagnostics.Add(new(MustBePartialProperty, location, [prop.Name]));
+            diagnostics.Add(new(MustBePartialProperty.Id, location, EquatableArray.Create(prop.Name)));
 
-        if (!IsPartialType(containing) || !InheritsFromModelNode(containing))
-            diagnostics.Add(new(ContainingTypeMustBePartialModelNode, containing.Locations.FirstOrDefault() ?? location, [containing.Name]));
+        if (!GeneratorHelpers.IsPartialType(containing) || containing.BaseType == null || !GeneratorHelpers.InheritsFrom(containing.BaseType, ModelNodeMetadataName)) {
+            var typeLocation = LocationInfo.From(containing.Locations.FirstOrDefault());
+            if (!typeLocation.HasLocation)
+                typeLocation = location;
+            diagnostics.Add(new(ContainingTypeMustBePartialModelNode.Id, typeLocation, EquatableArray.Create(containing.Name)));
+        }
 
         bool hasObservable = prop.GetAttributes().Any(static a =>
             a.AttributeClass?.ToDisplayString() == ObservablePropertyMetadataName);
         if (hasObservable)
-            diagnostics.Add(new(ConflictsWithObservableProperty, location, [prop.Name]));
+            diagnostics.Add(new(ConflictsWithObservableProperty.Id, location, EquatableArray.Create(prop.Name)));
 
         var attr = ctx.Attributes[0];
         var (id, label, kind) = ReadConstructorArgs(attr, prop.Name);
@@ -140,7 +146,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         } else {
             var innerExpr = InferInnerPropertyTypeExpr(kind, underlying);
             if (innerExpr == null) {
-                diagnostics.Add(new(UnsupportedPropertyType, location, [prop.Name, prop.Type.ToDisplayString()]));
+                diagnostics.Add(new(UnsupportedPropertyType.Id, location, EquatableArray.Create(prop.Name, prop.Type.ToDisplayString())));
                 innerExpr = "global::Desuwa.Framework.Plugins.Properties.Text";
             }
             innerExpr = ApplyTypeDerivations(innerExpr, named, underlying);
@@ -167,10 +173,10 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
 
         // Check if this persisted ID shadows an inherited [ModelProperty] persisted ID in a base class.
         if (!named.Transient && HasInheritedPersistedId(containing, id))
-            diagnostics.Add(new(DuplicatePersistedId, location, [id, containing.Name]));
+            diagnostics.Add(new(DuplicatePersistedId.Id, location, EquatableArray.Create(id, containing.Name)));
 
         var usings = CollectUsings(syntax);
-        var typeChain = BuildTypeChain(containing);
+        var typeChain = GeneratorHelpers.BuildTypeChain(containing);
         var ns = containing.ContainingNamespace is { IsGlobalNamespace: false } nsSym
             ? nsSym.ToDisplayString()
             : null;
@@ -181,15 +187,14 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
 
         var typeInfo = new TypeModelInfo(
             Namespace: ns,
-            HintName: SanitizeHintName(containing.ToDisplayString()),
+            HintName: GeneratorHelpers.SanitizeHintName(containing.ToDisplayString()),
             ClassName: containing.Name,
             ClassNameWithTypeParams: containing.Name + typeParams,
-            ClassFullName: typeKey,
             TypeChain: typeChain);
 
-        var propAccessibility = AccessibilityToString(prop.DeclaredAccessibility);
+        var propAccessibility = GeneratorHelpers.AccessibilityToString(prop.DeclaredAccessibility);
         var setterAccessibility = prop.SetMethod != null && prop.SetMethod.DeclaredAccessibility != prop.DeclaredAccessibility
-            ? AccessibilityToString(prop.SetMethod.DeclaredAccessibility) + " "
+            ? GeneratorHelpers.AccessibilityToString(prop.SetMethod.DeclaredAccessibility) + " "
             : string.Empty;
 
         return new PropertyInfo(
@@ -198,7 +203,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             Usings: usings,
             Name: prop.Name,
             FieldMemberName: prop.Name + "Field",
-            BackingFieldName: "__" + ToCamelCase(prop.Name),
+            BackingFieldName: "__" + GeneratorHelpers.ToCamelCase(prop.Name),
             PropertyTypeFull: fullType,
             Accessibility: propAccessibility,
             SetterAccessibilityPrefix: setterAccessibility,
@@ -219,7 +224,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             UseSlotUnitsExpr: useSlotUnitsExpr,
             NotifyAlso: notifyAlso,
             Location: location,
-            Diagnostics: diagnostics);
+            Diagnostics: EquatableArray.From(diagnostics.ToImmutable()));
     }
 
     static void EmitGroup(SourceProductionContext spc, ModelGroup group) {
@@ -228,11 +233,11 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         foreach (var prop in group.Properties) {
             if (!prop.Transient && !seenIds.Add(prop.Id)) {
                 hasError = true;
-                spc.ReportDiagnostic(Diagnostic.Create(DuplicatePersistedId, prop.Location, prop.Id, group.TypeInfo.ClassName));
+                spc.ReportDiagnostic(Diagnostic.Create(DuplicatePersistedId, prop.Location.ToLocation(), prop.Id, group.TypeInfo.ClassName));
             }
             foreach (var diag in prop.Diagnostics) {
                 hasError = true;
-                spc.ReportDiagnostic(Diagnostic.Create(diag.Descriptor, diag.Location, diag.MessageArgs));
+                spc.ReportDiagnostic(GeneratorHelpers.CreateDiagnostic(ResolveDescriptor(diag.Id), diag));
             }
         }
         if (hasError)
@@ -261,14 +266,14 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
 
         int indent = 0;
         foreach (var header in info.TypeChain) {
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.Append(header).AppendLine(" {");
             indent++;
         }
 
         // 1. Emit static ModelField<T> descriptors
         foreach (var prop in group.Properties) {
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.Append(prop.Accessibility)
               .Append(" static readonly global::Desuwa.Framework.Plugins.ModelField<")
               .Append(prop.PropertyTypeFull)
@@ -280,17 +285,17 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
               .Append(prop.PropertyTypeFull)
               .AppendLine(">(");
 
-            AppendIndent(sb, indent + 1);
+            GeneratorHelpers.AppendIndent(sb, indent + 1);
             sb.Append(FormatString(prop.Id)).AppendLine(",");
-            AppendIndent(sb, indent + 1);
+            GeneratorHelpers.AppendIndent(sb, indent + 1);
             sb.Append(FormatString(prop.Label)).AppendLine(",");
-            AppendIndent(sb, indent + 1);
+            GeneratorHelpers.AppendIndent(sb, indent + 1);
             sb.Append(prop.PropertyTypeExpr).AppendLine(",");
-            AppendIndent(sb, indent + 1);
+            GeneratorHelpers.AppendIndent(sb, indent + 1);
             sb.Append(prop.DefaultExpr).AppendLine(",");
-            AppendIndent(sb, indent + 1);
+            GeneratorHelpers.AppendIndent(sb, indent + 1);
             sb.Append("static m => m.").Append(prop.Name).AppendLine(",");
-            AppendIndent(sb, indent + 1);
+            GeneratorHelpers.AppendIndent(sb, indent + 1);
             sb.Append("static (m, v) => m.").Append(prop.Name).Append(" = v");
 
             if (prop.Drivable) sb.Append(", drivable: true");
@@ -310,13 +315,13 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         sb.AppendLine();
 
         // 2. Emit automatic schema registration sentinel (never collides with user static ctors)
-        AppendIndent(sb, indent);
+        GeneratorHelpers.AppendIndent(sb, indent);
         sb.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-        AppendIndent(sb, indent);
+        GeneratorHelpers.AppendIndent(sb, indent);
         sb.Append("private static readonly bool __desuwaGeneratedSchema = global::Desuwa.Framework.Plugins.GeneratedModelSchemas.Register<")
           .Append(info.ClassNameWithTypeParams)
           .Append(">(");
-        for (int i = 0; i < group.Properties.Count; i++) {
+        for (int i = 0; i < group.Properties.Length; i++) {
             if (i > 0) sb.Append(", ");
             sb.Append(group.Properties[i].FieldMemberName);
         }
@@ -324,12 +329,12 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         sb.AppendLine();
 
         // 3. Emit C# 14 partial property implementations and partial hooks
-        for (int i = 0; i < group.Properties.Count; i++) {
+        for (int i = 0; i < group.Properties.Length; i++) {
             var prop = group.Properties[i];
             if (i > 0) sb.AppendLine();
 
             if (!prop.HasInitializer) {
-                AppendIndent(sb, indent);
+                GeneratorHelpers.AppendIndent(sb, indent);
                 sb.Append("private ")
                   .Append(prop.PropertyTypeFull)
                   .Append(' ')
@@ -341,7 +346,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
 
             var storage = prop.HasInitializer ? "field" : prop.BackingFieldName;
 
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.Append(prop.Accessibility)
               .Append(" partial ")
               .Append(prop.PropertyTypeFull)
@@ -349,54 +354,64 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
               .Append(prop.Name)
               .AppendLine(" {");
 
-            AppendIndent(sb, indent + 1);
+            GeneratorHelpers.AppendIndent(sb, indent + 1);
             sb.Append("get => ").Append(storage).AppendLine(";");
-            AppendIndent(sb, indent + 1);
+            GeneratorHelpers.AppendIndent(sb, indent + 1);
             sb.Append(prop.SetterAccessibilityPrefix).AppendLine("set {");
-            AppendIndent(sb, indent + 2);
+            GeneratorHelpers.AppendIndent(sb, indent + 2);
             sb.Append("var __old = ").Append(storage).AppendLine(";");
-            AppendIndent(sb, indent + 2);
+            GeneratorHelpers.AppendIndent(sb, indent + 2);
             sb.Append("On").Append(prop.Name).AppendLine("Changing(value);");
-            AppendIndent(sb, indent + 2);
+            GeneratorHelpers.AppendIndent(sb, indent + 2);
             sb.Append("On").Append(prop.Name).AppendLine("Changing(__old, value);");
-            AppendIndent(sb, indent + 2);
+            GeneratorHelpers.AppendIndent(sb, indent + 2);
             sb.Append("if (SetProperty(ref ").Append(storage).Append(", value, nameof(").Append(prop.Name).AppendLine("))) {");
             foreach (var also in prop.NotifyAlso) {
-                AppendIndent(sb, indent + 3);
+                GeneratorHelpers.AppendIndent(sb, indent + 3);
                 sb.Append("OnPropertyChanged(").Append(FormatString(also)).AppendLine(");");
             }
-            AppendIndent(sb, indent + 3);
+            GeneratorHelpers.AppendIndent(sb, indent + 3);
             sb.Append("On").Append(prop.Name).AppendLine("Changed(value);");
-            AppendIndent(sb, indent + 3);
+            GeneratorHelpers.AppendIndent(sb, indent + 3);
             sb.Append("On").Append(prop.Name).AppendLine("Changed(__old, value);");
-            AppendIndent(sb, indent + 2);
+            GeneratorHelpers.AppendIndent(sb, indent + 2);
             sb.AppendLine("}");
-            AppendIndent(sb, indent + 1);
+            GeneratorHelpers.AppendIndent(sb, indent + 1);
             sb.AppendLine("}");
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.AppendLine("}");
 
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.Append("partial void On").Append(prop.Name).Append("Changing(").Append(prop.PropertyTypeFull).AppendLine(" value);");
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.Append("partial void On").Append(prop.Name).Append("Changing(").Append(prop.PropertyTypeFull).Append(" oldValue, ").Append(prop.PropertyTypeFull).AppendLine(" newValue);");
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.Append("partial void On").Append(prop.Name).Append("Changed(").Append(prop.PropertyTypeFull).AppendLine(" value);");
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.Append("partial void On").Append(prop.Name).Append("Changed(").Append(prop.PropertyTypeFull).Append(" oldValue, ").Append(prop.PropertyTypeFull).AppendLine(" newValue);");
         }
 
         while (indent > 0) {
             indent--;
-            AppendIndent(sb, indent);
+            GeneratorHelpers.AppendIndent(sb, indent);
             sb.AppendLine("}");
         }
 
         spc.AddSource($"{info.HintName}.ModelProperties.g.cs", SourceText.From(sb.ToString(), Encoding.UTF8));
     }
 
+    static DiagnosticDescriptor ResolveDescriptor(string id) => id switch {
+        "DSW001" => MustBePartialProperty,
+        "DSW002" => ContainingTypeMustBePartialModelNode,
+        "DSW003" => ConflictsWithObservableProperty,
+        "DSW004" => DuplicatePersistedId,
+        "DSW005" => UnresolvedPredicateMember,
+        "DSW006" => UnsupportedPropertyType,
+        _ => throw new InvalidOperationException($"Unknown diagnostic id '{id}'.")
+    };
+
     static (string Id, string Label, int Kind) ReadConstructorArgs(AttributeData attr, string propName) {
-        string id = ToCamelCase(propName);
+        string id = GeneratorHelpers.ToCamelCase(propName);
         string label = propName;
         int kind = 0; // PropertyKind.Auto
 
@@ -544,8 +559,25 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             if (named.Clamp.HasValue)
                 sb.Append(", clamp: ").Append(named.Clamp.Value ? "true" : "false");
             sb.Append(')');
-        } else if (named.Clamp.HasValue && !isInt) {
-            sb.Append(".WithClamp(").Append(named.Clamp.Value ? "true" : "false").Append(')');
+        } else if (named.Clamp.HasValue) {
+            if (isInt) {
+                var clampLit = named.Clamp.Value ? "true" : "false";
+                if (named.TypeExpr != null) {
+                    var expr = sb.ToString();
+                    sb.Clear();
+                    sb.Append("((global::System.Func<global::Desuwa.Framework.Plugins.PropertyType<int>, global::Desuwa.Framework.Plugins.PropertyType<int>>)(static __t => __t.Hints.Number is { } __n ? __t.WithRange((int)global::System.Math.Clamp(global::System.Math.Round(__n.Min), int.MinValue, int.MaxValue), (int)global::System.Math.Clamp(global::System.Math.Round(__n.Max), int.MinValue, int.MaxValue), clamp: ")
+                      .Append(clampLit)
+                      .Append(") : __t.WithRange(-100000, 100000, clamp: ")
+                      .Append(clampLit)
+                      .Append(")))(")
+                      .Append(expr)
+                      .Append(')');
+                } else {
+                    sb.Append(".WithRange(-100000, 100000, clamp: ").Append(clampLit).Append(')');
+                }
+            } else {
+                sb.Append(".WithClamp(").Append(named.Clamp.Value ? "true" : "false").Append(')');
+            }
         }
 
         if (named.Step.HasValue || named.LargeStep.HasValue || named.DragStep.HasValue) {
@@ -610,8 +642,8 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         INamedTypeSymbol containing,
         string? memberName,
         string propName,
-        Location location,
-        List<DiagnosticSpec> diagnostics) {
+        LocationInfo location,
+        ImmutableArray<DiagnosticSpec>.Builder diagnostics) {
         if (string.IsNullOrWhiteSpace(memberName))
             return null;
 
@@ -632,11 +664,11 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
                 }
             }
         }
-        diagnostics.Add(new(UnresolvedPredicateMember, location, [memberName, propName, containing.Name]));
+        diagnostics.Add(new(UnresolvedPredicateMember.Id, location, EquatableArray.Create(memberName, propName, containing.Name)));
         return null;
     }
 
-    static ImmutableArray<string> CollectNotifyAlso(IPropertySymbol prop, NamedArgs named) {
+    static EquatableArray<string> CollectNotifyAlso(IPropertySymbol prop, NamedArgs named) {
         var result = ImmutableArray.CreateBuilder<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in named.NotifyAlso) {
@@ -657,7 +689,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
                 }
             }
         }
-        return result.ToImmutable();
+        return EquatableArray.From(result.ToImmutable());
     }
 
     static bool HasInheritedPersistedId(INamedTypeSymbol containing, string id) {
@@ -719,29 +751,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
 
     static string FormatString(string value) => SymbolDisplay.FormatLiteral(value, quote: true);
 
-    static bool IsPartialType(INamedTypeSymbol type) {
-        for (INamedTypeSymbol? cur = type; cur != null; cur = cur.ContainingType) {
-            bool anyPartial = false;
-            foreach (var r in cur.DeclaringSyntaxReferences) {
-                if (r.GetSyntax() is TypeDeclarationSyntax td && td.Modifiers.Any(SyntaxKind.PartialKeyword)) {
-                    anyPartial = true;
-                    break;
-                }
-            }
-            if (!anyPartial) return false;
-        }
-        return true;
-    }
-
-    static bool InheritsFromModelNode(INamedTypeSymbol type) {
-        for (INamedTypeSymbol? cur = type.BaseType; cur != null; cur = cur.BaseType) {
-            if (cur.ToDisplayString() == ModelNodeMetadataName)
-                return true;
-        }
-        return false;
-    }
-
-    static ImmutableArray<string> CollectUsings(SyntaxNode node) {
+    static EquatableArray<string> CollectUsings(SyntaxNode node) {
         var root = node.SyntaxTree.GetRoot();
         var result = ImmutableArray.CreateBuilder<string>();
         if (root is CompilationUnitSyntax cu) {
@@ -752,62 +762,10 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
             foreach (var u in ancestor.Usings)
                 result.Add(u.ToString().Trim());
         }
-        return result.ToImmutable();
+        return EquatableArray.From(result.ToImmutable());
     }
 
-    static ImmutableArray<string> BuildTypeChain(INamedTypeSymbol type) {
-        var stack = new Stack<string>();
-        for (INamedTypeSymbol? cur = type; cur != null; cur = cur.ContainingType) {
-            var keyword = cur.TypeKind == TypeKind.Struct ? "struct" : "class";
-            var typeParams = cur.TypeParameters.Length == 0
-                ? string.Empty
-                : "<" + string.Join(", ", cur.TypeParameters.Select(static tp => tp.Name)) + ">";
-            stack.Push($"partial {keyword} {cur.Name}{typeParams}");
-        }
-        return [.. stack];
-    }
-
-    static string AccessibilityToString(Accessibility accessibility) => accessibility switch {
-        Accessibility.Public => "public",
-        Accessibility.Internal => "internal",
-        Accessibility.Protected => "protected",
-        Accessibility.ProtectedOrInternal => "protected internal",
-        Accessibility.ProtectedAndInternal => "private protected",
-        Accessibility.Private => "private",
-        _ => "internal"
-    };
-
-    static string ToCamelCase(string name) {
-        if (string.IsNullOrEmpty(name) || !char.IsUpper(name[0]))
-            return name;
-        if (name.Length == 1)
-            return char.ToLowerInvariant(name[0]).ToString();
-        return char.ToLowerInvariant(name[0]) + name.Substring(1);
-    }
-
-    static string SanitizeHintName(string name) =>
-        name.Replace('<', '_').Replace('>', '_').Replace(',', '_').Replace(' ', '_').Replace(':', '_');
-
-    static void AppendIndent(StringBuilder sb, int level) {
-        for (int i = 0; i < level; i++)
-            sb.Append("    ");
-    }
-
-    sealed class ModelGroup(TypeModelInfo typeInfo) {
-        public TypeModelInfo TypeInfo { get; } = typeInfo;
-        public List<PropertyInfo> Properties { get; } = [];
-        public void Add(PropertyInfo prop) => Properties.Add(prop);
-    }
-
-    sealed record TypeModelInfo(
-        string? Namespace,
-        string HintName,
-        string ClassName,
-        string ClassNameWithTypeParams,
-        string ClassFullName,
-        ImmutableArray<string> TypeChain);
-
-    sealed record DiagnosticSpec(DiagnosticDescriptor Descriptor, Location Location, object[] MessageArgs);
+    sealed record ModelGroup(TypeModelInfo TypeInfo, EquatableArray<PropertyInfo> Properties);
 
     sealed class NamedArgs {
         public string? Id;
@@ -852,7 +810,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
     sealed record PropertyInfo(
         string TypeKey,
         TypeModelInfo TypeInfo,
-        ImmutableArray<string> Usings,
+        EquatableArray<string> Usings,
         string Name,
         string FieldMemberName,
         string BackingFieldName,
@@ -874,7 +832,7 @@ public sealed class ModelPropertyGenerator : IIncrementalGenerator {
         string? PersistExpr,
         string? WhenExpr,
         string? UseSlotUnitsExpr,
-        ImmutableArray<string> NotifyAlso,
-        Location Location,
-        List<DiagnosticSpec> Diagnostics);
+        EquatableArray<string> NotifyAlso,
+        LocationInfo Location,
+        EquatableArray<DiagnosticSpec> Diagnostics);
 }

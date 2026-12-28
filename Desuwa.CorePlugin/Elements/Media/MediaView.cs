@@ -82,7 +82,7 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
         var source = values.Get(MediaElement.SourceField);
         var options = new PlaybackOptions(values.Get(MediaElement.IsPlayingField),
             values.Get(MediaElement.IsLoopingField), values.Get(MediaElement.PlaybackSpeedField),
-            values.Get(MediaElement.IsMutedField), values.Get(MediaElement.VolumeField, model.Volume));
+            values.Get(MediaElement.IsMutedField), values.Get(MediaElement.VolumeField));
         model.SetDrivenCollection(source is ResourceCollection);
         if (source is ResourceCollection collection) {
             if (_slides == null) {
@@ -91,8 +91,8 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
                 _slides.SetActive(Demand > 0);
             }
             _slides.Configure(collection, MediaFiles.Image, MediaFiles.Image,
-                values.Get(SequenceControls.IntervalField, model.Interval),
-                values.Get(SequenceControls.ShuffleField, model.Shuffle), options.Playing);
+                values.Get(MediaElement.IntervalField),
+                values.Get(MediaElement.ShuffleField), options.Playing);
             source = _slides.Current;
             if (source == null && _slides.Loading && _source != null) return;
         } else {
