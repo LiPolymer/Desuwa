@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -19,7 +18,6 @@ namespace Desuwa.Views;
 
 public partial class PluginsPage : UserControl {
     readonly PageContext? _pageContext;
-    readonly Dictionary<string, Control> _settingsCache = new(StringComparer.Ordinal);
     PluginsViewModel? _vm;
     bool _installing;
 
@@ -54,58 +52,27 @@ public partial class PluginsPage : UserControl {
         if (_vm != null)
             _vm.PropertyChanged -= OnVmPropertyChanged;
         _vm = DataContext as PluginsViewModel;
-        if (_vm != null) {
+        if (_vm != null)
             _vm.PropertyChanged += OnVmPropertyChanged;
-            SyncPluginSettingsHost();
-        }
     }
 
     void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e) {
         if (e.PropertyName == nameof(PluginsViewModel.FilterMode) && _vm?.FilterMode == 0)
             FilterTabs.SelectedItem = FilterAllItem;
-        if (e.PropertyName is nameof(PluginsViewModel.SelectedPlugin) or nameof(PluginsViewModel.DetailTabIndex)) {
+        if (e.PropertyName is nameof(PluginsViewModel.SelectedPlugin) or nameof(PluginsViewModel.DetailTabIndex))
             SyncDetailTabSelection();
-            SyncPluginSettingsHost();
-        }
     }
 
     void SyncDetailTabSelection() {
         if (_vm == null) return;
         var target = _vm.DetailTabIndex switch {
-            1 => SettingsTabItem,
-            2 => DependenciesTabItem,
-            3 => ErrorTabItem,
-            4 => InspectionTabItem,
+            1 => DependenciesTabItem,
+            2 => ErrorTabItem,
+            3 => InspectionTabItem,
             _ => OverviewTabItem
         };
         if (DetailTabs.SelectedItem != target)
             DetailTabs.SelectedItem = target;
-    }
-
-    void SyncPluginSettingsHost() {
-        if (_vm?.SelectedPlugin is not { HasSettings: true } plugin || !_vm.IsSettingsTab || _pageContext == null) {
-            PluginSettingsHost.Content = null;
-            return;
-        }
-        if (_settingsCache.TryGetValue(plugin.Id, out var cached)) {
-            PluginSettingsHost.Content = cached;
-            return;
-        }
-        var factory = _pageContext.Registry.FindPluginSettings(plugin.Id);
-        if (factory == null) {
-            PluginSettingsHost.Content = null;
-            return;
-        }
-        try {
-            var control = factory(_pageContext.WithEnvironment(_pageContext.Registry.FindEnvironment(plugin.Id)));
-            _settingsCache[plugin.Id] = control;
-            PluginSettingsHost.Content = control;
-        } catch (Exception ex) {
-            PluginSettingsHost.Content = new TextBlock {
-                Text = $"无法加载插件设置界面：{ex.Message}",
-                TextWrapping = TextWrapping.Wrap
-            };
-        }
     }
 
     async void OnInstallZipClick(object? sender, RoutedEventArgs e) {

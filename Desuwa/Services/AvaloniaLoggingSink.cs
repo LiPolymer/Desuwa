@@ -11,6 +11,9 @@ namespace Desuwa.Services;
 /// into Desuwa's <see cref="ILoggerFactory"/>.
 /// </summary>
 internal sealed class AvaloniaLoggingSink(LogEventLevel minimumLevel = LogEventLevel.Warning) : ILogSink {
+    sealed record CachedLogger(ILoggerFactory Factory, ILogger Logger);
+    volatile CachedLogger? _cache;
+
     public bool IsEnabled(LogEventLevel level, string area) => level >= minimumLevel;
 
     public void Log(LogEventLevel level, string area, object? source, string messageTemplate) =>
@@ -19,8 +22,18 @@ internal sealed class AvaloniaLoggingSink(LogEventLevel minimumLevel = LogEventL
     public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] propertyValues) =>
         Emit(level, Format(area, messageTemplate, source, propertyValues));
 
-    static void Emit(LogEventLevel level, string message) {
-        var logger = AppLogging.CreateLogger("Avalonia");
+    ILogger GetLogger() {
+        var factory = AppLogging.Factory;
+        var cache = _cache;
+        if (cache != null && ReferenceEquals(cache.Factory, factory))
+            return cache.Logger;
+        var logger = factory.CreateLogger("Avalonia");
+        _cache = new CachedLogger(factory, logger);
+        return logger;
+    }
+
+    void Emit(LogEventLevel level, string message) {
+        var logger = GetLogger();
         var mapped = level switch {
             LogEventLevel.Verbose => LogLevel.Trace,
             LogEventLevel.Debug => LogLevel.Debug,

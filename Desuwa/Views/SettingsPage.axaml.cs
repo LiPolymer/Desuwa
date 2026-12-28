@@ -5,7 +5,6 @@ using Avalonia.Media;
 using Desuwa.Framework.Plugins;
 using Desuwa.Services;
 using FluentAvalonia.UI.Controls;
-using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
 using Microsoft.Extensions.Logging;
 
@@ -37,13 +36,7 @@ public partial class SettingsPage : UserControl {
 
         bool addedPluginHeader = false;
         foreach (var page in pages) {
-            var item = new FANavigationViewItem {
-                Content = page.Title,
-                Tag = page.Id,
-                IconSource = ResolveIconSource(page, selected: false)
-            };
-            ToolTip.SetTip(item, page.Title);
-            TextOptions.SetTextRenderingMode(item, TextRenderingMode.Antialias);
+            var item = NavigationShellHelper.CreateItem(page.Title, page.Id, ResolveIconSource(page, selected: false));
             _navItems[page.Id] = (page, item);
 
             switch (page.Placement) {
@@ -74,20 +67,9 @@ public partial class SettingsPage : UserControl {
         if (e.SelectedItem is not FANavigationViewItem selectedItem || selectedItem.Tag is not string pageId)
             return;
 
-        foreach (var (id, (page, item)) in _navItems) {
-            bool isSelected = id == pageId;
-            if (item.IconSource is FluentIconSource fluent)
-                fluent.IconVariant = isSelected ? IconVariant.Filled : IconVariant.Regular;
-            else
-                item.IconSource = ResolveIconSource(page, isSelected);
-        }
+        NavigationShellHelper.UpdateSelectionIcons(_navItems, pageId, ResolveIconSource);
 
         ShowPage(pageId);
-    }
-
-    internal void SelectSection(string pageId) {
-        if (_navItems.TryGetValue(pageId, out var entry))
-            SettingsNav.SelectedItem = entry.Item;
     }
 
     void ShowPage(string pageId) {
@@ -120,29 +102,13 @@ public partial class SettingsPage : UserControl {
         }
     }
 
-    FAIconSource ResolveIconSource(SettingsPageRegistration page, bool selected) {
-        Control? icon = null;
-        if (!_failedIcons.Contains(page.Id)) {
-            try { icon = page.CreateIcon(selected); }
-            catch (Exception ex) {
-                _failedIcons.Add(page.Id);
-                _log.LogWarning(ex, "Failed to create icon for settings page '{PageId}'.", page.Id);
-            }
-        }
-        if (icon is FluentIcon fi) {
-            return new FluentIconSource {
-                Icon = fi.Icon,
-                IconSize = IconSize.Size16,
-                IconVariant = fi.IconVariant
-            };
-        }
-        if (icon is PathIcon pi && pi.Data != null)
-            return new FAPathIconSource { Data = pi.Data };
-
-        return new FluentIconSource {
-            Icon = Icon.PlugConnected,
-            IconSize = IconSize.Size16,
-            IconVariant = selected ? IconVariant.Filled : IconVariant.Regular
-        };
-    }
+    FAIconSource ResolveIconSource(SettingsPageRegistration page, bool selected) =>
+        NavigationShellHelper.ResolveIconSource(
+            page.Id,
+            IconSize.Size16,
+            Icon.PlugConnected,
+            selected,
+            page.CreateIcon,
+            _failedIcons,
+            (id, ex) => _log.LogWarning(ex, "Failed to create icon for settings page '{PageId}'.", id));
 }

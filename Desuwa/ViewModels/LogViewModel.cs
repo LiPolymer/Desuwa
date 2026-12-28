@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -11,9 +12,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Desuwa.ViewModels;
 
-internal sealed partial class LogViewModel : ObservableObject {
+internal sealed partial class LogViewModel : ViewModelBase, IDisposable {
     readonly RollingFileLoggerProvider _provider;
     readonly IExperienceSettings _experience;
+    bool _disposed;
     const string All = "全部来源";
     const string PluginPrefix = "插件 · ";
     IReadOnlyList<LogEntry> _snapshot = [];
@@ -29,9 +31,19 @@ internal sealed partial class LogViewModel : ObservableObject {
         _provider = provider;
         _experience = experience;
         SyncLevels();
-        experience.PropertyChanged += (_, e) => {
-            if (e.PropertyName == nameof(IExperienceSettings.DevMode)) SyncLevels();
-        };
+        experience.PropertyChanged += OnExperiencePropertyChanged;
+    }
+
+    void OnExperiencePropertyChanged(object? sender, PropertyChangedEventArgs e) {
+        if (e.PropertyName == nameof(IExperienceSettings.DevMode)) SyncLevels();
+    }
+
+    public void Dispose() {
+        if (_disposed)
+            return;
+        _disposed = true;
+        SetVisible(false);
+        _experience.PropertyChanged -= OnExperiencePropertyChanged;
     }
 
     void SyncLevels() {

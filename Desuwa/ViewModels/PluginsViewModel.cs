@@ -1,23 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Runtime.Loader;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
-using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
 using Microsoft.Extensions.Logging;
 
@@ -29,9 +24,12 @@ public sealed record PluginContributionGroup(string Kind, string Header, IReadOn
 
 public sealed record PluginDependencyItem(string Id, string StatusLabel, bool IsLoaded, bool IsMissing);
 
+public sealed record PluginIconDescriptor(string? ImagePath, Icon? BuiltInIcon) {
+    public static readonly PluginIconDescriptor Default = new(null, FluentIcons.Common.Icon.PlugConnected);
+}
+
 public sealed partial class PluginItemViewModel : ViewModelBase {
     readonly PluginsViewModel _owner;
-    readonly Func<double, Control>? _builtInIconFactory;
     readonly PluginManifest? _manifest;
     bool _enabled;
     internal PluginCandidate? Installed { get; }
@@ -59,7 +57,7 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
     public bool HasPluginDirectory => !string.IsNullOrWhiteSpace(PluginDirectory) && Directory.Exists(PluginDirectory);
     public string? DataDirectory { get; }
     public bool HasDataDirectory => DataDirectory != null;
-    public PluginLoadStatus? Status => Runtime?.Status;
+    internal PluginLoadStatus? Status => Runtime?.Status;
     public string StatusLabel => Status switch {
         PluginLoadStatus.Loaded => IsBuiltIn ? "内置" : IsDevOverride ? "开发覆盖" : "已加载",
         PluginLoadStatus.Disabled => "已禁用",
@@ -80,10 +78,7 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
     public string ListSubtitle => ChangeLabel ?? Description ?? MetaLine;
     public string EffectiveReadme => field ??= TryLoadReadme(PluginDirectory, _manifest?.Readme) ?? _manifest?.InlineReadme
         ?? BuildFallbackReadme(Name, Description, Summary, IsBuiltIn);
-    public Bitmap? IconBitmap { get; }
-    public Control ListIcon => CreateIconControl(18);
-    public Control DetailIcon => CreateIconControl(26);
-    public bool HasSettings { get; }
+    public PluginIconDescriptor Icon { get; }
     public IReadOnlyList<PluginContributionGroup> ContributionGroups { get; }
     public bool HasContributions => ContributionGroups.Count > 0;
     public IReadOnlyList<PluginDependencyItem> Dependencies { get; }
@@ -102,8 +97,8 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
     }
 
     internal PluginItemViewModel(PluginsViewModel owner, PluginLoadResult? runtime, PluginCandidate? installed,
-        PluginChange? pending, PluginChange? last, string key, bool enabled, bool hasSettings,
-        Func<double, Control>? icon, string dataRoot, IReadOnlyList<PluginContributionItem> contributions,
+        PluginChange? pending, PluginChange? last, string key, bool enabled,
+        Icon? builtInIcon, string dataRoot, IReadOnlyList<PluginContributionItem> contributions,
         IReadOnlyList<PluginDependencyItem> dependencies) {
         _owner = owner;
         _enabled = enabled;
@@ -127,13 +122,13 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
         ErrorDetails = string.Join(Environment.NewLine, new[] { runtime?.Exception?.ToString() ?? runtime?.Error,
             pending?.Error, last == null ? null : $"上次变更 v{last.Next?.Version ?? last.Previous?.Version}：{last.Error}" }
             .Where(e => !string.IsNullOrWhiteSpace(e)).Distinct());
-        HasSettings = hasSettings;
-        _builtInIconFactory = icon;
         ContributionGroups = contributions.GroupBy(i => i.Kind)
             .Select(g => new PluginContributionGroup(g.Key, $"{g.Key} ({g.Count()})", g.ToArray())).ToArray();
         Dependencies = dependencies;
         Summary = BuildSummary(contributions);
-        IconBitmap = _manifest == null ? null : TryLoadIcon(PluginDirectory, _manifest.Icon);
+        Icon = builtInIcon.HasValue
+            ? new PluginIconDescriptor(null, builtInIcon)
+            : new PluginIconDescriptor(_manifest == null ? null : ResolveIconPath(PluginDirectory, _manifest.Icon), null);
     }
 
     [RelayCommand]
@@ -144,33 +139,24 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
     [RelayCommand]
     void OpenPluginFolder() {
         if (HasPluginDirectory && PluginDirectory != null)
-            OpenPath(PluginDirectory);
+            ShellLauncher.Open(PluginDirectory, _owner.Log);
     }
 
     [RelayCommand]
     void OpenDataFolder() {
         if (DataDirectory == null) return;
         try {
-            if (!Directory.CreateDirectory(DataDirectory).Attributes.HasFlag(FileAttributes.ReparsePoint)) OpenPath(DataDirectory);
+            if (!Directory.CreateDirectory(DataDirectory).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                ShellLauncher.Open(DataDirectory, _owner.Log);
         } catch (Exception ex) {
-            AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to open plugin data directory '{Directory}'.", DataDirectory);
+            _owner.Log.LogWarning(ex, "Failed to open plugin data directory '{Directory}'.", DataDirectory);
         }
     }
 
     [RelayCommand]
     void OpenHomepage() {
-        if (HasUrl && Uri.TryCreate(Url, UriKind.Absolute, out var uri) &&
-            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)) {
-            OpenPath(uri.AbsoluteUri);
-        }
-    }
-
-    static void OpenPath(string target) {
-        try {
-            Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true });
-        } catch (Exception ex) {
-            AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to open path '{Target}'.", target);
-        }
+        if (HasUrl)
+            ShellLauncher.OpenUrl(Url, _owner.Log);
     }
 
     static string BuildSummary(IReadOnlyList<PluginContributionItem> items) {
@@ -181,45 +167,11 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
             .Select(static g => $"{g.Count()} 个{g.Key}"));
     }
 
-    static Bitmap? TryLoadIcon(string? dir, string? iconRel) {
+    static string? ResolveIconPath(string? dir, string? iconRel) {
         if (string.IsNullOrWhiteSpace(dir))
             return null;
         var path = Path.Combine(dir, string.IsNullOrWhiteSpace(iconRel) ? "icon.png" : iconRel);
-        if (!File.Exists(path))
-            return null;
-        try {
-            using var stream = File.OpenRead(path);
-            return new Bitmap(stream);
-        } catch (Exception) {
-            return null;
-        }
-    }
-
-    public Control CreateIconControl(double size) {
-        // Built-in (code-registered) plugins can supply any custom Avalonia Control as icon;
-        // externally loaded plugins continue to use their manifest icon file (e.g. icon.png).
-        if (IsBuiltIn && _builtInIconFactory != null) {
-            try {
-                var ctrl = _builtInIconFactory(size);
-                ctrl.HorizontalAlignment = HorizontalAlignment.Center;
-                ctrl.VerticalAlignment = VerticalAlignment.Center;
-                return ctrl;
-            } catch (Exception ex) {
-                AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to create built-in icon for plugin '{PluginId}'.", Id);
-            }
-        }
-        if (IconBitmap != null) {
-            return new Image {
-                Source = IconBitmap,
-                Stretch = Stretch.UniformToFill
-            };
-        }
-        return new FluentIcon {
-            Icon = Icon.PlugConnected,
-            FontSize = size,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        return File.Exists(path) ? path : null;
     }
 
     static string BuildFallbackReadme(string name, string? description, string summary, bool isBuiltIn) {
@@ -244,13 +196,15 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
     }
 }
 
-public sealed partial class PluginsViewModel : ViewModelBase {
+public sealed partial class PluginsViewModel : ViewModelBase, IDisposable {
+    internal readonly ILogger Log = AppLogging.CreateLogger<PluginsViewModel>();
     readonly PluginLoader _loader;
     readonly AppSettings _settings;
     readonly Action _restart;
     readonly HashSet<string> _initialDisabled;
     readonly List<PluginItemViewModel> _allPlugins = [];
     readonly PluginStartup _startup;
+    bool _disposed;
     internal PluginInstallStore Store => _startup.Store;
     public bool CanManage => !Store.ReadOnly;
     public bool SafeMode => _startup.SafeMode;
@@ -260,23 +214,21 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     public ObservableCollection<PluginItemViewModel> FilteredPlugins { get; } = [];
 
     public string PluginsDirectory => Store.Plugins;
-    public string ApiVersionText => $"框架 API v{PluginApiVersion.Current}";
     [ObservableProperty] public partial string OverviewText { get; private set; } = "";
     public bool HasNoResults => FilteredPlugins.Count == 0;
 
     [ObservableProperty] public partial string SearchText { get; set; } = string.Empty;
     [ObservableProperty] public partial int FilterMode { get; set; } // 0=全部, 1=外部, 2=内置
     [ObservableProperty] public partial PluginItemViewModel? SelectedPlugin { get; set; }
-    [ObservableProperty] public partial int DetailTabIndex { get; set; } // 0=概览, 1=设置, 2=依赖, 3=错误, 4=检查
+    [ObservableProperty] public partial int DetailTabIndex { get; set; } // 0=概览, 1=依赖, 2=错误, 3=检查
     [ObservableProperty] public partial bool RestartRequired { get; set; }
     [ObservableProperty] public partial string? StatusMessage { get; set; }
 
     public bool IsOverviewTab => DetailTabIndex == 0;
-    public bool IsSettingsTab => DetailTabIndex == 1;
-    public bool IsDependenciesTab => DetailTabIndex == 2;
-    public bool IsErrorTab => DetailTabIndex == 3;
+    public bool IsDependenciesTab => DetailTabIndex == 1;
+    public bool IsErrorTab => DetailTabIndex == 2;
     public IExperienceSettings Experience => _settings.Experience;
-    public bool IsInspectionTab => DetailTabIndex == 4 && Experience.DevMode;
+    public bool IsInspectionTab => DetailTabIndex == 3 && Experience.DevMode;
 
     public string? Inspection {
         get {
@@ -294,6 +246,11 @@ public sealed partial class PluginsViewModel : ViewModelBase {
                     if (reg.PluginId == item.Id) text.AppendLine($"{reg.Id} → {reg.ModelType.FullName}");
                 foreach (var page in _loader.Registry.Pages)
                     if (page.PluginId == item.Id) text.AppendLine($"{page.Id} → {page.Title}");
+                foreach (var sp in _loader.Registry.SettingsPages)
+                    if (sp.PluginId == item.Id) text.AppendLine($"设置页：{sp.Id} → {sp.Title} ({sp.Placement})");
+                foreach (var prefab in _loader.Registry.Prefabs)
+                    if (IsPrefabFromPlugin(prefab, item.Id))
+                        text.AppendLine($"预置：{prefab.Info.PluginKey ?? prefab.Info.Id.ToString()} → {prefab.Info.Name} ({prefab.Info.Kind})");
                 foreach (var (contract, scope, owned) in _loader.Registry.GetPluginServices(item.Id))
                     text.AppendLine($"{contract.FullName} · {scope} · {(owned ? "容器持有" : "外部实例")}");
                 text.AppendLine().AppendLine("程序集引用（声明版本）");
@@ -308,16 +265,26 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     internal PluginsViewModel(PluginLoader loader, AppSettings settings, Action restart, PluginStartup startup) {
         _loader = loader;
         _settings = settings;
-        Experience.PropertyChanged += (_, e) => {
-            if (e.PropertyName == nameof(IExperienceSettings.DevMode) && !Experience.DevMode && DetailTabIndex == 4)
-                DetailTabIndex = 0;
-        };
+        Experience.PropertyChanged += OnExperiencePropertyChanged;
         _restart = restart;
         _startup = startup;
         _initialDisabled = new(settings.DisabledPlugins, StringComparer.Ordinal);
         startup.Updated += OnBootCompleted;
         Refresh();
         StatusMessage = string.Join(Environment.NewLine, Store.Notices);
+    }
+
+    void OnExperiencePropertyChanged(object? sender, PropertyChangedEventArgs e) {
+        if (e.PropertyName == nameof(IExperienceSettings.DevMode) && !Experience.DevMode && DetailTabIndex == 3)
+            DetailTabIndex = 0;
+    }
+
+    public void Dispose() {
+        if (_disposed)
+            return;
+        _disposed = true;
+        Experience.PropertyChanged -= OnExperiencePropertyChanged;
+        _startup.Updated -= OnBootCompleted;
     }
 
     void OnBootCompleted() {
@@ -350,8 +317,7 @@ public sealed partial class PluginsViewModel : ViewModelBase {
             bool loaded = runtime?.Status == PluginLoadStatus.Loaded;
             _allPlugins.Add(new(this, runtime, candidate, op, last, key,
                 runtime is { IsBuiltIn: true } or { IsDevOverride: true } || !_settings.DisabledPlugins.Contains(id),
-                loaded && _loader.Registry.FindPluginSettings(id) != null,
-                runtime?.IsBuiltIn == true ? ResolveBuiltInIconFactory(id) : null, _startup.DataRoot,
+                runtime?.IsBuiltIn == true ? ResolveBuiltInIcon(id) : null, _startup.DataRoot,
                 loaded ? CollectContributions(_loader.Registry, id) : [], CollectDependencies(manifest, changes)));
         }
         _allPlugins.Sort(static (a, b) => {
@@ -375,15 +341,12 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     partial void OnSelectedPluginChanged(PluginItemViewModel? value) {
         OnPropertyChanged(nameof(Inspection));
         if (value == null) return;
-        if (DetailTabIndex == 1 && !value.HasSettings)
-            DetailTabIndex = 0;
-        if (DetailTabIndex == 3 && !value.HasError)
+        if (DetailTabIndex == 2 && !value.HasError)
             DetailTabIndex = 0;
     }
 
     partial void OnDetailTabIndexChanged(int value) {
         OnPropertyChanged(nameof(IsOverviewTab));
-        OnPropertyChanged(nameof(IsSettingsTab));
         OnPropertyChanged(nameof(IsDependenciesTab));
         OnPropertyChanged(nameof(IsErrorTab));
         OnPropertyChanged(nameof(IsInspectionTab));
@@ -421,11 +384,11 @@ public sealed partial class PluginsViewModel : ViewModelBase {
         try { _settings.SaveChecked(_startup.SettingsPath); }
         catch (Exception ex) when (PluginInstallStore.StorageError(ex)) {
             Set(!enabled);
-            AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to persist plugin toggle for '{PluginId}'.", item.Id);
+            Log.LogWarning(ex, "Failed to persist plugin toggle for '{PluginId}'.", item.Id);
             StatusMessage = $"无法保存启用状态：{ex.Message}";
             return false;
         }
-        AppLogging.CreateLogger<PluginsViewModel>().LogInformation("Plugin '{PluginId}' {State} (restart required).", item.Id, enabled ? "enabled" : "disabled");
+        Log.LogInformation("Plugin '{PluginId}' {State} (restart required).", item.Id, enabled ? "enabled" : "disabled");
         StatusMessage = null;
         UpdateRestartRequired();
         return true;
@@ -435,15 +398,15 @@ public sealed partial class PluginsViewModel : ViewModelBase {
         try {
             if (row.Pending != null) {
                 Store.Cancel(row.Pending.Key);
-                AppLogging.CreateLogger<PluginsViewModel>().LogInformation("Cancelled pending change for plugin '{PluginId}'.", row.Id);
+                Log.LogInformation("Cancelled pending change for plugin '{PluginId}'.", row.Id);
             } else {
                 Store.StageRemoval(row.Installed!);
-                AppLogging.CreateLogger<PluginsViewModel>().LogInformation("Staged removal for plugin '{PluginId}'.", row.Id);
+                Log.LogInformation("Staged removal for plugin '{PluginId}'.", row.Id);
             }
             StatusMessage = null;
             Refresh(row.Key);
         } catch (Exception ex) when (PluginInstallStore.StorageError(ex)) {
-            AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to change plugin '{PluginId}'.", row.Id);
+            Log.LogWarning(ex, "Failed to change plugin '{PluginId}'.", row.Id);
             StatusMessage = $"无法变更插件：{ex.Message}";
         }
     }
@@ -462,7 +425,7 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     internal async Task StageAsync(string path, PluginManifest manifest, CancellationToken token) {
         var builtIns = _startup.BuiltIns;
         var op = await Task.Run(() => Store.StageAsync(path, manifest, _startup.Discovery, builtIns, token), token);
-        AppLogging.CreateLogger<PluginsViewModel>().LogInformation("Staged plugin '{PluginId}' v{Version} ({Kind}).", manifest.Id, manifest.Version, op.Kind);
+        Log.LogInformation("Staged plugin '{PluginId}' v{Version} ({Kind}).", manifest.Id, manifest.Version, op.Kind);
         StatusMessage = null;
         Refresh("installed:" + Path.Combine(PluginsDirectory, op.Folder));
     }
@@ -474,24 +437,27 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     void OpenPluginsDirectory() {
         try {
             Directory.CreateDirectory(PluginsDirectory);
-            Process.Start(new ProcessStartInfo {
-                FileName = PluginsDirectory,
-                UseShellExecute = true
-            });
+            ShellLauncher.Open(PluginsDirectory, Log);
         } catch (Exception ex) {
-            AppLogging.CreateLogger<PluginsViewModel>().LogWarning(ex, "Failed to open plugins directory '{Directory}'.", PluginsDirectory);
+            Log.LogWarning(ex, "Failed to open plugins directory '{Directory}'.", PluginsDirectory);
         }
     }
 
     [RelayCommand]
     void RestartApp() => _restart();
 
-    static Func<double, Control>? ResolveBuiltInIconFactory(string pluginId) => pluginId switch {
-        "desuwa.core" => static size => new FluentIcon { Icon = Icon.Sparkle, FontSize = size },
-        "desuwa.host" => static size => new FluentIcon { Icon = Icon.WindowApps, FontSize = size },
-        "desuwa.framework" => static size => new FluentIcon { Icon = Icon.Cube, FontSize = size },
+    static Icon? ResolveBuiltInIcon(string pluginId) => pluginId switch {
+        "desuwa.core" => Icon.Sparkle,
+        "desuwa.host" => Icon.WindowApps,
+        "desuwa.framework" => Icon.Cube,
         _ => null
     };
+
+    static bool IsPrefabFromPlugin(PluginPrefab prefab, string pluginId) =>
+        prefab.Info.PluginKey is { } key &&
+        key.Length > pluginId.Length + 1 &&
+        key.StartsWith(pluginId, StringComparison.Ordinal) &&
+        key[pluginId.Length] == ':';
 
     static IReadOnlyList<PluginContributionItem> CollectContributions(PluginRegistry registry, string pluginId) {
         var list = new List<PluginContributionItem>();
@@ -516,6 +482,14 @@ public sealed partial class PluginsViewModel : ViewModelBase {
         foreach (var page in registry.Pages) {
             if (string.Equals(page.PluginId, pluginId, StringComparison.Ordinal))
                 list.Add(new("页面", page.Title, page.Id));
+        }
+        foreach (var sp in registry.SettingsPages) {
+            if (string.Equals(sp.PluginId, pluginId, StringComparison.Ordinal))
+                list.Add(new("设置页", sp.Title, sp.Id));
+        }
+        foreach (var prefab in registry.Prefabs) {
+            if (IsPrefabFromPlugin(prefab, pluginId))
+                list.Add(new("预置", prefab.Info.Name, prefab.Info.PluginKey ?? prefab.Info.Id.ToString()));
         }
         return list;
     }

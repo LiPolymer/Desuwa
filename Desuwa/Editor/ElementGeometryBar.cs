@@ -129,15 +129,6 @@ internal sealed class ElementGeometryBar : Border, IDisposable {
         ToolTip.SetTip(_driverBadge, driverSlots == 0 ? "无已绑定驱动槽" : $"已绑定驱动槽：{driverSlots}");
     }
 
-    internal static string FormatCompositionSummary(Element element) {
-        int totalMods = element.Modifiers.Count;
-        int activeMods = element.Modifiers.Count(static m => m.IsEnabled);
-        int driverSlots = CountBoundDriverSlots(element);
-        string mods = totalMods == 0 ? "无修饰器" : activeMods == totalMods ? $"修饰器 {totalMods}" : $"修饰器 {activeMods}/{totalMods}";
-        string drivers = driverSlots == 0 ? "无驱动" : $"驱动槽 {driverSlots}";
-        return $"{mods}  ·  {drivers}";
-    }
-
     static int CountBoundDriverSlots(Element element) {
         int count = element.Drivers.Count;
         foreach (var mod in element.Modifiers)

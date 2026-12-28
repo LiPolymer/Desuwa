@@ -39,7 +39,7 @@ public sealed class PluginsViewModelTests : IDisposable {
         _settings.DevMode = true;
         var vm = await Start("--safe-mode");
         Assert.Null(vm.Inspection);
-        vm.DetailTabIndex = 4;
+        vm.DetailTabIndex = 3;
         Assert.Contains("main.dll", vm.Inspection);
         Assert.DoesNotContain("入口类型", vm.Inspection);
         Assert.Null(vm.SelectedPlugin!.Runtime?.EntryType);
@@ -85,7 +85,7 @@ public sealed class PluginsViewModelTests : IDisposable {
         File.WriteAllText(Path.Combine(Put("bad", "other"), "plugin.json"), "{");
         var vm = await Start();
         var error = vm.FilteredPlugins.Single(r => r.IsFailed && r.Status != PluginLoadStatus.Conflict);
-        Assert.False(error.CanToggle || error.CanUninstall || error.HasSettings || error.HasDataDirectory);
+        Assert.False(error.CanToggle || error.CanUninstall || error.HasDataDirectory);
         vm.FilteredPlugins.Single(r => r.Location == b).ToggleUninstallCommand.Execute(null);
         Assert.Equal(b, vm.SelectedPlugin!.Location);
         Assert.Null(vm.FilteredPlugins.Single(r => r.Location == a).Pending);

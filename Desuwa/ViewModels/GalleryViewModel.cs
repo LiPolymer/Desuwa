@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -216,17 +215,8 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
 
     [RelayCommand]
     void OpenSelectedSceneFolder() {
-        if (SelectedSceneSummary is not { } summary)
-            return;
-        try {
-            if (OperatingSystem.IsWindows() && File.Exists(summary.FilePath)) {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{summary.FilePath}\"") { UseShellExecute = true })?.Dispose();
-            } else if (Path.GetDirectoryName(summary.FilePath) is { } dir && Directory.Exists(dir)) {
-                Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true })?.Dispose();
-            }
-        } catch (Exception) {
-            // Best-effort shell reveal.
-        }
+        if (SelectedSceneSummary is { } summary)
+            ShellLauncher.RevealInExplorer(summary.FilePath);
     }
 
     internal ScopedAssetServices CreateScopedServices(string sceneId) =>

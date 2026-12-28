@@ -21,7 +21,6 @@ public partial class LogPanel : UserControl {
     bool _scrollQueued;
 
     public LogPanel() {
-        DataContext = null;
         InitializeComponent();
         _timer.Tick += (_, _) => _model?.Refresh();
         Entries.TemplateApplied += (_, _) => {

@@ -20,9 +20,6 @@ internal sealed class HostShellPlugin(ILoggerFactory loggerFactory, IExperienceS
     public const string DiagnosticsPageId = PluginId + ":diagnostics";
     public const string SettingsPageId = PluginId + ":settings";
     public const string GeneralSettingsId = PluginId + ":general";
-    public const string DisplaysSettingsId = PluginId + ":displays";
-    public const string AdvancedSettingsId = PluginId + ":advanced";
-    public const string AboutSettingsId = PluginId + ":about";
 
     public string Id => PluginId;
 
@@ -52,7 +49,7 @@ internal sealed class HostShellPlugin(ILoggerFactory loggerFactory, IExperienceS
         builder.Page("settings", "设置")
             .Placement(PagePlacement.Footer, order: 30)
             .Icon(static selected => MakeIcon(Icon.Settings, selected))
-            .Content(static ctx => new SettingsPage(ctx) { DataContext = ((MainViewModel)ctx.Owner.DataContext!).Settings });
+            .Content(static ctx => new SettingsPage(ctx));
 
         builder.SettingsPage("general", "常规与外观")
             .Placement(SettingsPagePlacement.Primary, order: 10)

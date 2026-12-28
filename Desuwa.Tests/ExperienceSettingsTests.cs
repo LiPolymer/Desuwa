@@ -131,15 +131,6 @@ public sealed class ExperienceSettingsTests : IDisposable {
     }
 
     [Fact]
-    public void ElementGeometryBar_FormatsModifierAndDriverSummary() {
-        var registry = TestRegistry.CreateCore();
-        var doc = SceneTemplates.Create(SceneTemplate.GradientClock).Document;
-        var summary = Desuwa.Editor.ElementGeometryBar.FormatCompositionSummary(doc.Root);
-        Assert.Contains("修饰器", summary, StringComparison.Ordinal);
-        Assert.Contains("驱动", summary, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void ExperienceRequirement_EvaluatesFlagsAndRegistersOnGizmos() {
         var settings = new AppSettings();
         var exp = new ExperienceSettings(settings, FilePath);

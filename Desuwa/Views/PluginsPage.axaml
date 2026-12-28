@@ -3,14 +3,10 @@
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
              xmlns:ctrl="using:Desuwa.Controls"
+             xmlns:views="using:Desuwa.Views"
              xmlns:vm="using:Desuwa.ViewModels"
              x:Class="Desuwa.Views.PluginsPage" x:DataType="vm:PluginsViewModel">
     <UserControl.Styles>
-        <Style Selector="TextBlock.detail">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
         <Style Selector="Border.badge">
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Padding" Value="7,2" />
@@ -130,7 +126,7 @@
                                     <Border Width="34" Height="34" CornerRadius="6" ClipToBounds="True"
                                             Background="{DynamicResource ControlFillColorSecondaryBrush}"
                                             VerticalAlignment="Center">
-                                        <ContentControl Content="{Binding ListIcon}" />
+                                        <views:PluginIconView Descriptor="{Binding Icon}" GlyphSize="18" />
                                     </Border>
                                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
@@ -180,7 +176,7 @@
                             <Border Width="52" Height="52" CornerRadius="10" ClipToBounds="True"
                                     Background="{DynamicResource ControlFillColorSecondaryBrush}"
                                     VerticalAlignment="Top">
-                                <ContentControl Content="{Binding SelectedPlugin.DetailIcon}" />
+                                <views:PluginIconView Descriptor="{Binding SelectedPlugin.Icon}" GlyphSize="26" />
                             </Border>
 
                             <StackPanel Grid.Column="1" Spacing="4">
@@ -266,12 +262,10 @@
                                              SelectionChanged="OnDetailTabSelectionChanged">
                             <ui:FANavigationView.MenuItems>
                                 <ui:FANavigationViewItem x:Name="OverviewTabItem" Content="概览" Tag="0" />
-                                <ui:FANavigationViewItem x:Name="SettingsTabItem" Content="设置" Tag="1"
-                                                         IsVisible="{Binding SelectedPlugin.HasSettings}" />
-                                <ui:FANavigationViewItem x:Name="DependenciesTabItem" Content="依赖项" Tag="2" />
-                                <ui:FANavigationViewItem x:Name="ErrorTabItem" Content="错误信息" Tag="3"
+                                <ui:FANavigationViewItem x:Name="DependenciesTabItem" Content="依赖项" Tag="1" />
+                                <ui:FANavigationViewItem x:Name="ErrorTabItem" Content="错误信息" Tag="2"
                                                          IsVisible="{Binding SelectedPlugin.HasError}" />
-                                <ui:FANavigationViewItem x:Name="InspectionTabItem" Content="检查" Tag="4"
+                                <ui:FANavigationViewItem x:Name="InspectionTabItem" Content="检查" Tag="3"
                                                          IsVisible="{Binding Experience.DevMode}" />
                             </ui:FANavigationView.MenuItems>
                         </ui:FANavigationView>
@@ -287,14 +281,7 @@
                                                BaseDirectory="{Binding SelectedPlugin.PluginDirectory}" />
                         </ScrollViewer>
 
-                        <!-- Tab 1: Plugin Settings -->
-                        <ScrollViewer IsVisible="{Binding IsSettingsTab}"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      Padding="0,6,14,12">
-                            <ContentControl x:Name="PluginSettingsHost" />
-                        </ScrollViewer>
-
-                        <!-- Tab 2: Dependencies -->
+                        <!-- Tab 1: Dependencies -->
                         <ScrollViewer IsVisible="{Binding IsDependenciesTab}"
                                       HorizontalScrollBarVisibility="Disabled"
                                       Padding="0,6,14,12">
@@ -330,7 +317,7 @@
                                                  FontFamily="Cascadia Mono, Consolas, monospace" />
                         </ScrollViewer>
 
-                        <!-- Tab 3: Error Details -->
+                        <!-- Tab 2: Error Details -->
                         <ScrollViewer IsVisible="{Binding IsErrorTab}"
                                       HorizontalScrollBarVisibility="Disabled"
                                       Padding="0,6,14,12">

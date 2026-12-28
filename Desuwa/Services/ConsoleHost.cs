@@ -116,13 +116,16 @@ internal static class ConsoleHost {
         try {
             var handle = GetStdHandle(StdOutputHandle);
             if (handle == nint.Zero || handle == new nint(-1))
-                return true;
-            if (GetConsoleMode(handle, out var mode) && (mode & EnableVirtualTerminalProcessing) == 0)
+                return false;
+            if (!GetConsoleMode(handle, out var mode))
+                return false;
+            if ((mode & EnableVirtualTerminalProcessing) == 0)
                 SetConsoleMode(handle, mode | EnableVirtualTerminalProcessing);
+            return true;
         } catch {
-            // Best-effort only; redirected streams or non-console hosts ignore console mode calls.
+            // Best-effort only; redirected streams or non-console hosts cannot use VT console modes.
+            return false;
         }
-        return true;
     }
 
     static void ConfigureConsole(bool rebindStreams) {

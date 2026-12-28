@@ -14,7 +14,6 @@ using Desuwa.Services;
 using Desuwa.ViewModels;
 using FluentAvalonia.UI.Controls;
 using FluentAvalonia.UI.Windowing;
-using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
 using Microsoft.Extensions.Logging;
 
@@ -49,13 +48,7 @@ public partial class MainWindow : FAAppWindow {
         Navigation.FooterMenuItems.Clear();
 
         foreach (var page in registry.Pages) {
-            var item = new FANavigationViewItem {
-                Content = page.Title,
-                Tag = page.Id,
-                IconSource = ResolveIconSource(page, selected: false)
-            };
-            ToolTip.SetTip(item, page.Title);
-            TextOptions.SetTextRenderingMode(item, TextRenderingMode.Antialias);
+            var item = NavigationShellHelper.CreateItem(page.Title, page.Id, ResolveIconSource(page, selected: false));
             _navItems[page.Id] = (page, item);
 
             if (page.Placement == PagePlacement.Footer)
@@ -160,13 +153,7 @@ public partial class MainWindow : FAAppWindow {
         if (e.SelectedItem is not FANavigationViewItem selectedItem || selectedItem.Tag is not string pageId)
             return;
 
-        foreach (var (id, (page, item)) in _navItems) {
-            bool isSelected = id == pageId;
-            if (item.IconSource is FluentIconSource fluent)
-                fluent.IconVariant = isSelected ? IconVariant.Filled : IconVariant.Regular;
-            else
-                item.IconSource = ResolveIconSource(page, isSelected);
-        }
+        NavigationShellHelper.UpdateSelectionIcons(_navItems, pageId, ResolveIconSource);
 
         if (_registry == null || _services == null || !_navItems.TryGetValue(pageId, out var target))
             return;
@@ -200,29 +187,13 @@ public partial class MainWindow : FAAppWindow {
 
     readonly HashSet<string> _failedIcons = new(StringComparer.Ordinal);
 
-    internal FAIconSource ResolveIconSource(PageRegistration page, bool selected) {
-        Control? icon = null;
-        if (!_failedIcons.Contains(page.Id)) {
-            try { icon = page.CreateIcon(selected); }
-            catch (Exception ex) {
-                _failedIcons.Add(page.Id);
-                CrashReporter.Capture(ex, $"Plugin icon: {page.PluginId} / {page.Id}", fatal: false);
-            }
-        }
-        if (icon is FluentIcon fi) {
-            return new FluentIconSource {
-                Icon = fi.Icon,
-                IconSize = fi.IconSize,
-                IconVariant = fi.IconVariant
-            };
-        }
-        if (icon is PathIcon pi && pi.Data != null)
-            return new FAPathIconSource { Data = pi.Data };
-
-        return new FluentIconSource {
-            Icon = FluentIcons.Common.Icon.Apps,
-            IconSize = IconSize.Size20,
-            IconVariant = selected ? IconVariant.Filled : IconVariant.Regular
-        };
-    }
+    FAIconSource ResolveIconSource(PageRegistration page, bool selected) =>
+        NavigationShellHelper.ResolveIconSource(
+            page.Id,
+            IconSize.Size20,
+            FluentIcons.Common.Icon.Apps,
+            selected,
+            page.CreateIcon,
+            _failedIcons,
+            (_, ex) => CrashReporter.Capture(ex, $"Plugin icon: {page.PluginId} / {page.Id}", fatal: false));
 }

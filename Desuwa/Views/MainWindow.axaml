@@ -14,14 +14,6 @@
         <Style Selector="w|FAAppWindow.mica">
             <Setter Property="TransparencyLevelHint" Value="Mica" />
         </Style>
-        <Style Selector="ScrollViewer.page">
-            <Setter Property="Padding" Value="32,24,32,32" />
-            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
-        </Style>
-        <Style Selector="TextBlock.section">
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,18,0,4" />
-        </Style>
     </w:FAAppWindow.Styles>
 
     <Grid RowDefinitions="44,*">

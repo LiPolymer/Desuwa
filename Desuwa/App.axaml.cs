@@ -29,7 +29,7 @@ public partial class App : Application {
     internal ILoggerFactory LoggerFactory { get; }
     internal RollingFileLoggerProvider FileLogProvider { get; }
     readonly ILogger _log;
-    public PluginLoader Plugins { get; }
+    internal PluginLoader Plugins { get; }
 
     IExperienceSettings? _experience;
 
@@ -119,6 +119,9 @@ public partial class App : Application {
     }
 
     async System.Threading.Tasks.Task StartDesktopAsync(IClassicDesktopStyleApplicationLifetime desktop) {
+        ServiceContainer? appServices = null;
+        IDisposable? hostedServices = null;
+        bool exitRegistered = false;
         try {
             _log.LogInformation("Desuwa {Version} starting on {Os} ({Arch}).",
                 Telemetry.Version,
@@ -149,8 +152,8 @@ public partial class App : Application {
             var main = new MainWindow();
             _mainWindow = main;
             var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory, Plugins.Registry), Plugins.Registry);
-            var appServices = Plugins.Registry.CreateServiceScope(ServiceScope.Application, assets);
-            var hostedServices = Plugins.Registry.StartHostedServices(appServices, LoggerFactory);
+            appServices = Plugins.Registry.CreateServiceScope(ServiceScope.Application, assets);
+            hostedServices = Plugins.Registry.StartHostedServices(appServices, LoggerFactory);
             var displays = new DesktopService(main, library, appServices, settings);
             _displays = displays;
             var model = new MainViewModel(displays, library, assets, Plugins, settings, main, RequestExit, RequestRestart, startup, FileLogProvider);
@@ -180,13 +183,16 @@ public partial class App : Application {
             desktop.Exit += (_, _) => {
                 _log.LogInformation("Desuwa exiting (restart={Restart}).", _restartAfterExit);
                 model.Gallery.Dispose();
+                model.Plugins.Dispose();
+                model.Diagnostics.Logs.Dispose();
                 displays.Dispose();
-                hostedServices.Dispose();
-                appServices.Dispose();
+                hostedServices?.Dispose();
+                appServices?.Dispose();
                 Telemetry.Shutdown();
                 if (_restartAfterExit)
                     CrashReporter.StartSelf(startup.RestartArguments);
             };
+            exitRegistered = true;
 
             startup.Stage("Wallpaper");
             if (!startup.SafeMode && settings.AutoEnableWallpaper) {
@@ -199,6 +205,10 @@ public partial class App : Application {
             }
             await Dispatcher.UIThread.InvokeAsync(startup.CompleteBoot, DispatcherPriority.ApplicationIdle);
         } catch (Exception ex) {
+            if (!exitRegistered) {
+                try { hostedServices?.Dispose(); } catch { }
+                try { appServices?.Dispose(); } catch { }
+            }
             CrashReporter.Relaunch(CrashReporter.Capture(ex, "App.StartDesktop", fatal: true));
             desktop.Shutdown(1);
         }
