@@ -194,8 +194,17 @@ public partial class MainWindow : FAAppWindow {
         }
     }
 
-    static FAIconSource ResolveIconSource(PageRegistration page, bool selected) {
-        var icon = page.CreateIcon(selected);
+    readonly HashSet<string> _failedIcons = new(StringComparer.Ordinal);
+
+    internal FAIconSource ResolveIconSource(PageRegistration page, bool selected) {
+        Control? icon = null;
+        if (!_failedIcons.Contains(page.Id)) {
+            try { icon = page.CreateIcon(selected); }
+            catch (Exception ex) {
+                _failedIcons.Add(page.Id);
+                CrashReporter.Capture(ex, $"Plugin icon: {page.PluginId} / {page.Id}", fatal: false);
+            }
+        }
         if (icon is FluentIcon fi) {
             return new FluentIconSource {
                 Icon = fi.Icon,

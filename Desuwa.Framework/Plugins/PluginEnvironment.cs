@@ -1,16 +1,21 @@
+using Desuwa.Framework.Logging;
+
 namespace Desuwa.Framework.Plugins;
 
 /// <summary>
 /// Read-only host environment supplied to a plugin via <see cref="PluginBuilder.Environment"/>.
-/// Provides safe access to the plugin's install directory, writable data directory, and host API version.
+/// Provides safe access to the plugin's install directory, writable data directory, host API version, and logger.
 /// </summary>
 public sealed class PluginEnvironment {
+    readonly IDesuwaLoggerFactory _loggerFactory;
+
     public PluginEnvironment(
         string pluginId,
         string dataDirectory,
         PluginManifest? manifest = null,
         string? pluginDirectory = null,
-        bool isBuiltIn = false) {
+        bool isBuiltIn = false,
+        IDesuwaLoggerFactory? loggerFactory = null) {
         PluginManifest.ValidatePluginId(pluginId, nameof(pluginId));
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         PluginId = pluginId;
@@ -18,10 +23,21 @@ public sealed class PluginEnvironment {
         Manifest = manifest;
         PluginDirectory = string.IsNullOrWhiteSpace(pluginDirectory) ? null : Path.GetFullPath(pluginDirectory);
         IsBuiltIn = isBuiltIn;
+        _loggerFactory = loggerFactory ?? NullDesuwaLoggerFactory.Instance;
+        Logger = _loggerFactory.CreateLogger($"plugin:{pluginId}");
     }
 
     public string PluginId { get; }
     public PluginManifest? Manifest { get; }
+
+    /// <summary>Category-scoped logger for this plugin (<c>plugin:&lt;id&gt;</c>).</summary>
+    public IDesuwaLogger Logger { get; }
+
+    /// <summary>Creates a sub-category logger scoped under this plugin (<c>plugin:&lt;id&gt;.&lt;subCategory&gt;</c>).</summary>
+    public IDesuwaLogger CreateLogger(string subCategory) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subCategory);
+        return _loggerFactory.CreateLogger($"plugin:{PluginId}.{subCategory.Trim()}");
+    }
 
     /// <summary>Directory containing the plugin's assembly and bundled static assets, or <see langword="null"/> for built-in plugins.</summary>
     public string? PluginDirectory { get; }

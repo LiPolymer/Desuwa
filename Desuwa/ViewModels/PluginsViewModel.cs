@@ -4,6 +4,8 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -25,132 +27,114 @@ public sealed record PluginContributionGroup(string Kind, string Header, IReadOn
 public sealed record PluginDependencyItem(string Id, string StatusLabel, bool IsLoaded, bool IsMissing);
 
 public sealed partial class PluginItemViewModel : ViewModelBase {
-    readonly Action<PluginItemViewModel, bool> _onToggle;
-    readonly Action<PluginItemViewModel, bool> _onUninstallToggle;
+    readonly PluginsViewModel _owner;
     readonly Func<double, Control>? _builtInIconFactory;
-    bool _suppressToggle;
-
+    readonly PluginManifest? _manifest;
+    bool _enabled;
+    internal PluginCandidate? Installed { get; }
+    internal PluginChange? Pending { get; }
+    internal PluginLoadResult? Runtime { get; }
+    internal string Key { get; }
     public string Id { get; }
-    public string Name { get; }
-    public string Version { get; }
-    public string? Author { get; }
-    public string? Description { get; }
-    public string? Url { get; }
+    public string Name => _manifest?.Name ?? Id;
+    public string Version => _manifest?.Version ?? "";
+    public string? Author => _manifest?.Author;
+    public string? Description => _manifest?.Description;
+    public string? Url => _manifest?.Url;
     public bool HasUrl => !string.IsNullOrWhiteSpace(Url);
-    public bool IsBuiltIn { get; }
-    public bool IsDevOverride { get; }
-    public bool CanToggle => !IsBuiltIn && !IsDevOverride;
-    public bool CanUninstall => !IsBuiltIn && !IsDevOverride && !string.IsNullOrWhiteSpace(PluginDirectory);
+    public bool IsBuiltIn => Runtime?.IsBuiltIn == true;
+    public bool IsDevOverride => Runtime?.IsDevOverride == true;
+    public bool CanToggle => _owner.CanManage && !IsBuiltIn && !IsDevOverride &&
+        Status is not (PluginLoadStatus.Conflict or PluginLoadStatus.Shadowed) &&
+        (Installed != null || Pending?.Kind == PluginChangeKind.Install) && Pending?.Kind != PluginChangeKind.Remove;
+    public bool CanUninstall => _owner.CanManage && !IsBuiltIn && !IsDevOverride &&
+        (Pending == null ? Installed != null : Pending.Phase == PluginChangePhase.Pending);
     public string? PluginDirectory { get; }
+    public string? Location => IsBuiltIn ? null : PluginDirectory;
+    public string? BlockingReason => Pending?.Error;
     public bool HasPluginDirectory => !string.IsNullOrWhiteSpace(PluginDirectory) && Directory.Exists(PluginDirectory);
-    public string DataDirectory { get; }
-    public PluginLoadStatus Status { get; }
-    public string StatusLabel { get; }
-    public string? Error { get; }
+    public string? DataDirectory { get; }
+    public bool HasDataDirectory => DataDirectory != null;
+    public PluginLoadStatus? Status => Runtime?.Status;
+    public string StatusLabel => Status switch {
+        PluginLoadStatus.Loaded => IsBuiltIn ? "内置" : IsDevOverride ? "开发覆盖" : "已加载",
+        PluginLoadStatus.Disabled => "已禁用",
+        PluginLoadStatus.Incompatible => "API 不兼容",
+        PluginLoadStatus.Conflict => "ID 冲突",
+        PluginLoadStatus.Shadowed => "开发版覆盖中",
+        PluginLoadStatus.SafeMode => "安全模式跳过",
+        PluginLoadStatus.Failed => "加载失败",
+        _ => Installed == null ? "未安装" : "未加载"
+    };
+    public string? ChangeLabel { get; }
+    public bool HasChange => ChangeLabel != null;
     public string? ErrorDetails { get; }
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorDetails);
     public string Summary { get; }
-    public string MetaLine { get; }
-    public string VersionTag => $"v{Version}";
-    public string ListSubtitle => !string.IsNullOrWhiteSpace(Description) ? Description! : MetaLine;
-    public string? ReadmeText { get; }
-    public string EffectiveReadme { get; }
-    public bool HasReadme => !string.IsNullOrWhiteSpace(EffectiveReadme);
+    public string MetaLine => !string.IsNullOrWhiteSpace(Author) ? $"{Id}@{Version} by {Author}" : $"{Id}@{Version}";
+    public string VersionTag => Version.Length == 0 ? "" : $"v{Version}";
+    public string ListSubtitle => ChangeLabel ?? Description ?? MetaLine;
+    public string EffectiveReadme => field ??= TryLoadReadme(PluginDirectory, _manifest?.Readme) ?? _manifest?.InlineReadme
+        ?? BuildFallbackReadme(Name, Description, Summary, IsBuiltIn);
     public Bitmap? IconBitmap { get; }
-    public bool HasCustomIcon => IconBitmap != null;
     public Control ListIcon => CreateIconControl(18);
     public Control DetailIcon => CreateIconControl(26);
     public bool HasSettings { get; }
-    public IReadOnlyList<PluginContributionItem> Contributions { get; }
     public IReadOnlyList<PluginContributionGroup> ContributionGroups { get; }
-    public bool HasContributions => Contributions.Count > 0;
+    public bool HasContributions => ContributionGroups.Count > 0;
     public IReadOnlyList<PluginDependencyItem> Dependencies { get; }
     public bool HasDependencies => Dependencies.Count > 0;
-    public bool IsHealthy => Status == PluginLoadStatus.Loaded && !IsPendingUninstall;
-    public bool IsWarning => Status is PluginLoadStatus.Disabled or PluginLoadStatus.Incompatible || IsPendingUninstall;
-    public bool IsFailed => Status == PluginLoadStatus.Failed;
-    public string UninstallButtonText => IsPendingUninstall ? "撤销移除" : "移除";
-
-    [ObservableProperty] public partial bool IsEnabled { get; set; }
-    [ObservableProperty] public partial bool IsPendingUninstall { get; set; }
-
-    internal PluginItemViewModel(
-        PluginLoadResult result,
-        bool isEnabled,
-        bool hasSettings,
-        Func<double, Control>? builtInIconFactory,
-        string dataDirectory,
-        IReadOnlyList<PluginContributionItem> contributions,
-        IReadOnlyList<PluginDependencyItem> dependencies,
-        Action<PluginItemViewModel, bool> onToggle,
-        Action<PluginItemViewModel, bool> onUninstallToggle) {
-        _onToggle = onToggle;
-        _onUninstallToggle = onUninstallToggle;
-        _builtInIconFactory = builtInIconFactory;
-        Id = result.PluginId;
-        Name = result.Manifest?.Name ?? result.PluginId;
-        Version = result.Manifest?.Version ?? PluginApiVersion.Current.ToString();
-        Author = result.Manifest?.Author;
-        Description = result.Manifest?.Description;
-        Url = result.Manifest?.Url;
-        IsBuiltIn = result.IsBuiltIn;
-        IsDevOverride = result.IsDevOverride;
-        PluginDirectory = result.PluginDirectory;
-        DataDirectory = dataDirectory;
-        Status = result.Status;
-        Error = result.Error;
-        ErrorDetails = result.Exception?.ToString() ?? result.Error;
-        HasSettings = hasSettings && result.Status == PluginLoadStatus.Loaded;
-        Contributions = contributions;
-        ContributionGroups = contributions
-            .GroupBy(static i => i.Kind)
-            .Select(static g => new PluginContributionGroup(g.Key, $"{g.Key} ({g.Count()})", g.ToArray()))
-            .ToArray();
-        Dependencies = dependencies;
-
-        StatusLabel = result.IsDevOverride && result.Status == PluginLoadStatus.Loaded
-            ? "开发覆盖"
-            : result.Status switch {
-                PluginLoadStatus.Loaded => result.IsBuiltIn ? "内置" : "已加载",
-                PluginLoadStatus.Disabled => "已禁用",
-                PluginLoadStatus.Incompatible => "API 不兼容",
-                _ => "加载失败"
-            };
-
-        MetaLine = !string.IsNullOrWhiteSpace(Author)
-            ? $"{Id}@{Version} by {Author}"
-            : $"{Id}@{Version}";
-        Summary = BuildSummary(contributions);
-
-        IconBitmap = TryLoadIcon(result.PluginDirectory, result.Manifest?.Icon);
-        ReadmeText = TryLoadReadme(result.PluginDirectory, result.Manifest?.Readme)
-            ?? result.Manifest?.InlineReadme;
-        EffectiveReadme = !string.IsNullOrWhiteSpace(ReadmeText)
-            ? ReadmeText!
-            : BuildFallbackReadme(Name, Description, Summary, IsBuiltIn);
-
-        _suppressToggle = true;
-        IsEnabled = isEnabled;
-        IsPendingUninstall = !IsBuiltIn && !IsDevOverride && PluginLoader.IsMarkedForUninstall(PluginDirectory);
-        _suppressToggle = false;
+    public bool IsHealthy => Status == PluginLoadStatus.Loaded;
+    public bool IsWarning => !IsFailed && !IsHealthy;
+    public bool IsFailed => Status is PluginLoadStatus.Failed or PluginLoadStatus.Conflict || Runtime == null && Pending == null && HasError;
+    public string UninstallButtonText => Pending == null ? "移除" : "撤销变更";
+    public bool IsEnabled {
+        get => _enabled;
+        set {
+            if (_enabled == value || !CanToggle) return;
+            if (_owner.Toggle(this, value)) _enabled = value;
+            OnPropertyChanged();
+        }
     }
 
-    partial void OnIsEnabledChanged(bool value) {
-        if (!_suppressToggle && CanToggle)
-            _onToggle(this, value);
+    internal PluginItemViewModel(PluginsViewModel owner, PluginLoadResult? runtime, PluginCandidate? installed,
+        PluginChange? pending, PluginChange? last, string key, bool enabled, bool hasSettings,
+        Func<double, Control>? icon, string dataRoot, IReadOnlyList<PluginContributionItem> contributions,
+        IReadOnlyList<PluginDependencyItem> dependencies) {
+        _owner = owner;
+        _enabled = enabled;
+        Runtime = runtime;
+        Installed = installed;
+        Pending = pending;
+        Key = key;
+        _manifest = installed?.Manifest ?? runtime?.Manifest ?? pending?.Next ?? last?.Next ?? last?.Previous;
+        Id = _manifest?.Id ?? runtime!.PluginId;
+        PluginDirectory = installed?.Directory ?? runtime?.PluginDirectory;
+        if (runtime?.Manifest != null || installed != null) DataDirectory = Path.Combine(dataRoot, Id);
+        ChangeLabel = pending switch {
+            { Phase: PluginChangePhase.Rollback } => "重启后回滚",
+            { Phase: PluginChangePhase.Trial } => "正在确认启动",
+            { Kind: PluginChangeKind.Remove } => "重启后移除",
+            { Kind: PluginChangeKind.Install } => $"待安装 v{pending.Next!.Version}",
+            { Kind: PluginChangeKind.Update } => $"待更新 v{pending.Previous!.Version} → v{pending.Next!.Version}",
+            _ when last != null => last.Previous == null ? "安装失败，已撤回" : "已回滚",
+            _ => null
+        };
+        ErrorDetails = string.Join(Environment.NewLine, new[] { runtime?.Exception?.ToString() ?? runtime?.Error,
+            pending?.Error, last == null ? null : $"上次变更 v{last.Next?.Version ?? last.Previous?.Version}：{last.Error}" }
+            .Where(e => !string.IsNullOrWhiteSpace(e)).Distinct());
+        HasSettings = hasSettings;
+        _builtInIconFactory = icon;
+        ContributionGroups = contributions.GroupBy(i => i.Kind)
+            .Select(g => new PluginContributionGroup(g.Key, $"{g.Key} ({g.Count()})", g.ToArray())).ToArray();
+        Dependencies = dependencies;
+        Summary = BuildSummary(contributions);
+        IconBitmap = _manifest == null ? null : TryLoadIcon(PluginDirectory, _manifest.Icon);
     }
 
     [RelayCommand]
     void ToggleUninstall() {
-        if (!CanUninstall || PluginDirectory == null)
-            return;
-        var next = !IsPendingUninstall;
-        PluginLoader.SetMarkedForUninstall(PluginDirectory, next);
-        IsPendingUninstall = next;
-        OnPropertyChanged(nameof(IsHealthy));
-        OnPropertyChanged(nameof(IsWarning));
-        OnPropertyChanged(nameof(UninstallButtonText));
-        _onUninstallToggle(this, next);
+        if (CanUninstall) _owner.Change(this);
     }
 
     [RelayCommand]
@@ -161,9 +145,9 @@ public sealed partial class PluginItemViewModel : ViewModelBase {
 
     [RelayCommand]
     void OpenDataFolder() {
+        if (DataDirectory == null) return;
         try {
-            Directory.CreateDirectory(DataDirectory);
-            OpenPath(DataDirectory);
+            if (!Directory.CreateDirectory(DataDirectory).Attributes.HasFlag(FileAttributes.ReparsePoint)) OpenPath(DataDirectory);
         } catch (Exception) { }
     }
 
@@ -256,13 +240,18 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     readonly Action _restart;
     readonly HashSet<string> _initialDisabled;
     readonly List<PluginItemViewModel> _allPlugins = [];
-    bool _hasPendingInstallOrUninstall;
+    readonly PluginStartup _startup;
+    internal PluginInstallStore Store => _startup.Store;
+    public bool CanManage => !Store.ReadOnly;
+    public bool SafeMode => _startup.SafeMode;
+    public string RecoveryMessage => Store.ReadOnly ? "当前为只读安全模式。" :
+        "仅加载内置插件，未自动恢复壁纸。可在此管理外部插件，然后重启。";
 
     public ObservableCollection<PluginItemViewModel> FilteredPlugins { get; } = [];
 
-    public string PluginsDirectory => AppSettings.PluginsDirectory;
+    public string PluginsDirectory => Store.Plugins;
     public string ApiVersionText => $"框架 API v{PluginApiVersion.Current}";
-    public string OverviewText { get; }
+    [ObservableProperty] public partial string OverviewText { get; private set; } = "";
     public bool HasNoResults => FilteredPlugins.Count == 0;
 
     [ObservableProperty] public partial string SearchText { get; set; } = string.Empty;
@@ -277,45 +266,63 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     public bool IsDependenciesTab => DetailTabIndex == 2;
     public bool IsErrorTab => DetailTabIndex == 3;
 
-    internal PluginsViewModel(PluginLoader loader, AppSettings settings, Action restart) {
+    internal PluginsViewModel(PluginLoader loader, AppSettings settings, Action restart, PluginStartup startup) {
         _loader = loader;
         _settings = settings;
         _restart = restart;
-        _initialDisabled = new HashSet<string>(settings.DisabledPlugins, StringComparer.Ordinal);
+        _startup = startup;
+        _initialDisabled = new(settings.DisabledPlugins, StringComparer.Ordinal);
+        startup.Updated += OnBootCompleted;
+        Refresh();
+        StatusMessage = string.Join(Environment.NewLine, Store.Notices);
+    }
 
-        int loaded = 0, disabled = 0, issues = 0;
-        foreach (var result in loader.Results) {
-            if (result.Status == PluginLoadStatus.Loaded) loaded++;
-            else if (result.Status == PluginLoadStatus.Disabled) disabled++;
-            else issues++;
+    void OnBootCompleted() {
+        _startup.Updated -= OnBootCompleted;
+        if (_allPlugins.Any(p => p.Pending?.Phase == PluginChangePhase.Trial)) Refresh();
+        if (Store.Notices.Count > 0) StatusMessage = string.Join(Environment.NewLine, Store.Notices);
+    }
 
-            var contributions = CollectContributions(loader.Registry, result.PluginId);
-            var dependencies = CollectDependencies(loader, settings, result.Manifest);
-            bool enabled = result.IsBuiltIn || result.IsDevOverride || !settings.DisabledPlugins.Contains(result.PluginId);
-            bool hasSettings = loader.Registry.FindPluginSettings(result.PluginId) != null;
-            var builtInIcon = result.IsBuiltIn ? ResolveBuiltInIconFactory(result.PluginId) : null;
-            var dataDir = Path.Combine(AppSettings.PluginDataDirectory, result.PluginId);
+    static string RowKey(PluginLoadResult r) => r.IsBuiltIn ? "builtin:" + r.PluginId :
+        (r.IsDevOverride ? "dev:" : "installed:") + r.PluginDirectory;
 
-            var item = new PluginItemViewModel(
-                result, enabled, hasSettings, builtInIcon, dataDir, contributions, dependencies,
-                OnPluginToggled, OnPluginUninstallToggled);
-            _allPlugins.Add(item);
+    void Refresh(string? target = null) {
+        var selected = target ?? SelectedPlugin?.Key;
+        var changes = Store.ReadChanges();
+        var rows = new Dictionary<string, PluginLoadResult?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in _loader.Results) rows[RowKey(r)] = r;
+        var installed = _startup.Discovery.Candidates.Where(c => c.Origin == PluginOrigin.Installed)
+            .ToDictionary(c => "installed:" + c.Directory, StringComparer.OrdinalIgnoreCase);
+        string Key(string folder) => "installed:" + Path.Combine(PluginsDirectory, folder);
+        var pending = changes.Where(c => c.Phase != PluginChangePhase.Committed)
+            .ToDictionary(c => Key(c.Folder), StringComparer.OrdinalIgnoreCase);
+        foreach (var key in installed.Keys.Concat(pending.Keys).Concat(Store.LastResults.Keys.Select(Key))) rows.TryAdd(key, null);
+        _allPlugins.Clear();
+        foreach (var (key, runtime) in rows) {
+            var candidate = installed.GetValueOrDefault(key);
+            var op = pending.GetValueOrDefault(key);
+            var last = key.StartsWith("installed:", StringComparison.Ordinal) ? Store.LastResults.GetValueOrDefault(Path.GetFileName(key)) : null;
+            var manifest = candidate?.Manifest ?? runtime?.Manifest ?? op?.Next ?? last?.Next ?? last?.Previous;
+            var id = manifest?.Id ?? runtime!.PluginId;
+            bool loaded = runtime?.Status == PluginLoadStatus.Loaded;
+            _allPlugins.Add(new(this, runtime, candidate, op, last, key,
+                runtime is { IsBuiltIn: true } or { IsDevOverride: true } || !_settings.DisabledPlugins.Contains(id),
+                loaded && _loader.Registry.FindPluginSettings(id) != null,
+                runtime?.IsBuiltIn == true ? ResolveBuiltInIconFactory(id) : null, _startup.DataRoot,
+                loaded ? CollectContributions(_loader.Registry, id) : [], CollectDependencies(manifest, changes)));
         }
-
-        // Show external plugins first, then built-in plugins.
         _allPlugins.Sort(static (a, b) => {
             int c = a.IsBuiltIn.CompareTo(b.IsBuiltIn);
             return c != 0 ? c : StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name);
         });
-
-        OverviewText = issues > 0
-            ? $"已加载 {loaded} 个 · 已禁用 {disabled} 个 · 异常 {issues} 个"
-            : disabled > 0
-                ? $"已加载 {loaded} 个 · 已禁用 {disabled} 个"
-                : $"已加载 {loaded} 个插件";
-
+        OverviewText = $"已加载 {_allPlugins.Count(p => p.IsHealthy)} 个 · 待变更 {pending.Count} 个 · 异常 {_allPlugins.Count(p => p.IsFailed || p.Status == PluginLoadStatus.Incompatible)} 个";
         ApplyFilter();
-        SelectedPlugin = FilteredPlugins.FirstOrDefault();
+        if (target != null && !FilteredPlugins.Any(p => p.Key == target)) {
+            FilterMode = 0;
+            SearchText = "";
+        }
+        SelectedPlugin = FilteredPlugins.FirstOrDefault(p => p.Key == selected) ?? FilteredPlugins.FirstOrDefault();
+        UpdateRestartRequired();
     }
 
     partial void OnSearchTextChanged(string value) => ApplyFilter();
@@ -359,28 +366,54 @@ public sealed partial class PluginsViewModel : ViewModelBase {
             SelectedPlugin = FilteredPlugins.FirstOrDefault();
     }
 
-    void OnPluginToggled(PluginItemViewModel item, bool enabled) {
-        if (enabled)
-            _settings.DisabledPlugins.Remove(item.Id);
-        else
-            _settings.DisabledPlugins.Add(item.Id);
-        _settings.Save();
+    internal bool Toggle(PluginItemViewModel item, bool enabled) {
+        void Set(bool active) {
+            if (active) _settings.DisabledPlugins.Remove(item.Id);
+            else _settings.DisabledPlugins.Add(item.Id);
+        }
+        Set(enabled);
+        try { _settings.SaveChecked(_startup.SettingsPath); }
+        catch (Exception ex) when (PluginInstallStore.StorageError(ex)) {
+            Set(!enabled);
+            StatusMessage = $"无法保存启用状态：{ex.Message}";
+            return false;
+        }
+        StatusMessage = null;
         UpdateRestartRequired();
+        return true;
     }
 
-    void OnPluginUninstallToggled(PluginItemViewModel item, bool pendingUninstall) {
-        _hasPendingInstallOrUninstall = _allPlugins.Any(static p => p.IsPendingUninstall);
-        UpdateRestartRequired();
+    internal void Change(PluginItemViewModel row) {
+        try {
+            if (row.Pending != null) Store.Cancel(row.Pending.Key);
+            else Store.StageRemoval(row.Installed!);
+            StatusMessage = null;
+            Refresh(row.Key);
+        } catch (Exception ex) when (PluginInstallStore.StorageError(ex)) {
+            StatusMessage = $"无法变更插件：{ex.Message}";
+        }
     }
 
-    internal void MarkPackageInstalled(PluginManifest manifest) {
-        _hasPendingInstallOrUninstall = true;
-        StatusMessage = $"已安装「{manifest.Name}」v{manifest.Version}，重启 Desuwa 后生效。";
-        UpdateRestartRequired();
+    internal string DescribeInstall(PluginManifest manifest) {
+        var op = Store.PlanInstall(manifest, _startup.Discovery, _startup.BuiltIns);
+        var versions = op.Previous == null ? $"v{manifest.Version}" : $"替换 v{op.Previous.Version} → v{manifest.Version}";
+        var info = $"{manifest.Id} · {versions}";
+        foreach (var dep in CollectDependencies(manifest, Store.ReadChanges())) {
+            if (_settings.DisabledPlugins.Contains(dep.Id)) info += $"\n依赖 {dep.Id} 已禁用";
+            else if (!dep.IsLoaded) info += $"\n依赖 {dep.Id}：{dep.StatusLabel}";
+        }
+        return info;
     }
 
-    void UpdateRestartRequired() =>
-        RestartRequired = _hasPendingInstallOrUninstall || !_settings.DisabledPlugins.SetEquals(_initialDisabled);
+    internal async Task StageAsync(string path, PluginManifest manifest, CancellationToken token) {
+        var builtIns = _startup.BuiltIns;
+        var op = await Task.Run(() => Store.StageAsync(path, manifest, _startup.Discovery, builtIns, token), token);
+        StatusMessage = null;
+        Refresh("installed:" + Path.Combine(PluginsDirectory, op.Folder));
+    }
+
+    void UpdateRestartRequired() => RestartRequired = _allPlugins.Any(p => p.Pending?.Phase is PluginChangePhase.Pending or PluginChangePhase.Rollback) ||
+        !_settings.DisabledPlugins.SetEquals(_initialDisabled);
 
     [RelayCommand]
     void OpenPluginsDirectory() {
@@ -432,18 +465,21 @@ public sealed partial class PluginsViewModel : ViewModelBase {
         return list;
     }
 
-    static IReadOnlyList<PluginDependencyItem> CollectDependencies(PluginLoader loader, AppSettings settings, PluginManifest? manifest) {
-        if (manifest == null || manifest.Dependencies.Count == 0)
-            return [];
-        var list = new List<PluginDependencyItem>(manifest.Dependencies.Count);
-        foreach (var dep in manifest.Dependencies) {
-            if (loader.IsLoaded(dep))
-                list.Add(new(dep, "已加载", IsLoaded: true, IsMissing: false));
-            else if (settings.DisabledPlugins.Contains(dep))
-                list.Add(new(dep, "已禁用", IsLoaded: false, IsMissing: false));
-            else
-                list.Add(new(dep, "缺失", IsLoaded: false, IsMissing: true));
-        }
-        return list;
+    IReadOnlyList<PluginDependencyItem> CollectDependencies(PluginManifest? manifest, IReadOnlyList<PluginChange> changes) {
+        if (manifest == null || manifest.Dependencies.Count == 0) return [];
+        return manifest.Dependencies.Select(id => {
+            var result = _loader.Results.FirstOrDefault(r => r.PluginId == id && r.Status != PluginLoadStatus.Shadowed);
+            string label = result?.Status switch {
+                PluginLoadStatus.Loaded => "已加载",
+                PluginLoadStatus.Disabled => "已禁用",
+                PluginLoadStatus.Incompatible => "API 不兼容",
+                PluginLoadStatus.Conflict => "ID 冲突",
+                PluginLoadStatus.Failed => "加载失败",
+                PluginLoadStatus.SafeMode => "安全模式跳过",
+                _ when changes.Any(c => c.Id == id && c.Next != null) => "待安装",
+                _ => "缺失"
+            };
+            return new PluginDependencyItem(id, label, result?.Status == PluginLoadStatus.Loaded, label == "缺失");
+        }).ToArray();
     }
 }

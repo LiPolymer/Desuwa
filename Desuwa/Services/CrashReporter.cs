@@ -7,6 +7,8 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Desuwa.Framework.Logging;
+
 namespace Desuwa.Services;
 
 internal sealed record CrashRecord(
@@ -20,10 +22,13 @@ internal sealed record CrashRecord(
     string Details) {
     // Where this record was written; not part of the file itself.
     [JsonIgnore] public string? FilePath { get; init; }
+    public PluginBootRecord? Plugins { get; init; }
+
+    string PluginSummary => Plugins == null ? "" : $"插件阶段：{Plugins.Stage} {Plugins.PluginId} {Plugins.Version}\n已加载：{string.Join(", ", Plugins.Loaded ?? [])}\n";
 
     internal string ToReportText() =>
         $"Desuwa {Version}\n时间：{Time:yyyy-MM-dd HH:mm:ss zzz}\n来源：{Source}（{(Fatal ? "致命" : "可恢复")}）\n" +
-        $"事件 ID：{EventId ?? "未上报"}\n\n{Details}";
+        $"事件 ID：{EventId ?? "未上报"}\n{PluginSummary}\n{Details}";
 }
 
 // Process-wide last line of defence. A fatal error cannot safely show UI from the dying process,
@@ -33,6 +38,8 @@ internal static class CrashReporter {
     const int KeptReports = 20;
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     static int _fatal;
+    internal static Func<PluginBootRecord?>? PluginProgress { get; set; }
+    internal static IDesuwaLogger? Logger { get; set; }
 
     internal static string LogDirectory => Path.Combine(AppSettings.DefaultDirectory, "logs");
 
@@ -64,10 +71,11 @@ internal static class CrashReporter {
     }
 
     internal static CrashRecord Capture(Exception exception, string source, bool fatal) {
+        Logger?.Log(fatal ? LogLevel.Critical : LogLevel.Error, $"Unhandled exception from {source}: {exception.Message}", exception);
         var eventId = Telemetry.Capture(exception, source, fatal);
         var record = new CrashRecord(Telemetry.Version, DateTimeOffset.Now, source, fatal, eventId,
             exception.GetType().FullName ?? exception.GetType().Name,
-            Telemetry.Scrub(exception.Message), Telemetry.Scrub(exception.ToString()));
+            Telemetry.Scrub(exception.Message), Telemetry.Scrub(exception.ToString())) { Plugins = PluginProgress?.Invoke() };
         try {
             Directory.CreateDirectory(LogDirectory);
             var path = Path.Combine(LogDirectory, $"crash-{record.Time:yyyyMMdd-HHmmss-fff}.json");

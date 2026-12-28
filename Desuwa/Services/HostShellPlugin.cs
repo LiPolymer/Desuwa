@@ -1,3 +1,4 @@
+using Desuwa.Framework.Logging;
 using Desuwa.Framework.Plugins;
 using Desuwa.ViewModels;
 using Desuwa.Views;
@@ -10,7 +11,7 @@ namespace Desuwa.Services;
 /// Registers Desuwa's built-in main-window pages through the exact same <see cref="PluginBuilder.Page"/> API
 /// exposed to third-party plugins.
 /// </summary>
-internal sealed class HostShellPlugin : IPlugin {
+internal sealed class HostShellPlugin(IDesuwaLoggerFactory? loggerFactory = null) : IPlugin {
     public const string PluginId = "desuwa.host";
     public const string GalleryPageId = PluginId + ":gallery";
     public const string AssetsPageId = PluginId + ":assets";
@@ -21,6 +22,7 @@ internal sealed class HostShellPlugin : IPlugin {
     public string Id => PluginId;
 
     public void Register(PluginBuilder builder) {
+        builder.Service<IDesuwaLoggerFactory>(ServiceScope.Application, () => loggerFactory ?? NullDesuwaLoggerFactory.Instance);
         builder.Page("gallery", "壁纸库")
             .Placement(PagePlacement.Primary, order: 10)
             .Icon(static selected => MakeIcon(Icon.ImageMultiple, selected))

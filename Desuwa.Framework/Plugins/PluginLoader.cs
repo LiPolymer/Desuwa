@@ -1,10 +1,15 @@
+using Desuwa.Framework.Logging;
+
 namespace Desuwa.Framework.Plugins;
 
 public enum PluginLoadStatus {
     Loaded,
     Disabled,
     Incompatible,
-    Failed
+    Failed,
+    Conflict,
+    Shadowed,
+    SafeMode
 }
 
 public sealed record PluginLoadResult(
@@ -21,14 +26,19 @@ public sealed partial class PluginLoader {
     readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
     readonly List<PluginLoadResult> _results = [];
     readonly string _pluginDataRoot;
+    readonly IDesuwaLoggerFactory _loggerFactory;
+    readonly IDesuwaLogger _log;
 
-    public PluginLoader(string? pluginDataRoot = null) {
+    public PluginLoader(string? pluginDataRoot = null, IDesuwaLoggerFactory? loggerFactory = null) {
         _pluginDataRoot = string.IsNullOrWhiteSpace(pluginDataRoot)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Desuwa", "plugin-data")
             : Path.GetFullPath(pluginDataRoot);
+        _loggerFactory = loggerFactory ?? NullDesuwaLoggerFactory.Instance;
+        _log = _loggerFactory.CreateLogger("PluginLoader");
     }
 
     public PluginRegistry Registry { get; } = new();
+    public IDesuwaLoggerFactory LoggerFactory => _loggerFactory;
     public IReadOnlyList<PluginLoadResult> Results => _results;
     public IReadOnlyCollection<string> LoadedPluginIds => _loaded;
     public bool IsLoaded(string pluginId) => _loaded.Contains(pluginId);
@@ -53,7 +63,16 @@ public sealed partial class PluginLoader {
         bool isBuiltIn = false,
         bool isDevOverride = false) {
         ArgumentNullException.ThrowIfNull(plugin);
-        string id = plugin.Id;
+        string id = manifest?.Id ?? plugin.GetType().FullName ?? plugin.GetType().Name;
+        try {
+            string actual = plugin.Id;
+            PluginManifest.ValidatePluginId(actual, nameof(plugin));
+            if (manifest != null && actual != id)
+                throw new InvalidOperationException($"Manifest ID '{id}' does not match plugin ID '{actual}'.");
+            id = actual;
+        } catch (Exception ex) {
+            return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn, pluginDirectory, isDevOverride));
+        }
 
         if (_loaded.Contains(id)) {
             var ex = new InvalidOperationException($"Plugin '{id}' is already loaded.");
@@ -67,10 +86,6 @@ public sealed partial class PluginLoader {
                 return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn, pluginDirectory, isDevOverride));
             }
 
-            if (!string.Equals(manifest.Id, id, StringComparison.Ordinal)) {
-                var ex = new InvalidOperationException($"Manifest ID '{manifest.Id}' does not match plugin ID '{id}'.");
-                return AddResult(new(id, PluginLoadStatus.Failed, manifest, ex.Message, ex, isBuiltIn, pluginDirectory, isDevOverride));
-            }
 
             if (!PluginApiVersion.IsCompatible(manifest.ParsedMinApiVersion, out var reason))
                 return AddResult(new(id, PluginLoadStatus.Incompatible, manifest, reason, null, isBuiltIn, pluginDirectory, isDevOverride));
@@ -84,12 +99,17 @@ public sealed partial class PluginLoader {
         }
 
         try {
+            var data = Path.GetFullPath(Path.Combine(_pluginDataRoot, id));
+            if (Path.GetDirectoryName(data) != Path.TrimEndingDirectorySeparator(_pluginDataRoot) ||
+                Directory.Exists(data) && File.GetAttributes(data).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Invalid plugin data directory.");
             var env = new PluginEnvironment(
                 id,
-                Path.Combine(_pluginDataRoot, id),
+                data,
                 manifest,
                 pluginDirectory,
-                isBuiltIn);
+                isBuiltIn,
+                _loggerFactory);
             var builder = new PluginBuilder(id, env);
             plugin.Register(builder);
             Registry.Register(builder);
@@ -194,6 +214,24 @@ public sealed partial class PluginLoader {
 
     PluginLoadResult AddResult(PluginLoadResult result) {
         _results.Add(result);
+        switch (result.Status) {
+            case PluginLoadStatus.Loaded:
+                _log.Info($"Loaded plugin '{result.PluginId}' v{result.Manifest?.Version ?? "?"}" +
+                    (result.IsDevOverride ? " (dev override)" : result.IsBuiltIn ? " (built-in)" : string.Empty));
+                break;
+            case PluginLoadStatus.Disabled:
+            case PluginLoadStatus.Shadowed:
+            case PluginLoadStatus.SafeMode:
+                _log.Info($"Skipped plugin '{result.PluginId}' ({result.Status}).");
+                break;
+            case PluginLoadStatus.Incompatible:
+            case PluginLoadStatus.Conflict:
+                _log.Warn($"Rejected plugin '{result.PluginId}' ({result.Status}): {result.Error}");
+                break;
+            default:
+                _log.Error($"Failed to load plugin '{result.PluginId}': {result.Error}", result.Exception);
+                break;
+        }
         return result;
     }
 }

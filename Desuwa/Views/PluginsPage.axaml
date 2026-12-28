@@ -53,7 +53,7 @@
                 <TextBlock Classes="detail" Text="{Binding OverviewText}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button Classes="accent" Click="OnInstallZipClick">
+                <Button Classes="accent" Click="OnInstallZipClick" IsEnabled="{Binding CanManage}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <ui:FAIconSourceElement Width="15" Height="15"
                                                 IconSource="{icx:FluentIconSource Icon=ArrowDownload}" />
@@ -72,7 +72,13 @@
 
         <!-- Restart InfoBar -->
         <StackPanel Grid.Row="1" Spacing="6">
-            <ui:FAInfoBar IsOpen="{Binding RestartRequired}"
+            <ui:FAInfoBar IsOpen="{Binding SafeMode, Mode=OneWay}" IsClosable="False" Severity="Warning"
+                          Title="安全模式" Message="{Binding RecoveryMessage}">
+                <ui:FAInfoBar.ActionButton>
+                    <Button Classes="accent" Content="正常重启" Command="{Binding RestartAppCommand}" />
+                </ui:FAInfoBar.ActionButton>
+            </ui:FAInfoBar>
+            <ui:FAInfoBar IsOpen="{Binding RestartRequired, Mode=OneWay}" IsVisible="{Binding !SafeMode}"
                           IsClosable="False"
                           Severity="Informational"
                           Title="需要重启以应用更改"
@@ -187,8 +193,8 @@
                                             Classes.err="{Binding SelectedPlugin.IsFailed}">
                                         <TextBlock Text="{Binding SelectedPlugin.StatusLabel}" FontSize="11" />
                                     </Border>
-                                    <Border Classes="badge warn" IsVisible="{Binding SelectedPlugin.IsPendingUninstall}">
-                                        <TextBlock Text="重启后移除" FontSize="11" />
+                                    <Border Classes="badge warn" IsVisible="{Binding SelectedPlugin.HasChange}">
+                                        <TextBlock Text="{Binding SelectedPlugin.ChangeLabel}" FontSize="11" />
                                     </Border>
                                 </StackPanel>
 
@@ -227,6 +233,7 @@
                                                   IsEnabled="{Binding SelectedPlugin.HasPluginDirectory}"
                                                   Command="{Binding SelectedPlugin.OpenPluginFolderCommand}" />
                                         <MenuItem Header="打开数据目录"
+                                                  IsEnabled="{Binding SelectedPlugin.HasDataDirectory}"
                                                   Command="{Binding SelectedPlugin.OpenDataFolderCommand}" />
                                         <Separator />
                                         <MenuItem Header="复制插件 ID" Click="OnCopyPluginIdClick" />
@@ -239,6 +246,11 @@
                                    FontSize="13" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    IsVisible="{Binding SelectedPlugin.Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <TextBlock Text="{Binding SelectedPlugin.BlockingReason}" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                   IsVisible="{Binding SelectedPlugin.BlockingReason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <SelectableTextBlock Classes="detail" Text="{Binding SelectedPlugin.Location}" TextWrapping="Wrap" Opacity="0.75"
+                                             IsVisible="{Binding SelectedPlugin.Location, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     </StackPanel>
 
                     <!-- Native WinUI 3 Top Detail Tabs -->

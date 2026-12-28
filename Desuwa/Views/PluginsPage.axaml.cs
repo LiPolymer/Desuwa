@@ -21,6 +21,7 @@ public partial class PluginsPage : UserControl {
     readonly PageContext? _pageContext;
     readonly Dictionary<string, Control> _settingsCache = new(StringComparer.Ordinal);
     PluginsViewModel? _vm;
+    bool _installing;
 
     public PluginsPage() : this(null) { }
 
@@ -60,6 +61,8 @@ public partial class PluginsPage : UserControl {
     }
 
     void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e) {
+        if (e.PropertyName == nameof(PluginsViewModel.FilterMode) && _vm?.FilterMode == 0)
+            FilterTabs.SelectedItem = FilterAllItem;
         if (e.PropertyName is nameof(PluginsViewModel.SelectedPlugin) or nameof(PluginsViewModel.DetailTabIndex)) {
             SyncDetailTabSelection();
             SyncPluginSettingsHost();
@@ -120,7 +123,7 @@ public partial class PluginsPage : UserControl {
 
     void OnDragOver(object? sender, DragEventArgs e) {
         e.Handled = true;
-        e.DragEffects = e.DataTransfer.Contains(DataFormat.File)
+        e.DragEffects = !_installing && _vm?.CanManage == true && e.DataTransfer.Contains(DataFormat.File)
             ? e.DragEffects & DragDropEffects.Copy
             : DragDropEffects.None;
     }
@@ -135,44 +138,45 @@ public partial class PluginsPage : UserControl {
     }
 
     async Task InstallZipWithConfirmationAsync(string zipPath) {
-        if (_vm == null || _pageContext?.Owner is not { } owner)
-            return;
-        PluginManifest manifest;
+        if (_installing || _vm is not { CanManage: true } vm || _pageContext?.Owner is not { } owner) return;
+        _installing = true;
+        var token = _pageContext.Lifetime;
+        string? copy = null;
         try {
-            manifest = PluginLoader.ReadManifestFromZip(zipPath);
-        } catch (Exception ex) {
-            _vm.StatusMessage = $"无法读取插件包：{ex.Message}";
-            return;
-        }
-
-        var dialog = new FAContentDialog {
-            Title = $"安装插件「{manifest.Name}」？",
-            Content = new StackPanel {
-                Spacing = 8,
-                MaxWidth = 420,
-                Children = {
-                    new TextBlock { Text = $"ID：{manifest.Id} · 版本：v{manifest.Version}", FontWeight = FontWeight.SemiBold },
-                    new TextBlock { Text = manifest.Description ?? "无描述", TextWrapping = TextWrapping.Wrap, Opacity = 0.85 },
-                    new TextBlock {
-                        Text = "注意：外部插件将运行在 Desuwa 进程内，请仅安装来自可信来源的插件。",
-                        TextWrapping = TextWrapping.Wrap,
-                        FontSize = 12,
-                        Opacity = 0.75
+            copy = await Task.Run(() => vm.Store.CopyPackageAsync(zipPath, token), token);
+            var manifest = await Task.Run(() => vm.Store.InspectAsync(copy, token), token);
+            var details = await Task.Run(() => vm.DescribeInstall(manifest), token);
+            token.ThrowIfCancellationRequested();
+            var dialog = new FAContentDialog {
+                Title = $"安装插件「{manifest.Name}」？",
+                Content = new StackPanel {
+                    Spacing = 8,
+                    MaxWidth = 420,
+                    Children = {
+                        new TextBlock { Text = details, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold },
+                        new TextBlock { Text = manifest.Description ?? "无描述", TextWrapping = TextWrapping.Wrap, Opacity = 0.85 },
+                        new TextBlock {
+                            Text = "注意：外部插件将运行在 Desuwa 进程内，请仅安装来自可信来源的插件。",
+                            TextWrapping = TextWrapping.Wrap,
+                            FontSize = 12,
+                            Opacity = 0.75
+                        }
                     }
-                }
-            },
-            PrimaryButtonText = "安装",
-            CloseButtonText = "取消",
-            DefaultButton = FAContentDialogButton.Primary
-        };
-        if (await dialog.ShowAsync(owner) != FAContentDialogResult.Primary)
-            return;
-
-        try {
-            var installed = PluginLoader.InstallFromZip(zipPath, AppSettings.PluginsDirectory);
-            _vm.MarkPackageInstalled(installed);
-        } catch (Exception ex) {
-            _vm.StatusMessage = $"安装插件失败：{ex.Message}";
+                },
+                PrimaryButtonText = "安装",
+                CloseButtonText = "取消",
+                DefaultButton = FAContentDialogButton.Primary
+            };
+            if (await dialog.ShowAsync(owner) != FAContentDialogResult.Primary) return;
+            await vm.StageAsync(copy, manifest, token);
+        } catch (OperationCanceledException) {
+            vm.StatusMessage = "已取消安装。";
+        } catch (Exception ex) when (PluginInstallStore.StorageError(ex)) {
+            vm.StatusMessage = $"无法暂存插件：{ex.Message}";
+        } finally {
+            _installing = false;
+            try { if (copy != null) File.Delete(copy); }
+            catch (Exception ex) when (PluginInstallStore.StorageError(ex)) { vm.StatusMessage = $"无法清理临时包：{ex.Message}"; }
         }
     }
 

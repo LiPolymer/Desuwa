@@ -85,6 +85,11 @@ public sealed class DynamicPluginLoadingTests {
             Assert.Contains(results, r => r.PluginId == "desuwa.sample" && r.Status == PluginLoadStatus.Loaded);
             Assert.True(loader.IsLoaded("desuwa.sample"));
 
+            var safe = new PluginLoader(dataDir);
+            safe.LoadDiscovered(PluginLoader.Discover(pluginsDir), safeMode: true, beforeLoad: _ => throw new InvalidOperationException());
+            Assert.Null(safe.Registry.Find("desuwa.sample:greeting-banner"));
+            Assert.Contains(safe.Results, r => r.PluginId == "desuwa.sample" && r.Status == PluginLoadStatus.SafeMode);
+
             // 4. Verify SG-generated schema, localized enum labels, and driver slots across ALC boundary
             var reg = Assert.IsType<ElementRegistration>(loader.Registry.Find("desuwa.sample:greeting-banner"));
             Assert.NotNull(reg.Catalog);
@@ -127,7 +132,11 @@ public sealed class DynamicPluginLoadingTests {
                 disabledPluginIds: new HashSet<string>(StringComparer.Ordinal) { "desuwa.sample" },
                 externalPluginDirectories: [devDir]);
 
-            var devSample = Assert.Single(devResults, r => r.PluginId == "desuwa.sample");
+            var hidden = Assert.Single(devResults, r => r.PluginId == "desuwa.sample" && !r.IsDevOverride);
+            Assert.Equal(PluginLoadStatus.Shadowed, hidden.Status);
+            Assert.Equal(sampleOutDir, hidden.PluginDirectory);
+            Assert.Equal(PluginManifest.LoadFromDirectory(sampleOutDir).Version, hidden.Manifest!.Version);
+            var devSample = Assert.Single(devResults, r => r.PluginId == "desuwa.sample" && r.IsDevOverride);
             Assert.Equal(PluginLoadStatus.Loaded, devSample.Status);
             Assert.True(devSample.IsDevOverride);
             Assert.Equal("9.9.9-dev", devSample.Manifest!.Version);

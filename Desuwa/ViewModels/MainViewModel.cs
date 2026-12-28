@@ -20,7 +20,8 @@ public partial class MainViewModel : ViewModelBase {
         AppSettings settings,
         MainWindow owner,
         Action exit,
-        Action restart) {
+        Action restart,
+        PluginStartup startup) {
         var covers = new SceneCoverService(library, assets);
         Gallery = new GalleryViewModel(displays, library, owner, assets, covers);
         var dependencies = new AssetDependencyIndex(library, assets.Library, displays);
@@ -28,7 +29,7 @@ public partial class MainViewModel : ViewModelBase {
             Gallery.CreateFromAsset(entry);
             owner.ShowGallery();
         }, assets.Prefabs);
-        Plugins = new PluginsViewModel(pluginLoader, settings, restart);
+        Plugins = new PluginsViewModel(pluginLoader, settings, restart, startup);
         Settings = new SettingsViewModel(displays, library, settings, covers, exit);
         Gallery.LibraryChanged += Settings.Displays.RefreshLibrary;
         Diagnostics = new DiagnosticsViewModel(displays);

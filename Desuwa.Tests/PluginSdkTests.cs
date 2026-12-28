@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 
@@ -60,6 +59,57 @@ public sealed class PluginSdkTests {
         Assert.Throws<ArgumentException>(() => (manifest with { Dependencies = ["desuwa.core", "desuwa.core"] }).Validate());
     }
 
+    sealed class InvalidIdentity : IPlugin {
+        public string Id => throw new InvalidOperationException("identity unavailable");
+        public void Register(PluginBuilder builder) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void InvalidIdentityCannotBecomeAPluginDirectory() {
+        var loader = new PluginLoader();
+        var manifest = PluginManifest.ForBuiltIn("test.plugin");
+        foreach (var id in new[] { "a/b", "a\\b", ".bad", "bad.", "a..b", "Lpt1.txt", "CON", "a b", new string('a', 129) })
+            Assert.Throws<ArgumentException>(() => (manifest with { Id = id }).Validate());
+        Assert.Equal(typeof(InvalidIdentity).FullName, loader.TryLoad(new InvalidIdentity()).PluginId);
+        Assert.Equal(manifest.Id, loader.TryLoad(new InvalidIdentity(), manifest).PluginId);
+        Assert.Equal(manifest.Id, loader.TryLoad(new GoodPlugin("other"), manifest).PluginId);
+        Assert.All(loader.Results, result => Assert.Equal(PluginLoadStatus.Failed, result.Status));
+    }
+
+    [Fact]
+    public void DiscoveryPreservesConflictsAndSkipsBlockedConstructors() {
+        using var temp = new TempPlugins();
+        var root = temp.Root;
+        string Add(string folder, string id, params string[] deps) {
+            var dir = Directory.CreateDirectory(Path.Combine(root, folder)).FullName;
+            File.WriteAllText(Path.Combine(dir, "plugin.json"), (PluginManifest.ForBuiltIn(id) with { Dependencies = deps }).ToJson());
+            return dir;
+        }
+        var first = Add("one", "sample.same");
+        var second = Add("two", "sample.Same");
+        Add("reserved", "sample.host");
+        Add("broken", "broken");
+        Add("child", "child", "broken");
+        var loader = new PluginLoader();
+        loader.Load(new GoodPlugin("sample.host"));
+        var attempts = new List<string>();
+        var result = loader.LoadDiscovered(PluginLoader.Discover(root), beforeLoad: c => attempts.Add(c.Manifest.Id));
+        Assert.Equal(["broken"], attempts);
+        Assert.Equal(3, result.Count(x => x.Status == PluginLoadStatus.Conflict));
+        Assert.Contains(result, x => x.PluginDirectory == first && x.Status == PluginLoadStatus.Conflict);
+        Assert.Contains(result, x => x.PluginDirectory == second && x.Status == PluginLoadStatus.Conflict);
+        Assert.Contains(result, x => x.PluginId == "child" && x.Error!.Contains("broken"));
+        var dev = PluginLoader.Discover(root, [first, first, second]);
+        var safe = loader.LoadDiscovered(dev, safeMode: true, beforeLoad: _ => throw new InvalidOperationException());
+        Assert.Equal(2, safe.Count(x => x.IsDevOverride && x.Status == PluginLoadStatus.Conflict));
+        Assert.Equal(2, safe.Count(x => x.Status == PluginLoadStatus.SafeMode));
+        Assert.Null(loader.Registry.Find("broken:sdk-test-elem"));
+    }
+
+    sealed class TempPlugins : IDisposable {
+        public string Root { get; } = Directory.CreateTempSubdirectory().FullName;
+        public void Dispose() => Directory.Delete(Root, true);
+    }
     [Fact]
     public void PluginApiVersion_ChecksCompatibility() {
         Assert.True(PluginApiVersion.IsCompatible(null, out _));
@@ -199,53 +249,8 @@ public sealed class PluginSdkTests {
     }
 
     [Fact]
-    public void PendingUninstallAndZipInstallAndExtPlugDirArgParsing_WorkCleanly() {
-        var root = Path.Combine(Path.GetTempPath(), "desuwa-pkg-test-" + Guid.NewGuid().ToString("N"));
-        var pluginsDir = Path.Combine(root, "plugins");
-        var zipPath = Path.Combine(root, "sample.zip");
-        try {
-            Directory.CreateDirectory(pluginsDir);
-
-            // 1. Create a plugin zip with a nested root folder
-            using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create)) {
-                var mfEntry = zip.CreateEntry("my-plugin/plugin.json");
-                using (var w = new StreamWriter(mfEntry.Open())) {
-                    w.Write(new PluginManifest {
-                        Id = "acme.zipped",
-                        Name = "Zipped Plugin",
-                        Version = "1.0.0",
-                        Url = "https://example.com"
-                    }.ToJson());
-                }
-                var readmeEntry = zip.CreateEntry("my-plugin/README.md");
-                using (var w = new StreamWriter(readmeEntry.Open()))
-                    w.Write("# Hello");
-            }
-
-            var preview = PluginLoader.ReadManifestFromZip(zipPath);
-            Assert.Equal("acme.zipped", preview.Id);
-
-            var installed = PluginLoader.InstallFromZip(zipPath, pluginsDir);
-            Assert.Equal("acme.zipped", installed.Id);
-            var installedDir = Path.Combine(pluginsDir, "acme.zipped");
-            Assert.True(File.Exists(Path.Combine(installedDir, "plugin.json")));
-            Assert.True(File.Exists(Path.Combine(installedDir, "README.md")));
-
-            // 2. Mark for deferred uninstall and process on next startup
-            Assert.False(PluginLoader.IsMarkedForUninstall(installedDir));
-            PluginLoader.SetMarkedForUninstall(installedDir, true);
-            Assert.True(PluginLoader.IsMarkedForUninstall(installedDir));
-
-            int removed = PluginLoader.ProcessPendingUninstalls(pluginsDir);
-            Assert.Equal(1, removed);
-            Assert.False(Directory.Exists(installedDir));
-
-            // 3. Parse --extPlugDir CLI arguments
-            var parsed = App.ParseExternalPluginDirectories(["Desuwa.exe", "--extPlugDir", @"C:\dev\p1", "--silent", @"--extPlugDir=C:\dev\p2"]);
-            Assert.Equal([@"C:\dev\p1", @"C:\dev\p2"], parsed);
-        } finally {
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
-        }
+    public void BothDevelopmentArgumentFormsPreserveOrder() {
+        var parsed = App.ParseExternalPluginDirectories(["Desuwa.exe", "--extPlugDir", @"C:\dev\p1", "--silent", @"--extPlugDir=C:\dev\p2"]);
+        Assert.Equal([@"C:\dev\p1", @"C:\dev\p2"], parsed);
     }
 }

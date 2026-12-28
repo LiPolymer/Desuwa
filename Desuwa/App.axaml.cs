@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using Desuwa.Framework.Logging;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
@@ -25,7 +26,19 @@ public partial class App : Application {
     bool _crashWindowOpen;
     bool _restartAfterExit;
     bool _noticeShowing;
-    public PluginLoader Plugins { get; } = new(AppSettings.PluginDataDirectory);
+    internal AppLoggerFactory LoggerFactory { get; }
+    public PluginLoader Plugins { get; }
+
+    public App() {
+#if DEBUG
+        const LogLevel minLevel = LogLevel.Debug;
+#else
+        const LogLevel minLevel = LogLevel.Information;
+#endif
+        LoggerFactory = new AppLoggerFactory(CrashReporter.LogDirectory, minLevel);
+        CrashReporter.Logger = LoggerFactory.CreateLogger("CrashReporter");
+        Plugins = new PluginLoader(AppSettings.PluginDataDirectory, LoggerFactory);
+    }
 
     internal static void LoadBuiltIns(PluginLoader loader) {
         loader.Load(new BuiltInPlugin(), new PluginManifest {
@@ -54,10 +67,11 @@ public partial class App : Application {
         });
     }
 
-    public override void Initialize() {
-        PluginLoader.ProcessPendingUninstalls(AppSettings.PluginsDirectory);
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    void RegisterBuiltIns() {
         LoadBuiltIns(Plugins);
-        Plugins.Load(new HostShellPlugin(), new PluginManifest {
+        Plugins.Load(new HostShellPlugin(LoggerFactory), new PluginManifest {
             Id = HostShellPlugin.PluginId,
             Name = "Desuwa 主界面",
             Version = PluginApiVersion.Current.ToString(),
@@ -65,10 +79,6 @@ public partial class App : Application {
             Description = "注册壁纸库、素材库、插件管理、运行诊断与设置等主窗口导航页面。",
             InlineReadme = ReadBuiltInReadme(HostShellPlugin.PluginId)
         });
-        var settings = AppSettings.Load();
-        var extPlugDirs = ParseExternalPluginDirectories(Environment.GetCommandLineArgs());
-        Plugins.LoadFromDirectory(AppSettings.PluginsDirectory, settings.DisabledPlugins, extPlugDirs);
-        AvaloniaXamlLoader.Load(this);
     }
 
     internal static IReadOnlyList<string> ParseExternalPluginDirectories(IReadOnlyList<string> args) {
@@ -99,16 +109,35 @@ public partial class App : Application {
 
     public override void OnFrameworkInitializationCompleted() {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
-            if (CrashReporter.TryGetReportPath(desktop.Args ?? [], out var reportPath)) {
+            if (CrashReporter.TryGetReportPath(desktop.Args ?? [], out var reportPath))
                 ShowCrashReport(desktop, reportPath);
-                base.OnFrameworkInitializationCompleted();
+            else {
+                desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                Dispatcher.UIThread.Post(() => _ = StartDesktopAsync(desktop));
+            }
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    async System.Threading.Tasks.Task StartDesktopAsync(IClassicDesktopStyleApplicationLifetime desktop) {
+        try {
+            var settings = AppSettings.Load();
+            var startup = new PluginStartup(AppSettings.DefaultDirectory, Plugins, settings, desktop.Args ?? []);
+            desktop.Exit += (_, _) => startup.Dispose();
+            var mode = await startup.DecideAsync();
+            if (mode == PluginBootMode.Busy) {
+                if (!startup.Silent) await new PluginRecoveryWindow(null).ChooseAsync();
+                desktop.Shutdown();
                 return;
             }
-
-            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            bool silent = desktop.Args?.Contains("--silent", StringComparer.OrdinalIgnoreCase) == true;
-
-            var settings = AppSettings.Load();
+            if (mode == PluginBootMode.Prompt) mode = await new PluginRecoveryWindow(startup.Previous).ChooseAsync();
+            if (mode == PluginBootMode.Exit) {
+                desktop.Shutdown();
+                return;
+            }
+            CrashReporter.PluginProgress = () => startup.Progress;
+            RegisterBuiltIns();
+            startup.Start(mode);
             var library = new SceneLibrary(AppSettings.DefaultDirectory, Plugins.Registry);
 
             var main = new MainWindow();
@@ -117,9 +146,11 @@ public partial class App : Application {
             var appServices = Plugins.Registry.CreateServiceScope(ServiceScope.Application, assets);
             var displays = new DesktopService(main, library, appServices, settings);
             _displays = displays;
-            var model = new MainViewModel(displays, library, assets, Plugins, settings, main, RequestExit, RequestRestart);
+            var model = new MainViewModel(displays, library, assets, Plugins, settings, main, RequestExit, RequestRestart, startup);
             main.DataContext = model;
+            startup.Stage("Navigation");
             main.InitializePages(Plugins.Registry, appServices);
+            if (startup.SafeMode) main.NavigateTo(HostShellPlugin.PluginsPageId);
             Dispatcher.UIThread.UnhandledException += OnUiThreadException;
 #if !DEBUG
             main.Opened += async (_, _) => await ShowTelemetryNoticeAsync(main, settings);
@@ -130,9 +161,6 @@ public partial class App : Application {
                     main.Hide();
                 }
             };
-
-            if (!silent)
-                desktop.MainWindow = main;
 
             desktop.ShutdownRequested += (_, e) => {
                 if (!_exiting && (!displays.CloseEditor() || !displays.FlushAll())) {
@@ -145,15 +173,22 @@ public partial class App : Application {
                 displays.Dispose();
                 appServices.Dispose();
                 Telemetry.Shutdown();
+                LoggerFactory.Dispose();
                 if (_restartAfterExit)
-                    CrashReporter.StartSelf();
+                    CrashReporter.StartSelf(startup.RestartArguments);
             };
 
-            if (settings.AutoEnableWallpaper)
-                displays.Enable();
+            startup.Stage("Wallpaper");
+            if (!startup.SafeMode && settings.AutoEnableWallpaper) displays.Enable();
+            if (!startup.Silent || startup.SafeMode) {
+                desktop.MainWindow = main;
+                main.Show();
+            }
+            await Dispatcher.UIThread.InvokeAsync(startup.CompleteBoot, DispatcherPriority.ApplicationIdle);
+        } catch (Exception ex) {
+            CrashReporter.Relaunch(CrashReporter.Capture(ex, "App.StartDesktop", fatal: true));
+            desktop.Shutdown(1);
         }
-
-        base.OnFrameworkInitializationCompleted();
     }
 
     // The process that died has already exited; this one only shows what it left behind.

@@ -108,8 +108,15 @@ public sealed record PluginManifest {
 
     internal static void ValidatePluginId(string id, string paramName) {
         ArgumentException.ThrowIfNullOrWhiteSpace(id, paramName);
-        if (id.Contains(':') || id.Any(char.IsWhiteSpace))
-            throw new ArgumentException("Plugin IDs cannot contain whitespace or ':'.", paramName);
+        if (id.Length > 128 || !char.IsAsciiLetterOrDigit(id[0]) || id.EndsWith('.') || id.Contains("..") ||
+            id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')) || IsDeviceName(id))
+            throw new ArgumentException($"Invalid plugin ID '{id}'.", paramName);
+    }
+
+    internal static bool IsDeviceName(string name) {
+        var stem = name.Split('.', 2)[0].TrimEnd().ToUpperInvariant();
+        return stem is "CON" or "AUX" or "NUL" or "PRN" or "CLOCK$" or "CONIN$" or "CONOUT$" ||
+            stem.Length == 4 && stem[..3] is "COM" or "LPT" && stem[3] is (>= '1' and <= '9') or '¹' or '²' or '³';
     }
 
     static bool IsValidVersionString(string version) {
