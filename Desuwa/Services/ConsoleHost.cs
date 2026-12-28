@@ -7,9 +7,9 @@ namespace Desuwa.Services;
 
 /// <summary>
 /// Manages console attachment for the WinExe host:
-/// - Redirected stdout (IDE, <c>dotnet run</c>, pipes, test runners) is used directly without allocating a window.
+/// - Truly redirected stdout (pipe/file: IDE, <c>dotnet run</c>, test runners) is used directly without allocating a window.
 /// - When launched from an existing terminal, attaches to the parent console (both Debug and Release).
-/// - When <paramref name="allocateIfMissing"/> is true (Debug builds launched outside a terminal),
+/// - When <paramref name="allocateIfMissing"/> is true (Debug builds launched outside a terminal, e.g. Explorer),
 ///   allocates a new system default console window so terminal logs are always visible.
 /// </summary>
 internal static class ConsoleHost {
@@ -17,6 +17,9 @@ internal static class ConsoleHost {
     const int StdOutputHandle = -11;
     const uint EnableVirtualTerminalProcessing = 0x0004;
     const uint Utf8CodePage = 65001;
+    const uint FileTypeDisk = 0x0001;
+    const uint FileTypeChar = 0x0002;
+    const uint FileTypePipe = 0x0003;
 
     internal static bool HasConsole { get; private set; }
     internal static bool SupportsAnsi { get; private set; }
@@ -28,13 +31,15 @@ internal static class ConsoleHost {
             return true;
         }
 
-        if (Console.IsOutputRedirected) {
+        // Note: on Windows WinExe with no console, GetStdHandle(STD_OUTPUT_HANDLE) is 0 (FILE_TYPE_UNKNOWN),
+        // which causes .NET's Console.IsOutputRedirected to return true falsely. Inspect the real handle type instead.
+        if (IsStdoutRedirectedToPipeOrFile()) {
             HasConsole = true;
             SupportsAnsi = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
             return true;
         }
 
-        bool attached = GetConsoleWindow() != nint.Zero;
+        bool attached = GetConsoleWindow() != nint.Zero || HasConsoleOutputHandle();
         if (!attached)
             attached = AttachConsole(AttachParentProcess);
 
@@ -54,6 +59,21 @@ internal static class ConsoleHost {
         HasConsole = true;
         SupportsAnsi = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
         return true;
+    }
+
+    static bool IsStdoutRedirectedToPipeOrFile() {
+        var handle = GetStdHandle(StdOutputHandle);
+        if (handle == nint.Zero || handle == new nint(-1))
+            return false;
+        var type = GetFileType(handle);
+        return type is FileTypePipe or FileTypeDisk;
+    }
+
+    static bool HasConsoleOutputHandle() {
+        var handle = GetStdHandle(StdOutputHandle);
+        if (handle == nint.Zero || handle == new nint(-1))
+            return false;
+        return GetFileType(handle) == FileTypeChar && GetConsoleMode(handle, out _);
     }
 
     internal static bool EnableVirtualTerminalIfPossible() {
@@ -100,7 +120,7 @@ internal static class ConsoleHost {
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool AttachConsole(uint dwProcessId);
 
-    [DllImport("kernel32.dll")]
+    [DllImport("kernel32.dll", SetLastError = true)]
     static extern nint GetConsoleWindow();
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -108,6 +128,9 @@ internal static class ConsoleHost {
 
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern nint GetStdHandle(int nStdHandle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint GetFileType(nint hFile);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetConsoleMode(nint hConsoleHandle, out uint lpMode);
