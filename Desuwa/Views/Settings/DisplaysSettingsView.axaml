@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
+             xmlns:vm="using:Desuwa.ViewModels"
+             xmlns:views="using:Desuwa.Views"
+             x:Class="Desuwa.Views.Settings.DisplaysSettingsView" x:DataType="vm:SettingsViewModel">
+    <StackPanel Spacing="6">
+        <views:DisplaySettings DataContext="{Binding Displays}" />
+
+        <TextBlock Classes="section" Text="壁纸性能" />
+        <ui:FASettingsExpander Header="遮挡自动暂停" IconSource="{icx:FluentIconSource Icon=Pause}"
+                               Description="检测到全屏或最大化窗口遮挡桌面时，按显示器自动暂停动态壁纸与动画。">
+            <ui:FASettingsExpander.Footer>
+                <ComboBox MinWidth="168" AutomationProperties.Name="遮挡自动暂停"
+                          ItemsSource="{Binding PausePolicies}" SelectedItem="{Binding PausePolicy, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PausePolicyOption">
+                            <TextBlock Text="{Binding Name}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </ui:FASettingsExpander.Footer>
+        </ui:FASettingsExpander>
+        <ui:FASettingsExpander Header="默认帧率上限" IconSource="{icx:FluentIconSource Icon=TopSpeed}"
+                               Description="控制壁纸动效、GIF、视频与幻灯片渐变的最高帧率。可在上方「显示器」中单独设置；垂直同步将匹配各显示器刷新率。">
+            <ui:FASettingsExpander.Footer>
+                <ComboBox MinWidth="168" AutomationProperties.Name="默认帧率上限"
+                          ItemsSource="{Binding FpsOptions}" SelectedItem="{Binding TargetFps, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FpsOption">
+                            <TextBlock Text="{Binding Name}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </ui:FASettingsExpander.Footer>
+        </ui:FASettingsExpander>
+    </StackPanel>
+</UserControl>

@@ -86,20 +86,55 @@ public sealed class PluginBuilder {
     internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
     internal List<Func<IDiagnosticsProbe>> DiagnosticsProbes { get; } = [];
     internal List<PageRegistration> Pages { get; } = [];
+    internal List<SettingsPageRegistration> SettingsPages { get; } = [];
+    internal List<(string PluginId, Func<IServiceProvider, IPluginHostedService> Factory)> HostedServices { get; } = [];
     internal Func<PageContext, Control>? SettingsFactory { get; private set; }
 
-    /// <summary>Registers a plugin-scoped settings view rendered inside the Plugin Manager's Settings tab.</summary>
+    /// <summary>
+    /// Registers a plugin-scoped settings view rendered in both the Settings sub-navigation
+    /// and the Plugin Manager's Settings tab.
+    /// </summary>
     public void Settings(Func<PageContext, Control> factory) {
         EnsureMutable();
         ArgumentNullException.ThrowIfNull(factory);
         if (SettingsFactory != null)
             throw new InvalidOperationException($"Settings view is already registered for plugin '{_pluginId}'.");
         SettingsFactory = factory;
+        var title = string.IsNullOrWhiteSpace(Environment.Manifest?.Name) ? _pluginId : Environment.Manifest!.Name;
+        var entry = new SettingsPageRegistration(Qualify("settings"), _pluginId, title) {
+            Placement = SettingsPagePlacement.Plugin,
+            ContentFactory = factory
+        };
+        SettingsPages.Add(entry);
     }
 
-    /// <summary>Registers a parameterless plugin-scoped settings control rendered inside the Plugin Manager's Settings tab.</summary>
+    /// <summary>Registers a parameterless plugin-scoped settings control.</summary>
     public void Settings<TControl>() where TControl : Control, new() =>
         Settings(static _ => new TControl());
+
+    /// <summary>Registers a settings sub-page inside the host's Settings navigation.</summary>
+    public SettingsPageBuilder SettingsPage(string id, string title) {
+        var key = Qualify(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        var entry = new SettingsPageRegistration(key, _pluginId, title.Trim());
+        SettingsPages.Add(entry);
+        return new SettingsPageBuilder(entry);
+    }
+
+    /// <summary>Registers a settings sub-page backed by a parameterless <typeparamref name="TControl"/>.</summary>
+    public SettingsPageBuilder SettingsPage<TControl>(string id, string title) where TControl : Control, new() =>
+        SettingsPage(id, title).Content<TControl>();
+
+    /// <summary>Registers an application-scoped background service started after host boot and disposed on exit.</summary>
+    public void HostedService<T>(Func<IServiceProvider, T> factory) where T : class, IPluginHostedService {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(factory);
+        HostedServices.Add((_pluginId, services => factory(services) ?? throw new InvalidOperationException($"Hosted service factory for '{typeof(T).Name}' returned null.")));
+    }
+
+    /// <summary>Registers a parameterless application-scoped background service.</summary>
+    public void HostedService<T>() where T : class, IPluginHostedService, new() =>
+        HostedService(static _ => new T());
 
     /// <summary>Registers a main-window navigation page contributed by this plugin.</summary>
     public PageBuilder Page(string id, string title) {

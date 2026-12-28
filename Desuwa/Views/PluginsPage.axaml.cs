@@ -97,7 +97,7 @@ public partial class PluginsPage : UserControl {
             return;
         }
         try {
-            var control = factory(_pageContext);
+            var control = factory(_pageContext.WithEnvironment(_pageContext.Registry.FindEnvironment(plugin.Id)));
             _settingsCache[plugin.Id] = control;
             PluginSettingsHost.Content = control;
         } catch (Exception ex) {

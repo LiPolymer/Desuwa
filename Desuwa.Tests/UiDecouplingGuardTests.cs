@@ -48,6 +48,8 @@ public sealed class UiDecouplingGuardTests {
         typeof(PluginCandidate),
         typeof(PluginOrigin),
         typeof(PagePlacement),
+        typeof(SettingsPagePlacement),
+        typeof(IPluginHostedService),
     ];
 
     [Fact]

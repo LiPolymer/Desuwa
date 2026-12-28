@@ -178,7 +178,7 @@ public partial class MainWindow : FAAppWindow {
         }
 
         try {
-            var context = new PageContext(_services, this, _registry, NavigateTo, _lifetime.Token);
+            var context = new PageContext(_services, this, _registry, NavigateTo, _lifetime.Token, _registry.FindEnvironment(target.Page.PluginId));
             var content = target.Page.CreateContent(context);
             if (target.Page.KeepAlive)
                 _pageCache[pageId] = content;

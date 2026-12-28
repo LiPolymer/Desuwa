@@ -150,6 +150,7 @@ public partial class App : Application {
             _mainWindow = main;
             var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory, Plugins.Registry), Plugins.Registry);
             var appServices = Plugins.Registry.CreateServiceScope(ServiceScope.Application, assets);
+            var hostedServices = Plugins.Registry.StartHostedServices(appServices, LoggerFactory);
             var displays = new DesktopService(main, library, appServices, settings);
             _displays = displays;
             var model = new MainViewModel(displays, library, assets, Plugins, settings, main, RequestExit, RequestRestart, startup, FileLogProvider);
@@ -180,6 +181,7 @@ public partial class App : Application {
                 _log.LogInformation("Desuwa exiting (restart={Restart}).", _restartAfterExit);
                 model.Gallery.Dispose();
                 displays.Dispose();
+                hostedServices.Dispose();
                 appServices.Dispose();
                 Telemetry.Shutdown();
                 if (_restartAfterExit)

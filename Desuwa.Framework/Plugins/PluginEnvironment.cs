@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -64,10 +65,64 @@ public sealed class PluginEnvironment {
 
     public bool IsBuiltIn { get; }
 
+    static readonly JsonSerializerOptions ConfigJsonOptions = new() {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
     /// <summary>Creates <see cref="DataDirectory"/> if it does not yet exist and returns its full path.</summary>
     public string EnsureDataDirectory() {
         Directory.CreateDirectory(DataDirectory);
         return DataDirectory;
+    }
+
+    /// <summary>
+    /// Loads a JSON configuration object from <see cref="DataDirectory"/>.
+    /// Returns a fresh default instance when the file is missing, unreadable, or corrupt.
+    /// </summary>
+    public T LoadConfig<T>(string fileName = "config.json") where T : new() {
+        var path = ResolveDataPath(fileName);
+        try {
+            if (!File.Exists(path))
+                return new T();
+            var loaded = JsonSerializer.Deserialize<T>(File.ReadAllBytes(path), ConfigJsonOptions);
+            return loaded ?? new T();
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
+            Logger.LogWarning(ex, "Failed to load plugin config '{FileName}'; using defaults.", fileName);
+            return new T();
+        }
+    }
+
+    /// <summary>
+    /// Atomically saves a JSON configuration object inside <see cref="DataDirectory"/>.
+    /// </summary>
+    public void SaveConfig<T>(T config, string fileName = "config.json") {
+        ArgumentNullException.ThrowIfNull(config);
+        var target = ResolveDataPath(fileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var temp = $"{target}.{Guid.NewGuid():N}.tmp";
+        try {
+            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(config, ConfigJsonOptions));
+            File.Move(temp, target, overwrite: true);
+        } finally {
+            try {
+                if (File.Exists(temp))
+                    File.Delete(temp);
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                // Preserve the original write failure if any.
+            }
+        }
+    }
+
+    string ResolveDataPath(string relativePath) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
+        if (Path.IsPathRooted(relativePath))
+            throw new ArgumentException("Config path must be relative to the plugin data directory.", nameof(relativePath));
+        var fullRoot = EnsureTrailingSeparator(DataDirectory);
+        var combined = Path.GetFullPath(Path.Combine(DataDirectory, relativePath));
+        if (!combined.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Config path '{relativePath}' escapes the plugin data directory.", nameof(relativePath));
+        return combined;
     }
 
     /// <summary>

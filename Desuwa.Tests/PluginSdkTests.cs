@@ -253,4 +253,87 @@ public sealed class PluginSdkTests {
         var parsed = App.ParseExternalPluginDirectories(["Desuwa.exe", "--extPlugDir", @"C:\dev\p1", "--silent", @"--extPlugDir=C:\dev\p2"]);
         Assert.Equal([@"C:\dev\p1", @"C:\dev\p2"], parsed);
     }
+
+    sealed class SamplePluginConfig {
+        public string Greeting { get; set; } = "hello";
+        public int Count { get; set; } = 3;
+    }
+
+    [Fact]
+    public void PluginEnvironment_ConfigLoadSave_RoundTripsAndHandlesCorruption() {
+        var root = Path.Combine(Path.GetTempPath(), "desuwa-cfg-test-" + Guid.NewGuid().ToString("N"));
+        try {
+            var env = new PluginEnvironment("acme.cfg", Path.Combine(root, "data"));
+            var initial = env.LoadConfig<SamplePluginConfig>();
+            Assert.Equal("hello", initial.Greeting);
+            Assert.Equal(3, initial.Count);
+
+            env.SaveConfig(new SamplePluginConfig { Greeting = "desuwa", Count = 42 });
+            var reloaded = env.LoadConfig<SamplePluginConfig>();
+            Assert.Equal("desuwa", reloaded.Greeting);
+            Assert.Equal(42, reloaded.Count);
+
+            // Corrupt JSON falls back safely to defaults
+            File.WriteAllText(Path.Combine(env.DataDirectory, "config.json"), "{not-json");
+            var recovered = env.LoadConfig<SamplePluginConfig>();
+            Assert.Equal("hello", recovered.Greeting);
+
+            // Path traversal is rejected
+            Assert.Throws<ArgumentException>(() => env.LoadConfig<SamplePluginConfig>("../escape.json"));
+            Assert.Throws<ArgumentException>(() => env.SaveConfig(initial, Path.Combine(root, "abs.json")));
+        } finally {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SettingsPages_OrderByPlacementAndRegisterViaSettingsShorthand() {
+        var loader = new PluginLoader();
+        loader.Load(new PageTestPlugin("p.host", static b => {
+            b.SettingsPage<Avalonia.Controls.Border>("about", "关于")
+                .Placement(SettingsPagePlacement.Footer, order: 100);
+            b.SettingsPage<Avalonia.Controls.Border>("general", "常规")
+                .Placement(SettingsPagePlacement.Primary, order: 10);
+        }));
+        loader.Load(new PageTestPlugin("p.ext", static b => {
+            b.Settings<Avalonia.Controls.Border>();
+        }), new PluginManifest { Id = "p.ext", Name = "扩展插件", Version = "1.0.0" });
+
+        Assert.Equal(
+            ["p.host:general", "p.ext:settings", "p.host:about"],
+            loader.Registry.SettingsPages.Select(p => p.Id));
+        Assert.Equal("扩展插件", loader.Registry.FindSettingsPage("p.ext:settings")!.Title);
+        Assert.NotNull(loader.Registry.FindPluginSettings("p.ext"));
+        Assert.NotNull(loader.Registry.FindEnvironment("p.ext"));
+    }
+
+    sealed class TrackingHostedService(List<string> events, string name, bool failOnStart = false) : IPluginHostedService {
+        public CancellationToken Token { get; private set; }
+        public void Start(IServiceProvider services, CancellationToken lifetime) {
+            if (failOnStart) throw new InvalidOperationException("boom");
+            Token = lifetime;
+            events.Add($"start:{name}");
+        }
+        public void Dispose() => events.Add($"dispose:{name}:cancelled={Token.IsCancellationRequested}");
+    }
+
+    [Fact]
+    public void HostedServices_StartIsolateFailuresAndDisposeInReverseOrder() {
+        var events = new List<string>();
+        var loader = new PluginLoader();
+        loader.Load(new PageTestPlugin("p.bg", b => {
+            b.HostedService(_ => new TrackingHostedService(events, "first"));
+            b.HostedService(_ => new TrackingHostedService(events, "broken", failOnStart: true));
+            b.HostedService(_ => new TrackingHostedService(events, "second"));
+        }));
+
+        using var scope = loader.Registry.CreateServiceScope(ServiceScope.Application);
+        using (var handle = loader.Registry.StartHostedServices(scope)) {
+            Assert.Equal(["start:first", "dispose:broken:cancelled=False", "start:second"], events);
+        }
+        Assert.Equal(
+            ["start:first", "dispose:broken:cancelled=False", "start:second", "dispose:second:cancelled=True", "dispose:first:cancelled=True"],
+            events);
+    }
 }
