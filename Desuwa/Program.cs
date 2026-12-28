@@ -11,11 +11,7 @@ sealed class Program {
     public static void Main(string[] args) {
         // The crash page is a separate process. It must not start a session or catch its own errors.
         bool crashPage = CrashReporter.TryGetReportPath(args, out _);
-#if DEBUG
-        ConsoleHost.EnsureConsole(allocateIfMissing: !crashPage);
-#else
-        ConsoleHost.EnsureConsole(allocateIfMissing: false);
-#endif
+        ConsoleHost.EnsureConsole();
         if (!crashPage) {
             Telemetry.Init(args);
             CrashReporter.InstallProcessHandlers();

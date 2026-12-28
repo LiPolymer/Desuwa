@@ -6,11 +6,10 @@ using System.Text;
 namespace Desuwa.Services;
 
 /// <summary>
-/// Manages console attachment for the WinExe host:
-/// - Truly redirected stdout (pipe/file: IDE, <c>dotnet run</c>, test runners) is used directly without allocating a window.
-/// - When launched from an existing terminal, attaches to the parent console (both Debug and Release).
-/// - When <paramref name="allocateIfMissing"/> is true (Debug builds launched outside a terminal, e.g. Explorer),
-///   allocates a new system default console window so terminal logs are always visible.
+/// Configures terminal output for Desuwa:
+/// - Debug builds use <c>OutputType=Exe</c>, so Windows natively hands them to the system's default terminal when launched outside a console.
+/// - Release builds use <c>OutputType=WinExe</c>; when launched from a terminal, this attaches to the parent console without opening a new window.
+/// - Redirected stdout (IDE, <c>dotnet run</c>, pipes, test runners) is used directly.
 /// </summary>
 internal static class ConsoleHost {
     const uint AttachParentProcess = unchecked((uint)-1);
@@ -22,42 +21,28 @@ internal static class ConsoleHost {
     const uint FileTypePipe = 0x0003;
 
     internal static bool HasConsole { get; private set; }
-    internal static bool SupportsAnsi { get; private set; }
 
-    internal static bool EnsureConsole(bool allocateIfMissing) {
+    internal static bool EnsureConsole() {
         if (!OperatingSystem.IsWindows()) {
             HasConsole = true;
-            SupportsAnsi = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
             return true;
         }
 
-        // Note: on Windows WinExe with no console, GetStdHandle(STD_OUTPUT_HANDLE) is 0 (FILE_TYPE_UNKNOWN),
-        // which causes .NET's Console.IsOutputRedirected to return true falsely. Inspect the real handle type instead.
         if (IsStdoutRedirectedToPipeOrFile()) {
             HasConsole = true;
-            SupportsAnsi = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
             return true;
         }
 
-        bool attached = GetConsoleWindow() != nint.Zero || HasConsoleOutputHandle();
-        if (!attached)
-            attached = AttachConsole(AttachParentProcess);
+        bool alreadyHasConsole = GetConsoleWindow() != nint.Zero || HasConsoleOutputHandle();
+        bool attachedToParent = !alreadyHasConsole && AttachConsole(AttachParentProcess);
 
-        bool allocated = false;
-        if (!attached && allocateIfMissing) {
-            allocated = AllocConsole();
-            attached = allocated;
-        }
-
-        if (!attached) {
+        if (!alreadyHasConsole && !attachedToParent) {
             HasConsole = false;
-            SupportsAnsi = false;
             return false;
         }
 
-        ConfigureAttachedConsole(allocated);
+        ConfigureConsole(rebindStreams: attachedToParent);
         HasConsole = true;
-        SupportsAnsi = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
         return true;
     }
 
@@ -65,8 +50,7 @@ internal static class ConsoleHost {
         var handle = GetStdHandle(StdOutputHandle);
         if (handle == nint.Zero || handle == new nint(-1))
             return false;
-        var type = GetFileType(handle);
-        return type is FileTypePipe or FileTypeDisk;
+        return GetFileType(handle) is FileTypePipe or FileTypeDisk;
     }
 
     static bool HasConsoleOutputHandle() {
@@ -94,28 +78,25 @@ internal static class ConsoleHost {
         return true;
     }
 
-    static void ConfigureAttachedConsole(bool allocated) {
+    static void ConfigureConsole(bool rebindStreams) {
         try {
             SetConsoleOutputCP(Utf8CodePage);
             var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-            var stdout = Console.OpenStandardOutput();
-            if (stdout != Stream.Null)
-                Console.SetOut(new StreamWriter(stdout, utf8) { AutoFlush = true });
-            var stderr = Console.OpenStandardError();
-            if (stderr != Stream.Null)
-                Console.SetError(new StreamWriter(stderr, utf8) { AutoFlush = true });
-            if (allocated) {
-                try { Console.Title = "Desuwa · Debug Log"; }
-                catch { }
+            if (rebindStreams) {
+                var stdout = Console.OpenStandardOutput();
+                if (stdout != Stream.Null)
+                    Console.SetOut(new StreamWriter(stdout, utf8) { AutoFlush = true });
+                var stderr = Console.OpenStandardError();
+                if (stderr != Stream.Null)
+                    Console.SetError(new StreamWriter(stderr, utf8) { AutoFlush = true });
+            } else {
+                Console.OutputEncoding = utf8;
             }
             EnableVirtualTerminalIfPossible();
         } catch {
             // Console configuration must never prevent app startup.
         }
     }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool AllocConsole();
 
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool AttachConsole(uint dwProcessId);
