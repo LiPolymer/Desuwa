@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using Desuwa.ViewModels;
@@ -50,7 +51,7 @@ internal sealed partial class AssetBrowser : UserControl {
     }
 
     internal bool IsGlobalAsset(AssetEntry entry) =>
-        entry.KindId is not (PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId) &&
+        entry.KindId is not (DesuwaFrameworkPlugin.PrefabElementTypeId or DesuwaFrameworkPlugin.PrefabModifierTypeId) &&
         (!_known.TryGetValue(entry.Reference.AssetId, out var tile) || (!tile.IsPrefab && !tile.IsSceneBundle));
     internal event Action? SelectionChanged;
     internal event Action<AssetEntry>? Invoked;
@@ -238,7 +239,7 @@ internal sealed partial class AssetBrowser : UserControl {
                         bool modifier = row.Kind == PrefabKind.Modifier;
                         var synth = new AssetEntry(
                             new FileReference.Managed(assetId, PrefabSerializer.FileExtension),
-                            row.Name, KindId: modifier ? PrefabPlugin.ModifierTypeId : PrefabPlugin.ElementTypeId, IsFavorite: false,
+                            row.Name, KindId: modifier ? DesuwaFrameworkPlugin.PrefabModifierTypeId : DesuwaFrameworkPlugin.PrefabElementTypeId, IsFavorite: false,
                             Tags: ["预置"], GroupId: null, Group: groupName,
                             AddedAt: row.UpdatedAt ?? DateTimeOffset.UnixEpoch, LastUsedAt: null);
                         result.Add(assetId, new AssetTile(synth, modifier ? "修饰器预置" : "元素预置", false, thumbnails, "预置", false) {

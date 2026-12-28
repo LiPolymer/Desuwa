@@ -203,8 +203,7 @@ public sealed class ModelPropertyGeneratorTests {
 
     static PluginRegistry CreateRegistry() {
         var loader = new PluginLoader();
-        loader.Load(new PrefabPlugin());
-        loader.Load(new MissingContentPlugin());
+        loader.Load(new DesuwaFrameworkPlugin());
         loader.Load(new Desuwa.CorePlugin.CorePlugin(TimeProvider.System));
         loader.Load(new GenTestPlugin());
         return loader.Registry;

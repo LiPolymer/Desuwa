@@ -745,7 +745,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         if (node is not JsonObject obj)
             return;
         if (obj["type"] is JsonValue typeVal && typeVal.TryGetValue<string>(out var typeId) &&
-            typeId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId &&
+            typeId is DesuwaFrameworkPlugin.PrefabElementTypeId or DesuwaFrameworkPlugin.PrefabModifierTypeId &&
             obj["state"] is JsonObject state &&
             state["prefabId"] is JsonValue idVal && idVal.TryGetValue<string>(out var idText) &&
             Guid.TryParse(idText, out var id) && id != Guid.Empty && seen.Add(id)) {

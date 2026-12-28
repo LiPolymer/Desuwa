@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using Desuwa.Framework.Prefabs;
+using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Services;
 
@@ -74,7 +74,7 @@ public sealed record SceneSummary(
             elements++;
             if (el.TryGetProperty("type", out var typeProp) && typeProp.GetString() is { } typeId) {
                 RecordPlugin(typeId);
-                if (typeId == PrefabPlugin.ElementTypeId)
+                if (typeId == DesuwaFrameworkPlugin.PrefabElementTypeId)
                     prefabs++;
             }
             CountDrivers(el);
@@ -84,7 +84,7 @@ public sealed record SceneSummary(
                     modifiers++;
                     if (mod.TryGetProperty("type", out var modType) && modType.GetString() is { } modTypeId) {
                         RecordPlugin(modTypeId);
-                        if (modTypeId == PrefabPlugin.ModifierTypeId)
+                        if (modTypeId == DesuwaFrameworkPlugin.PrefabModifierTypeId)
                             prefabs++;
                     }
                     CountDrivers(mod);

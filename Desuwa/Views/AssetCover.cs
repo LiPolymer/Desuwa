@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using FluentIcons.Avalonia.Fluent;
@@ -25,7 +26,7 @@ internal sealed class AssetTile(AssetEntry entry, string kind, bool missing, Ass
     internal AssetLibrary? BundleAssetLibrary { get; init; }
     internal bool IsSceneBundle { get; init; }
     internal bool IsPrefab => PrefabId.HasValue;
-    internal bool IsModifierPrefab => entry.KindId == PrefabPlugin.ModifierTypeId;
+    internal bool IsModifierPrefab => entry.KindId == DesuwaFrameworkPlugin.PrefabModifierTypeId;
     public string Kind => kind;
     public string FileSize => size;
     public string GroupName => IsPrefab

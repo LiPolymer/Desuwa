@@ -14,6 +14,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using FluentIcons.Common;
@@ -40,7 +41,7 @@ public partial class AssetPreviewWindow : Window {
         IReadOnlyList<AssetEntry>? items = null,
         Func<AssetEntry, bool>? canCreate = null,
         Func<AssetEntry, Task>? create = null) {
-        if (current.KindId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId)
+        if (current.KindId is DesuwaFrameworkPlugin.PrefabElementTypeId or DesuwaFrameworkPlugin.PrefabModifierTypeId)
             return;
         if (_library != library) {
             if (_library != null)
@@ -51,7 +52,7 @@ public partial class AssetPreviewWindow : Window {
         _canCreate = canCreate;
         _create = create;
         var list = items is { Count: > 0 }
-            ? items.Where(static e => e.KindId is not (PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId)).ToList()
+            ? items.Where(static e => e.KindId is not (DesuwaFrameworkPlugin.PrefabElementTypeId or DesuwaFrameworkPlugin.PrefabModifierTypeId)).ToList()
             : [current];
         if (list.Count == 0)
             list.Add(current);

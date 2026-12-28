@@ -489,8 +489,7 @@ public sealed partial class PluginsViewModel : ViewModelBase {
     static Func<double, Control>? ResolveBuiltInIconFactory(string pluginId) => pluginId switch {
         "desuwa.core" => static size => new FluentIcon { Icon = Icon.Sparkle, FontSize = size },
         "desuwa.host" => static size => new FluentIcon { Icon = Icon.WindowApps, FontSize = size },
-        "desuwa.prefabs" => static size => new FluentIcon { Icon = Icon.Box, FontSize = size },
-        "desuwa.recovery" => static size => new FluentIcon { Icon = Icon.ShieldTask, FontSize = size },
+        "desuwa.framework" => static size => new FluentIcon { Icon = Icon.Cube, FontSize = size },
         _ => null
     };
 

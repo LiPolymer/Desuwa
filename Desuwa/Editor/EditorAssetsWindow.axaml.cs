@@ -3,6 +3,7 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using Desuwa.Views;
@@ -33,7 +34,7 @@ public partial class EditorAssetsWindow : Window {
     }
 
     void Preview(AssetLibrary library, AssetBrowser browser, AssetEntry entry) {
-        if (entry.KindId == PrefabPlugin.ElementTypeId)
+        if (entry.KindId == DesuwaFrameworkPlugin.PrefabElementTypeId)
             return;
         if (_preview == null) {
             var preview = new AssetPreviewWindow();
@@ -45,7 +46,7 @@ public partial class EditorAssetsWindow : Window {
         }
         var ownerLibrary = browser.ResolveOwnerLibrary(entry) ?? library;
         var items = browser.VisibleEntries
-            .Where(e => e.KindId != PrefabPlugin.ElementTypeId &&
+            .Where(e => e.KindId != DesuwaFrameworkPlugin.PrefabElementTypeId &&
                         ReferenceEquals(browser.ResolveOwnerLibrary(e) ?? library, ownerLibrary))
             .ToArray();
         _preview.ShowFor(this, ownerLibrary, entry, items);

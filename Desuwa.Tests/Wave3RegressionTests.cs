@@ -56,8 +56,7 @@ public sealed partial class Wave3RegressionTests {
     [Fact]
     public void ContentGraphAndSceneFiles_SkipDormantConditionalFileReferences() {
         var loader = new PluginLoader();
-        loader.Load(new Desuwa.Framework.Prefabs.PrefabPlugin());
-        loader.Load(new Desuwa.Framework.Scene.MissingContentPlugin());
+        loader.Load(new Desuwa.Framework.Plugins.DesuwaFrameworkPlugin());
         loader.Load(new Desuwa.CorePlugin.CorePlugin(TimeProvider.System));
         loader.Load(new ConditionalRefPlugin());
         var registry = loader.Registry;

@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using Desuwa.ViewModels;
@@ -244,7 +245,7 @@ public partial class AssetPage : UserControl {
 
     string PrefabHint(AssetEntry entry) {
         var info = _scoped?.Describe(entry.Reference.AssetId.Value);
-        var usage = entry.KindId == PrefabPlugin.ModifierTypeId
+        var usage = entry.KindId == DesuwaFrameworkPlugin.PrefabModifierTypeId
             ? "从编辑器素材库拖到修饰器栈，或在「添加修饰器」中使用。" + (info?.IsReadOnly == false ? "双击编辑预置。" : "") : "从编辑器素材库拖到桌面创建实例。";
         return info is { IsReadOnly: true }
             ? $"{info.Name}\n插件预置 · 只读 · {info.PluginKey}\n{info.Description}\n{usage}\n右键另存可编辑副本，已有实例仍引用插件。"
@@ -320,7 +321,7 @@ public partial class AssetPage : UserControl {
             DetailToggle.IsChecked = false;
         Details.IsVisible = Managed.IsVisible && DetailToggle.IsChecked == true;
         MainColumn.IsVisible = _wide || !Details.IsVisible;
-        var isSinglePrefab = selected is [var prefabItem] && prefabItem.KindId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId;
+        var isSinglePrefab = selected is [var prefabItem] && prefabItem.KindId is DesuwaFrameworkPlugin.PrefabElementTypeId or DesuwaFrameworkPlugin.PrefabModifierTypeId;
         var entry = !isSinglePrefab && selected is [var single] ? _model.Library.Find(single.Reference.AssetId) : null;
         if (_editing?.Reference.AssetId != entry?.Reference.AssetId)
             _editing = null;

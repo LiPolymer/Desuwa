@@ -37,19 +37,12 @@ internal sealed class MissingArrangement : Arrangement<MissingPlacement>, IMissi
 }
 
 // Recovery entries are render-only. Their internal registration IDs never enter a document.
-public sealed class MissingContentPlugin : IPlugin {
-    public string Id => "desuwa.recovery";
+internal static class MissingContentView {
+    internal static Control Container(MissingContainer item) => new Grid {
+        Children = { new ArrangementHost(), Label(item) }
+    };
 
-    public void Register(PluginBuilder builder) {
-        builder.Element<MissingElement>("element").View(static (item, _) => Label(item));
-        builder.Element<MissingContainer>("container").View(static (item, _) => new Grid {
-            Children = { new ArrangementHost(), Label(item) }
-        });
-        builder.Modifier<MissingModifier>("modifier");
-        builder.Arrangement<MissingArrangement>("arrangement").Presenter(static _ => new StackedPreview());
-    }
-
-    static Control Label(MissingElement item) => new Border {
+    internal static Control Label(MissingElement item) => new Border {
         Background = Brushes.DimGray,
         HorizontalAlignment = HorizontalAlignment.Left,
         VerticalAlignment = VerticalAlignment.Top,
@@ -57,6 +50,8 @@ public sealed class MissingContentPlugin : IPlugin {
         Padding = new Thickness(10, 6),
         Child = new TextBlock { Text = $"缺少组件 · {item.OriginalType}", Foreground = Brushes.White }
     };
+
+    internal static IArrangementPresenter CreatePresenter() => new StackedPreview();
 
     sealed class StackedPreview : IArrangementPresenter {
         public Panel Panel { get; } = new StackPanel { Spacing = 8 };

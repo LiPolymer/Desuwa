@@ -73,8 +73,7 @@ public sealed class DynamicPluginLoadingTests {
             // 3. Load built-ins + external plugins directory via AssemblyLoadContext
             var loader = new PluginLoader(dataDir);
             loader.Load(new CorePlugin.CorePlugin());
-            loader.Load(new MissingContentPlugin());
-            loader.Load(new PrefabPlugin());
+            loader.Load(new DesuwaFrameworkPlugin());
 
             var disabled = new HashSet<string>(StringComparer.Ordinal) { "sample.disabled" };
             var results = loader.LoadFromDirectory(pluginsDir, disabled);
@@ -125,8 +124,7 @@ public sealed class DynamicPluginLoadingTests {
 
             var devLoader = new PluginLoader(dataDir);
             devLoader.Load(new CorePlugin.CorePlugin());
-            devLoader.Load(new MissingContentPlugin());
-            devLoader.Load(new PrefabPlugin());
+            devLoader.Load(new DesuwaFrameworkPlugin());
             var devResults = devLoader.LoadFromDirectory(
                 pluginsDir,
                 disabledPluginIds: new HashSet<string>(StringComparer.Ordinal) { "desuwa.sample" },
@@ -158,8 +156,7 @@ public sealed class DynamicPluginLoadingTests {
             // 6. Deserializing the same scene WITHOUT the external plugin gracefully falls back to MissingElement
             var hostOnly = new PluginLoader(dataDir);
             hostOnly.Load(new CorePlugin.CorePlugin());
-            hostOnly.Load(new MissingContentPlugin());
-            hostOnly.Load(new PrefabPlugin());
+            hostOnly.Load(new DesuwaFrameworkPlugin());
 
             var hostOnlySerializer = new SceneSerializer(hostOnly.Registry);
             var missingDoc = hostOnlySerializer.Deserialize(json);

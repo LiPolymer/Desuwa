@@ -56,21 +56,13 @@ public partial class App : Application {
             Description = "提供内置壁纸组件、视觉修饰器、信号驱动、布局容器与媒体素材能力。",
             InlineReadme = ReadBuiltInReadme("desuwa.core")
         });
-        loader.Load(new MissingContentPlugin(), new PluginManifest {
-            Id = "desuwa.recovery",
-            Name = "缺失内容兼容层",
+        loader.Load(new DesuwaFrameworkPlugin(), new PluginManifest {
+            Id = DesuwaFrameworkPlugin.PluginId,
+            Name = "Desuwa 框架",
             Version = PluginApiVersion.Current.ToString(),
             Author = "Desuwa",
-            Description = "当场景引用的外部插件未安装或已禁用时，无损保留其数据并安全占位。",
-            InlineReadme = ReadBuiltInReadme("desuwa.recovery")
-        });
-        loader.Load(new PrefabPlugin(), new PluginManifest {
-            Id = "desuwa.prefabs",
-            Name = "预置与模板系统",
-            Version = PluginApiVersion.Current.ToString(),
-            Author = "Desuwa",
-            Description = "提供可复用元素预置、修饰器预置与暴露参数覆盖机制。",
-            InlineReadme = ReadBuiltInReadme("desuwa.prefabs")
+            Description = "提供预置与模板系统，以及插件缺失时的无损内容兼容与占位能力。",
+            InlineReadme = ReadBuiltInReadme(DesuwaFrameworkPlugin.PluginId)
         });
     }
 
