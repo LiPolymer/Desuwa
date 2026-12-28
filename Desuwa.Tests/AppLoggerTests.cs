@@ -17,7 +17,8 @@ public sealed class AppLoggerTests {
                 dir,
                 LogLevel.Information,
                 out var fileProvider,
-                includeDebugSinks: false,
+                includeConsole: false,
+                includeDebugSink: false,
                 retainedFiles: 2,
                 ringCapacity: 16,
                 clock: () => now)) {
@@ -54,7 +55,7 @@ public sealed class AppLoggerTests {
     public void PluginLoader_ProvidesScopedLoggerToPluginsAndLogsLoadOutcome() {
         var dir = Path.Combine(Path.GetTempPath(), "desuwa-plugin-log-test-" + Guid.NewGuid().ToString("N"));
         try {
-            using var factory = AppLogging.CreateFactory(dir, LogLevel.Information, out var fileProvider, includeDebugSinks: false);
+            using var factory = AppLogging.CreateFactory(dir, LogLevel.Information, out var fileProvider, includeConsole: false, includeDebugSink: false);
             var loader = new PluginLoader(Path.Combine(dir, "data"), factory);
             loader.Load(new LoggingPlugin());
             fileProvider.Flush();
@@ -103,7 +104,7 @@ public sealed class AppLoggerTests {
     public void AvaloniaLoggingSink_BridgesWarningsToAppLogging() {
         var dir = Path.Combine(Path.GetTempPath(), "desuwa-avalonia-log-test-" + Guid.NewGuid().ToString("N"));
         try {
-            using var factory = AppLogging.CreateFactory(dir, LogLevel.Warning, out var fileProvider, includeDebugSinks: false);
+            using var factory = AppLogging.CreateFactory(dir, LogLevel.Warning, out var fileProvider, includeConsole: false, includeDebugSink: false);
             AppLogging.SetGlobalFactory(factory);
             try {
                 var sink = new AvaloniaLoggingSink(LogEventLevel.Warning);

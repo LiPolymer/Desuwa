@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Console;
@@ -29,7 +28,7 @@ internal sealed class DesuwaConsoleFormatter() : ConsoleFormatter(FormatterName)
     const string ErrorBadge = "\x1b[1;97;48;2;192;57;43mERR\x1b[0m";
     const string CritBadge = "\x1b[1;30;48;2;255;92;92mCRT\x1b[0m";
 
-    static readonly bool UseAnsi = InitAnsiSupport();
+    readonly bool _useAnsi = ConsoleHost.EnableVirtualTerminalIfPossible();
 
     public override void Write<TState>(
         in LogEntry<TState> logEntry,
@@ -42,7 +41,7 @@ internal sealed class DesuwaConsoleFormatter() : ConsoleFormatter(FormatterName)
         var time = DateTimeOffset.Now.ToString("HH:mm:ss.fff");
         var category = ShortenCategory(logEntry.Category);
 
-        if (UseAnsi) {
+        if (_useAnsi) {
             textWriter.Write(DimGray);
             textWriter.Write(time);
             textWriter.Write(PipeColor);
@@ -135,35 +134,4 @@ internal sealed class DesuwaConsoleFormatter() : ConsoleFormatter(FormatterName)
             writer.WriteLine(line);
         }
     }
-
-    static bool InitAnsiSupport() {
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR")))
-            return false;
-        if (OperatingSystem.IsWindows())
-            TryEnableWindowsVirtualTerminal();
-        return true;
-    }
-
-    static void TryEnableWindowsVirtualTerminal() {
-        const int stdOutputHandle = -11;
-        const uint enableVirtualTerminalProcessing = 0x0004;
-        try {
-            var handle = GetStdHandle(stdOutputHandle);
-            if (handle == nint.Zero || handle == new nint(-1))
-                return;
-            if (GetConsoleMode(handle, out var mode) && (mode & enableVirtualTerminalProcessing) == 0)
-                SetConsoleMode(handle, mode | enableVirtualTerminalProcessing);
-        } catch {
-            // Best-effort only; redirected streams or non-console hosts simply ignore this.
-        }
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern nint GetStdHandle(int nStdHandle);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool GetConsoleMode(nint hConsoleHandle, out uint lpMode);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool SetConsoleMode(nint hConsoleHandle, uint dwMode);
 }

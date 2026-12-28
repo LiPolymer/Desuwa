@@ -40,22 +40,25 @@ internal static class AppLogging {
         string logDirectory,
         LogLevel minimumLevel,
         out RollingFileLoggerProvider fileProvider,
-        bool includeDebugSinks = true,
+        bool? includeConsole = null,
+        bool includeDebugSink = true,
         int retainedFiles = 14,
         int ringCapacity = 256,
         Func<DateTimeOffset>? clock = null) {
         var provider = new RollingFileLoggerProvider(logDirectory, minimumLevel, retainedFiles, ringCapacity, clock);
         fileProvider = provider;
+        bool enableConsole = includeConsole ?? ConsoleHost.HasConsole;
         return LoggerFactory.Create(builder => {
             builder.SetMinimumLevel(minimumLevel);
             // Register via factory delegate so LoggerFactory owns and disposes the provider on shutdown.
             builder.Services.AddSingleton<ILoggerProvider>(_ => provider);
-#if DEBUG
-            if (includeDebugSinks) {
+            if (enableConsole) {
                 builder.AddConsoleFormatter<DesuwaConsoleFormatter, ConsoleFormatterOptions>();
                 builder.AddConsole(options => options.FormatterName = DesuwaConsoleFormatter.FormatterName);
-                builder.AddDebug();
             }
+#if DEBUG
+            if (includeDebugSink)
+                builder.AddDebug();
 #endif
         });
     }
