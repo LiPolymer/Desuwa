@@ -83,7 +83,6 @@ public sealed class PluginBuilder {
         EnsureMutable();
         CollectionScenes.Add(new(constraint, create));
     }
-    internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
     internal List<Func<IDiagnosticsProbe>> DiagnosticsProbes { get; } = [];
     internal List<PageRegistration> Pages { get; } = [];
     internal List<SettingsPageRegistration> SettingsPages { get; } = [];
@@ -141,12 +140,6 @@ public sealed class PluginBuilder {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(create);
         FileScenes.Add(new FileSceneFactory(type, create));
-    }
-
-    public void PreparePreview(Func<SceneSession, CancellationToken, Task> load) {
-        EnsureMutable();
-        ArgumentNullException.ThrowIfNull(load);
-        PreviewLoaders.Add(load);
     }
 
     public void Diagnostics(Func<IDiagnosticsProbe> factory) {

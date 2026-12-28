@@ -22,7 +22,7 @@ internal sealed class MountedMonitor(MonitorInfo monitor, SceneRuntimeInstance i
 // A window owns exactly one surface. Keep the old one until every target and the
 // persistent assignment have succeeded, including when reloading the same scene ID.
 internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerChanged, Action<string> finishEditing,
-    Action<string, Action> closed) {
+    Action<string, Action> closed, Action<string> mounted) {
     readonly ILogger _log = AppLogging.CreateLogger<DesktopMountManager>();
     readonly Dictionary<nint, MountedMonitor> _entries = [];
     internal IReadOnlyDictionary<nint, MountedMonitor> Entries => _entries;
@@ -41,6 +41,7 @@ internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerC
             };
             var entry = new MountedMonitor(monitor, instance, window, surface);
             _entries.Add(monitor.MonitorId, entry);
+            ObserveMount(entry, surface);
             surface.PointerPreviewRequirementChanged += pointerChanged;
             window.Closing += (_, args) => {
                 if (args.CloseReason == WindowCloseReason.WindowClosing)
@@ -69,6 +70,13 @@ internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerC
         }
     }
 
+    void ObserveMount(MountedMonitor entry, SceneSurface surface) {
+        surface.Loaded += (_, _) => {
+            if (IsCurrent(entry) && entry.Surface == surface && !entry.Instance.IsReadOnly)
+                mounted(entry.SceneId);
+        };
+    }
+
     bool IsCurrent(MountedMonitor entry) =>
         _entries.TryGetValue(entry.MonitorId, out var current) && ReferenceEquals(current, entry);
 
@@ -94,6 +102,7 @@ internal sealed class DesktopMountManager(SceneRuntimePool pool, Action pointerC
             surface.SetPaused(old.IsExplicitlyPaused);
             surface.SetAutomaticPause(old.IsAutomaticallyPaused);
             surface.PointerPreviewRequirementChanged += pointerChanged;
+            owner.ObserveMount(entry, surface);
             entry.Window.Content = surface;
         }
 

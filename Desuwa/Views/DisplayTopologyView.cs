@@ -66,19 +66,12 @@ public sealed class DisplayTopologyView : UserControl {
     readonly Dictionary<string, Cover> _images = new(StringComparer.Ordinal);
 
     readonly TopologyPanel _panel = new();
-    readonly Decorator _captureMount = new() {
-        Opacity = 0,
-        IsHitTestVisible = false,
-        Width = 0,
-        Height = 0
-    };
     readonly List<Tile> _tiles = [];
     readonly HashSet<string> _selectedIds = new(StringComparer.OrdinalIgnoreCase);
 
     IReadOnlyList<DisplayTopologyItem> _items = [];
     DisplayTopologySelectionMode _selectionMode = DisplayTopologySelectionMode.Multiple;
     SceneCoverService? _covers;
-    Func<string, Decorator, CancellationToken, Task<Bitmap?>>? _coverLoader;
     bool _subscribed;
 
     public event Action? SelectionChanged;
@@ -110,25 +103,13 @@ public sealed class DisplayTopologyView : UserControl {
         }
     }
 
-    public Func<string, Decorator, CancellationToken, Task<Bitmap?>>? CoverLoader {
-        get => _coverLoader;
-        set {
-            if (ReferenceEquals(_coverLoader, value))
-                return;
-            _coverLoader = value;
-            ReloadAllCovers();
-        }
-    }
-
     public IReadOnlyCollection<string> SelectedIds => _selectedIds;
 
     public DisplayTopologyView() {
         var tray = new Border {
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(8),
-            Child = new Grid {
-                Children = { _captureMount, _panel }
-            }
+            Child = _panel
         };
         tray.Bind(Border.BackgroundProperty, tray.GetResourceObservable("SubtleFillColorSecondaryBrush"));
         Content = tray;
@@ -237,14 +218,6 @@ public sealed class DisplayTopologyView : UserControl {
         _subscribed = false;
     }
 
-    Func<string, Decorator, CancellationToken, Task<Bitmap?>>? EffectiveCoverLoader() {
-        if (_coverLoader != null)
-            return _coverLoader;
-        if (_covers is { } service)
-            return async (id, mount, token) => (await service.CoverAsync(id, mount, token)).Image;
-        return null;
-    }
-
     void OnCoverInvalidated(string? sceneId) {
         if (!Dispatcher.UIThread.CheckAccess()) {
             Dispatcher.UIThread.Post(() => OnCoverInvalidated(sceneId));
@@ -253,7 +226,7 @@ public sealed class DisplayTopologyView : UserControl {
         if (!IsLoaded) return;
         if (sceneId == null) ReloadAllCovers();
         else if (_images.TryGetValue(sceneId, out var image))
-            LoadCover(sceneId, image, EffectiveCoverLoader());
+            LoadCover(sceneId, image);
     }
 
     void ReloadAllCovers() {
@@ -266,12 +239,11 @@ public sealed class DisplayTopologyView : UserControl {
         foreach (var tile in _tiles)
             if (tile.Item.AssignedSceneId is { Length: > 0 } id) wanted.Add(id);
 
-        var loader = EffectiveCoverLoader();
         foreach (var id in wanted) {
             if (!_images.TryGetValue(id, out var image))
                 _images.Add(id, image = new Cover());
             else if (!reload) continue;
-            LoadCover(id, image, loader);
+            LoadCover(id, image);
         }
         RefreshImages();
         foreach (var (id, image) in _images) {
@@ -299,16 +271,16 @@ public sealed class DisplayTopologyView : UserControl {
         }
     }
 
-    async void LoadCover(string id, Cover image, Func<string, Decorator, CancellationToken, Task<Bitmap?>>? loader) {
+    async void LoadCover(string id, Cover image) {
         image.Request?.Cancel();
         using var request = image.Request = new CancellationTokenSource();
         Bitmap? next = null;
         try {
-            if (loader != null)
-                next = await loader(id, _captureMount, request.Token);
+            if (_covers != null)
+                next = await _covers.LoadAsync(id, request.Token);
         } catch (OperationCanceledException) when (request.IsCancellationRequested) {
             return;
-        } catch (Exception ex) when (SceneCoverService.PreviewError(ex)) {
+        } catch (Exception ex) when (SceneCoverService.ImageError(ex)) {
             // A missing or unreadable cover must not prevent selecting the monitor.
         } finally {
             if (image.Request == request) image.Request = null;

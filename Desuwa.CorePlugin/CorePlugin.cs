@@ -65,7 +65,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<ContainerElement>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.Board, FontSize = 16 })
             .View(static (model, context) => new ContainerView(model, context))
-            .Preview()
             .Inspector("容器设置", static ui => {
                 ui.Field(ContainerElement.OverflowField);
                 ui.CustomMulti(static (_, _) => new Avalonia.Controls.TextBlock {
@@ -101,7 +100,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Service(ServiceScope.Application, () => new ClockService(timeProvider ?? TimeProvider.System));
         builder.Element<ClockElement, ClockView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.Clock, FontSize = 16 })
-            .Preview()
             .Inspector("时钟设置", static ui => {
                 ui.Field(ClockElement.FormatField);
                 ui.Custom(static (target, context) => ClockInspector.BuildFormatPreview(target, context));
@@ -119,8 +117,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 });
                 ui.Field(NoteElement.WrapTextField);
             });
-        builder.Service(static () => new PreviewMedia());
-        builder.PreparePreview(PreviewMedia.LoadAsync);
         builder.ResourceConstraint(MediaFiles.Image);
         builder.ResourceConstraint(MediaFiles.Video);
         builder.ResourceConstraint(MediaFiles.Visual);
@@ -164,7 +160,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
                 var source = await FilePicker.PickAsync(context.Owner, context.Services, MediaFiles.Media.Files, context.Lifetime);
                 return source == null ? null : MediaElement.FromSource(source);
             })
-            .Preview(PreviewMedia.Media)
             .Inspector("媒体设置", static ui => {
                 ui.Field(MediaElement.SourceField);
                 ui.Field(MediaElement.IntervalField);
@@ -215,7 +210,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<ShapeElement, ShapeView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.Shapes, FontSize = 16 })
             .Creator(static _ => ValueTask.FromResult<ShapeElement?>(ShapeElement.CreateDefault()))
-            .Preview()
             .Gizmo<ShapeGizmo>()
             .Inspector("图形设置", static ui => {
                 ui.Field(ShapeElement.KindField);
@@ -243,7 +237,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             });
         builder.Element<PatternElement, PatternView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.GridDots, FontSize = 16 })
-            .Preview()
             .Gizmo<PatternGizmo>()
             .Inspector("平铺图案设置", static ui => {
                 ui.Row(static r => {
@@ -263,7 +256,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<TypographyElement, TypographyView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.DrawText, FontSize = 16 })
             .Creator(static _ => ValueTask.FromResult<TypographyElement?>(TypographyElement.CreateDefault()))
-            .Preview()
             .Inspector("艺术字设置", static ui => {
                 ui.Field(TypographyElement.TextField);
                 ui.Field(TypographyElement.TextAlignmentField);
@@ -285,7 +277,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<CalendarElement, CalendarView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.CalendarMonth, FontSize = 16 })
             .Creator(static _ => ValueTask.FromResult<CalendarElement?>(CalendarElement.CreateDefault()))
-            .Preview()
             .Inspector("日历设置", static ui => {
                 ui.Field(CalendarElement.LayoutField);
                 ui.Field(CalendarElement.FirstDayOfWeekField);
@@ -300,7 +291,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<CountdownElement, CountdownView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.Timer, FontSize = 16 })
             .Creator(static _ => ValueTask.FromResult<CountdownElement?>(CountdownElement.CreateDefault()))
-            .Preview()
             .Inspector("倒计时设置", static ui => {
                 ui.Field(CountdownElement.TitleField);
                 ui.Field(CountdownElement.ModeField);
@@ -324,7 +314,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         ResourceSequenceDriver.Register(builder);
         builder.Element<AudioVisualizerElement, AudioVisualizerView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 16 })
-            .Preview()
             .Editor(AudioVisualizerElement.StyleField, static (binding, ctx) => AudioVisualizerInspectorHelpers.EditStyle(binding, ctx.Lifetime))
             .Inspector("音频频谱设置", static ui => {
                 ui.Field(AudioVisualizerElement.StyleField, stacked: true);
@@ -368,7 +357,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
             });
         builder.Element<SkiaShaderElement, SkiaShaderView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.ImageSparkle, FontSize = 16 })
-            .Preview()
             .Inspector("着色器底纹设置", static ui => {
                 ui.CustomMulti(SkiaShaderInspectorHelpers.CreatePresetSelector);
                 ui.Row(static r => {
@@ -393,7 +381,6 @@ public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
         builder.Element<NowPlayingElement, NowPlayingView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.MusicNote2Play, FontSize = 16 })
             .Creator(static _ => ValueTask.FromResult<NowPlayingElement?>(NowPlayingElement.CreateDefault()))
-            .Preview()
             .Editor(NowPlayingElement.LayoutField, static (binding, ctx) => NowPlayingInspector.EditLayout(binding, ctx.Lifetime))
             .Inspector("正在播放设置", static ui => {
                 ui.Field(NowPlayingElement.LayoutField, stacked: true);

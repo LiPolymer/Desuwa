@@ -6,7 +6,12 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Framework.Scene;
 
-public enum ScenePurpose { Runtime, Editor, Preview, Thumbnail }
+public enum ScenePurpose {
+    Runtime,
+    Editor,
+    /// <summary>Non-interactive playback. Views must avoid external actions and private live services.</summary>
+    Preview
+}
 
 public sealed class SceneSession : IDisposable {
     readonly HashSet<SceneSurface> _surfaces = [];
@@ -36,7 +41,7 @@ public sealed class SceneSession : IDisposable {
     }
 
     public ScenePurpose Purpose { get; private set; }
-    internal bool IsPreview => Purpose is ScenePurpose.Preview or ScenePurpose.Thumbnail;
+    internal bool IsPreview => Purpose == ScenePurpose.Preview;
 
     public SceneSession(SceneDocument document, PluginRegistry registry, ScenePurpose purpose = ScenePurpose.Runtime,
         IServiceProvider? sharedServices = null) {

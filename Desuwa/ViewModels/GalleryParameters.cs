@@ -113,8 +113,6 @@ public sealed partial class ScenePresetItemViewModel {
 }
 
 public sealed partial class GalleryViewModel {
-    DispatcherTimer? _coverInvalidateTimer;
-    readonly HashSet<string> _pendingCoverInvalidations = new(StringComparer.Ordinal);
     string? _suppressGalleryOverrideSceneId;
 
     internal IServiceProvider? ParameterServices { get; private set; }
@@ -129,11 +127,6 @@ public sealed partial class GalleryViewModel {
         _library.Overrides.Changed -= OnLibraryOverridesChanged;
         _library.Overrides.WriteFailed -= OnLibraryOverridesWriteFailed;
         _library.Overrides.Flush();
-        if (_coverInvalidateTimer != null) {
-            _coverInvalidateTimer.Stop();
-            _coverInvalidateTimer = null;
-        }
-        _pendingCoverInvalidations.Clear();
     }
 
     void OnLibraryOverridesWriteFailed(string sceneId, Exception ex) {
@@ -225,8 +218,7 @@ public sealed partial class GalleryViewModel {
         try {
             _desktop.SetVariableOverride(preset.Id, item.Id, value);
             Notice = null;
-            _previews.MarkCoverStale(preset.Id);
-            ScheduleCoverInvalidation(preset.Id);
+            _desktop.ScheduleCover(preset.Id);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) {
             item.ApplyOverrideState(prevValue, prevOverridden);
             preset.UpdateOverriddenFlag();
@@ -250,8 +242,7 @@ public sealed partial class GalleryViewModel {
         try {
             _desktop.RemoveVariableOverride(preset.Id, item.Id);
             Notice = null;
-            _previews.MarkCoverStale(preset.Id);
-            ScheduleCoverInvalidation(preset.Id);
+            _desktop.ScheduleCover(preset.Id);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) {
             item.ApplyOverrideState(prevValue, prevOverridden);
             preset.UpdateOverriddenFlag();
@@ -282,8 +273,7 @@ public sealed partial class GalleryViewModel {
         try {
             _desktop.ClearVariableOverrides(preset.Id);
             Notice = null;
-            _previews.MarkCoverStale(preset.Id);
-            ScheduleCoverInvalidation(preset.Id);
+            _desktop.ScheduleCover(preset.Id);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) {
             foreach (var (item, value, overridden) in snapshots)
                 item.ApplyOverrideState(value, overridden);
@@ -295,19 +285,4 @@ public sealed partial class GalleryViewModel {
         }
     }
 
-    void ScheduleCoverInvalidation(string sceneId) {
-        _pendingCoverInvalidations.Add(sceneId);
-        if (_coverInvalidateTimer == null) {
-            _coverInvalidateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
-            _coverInvalidateTimer.Tick += (_, _) => {
-                _coverInvalidateTimer.Stop();
-                var ids = _pendingCoverInvalidations.ToArray();
-                _pendingCoverInvalidations.Clear();
-                foreach (var id in ids)
-                    _previews.Invalidate(id);
-            };
-        }
-        _coverInvalidateTimer.Stop();
-        _coverInvalidateTimer.Start();
-    }
 }

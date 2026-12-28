@@ -33,6 +33,7 @@ internal sealed class SequencePlayback(IRuntimeContext context, SequenceControls
     internal event Action? Changed;
     internal FileReference? Current => _index < 0 ? null : _items[_index];
     internal bool Loading => _request != null;
+    internal bool IsEmpty => _loaded && !Loading && _items.IsEmpty;
 
     internal void SetActive(bool active) {
         if (_active == active) return;

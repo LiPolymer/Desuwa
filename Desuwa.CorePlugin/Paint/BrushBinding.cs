@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using System.ComponentModel;
 using Avalonia;
 using Desuwa.CorePlugin.Sources.Media;
-using Desuwa.Framework.Scene;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -128,8 +127,6 @@ internal sealed class BrushBinding : IDisposable {
             : _basis is GradientSpec g && g.Stops != _stops ? g with { Stops = _stops } : _basis;
         if (Value == next) return;
         Value = next;
-        if (_context.Purpose == ScenePurpose.Thumbnail && next is ImageSpec { Source: { } source })
-            _context.Services.Require<PreviewMedia>().IncludeBrush(source);
         if (notify) _changed();
     }
 

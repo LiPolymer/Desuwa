@@ -47,8 +47,7 @@ public sealed class CalendarView : UserControl, IElementView<CalendarElement> {
         _foregroundBinding = this.Bind(ForegroundProperty, this.GetResourceObservable("TextFillColorPrimaryBrush"));
         TimeZoneInfo.TryFindSystemTimeZoneById(element.TimeZoneId, out _zone);
 
-        if (context.Purpose != ScenePurpose.Thumbnail)
-            _midnightWakeup = context.Clock.CreateWakeup(OnMidnightWakeup);
+        _midnightWakeup = context.Clock.CreateWakeup(OnMidnightWakeup);
 
         element.PropertyChanged += OnSettingsChanged;
         context.PausedChanged += OnPausedChanged;
@@ -91,8 +90,6 @@ public sealed class CalendarView : UserControl, IElementView<CalendarElement> {
 
     void ScheduleMidnightWakeup() {
         if (_midnightWakeup is null || _service is null || _context is not { IsPaused: false } || _zone is null)
-            return;
-        if (_context.Purpose == ScenePurpose.Thumbnail)
             return;
 
         var delay = CalendarElement.GetDelayUntilNextMidnight(_service.UtcNow, _zone);

@@ -4,7 +4,6 @@ using Avalonia.Media;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using Desuwa.Framework.Scene;
 
 namespace Desuwa.CorePlugin.Elements.Clock;
 
@@ -32,8 +31,7 @@ public partial class ClockView : UserControl, IElementView<ClockElement> {
             if (_service != null)
                 RenderTime(_service.UtcNow);
         });
-        if (context.Purpose != ScenePurpose.Thumbnail)
-            _service.Tick += RenderTime;
+        _service.Tick += RenderTime;
         RenderTime(_service.UtcNow);
     }
 

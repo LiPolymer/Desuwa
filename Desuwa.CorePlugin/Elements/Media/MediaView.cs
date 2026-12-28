@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Runtime;
+using Desuwa.Graphics;
 using Desuwa.CorePlugin.Elements.Video;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
@@ -13,7 +14,7 @@ using System.ComponentModel;
 
 namespace Desuwa.CorePlugin.Elements.Media;
 
-public sealed partial class MediaView : Control, IElementView<MediaElement> {
+public sealed partial class MediaView : Control, IElementView<MediaElement>, IFrameReadiness {
     static readonly Size DefaultSize = new(480, 270);
     static readonly IBrush PlaceholderFill = new SolidColorBrush(Color.FromArgb(90, 28, 30, 38));
     static readonly Pen PlaceholderBorder = new(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 1);
@@ -36,6 +37,8 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
         _present = Present;
         _advance = AdvanceTransition;
     }
+    public bool HasFrame => _image?.Frame != null || _frame != null || _outgoing != null ||
+        (_source == null && (_slides == null || _slides.IsEmpty));
     internal long PresentedFrames { get; private set; }
     internal double OutputDivisor { get; private set; } = 1;
     internal VideoPlaybackMetrics? Playback => _playback?.Metrics;
@@ -286,14 +289,15 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
         if (_element is { } element) {
             var current = _image?.Frame ?? _frame?.Bitmap;
             if (_outgoing != null) {
+                var outgoing = GpuFrame.ForDrawing(_outgoing);
                 if (current != null && _transitioning)
-                    DrawTransition(context, bounds, element, current);
+                    DrawTransition(context, bounds, element, GpuFrame.ForDrawing(current), outgoing);
                 else
-                    context.DrawImage(_outgoing, Fit(element, bounds, _outgoingSize));
+                    context.DrawImage(outgoing, Fit(element, bounds, _outgoingSize));
                 return;
             }
             if (current != null) {
-                context.DrawImage(current, Fit(element, bounds, NaturalSize));
+                context.DrawImage(GpuFrame.ForDrawing(current), Fit(element, bounds, NaturalSize));
                 return;
             }
         }

@@ -8,7 +8,6 @@ using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using Desuwa.Framework.Scene;
 
 namespace Desuwa.CorePlugin.Elements.Typography;
 
@@ -122,7 +121,7 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
         if (source != _template.Source) {
             _template.SetSource(source);
             _usesClock = TypographyElement.ContainsDynamicTokens(source);
-            SetClockSubscribed(_context?.Purpose != ScenePurpose.Thumbnail && _usesClock);
+            SetClockSubscribed(_usesClock);
         }
         UpdateResolvedText();
     }

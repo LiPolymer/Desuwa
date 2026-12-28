@@ -5,7 +5,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Elements.Clock;
 using Desuwa.Framework.Runtime;
-using Desuwa.Framework.Scene;
 
 namespace Desuwa.CorePlugin.Elements.Countdown;
 
@@ -99,9 +98,7 @@ public sealed class CountdownView : UserControl, IElementView<CountdownElement> 
     void OnPausedChanged(bool paused) => UpdateSubscription();
 
     void UpdateSubscription() {
-        bool shouldSubscribe = _service is not null &&
-                               _context is { IsPaused: false } &&
-                               _context.Purpose != ScenePurpose.Thumbnail;
+        bool shouldSubscribe = _service is not null && _context is { IsPaused: false };
         if (shouldSubscribe && !_subscribed) {
             _subscribed = true;
             _service!.Tick += OnTick;

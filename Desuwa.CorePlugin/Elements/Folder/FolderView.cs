@@ -12,6 +12,7 @@ using Desuwa.CorePlugin.Arrangements;
 using Desuwa.CorePlugin.Sources.Directory;
 using Desuwa.CorePlugin.Sources.Files;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 using FluentAvalonia.UI.Controls;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
@@ -44,7 +45,6 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
     readonly DispatcherTimer _errorTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
     public FolderView() {
-        Focusable = true;
         ClipToBounds = true;
         RowDefinitions = new RowDefinitions("Auto,*");
         _scroll = new ScrollViewer {
@@ -66,11 +66,16 @@ internal sealed partial class FolderView : Grid, IElementView<FolderViewElement>
                 Realize();
         };
         ActualThemeVariantChanged += (_, _) => { if (_mounted) ApplyTheme(); };
-        AttachInput();
     }
 
     public void Mount(FolderViewElement element, ElementContext context) {
         _model = element;
+        if (context.Purpose == ScenePurpose.Preview) {
+            _notice.Text = "预览时隐藏文件夹内容";
+            return;
+        }
+        Focusable = true;
+        AttachInput();
         _icons = context.Services.Require<FileIcons>();
         _watcher = context.Services.Require<DirectoryWatcher>();
         _mounted = true;

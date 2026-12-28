@@ -32,12 +32,10 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
 
     readonly PluginRegistry _registry;
     readonly PrefabSerializer _reader;
-    Dictionary<Guid, byte[]>? _coverPrefabs;
 
-    internal ScopedAssetServices(SceneBundle? bundle, AssetLibrary globalAssets, PrefabLibrary globalPrefabs,
-        PluginRegistry? previewRegistry = null) {
-        _registry = previewRegistry ?? globalPrefabs.Registry;
-        _reader = previewRegistry == null ? globalPrefabs.Serializer : new PrefabSerializer(previewRegistry);
+    internal ScopedAssetServices(SceneBundle? bundle, AssetLibrary globalAssets, PrefabLibrary globalPrefabs) {
+        _registry = globalPrefabs.Registry;
+        _reader = globalPrefabs.Serializer;
         _bundle = bundle;
         _globalAssets = globalAssets;
         _globalPrefabs = globalPrefabs;
@@ -98,13 +96,7 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
         return _globalAssets.DisplayName(reference);
     }
 
-    // Keep frozen collection recipes local to this cover render. Each mount still gets its own models.
-    internal byte[] FreezeCoverPrefab(ElementPrefabDocument document) =>
-        (_coverPrefabs ??= [])[document.Id] = _reader.Serialize(document);
-
     public PrefabDocument? Resolve(Guid id) {
-        if (_coverPrefabs != null && _coverPrefabs.TryGetValue(id, out var bytes))
-            return _reader.Deserialize(bytes);
         if (_registry.FindPrefab(id) is { } plugin)
             return plugin.Load(_reader);
         return OwnerLibraryOf(id)?.Load(id, _reader);

@@ -68,11 +68,10 @@ flowchart TB
         workspace -->|每屏| layer["EditorLayer · GizmoSlot"]
         es --> tools["InspectorSession · HierarchyCommands"]
         tools -->|属性和结构变更| live
-        gallery[GalleryViewModel] --> previews[GalleryPreviews]
-        previews -->|缓存命中| cache[CoverCache]
-        previews -->|CreateAsync| preview[GalleryPreview]
-        preview -->|新建隔离会话| gallerySession["SceneSession<br/>Preview 或 Thumbnail"]
-        preview -->|LoadAsync| still["PreviewMedia · PreviewFrame<br/>缩略图静态，动态预览至多一路静音视频"]
+        gallery[GalleryViewModel] -->|读取静态封面| covers[SceneCoverService]
+        surface1 -->|运行时画面| covers
+        es --> metadata[WallpaperMetadataWindow]
+        metadata -->|手动截帧| covers
     end
 
     subgraph tree["05 · Framework 每屏挂载树"]

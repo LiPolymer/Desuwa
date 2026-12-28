@@ -10,7 +10,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
 
-public sealed record ScenePresetInfo(string Id, string Name, DateTimeOffset UpdatedAt, bool IsFavorite = false);
+public sealed record ScenePresetInfo(string Id, string Name, DateTimeOffset UpdatedAt, bool IsFavorite = false) {
+    public string? Author { get; init; }
+    public string? Description { get; init; }
+}
 
 public sealed class SceneLibrary {
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -27,8 +30,10 @@ public sealed class SceneLibrary {
     internal PluginRegistry Registry { get; }
     internal VariableOverrideStore Overrides { get; }
     internal SceneBundleManager Bundles { get; }
+    internal SceneCoverService Covers { get; }
     public IReadOnlyList<ScenePresetInfo> Presets => _presets;
     internal event Action? Changed;
+    internal event Action<ScenePresetInfo>? MetadataChanged;
     public string? RecoveryNotice { get; private set; }
 
     public SceneLibrary(string baseDirectory, PluginRegistry registry) {
@@ -39,6 +44,7 @@ public sealed class SceneLibrary {
         _serializer = new SceneSerializer(registry);
         Overrides = new VariableOverrideStore(_scenesDir);
         Bundles = new SceneBundleManager(_scenesDir, registry);
+        Covers = new SceneCoverService(this);
         Directory.CreateDirectory(_scenesDir);
         LoadIndex();
         if (RecoveryNotice != null)
@@ -83,7 +89,8 @@ public sealed class SceneLibrary {
     public ScenePresetInfo Duplicate(string sourceId) {
         var index = Find(sourceId);
         var source = _presets[index];
-        var copy = Insert(NextName($"{source.Name} 副本"), ReadSnapshot(source.Id), index + 1, DateTimeOffset.Now);
+        var copy = InsertWithId(GenerateId(), NextName($"{source.Name} 副本"), ReadSnapshot(source.Id), index + 1,
+            DateTimeOffset.Now, source.Author, source.Description);
         Overrides.Duplicate(source.Id, copy.Id);
         Bundles.Duplicate(source.Id, copy.Id);
         return copy;
@@ -101,9 +108,10 @@ public sealed class SceneLibrary {
         return Insert(NextName(title), snapshot, 0, DateTimeOffset.Now);
     }
 
-    internal ScenePresetInfo ImportSnapshotWithId(string id, byte[] snapshot, string? name = null) {
+    internal ScenePresetInfo ImportSnapshotWithId(string id, byte[] snapshot, string? name = null,
+        string? author = null, string? description = null) {
         var title = string.IsNullOrWhiteSpace(name) ? "导入的壁纸" : name.Trim();
-        return InsertWithId(id, NextName(title), snapshot, 0, DateTimeOffset.Now);
+        return InsertWithId(id, NextName(title), snapshot, 0, DateTimeOffset.Now, author, description);
     }
 
     internal byte[] ReadSnapshot(string id) {
@@ -116,8 +124,9 @@ public sealed class SceneLibrary {
     ScenePresetInfo Insert(string name, byte[] snapshot, int index, DateTimeOffset updatedAt) =>
         InsertWithId(GenerateId(), name, snapshot, index, updatedAt);
 
-    ScenePresetInfo InsertWithId(string id, string name, byte[] snapshot, int index, DateTimeOffset updatedAt) {
-        var preset = new ScenePresetInfo(id, name, updatedAt);
+    ScenePresetInfo InsertWithId(string id, string name, byte[] snapshot, int index, DateTimeOffset updatedAt,
+        string? author = null, string? description = null) {
+        var preset = new ScenePresetInfo(id, name, updatedAt) { Author = author, Description = description };
         var path = ScenePath(id);
         WriteAtomic(path, snapshot, overwrite: false);
         try {
@@ -128,6 +137,18 @@ public sealed class SceneLibrary {
         }
         _log.LogInformation("Added scene preset '{Name}' ({Id}).", preset.Name, preset.Id);
         return preset;
+    }
+
+    internal ScenePresetInfo GetPreset(string id) => _presets[Find(id)];
+
+    internal void UpdateMetadata(string id, string name, string? author, string? description) {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("壁纸名称不能为空。", nameof(name));
+        var index = Find(id);
+        var updated = _presets[index] with {
+            Name = name.Trim(), Author = author?.Trim(), Description = description?.Trim(), UpdatedAt = DateTimeOffset.Now
+        };
+        SaveIndex(_presets.SetItem(index, updated));
+        MetadataChanged?.Invoke(updated);
     }
 
     public void Rename(string id, string newName) {
@@ -240,7 +261,7 @@ public sealed class SceneLibrary {
     }
 
     // Managed scene names are generated as the first 12 hexadecimal digits of a GUID.
-    static bool IsSceneId(string? id) => id is { Length: 12 } && id.All(char.IsAsciiHexDigit);
+    internal static bool IsSceneId(string? id) => id is { Length: 12 } && id.All(char.IsAsciiHexDigit);
 
     void SaveIndex(ImmutableList<ScenePresetInfo> presets) {
         if (_indexReadError != null)
@@ -252,7 +273,7 @@ public sealed class SceneLibrary {
         Changed?.Invoke();
     }
 
-    static void WriteAtomic(string path, byte[] bytes, bool overwrite = true, string? backup = null) {
+    internal static void WriteAtomic(string path, byte[] bytes, bool overwrite = true, string? backup = null) {
         var temp = $"{path}.{Guid.NewGuid():N}.tmp";
         try {
             File.WriteAllBytes(temp, bytes);

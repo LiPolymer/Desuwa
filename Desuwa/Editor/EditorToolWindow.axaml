@@ -55,6 +55,10 @@
                     <Border Grid.ColumnSpan="2" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag"
                             IsVisible="{Binding #SceneGrip.IsVisible}" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <ToggleButton x:Name="MetadataButton" Classes="tool" IsVisible="False"
+                                      AutomationProperties.Name="壁纸信息" ToolTip.Tip="壁纸信息 · 名称、作者、简介与封面">
+                            <icons:FluentIcon Icon="Info" FontSize="16" />
+                        </ToggleButton>
                         <ToggleButton x:Name="VariablesButton" Classes="tool" AutomationProperties.Name="变量" ToolTip.Tip="场景变量">
                             <icons:FluentIcon Icon="Braces" FontSize="16" />
                         </ToggleButton>

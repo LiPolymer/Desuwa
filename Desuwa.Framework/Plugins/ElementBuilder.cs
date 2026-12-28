@@ -46,14 +46,6 @@ public sealed class ElementBuilder<T> : InspectableModelBuilder<T, ElementBuilde
         return this;
     }
 
-    /// <summary>Opt in to non-interactive presentation. Omit the factory only for a preview-safe runtime view.</summary>
-    public ElementBuilder<T> Preview(Func<T, ElementContext, Control>? factory = null) {
-        if (Entry.Published || Entry.PreviewFactory != null || Entry.ViewFactory == null)
-            throw new InvalidOperationException($"Register one preview after the view for '{Entry.Id}'.");
-        Entry.PreviewFactory = factory == null ? Entry.ViewFactory : host => host.Mount(factory);
-        return this;
-    }
-
     public ElementBuilder<T> Gizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected,
         ExperienceRequirement requirement = ExperienceRequirement.None)
         where TGizmo : IGizmo<T>, new() {

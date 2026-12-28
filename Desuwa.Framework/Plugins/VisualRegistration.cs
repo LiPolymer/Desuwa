@@ -27,7 +27,6 @@ public sealed class ElementRegistration : VisualRegistration<Element> {
 
     public ElementCatalogEntry? Catalog { get; internal set; }
     internal Action<ElementHost>? ViewFactory { get; set; }
-    internal Action<ElementHost>? PreviewFactory { get; set; }
 
     internal override void Prepare() {
         if (Catalog != null && ViewFactory == null)

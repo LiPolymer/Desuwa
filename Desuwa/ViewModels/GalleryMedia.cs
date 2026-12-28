@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -60,10 +61,6 @@ internal sealed class GalleryMetadata {
         return MediaReference.Collect(registry, document, resolver);
     }
 
-    // Only visible covers need a full directory fingerprint.
-    internal Task<CoverKey?> FingerprintAsync(string id, CancellationToken token) =>
-        _references.Length == 0 ? Task.FromResult<CoverKey?>(null)
-            : Task.Run<CoverKey?>(() => CoverCache.Identify(id, [], _references, token), token);
 }
 
 public sealed partial class GalleryViewModel {
@@ -166,8 +163,10 @@ public sealed partial class GalleryViewModel {
             var plan = await _packages.InspectExportAsync(item.Id, token);
             Progress = string.Empty;
 
-            var author = new TextBox { PlaceholderText = "可选，留空不写入", MaxLength = 128 };
+            var preset = _library.GetPreset(item.Id);
+            var author = new TextBox { Text = preset.Author, PlaceholderText = "可选，留空不写入", MaxLength = 128 };
             var description = new TextBox {
+                Text = preset.Description,
                 PlaceholderText = "可选，简要描述壁纸内容或来源", AcceptsReturn = true,
                 TextWrapping = TextWrapping.Wrap, MaxHeight = 96, MaxLength = 1000
             };
@@ -184,6 +183,22 @@ public sealed partial class GalleryViewModel {
             content.Children.Add(author);
             content.Children.Add(new TextBlock { Text = "简介" });
             content.Children.Add(description);
+            // Export only the bytes the author actually reviewed, never a later desktop frame.
+            var includeCover = new CheckBox { Content = "附带此封面（请确认画面中没有私人信息）", IsChecked = false };
+            byte[]? coverPng = null;
+            Bitmap? reviewed = null;
+            try {
+                coverPng = await Covers.ReadAsync(item.Id, token);
+                if (coverPng != null) {
+                    using var input = new MemoryStream(coverPng, writable: false);
+                    reviewed = new Bitmap(input);
+                    content.Children.Add(new Image { Source = reviewed, Height = 120, Stretch = Stretch.Uniform });
+                    content.Children.Add(includeCover);
+                }
+            } catch (Exception ex) when (SceneCoverService.ImageError(ex)) {
+                coverPng = null;
+            }
+            using var coverPreview = reviewed;
 
             if (plan.OverrideCount > 0)
                 content.Children.Add(bakeOverrides);
@@ -233,8 +248,7 @@ public sealed partial class GalleryViewModel {
                 return;
 
             Progress = "正在打包壁纸…";
-            var coverPng = await _previews.ReadCoverPngAsync(item.Id, token);
-            var options = new PackageExportOptions(author.Text, description.Text, coverPng,
+            var options = new PackageExportOptions(author.Text, description.Text, includeCover.IsChecked == true ? coverPng : null,
                 AllowIncomplete: plan.HasIssues, BakeOverrides: plan.OverrideCount > 0 && bakeOverrides.IsChecked == true);
             await _packages.ExportAsync(item.Id, destinationPath, options, token);
 
@@ -366,6 +380,7 @@ public sealed partial class GalleryViewModel {
             throw new IOException("素材文件缺失，无法创建壁纸。");
         var name = Path.GetFileNameWithoutExtension(entry.Name);
         var added = _library.Add(name, factory.Create(entry.Reference, name));
+        _ = SeedCoverAsync(added.Id, path, factory.Type);
         ClearFilters();
         Refresh();
         NotifyLibraryChanged();
@@ -383,6 +398,7 @@ public sealed partial class GalleryViewModel {
             var document = await _media.CreateAsync(source, managed, token);
             token.ThrowIfCancellationRequested();
             added = _library.Add(source.Name, document);
+            _ = SeedCoverAsync(added.Id, source.Paths[0], source.Factory?.Type ?? source.Collection!.Constraint.Files);
         }
         Refresh();
         NotifyLibraryChanged();
@@ -491,7 +507,6 @@ public sealed partial class GalleryViewModel {
         if (IsBusy)
             return;
         _scan++;
-        _previews.StopPreview();
         Notice = null;
         using var operation = new CancellationTokenSource();
         _operation = operation;
@@ -519,28 +534,15 @@ public sealed partial class GalleryViewModel {
         RefreshSelectedSceneSummary();
         if (visible) {
             _owner.Activated += OnActivated;
-            _owner.Deactivated += OnDeactivated;
-            _owner.PropertyChanged += OnWindowChanged;
             Refresh();
         } else {
             _owner.Activated -= OnActivated;
-            _owner.Deactivated -= OnDeactivated;
-            _owner.PropertyChanged -= OnWindowChanged;
             StopObservingMedia();
             RefreshMedia();
         }
-        UpdateVisibility();
     }
 
-    void OnWindowChanged(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs e) {
-        if (e.Property == Window.IsVisibleProperty || e.Property == Window.WindowStateProperty)
-            UpdateVisibility();
-    }
-
-    void UpdateVisibility() =>
-        _previews.SetVisible(_visible && _owner.IsVisible && _owner.WindowState != WindowState.Minimized);
-
-    void OnDeactivated(object? sender, EventArgs e) => _previews.StopPreview();
+    internal event Action<string?>? MediaRefreshRequested;
 
     void OnActivated(object? sender, EventArgs e) => RefreshMedia();
 
@@ -562,9 +564,7 @@ public sealed partial class GalleryViewModel {
             return;
         if (SelectedPreset is { } selected)
             _ = CheckMediaAsync(selected);
-        // Each cover requests its own item only while inside the effective viewport.
-        if (_previews.Visible)
-            _previews.Invalidate();
+        MediaRefreshRequested?.Invoke(null);
         IndexMedia();
     }
 
@@ -576,7 +576,7 @@ public sealed partial class GalleryViewModel {
             _indexedScan = -1;
         if (!_visible || item.Removed)
             return;
-        _previews.Invalidate(item.Id);
+        MediaRefreshRequested?.Invoke(item.Id);
         if (item.IsSelected || NeedsMediaIndex) {
             if (await CheckMediaAsync(item) && NeedsMediaIndex)
                 ApplyView();

@@ -77,7 +77,7 @@ public sealed partial class GalleryViewModel {
 
         var topology = new Views.DisplayTopologyView {
             SelectionMode = Views.DisplayTopologySelectionMode.SingleGroup,
-            Covers = _previews.Covers,
+            Covers = Covers,
             Height = ComputeTopologyHeight(topologyItems)
         };
         topology.SetItems(topologyItems, [initialDisplay.PersistentId]);

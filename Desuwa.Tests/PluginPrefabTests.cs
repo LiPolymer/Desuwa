@@ -131,7 +131,9 @@ public sealed class PluginPrefabTests : IDisposable {
         var saved = Assert.IsType<ElementPrefabDocument>(bundle.Prefabs.Load(local.Id));
         Assert.Contains(linked, ContentGraph.CollectPrefabIds(saved.Content.Root, receiver));
         Assert.False(bundle.Prefabs.Exists(linked));
-        using var preview = new ScopedAssetServices(null, assets, prefabs, receiver);
-        Assert.Null(preview.Resolve(linked));
+        using var preview = new ScopedAssetServices(null, assets, prefabs);
+        Assert.NotNull(preview.Resolve(linked));
+        using var missing = new ScopedAssetServices(bundle, new AssetLibrary(target, receiver), new PrefabLibrary(target, receiver));
+        Assert.Null(missing.Resolve(linked));
     }
 }

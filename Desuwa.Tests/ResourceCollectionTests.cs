@@ -121,10 +121,13 @@ public sealed class ResourceCollectionTests : IDisposable {
         var registry = TestRegistry.CreateCore();
         var copy = new SceneSerializer(registry).Deserialize(new SceneSerializer(_registry).Serialize(scene));
         using var scoped = new ScopedAssetServices(null, new AssetLibrary(_dir, registry), new PrefabLibrary(_dir, registry));
-        using var session = new SceneSession(copy, registry, ScenePurpose.Thumbnail, scoped);
+        using var session = new SceneSession(copy, registry, ScenePurpose.Preview, scoped);
         using var surface = session.CreateSurface();
-        Assert.True(surface.TryGetPrefabTarget(instance.Id, out _, out var nested, out _));
+        Assert.True(surface.TryGetPrefabTarget(instance.Id, out var child, out var nested, out _));
+        Assert.Equal(ScenePurpose.Preview, child!.Purpose);
         var media = Assert.IsType<MediaElement>(Assert.Single(((IContainer)nested!.Document.Root).Children));
+        var view = Assert.IsType<MediaView>(nested.FindHost(media.Id)!.View);
+        Assert.False(view.HasFrame);
         Assert.Equal(TransitionKind.CrossFade, media.Transition.Kind);
         Assert.Equal(.75, media.Transition.Duration);
         Assert.Equal(Stretch.Uniform, media.Stretch);
@@ -136,6 +139,20 @@ public sealed class ResourceCollectionTests : IDisposable {
         Assert.True(media.Shuffle);
         var slides = Assert.IsType<ResourceCollection.Snapshot>(media.Source);
         Assert.Equal(image, slides.Items[1]);
+    }
+
+    [Fact]
+    public void UnsetMediaDoesNotBlockCaptureButAnUnpresentedImageDoes() {
+        var media = new MediaElement();
+        var document = TestRegistry.CreateDocument(_registry, root => root.Children.Add(media));
+        using var session = new SceneSession(document, _registry, ScenePurpose.Preview);
+        using var surface = session.CreateSurface();
+        var readiness = Assert.IsAssignableFrom<Desuwa.Framework.Runtime.IFrameReadiness>(surface.FindHost(media.Id)!.View);
+        Assert.True(readiness.HasFrame);
+        media.Source = new FileReference.External("pending.png");
+        Assert.False(readiness.HasFrame);
+        media.Source = null;
+        Assert.True(readiness.HasFrame);
     }
 
     [Fact]

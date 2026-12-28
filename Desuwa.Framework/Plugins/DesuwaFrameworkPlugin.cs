@@ -21,8 +21,7 @@ internal sealed class DesuwaFrameworkPlugin : IPlugin {
             .State(PrefabInstanceState.Write, PrefabInstanceState.Read);
         builder.Element<PrefabElement>(PrefabElementLocalId)
             .State(PrefabInstanceState.Write, PrefabInstanceState.Read)
-            .View(static (_, _) => new PrefabElementView())
-            .Preview();
+            .View(static (_, _) => new PrefabElementView());
 
         // Missing-content recovery placeholders (render-only; their internal IDs never enter saved documents)
         builder.Element<MissingElement>("missing-element")

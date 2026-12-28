@@ -82,7 +82,7 @@ public sealed class AudioVisualizerView : Control, IElementView<AudioVisualizerE
         _service = null;
     }
 
-    static bool IsLivePurpose(ScenePurpose purpose) =>
+    static bool IsLivePurpose(ScenePurpose? purpose) =>
         purpose is ScenePurpose.Runtime or ScenePurpose.Editor;
 
     void OnPausedChanged(bool _) => UpdateSubscription();
@@ -93,11 +93,11 @@ public sealed class AudioVisualizerView : Control, IElementView<AudioVisualizerE
 
         if (e.PropertyName == nameof(AudioVisualizerElement.BarCount)) {
             EnsureBufferCapacity(element.BarCount);
-            if (!IsLivePurpose(_context?.Purpose ?? ScenePurpose.Thumbnail))
+            if (!IsLivePurpose(_context?.Purpose))
                 PopulateDemoCurve();
         } else if (e.PropertyName == nameof(AudioVisualizerElement.Style)) {
             InvalidateMeasure();
-        } else if (e.PropertyName == nameof(AudioVisualizerElement.HideWhenSilent) && IsLivePurpose(_context?.Purpose ?? ScenePurpose.Thumbnail)) {
+        } else if (e.PropertyName == nameof(AudioVisualizerElement.HideWhenSilent) && IsLivePurpose(_context?.Purpose)) {
             if (!element.HideWhenSilent)
                 _visibilityOpacity = 1f;
             EnsureTickingIfNeeded();

@@ -3,6 +3,7 @@ using Desuwa.CorePlugin.Elements.Container;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Sources;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
 using Desuwa.Services;
@@ -24,6 +25,43 @@ public sealed class ModifierVariableRuntimeTests : IDisposable {
     public void Dispose() {
         _services.Dispose();
         Directory.Delete(_dir, true);
+    }
+
+    sealed class PreviewTestPlugin : IPlugin {
+        public string Id => "test.preview";
+        public void Register(PluginBuilder builder) =>
+            builder.Element<SdkTestElement>().View(static (element, _) => new TextBlock { Text = element.Title });
+    }
+
+    [Fact]
+    public void PreviewRunsPluginViewsWithDrivenModifiersButSkipsDisabledSubtrees() {
+        var loader = new PluginLoader();
+        loader.Load(new DesuwaFrameworkPlugin());
+        loader.Load(new Desuwa.CorePlugin.CorePlugin(TimeProvider.System));
+        loader.Load(new PreviewTestPlugin());
+        var visible = new SdkTestElement { Title = "Visible" };
+        var disabled = new ContainerElement { IsEnabled = false };
+        var hidden = new SdkTestElement();
+        disabled.Children.Add(hidden);
+        var document = TestRegistry.CreateDocument(loader.Registry, root => {
+            root.Children.Add(visible);
+            root.Children.Add(disabled);
+        });
+        var opacity = new OpacityModifier();
+        visible.Modifiers.Add(opacity);
+        var variable = new SceneVariable { Value = DriverValue.FromNumber(.4) };
+        document.Variables.Add(variable);
+        opacity.Drivers.For("opacity").Operations = [new VariableDriver(variable.Id)];
+
+        using var session = new SceneSession(document, loader.Registry, ScenePurpose.Preview);
+        using var surface = session.CreateSurface();
+        var host = surface.FindHost(visible.Id)!;
+        Assert.Equal("Visible", Assert.IsType<TextBlock>(host.View).Text);
+        Assert.Equal(.4, host.Child!.Opacity);
+        Assert.Null(surface.FindHost(disabled.Id)?.View);
+        Assert.Null(surface.FindHost(hidden.Id));
+        Assert.False(surface.IsHitTestVisible);
+        Assert.Throws<InvalidOperationException>(() => session.SetEditing(true));
     }
 
     [Fact]

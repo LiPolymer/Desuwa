@@ -101,7 +101,7 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
     void OnParentPausedChanged(bool paused) => _subSurface?.SetAutomaticPause(paused);
 
     void OnSubPointerRequirementChanged() =>
-        SetPointerSubscribed(_subSurface?.NeedsPointerPreview == true && _parentContext?.Purpose != ScenePurpose.Thumbnail);
+        SetPointerSubscribed(_subSurface?.NeedsPointerPreview == true);
 
     void OnParentPointerChanged() {
         if (_subSurface == null || _parentContext == null)
@@ -150,11 +150,7 @@ internal sealed class PrefabElementView : Decorator, IElementView<PrefabElement>
         }
 
         // Preserve editable runtime mode when hosted in an editable parent scene so in-place editing works seamlessly.
-        var subPurpose = _parentContext.Purpose switch {
-            ScenePurpose.Thumbnail => ScenePurpose.Thumbnail,
-            ScenePurpose.Preview => ScenePurpose.Preview,
-            _ => ScenePurpose.Runtime
-        };
+        var subPurpose = _parentContext.Purpose == ScenePurpose.Preview ? ScenePurpose.Preview : ScenePurpose.Runtime;
         var subServices = new NestedPrefabServiceProvider(_parentContext.Services, guard.Enter(_element.PrefabId));
         var session = new SceneSession(prefab.Content, _parentContext.Surface.Registry, subPurpose, subServices);
         try {

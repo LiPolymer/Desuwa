@@ -272,8 +272,10 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             try {
                 var coverBytes = await WallpaperPackage.ReadBoundedEntryAsync(coverEntry, WallpaperPackage.MaxCoverBytes,
                     checkExpansion: false, token).ConfigureAwait(false);
-                using var ms = new MemoryStream(coverBytes, writable: false);
-                cover = new Bitmap(ms);
+                if (SceneCoverService.IsPng(coverBytes)) {
+                    using var ms = new MemoryStream(coverBytes, writable: false);
+                    cover = new Bitmap(ms);
+                }
             } catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or InvalidOperationException or NotSupportedException) {
                 cover?.Dispose();
                 cover = null;
@@ -389,7 +391,15 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
 
             // Validate final scene can be parsed by SceneSerializer (unknown plugin types become IMissingModel).
             _ = new SceneSerializer(scenes.Registry).Deserialize(rewritten);
-            return scenes.ImportSnapshotWithId(newSceneId, rewritten, wallName);
+            if (manifest.HasCover && entries.TryGetValue(WallpaperPackage.CoverEntry, out var coverEntry)
+                && coverEntry.Length is > 0 and <= WallpaperPackage.MaxCoverBytes) {
+                var png = await WallpaperPackage.ReadBoundedEntryAsync(coverEntry, WallpaperPackage.MaxCoverBytes,
+                    checkExpansion: false, token).ConfigureAwait(false);
+                if (SceneCoverService.IsPng(png))
+                    SceneLibrary.WriteAtomic(Path.Combine(targetBundle.DirectoryPath, WallpaperPackage.CoverEntry), png);
+            }
+            token.ThrowIfCancellationRequested();
+            return scenes.ImportSnapshotWithId(newSceneId, rewritten, wallName, manifest.Author, manifest.Description);
         } catch {
             scenes.Bundles.Delete(newSceneId);
             throw;

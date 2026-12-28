@@ -23,7 +23,7 @@ public partial class MainViewModel : ViewModelBase {
         Action restart,
         PluginStartup startup,
         RollingFileLoggerProvider logs) {
-        var covers = new SceneCoverService(library, assets);
+        var covers = library.Covers;
         Gallery = new GalleryViewModel(displays, library, owner, assets, covers, settings.Experience);
         var dependencies = new AssetDependencyIndex(library, assets.Library, displays);
         Assets = new AssetPageViewModel(assets.Library, library.Registry, dependencies, owner, entry => {
