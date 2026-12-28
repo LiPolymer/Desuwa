@@ -1,36 +1,37 @@
-using Desuwa.Framework.Logging;
 using Desuwa.Framework.Plugins;
 using Desuwa.Services;
+using Microsoft.Extensions.Logging;
+using Xunit;
 
 namespace Desuwa.Tests;
 
 public sealed class AppLoggerTests {
-    sealed class LoggingPlugin : IPlugin {
-        public string Id => "acme.logger";
-        public void Register(PluginBuilder builder) {
-            builder.Environment.Logger.Info("Plugin registering.");
-            builder.Environment.CreateLogger("worker").Warn("Worker warning.");
-        }
-    }
-
     [Fact]
-    public void AppLoggerFactory_RotatesDaily_PrunesOldFiles_RespectsMinLevel_AndBuffersRecentEntries() {
+    public void RollingFileLoggerProvider_RollsDaily_PrunesOldFiles_AndRespectsMinLevel() {
         var dir = Path.Combine(Path.GetTempPath(), "desuwa-log-test-" + Guid.NewGuid().ToString("N"));
         try {
             var now = new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.FromHours(8));
-            using (var factory = new AppLoggerFactory(dir, minimumLevel: LogLevel.Information, retainedFiles: 2, ringCapacity: 16, clock: () => now)) {
+            using (var factory = AppLogging.CreateFactory(
+                dir,
+                LogLevel.Information,
+                out var fileProvider,
+                includeDebugSinks: false,
+                retainedFiles: 2,
+                ringCapacity: 16,
+                clock: () => now)) {
                 var log = factory.CreateLogger("TestCat");
-                log.Debug("filtered out");
-                log.Info("day1-info");
+
+                log.LogDebug("ignored-debug");
+                log.LogInformation("day1-info");
 
                 now = now.AddDays(1);
-                log.Warn("day2-warn");
+                log.LogWarning("day2-warn");
 
                 now = now.AddDays(1);
-                log.Error("day3-err", new InvalidOperationException("boom"));
-                factory.Flush();
+                log.LogError(new InvalidOperationException("boom"), "day3-err");
+                fileProvider.Flush();
 
-                var recent = factory.GetRecentEntries();
+                var recent = fileProvider.GetRecentEntries();
                 Assert.Equal(3, recent.Count);
                 Assert.Equal(["day1-info", "day2-warn", "day3-err"], recent.Select(e => e.Message));
             }
@@ -51,18 +52,26 @@ public sealed class AppLoggerTests {
     public void PluginLoader_ProvidesScopedLoggerToPluginsAndLogsLoadOutcome() {
         var dir = Path.Combine(Path.GetTempPath(), "desuwa-plugin-log-test-" + Guid.NewGuid().ToString("N"));
         try {
-            using var factory = new AppLoggerFactory(dir, minimumLevel: LogLevel.Information);
+            using var factory = AppLogging.CreateFactory(dir, LogLevel.Information, out var fileProvider, includeDebugSinks: false);
             var loader = new PluginLoader(Path.Combine(dir, "data"), factory);
             loader.Load(new LoggingPlugin());
-            factory.Flush();
+            fileProvider.Flush();
 
-            var entries = factory.GetRecentEntries();
+            var entries = fileProvider.GetRecentEntries();
             Assert.Contains(entries, e => e.Category == "plugin:acme.logger" && e.Message == "Plugin registering.");
-            Assert.Contains(entries, e => e.Category == "plugin:acme.logger.worker" && e.Level == LogLevel.Warning);
+            Assert.Contains(entries, e => e.Category == "plugin:acme.logger.sub" && e.Message == "Sub-logger ready.");
             Assert.Contains(entries, e => e.Category == "PluginLoader" && e.Message.Contains("acme.logger", StringComparison.Ordinal));
         } finally {
             if (Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    sealed class LoggingPlugin : IPlugin {
+        public string Id => "acme.logger";
+        public void Register(PluginBuilder builder) {
+            builder.Environment.Logger.LogInformation("Plugin registering.");
+            builder.Environment.CreateLogger("sub").LogInformation("Sub-logger ready.");
         }
     }
 }

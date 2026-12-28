@@ -1,7 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
-using Desuwa.Framework.Logging;
 using Desuwa.Framework.Plugins;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.SamplePlugin;
 
@@ -9,7 +9,7 @@ public sealed class SamplePlugin : IPlugin {
     public string Id => "desuwa.sample";
 
     public void Register(PluginBuilder builder) {
-        builder.Environment.Logger.Info($"Registering Sample Greeting Plugin (API v{builder.Environment.ApiVersion}).");
+        builder.Environment.Logger.LogInformation("Registering Sample Greeting Plugin (API v{ApiVersion}).", builder.Environment.ApiVersion);
         builder.Element<GreetingBannerElement, GreetingBannerView>();
         builder.Page("overview", "示例面板")
             .Placement(PagePlacement.Primary, order: 120)

@@ -1,7 +1,6 @@
 using System.Reflection;
 using Avalonia.Controls;
 using Desuwa.Framework.Driving;
-using Desuwa.Framework.Logging;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Scene;
 
@@ -47,10 +46,6 @@ public sealed class UiDecouplingGuardTests {
         typeof(PluginCandidate),
         typeof(PluginOrigin),
         typeof(PagePlacement),
-        typeof(LogLevel),
-        typeof(LogEntry),
-        typeof(IDesuwaLogger),
-        typeof(IDesuwaLoggerFactory),
     ];
 
     [Fact]

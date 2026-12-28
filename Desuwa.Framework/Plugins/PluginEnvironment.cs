@@ -1,4 +1,5 @@
-using Desuwa.Framework.Logging;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -7,7 +8,7 @@ namespace Desuwa.Framework.Plugins;
 /// Provides safe access to the plugin's install directory, writable data directory, host API version, and logger.
 /// </summary>
 public sealed class PluginEnvironment {
-    readonly IDesuwaLoggerFactory _loggerFactory;
+    readonly ILoggerFactory _loggerFactory;
 
     public PluginEnvironment(
         string pluginId,
@@ -15,7 +16,7 @@ public sealed class PluginEnvironment {
         PluginManifest? manifest = null,
         string? pluginDirectory = null,
         bool isBuiltIn = false,
-        IDesuwaLoggerFactory? loggerFactory = null) {
+        ILoggerFactory? loggerFactory = null) {
         PluginManifest.ValidatePluginId(pluginId, nameof(pluginId));
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         PluginId = pluginId;
@@ -23,7 +24,7 @@ public sealed class PluginEnvironment {
         Manifest = manifest;
         PluginDirectory = string.IsNullOrWhiteSpace(pluginDirectory) ? null : Path.GetFullPath(pluginDirectory);
         IsBuiltIn = isBuiltIn;
-        _loggerFactory = loggerFactory ?? NullDesuwaLoggerFactory.Instance;
+        _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         Logger = _loggerFactory.CreateLogger($"plugin:{pluginId}");
     }
 
@@ -31,10 +32,10 @@ public sealed class PluginEnvironment {
     public PluginManifest? Manifest { get; }
 
     /// <summary>Category-scoped logger for this plugin (<c>plugin:&lt;id&gt;</c>).</summary>
-    public IDesuwaLogger Logger { get; }
+    public ILogger Logger { get; }
 
     /// <summary>Creates a sub-category logger scoped under this plugin (<c>plugin:&lt;id&gt;.&lt;subCategory&gt;</c>).</summary>
-    public IDesuwaLogger CreateLogger(string subCategory) {
+    public ILogger CreateLogger(string subCategory) {
         ArgumentException.ThrowIfNullOrWhiteSpace(subCategory);
         return _loggerFactory.CreateLogger($"plugin:{PluginId}.{subCategory.Trim()}");
     }

@@ -41,6 +41,9 @@
             <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
         </PackageReference>
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2"/>
+        <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.15"/>
+        <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.15"/>
+        <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.15"/>
         <PackageReference Include="Sentry" Version="7.1.0" />
     </ItemGroup>
     <Import Project="..\Desuwa.Media\Native.props" />

@@ -1,19 +1,58 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
-using Desuwa.Framework.Logging;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
 
+internal readonly record struct LogEntry(
+    DateTimeOffset Timestamp,
+    LogLevel Level,
+    string Category,
+    string Message,
+    Exception? Exception = null);
+
 /// <summary>
-/// Thread-safe daily rolling file logger with an in-memory ring buffer and DEBUG output sink.
+/// Builds the host <see cref="ILoggerFactory"/> backed by <see cref="RollingFileLoggerProvider"/>,
+/// plus Console + Debug providers in DEBUG builds.
+/// </summary>
+internal static class AppLogging {
+    internal static ILoggerFactory CreateFactory(
+        string logDirectory,
+        LogLevel minimumLevel,
+        out RollingFileLoggerProvider fileProvider,
+        bool includeDebugSinks = true,
+        int retainedFiles = 14,
+        int ringCapacity = 256,
+        Func<DateTimeOffset>? clock = null) {
+        var provider = new RollingFileLoggerProvider(logDirectory, minimumLevel, retainedFiles, ringCapacity, clock);
+        fileProvider = provider;
+        return LoggerFactory.Create(builder => {
+            builder.SetMinimumLevel(minimumLevel);
+            // Register via factory delegate so LoggerFactory owns and disposes the provider on shutdown.
+            builder.Services.AddSingleton<ILoggerProvider>(_ => provider);
+#if DEBUG
+            if (includeDebugSinks) {
+                builder.AddSimpleConsole(options => {
+                    options.SingleLine = true;
+                    options.TimestampFormat = "HH:mm:ss.fff ";
+                });
+                builder.AddDebug();
+            }
+#endif
+        });
+    }
+}
+
+/// <summary>
+/// Thread-safe daily rolling UTF-8 file <see cref="ILoggerProvider"/> with an in-memory ring buffer.
 /// Never throws on storage/IO failures so logging cannot destabilize the host.
 /// </summary>
-internal sealed class AppLoggerFactory : IDesuwaLoggerFactory, IDisposable {
+internal sealed class RollingFileLoggerProvider : ILoggerProvider {
     readonly Lock _gate = new();
     readonly string _logDirectory;
     readonly LogLevel _minimumLevel;
@@ -26,7 +65,7 @@ internal sealed class AppLoggerFactory : IDesuwaLoggerFactory, IDisposable {
     DateOnly _currentDate;
     bool _disposed;
 
-    public AppLoggerFactory(
+    public RollingFileLoggerProvider(
         string logDirectory,
         LogLevel minimumLevel = LogLevel.Information,
         int retainedFiles = 14,
@@ -44,9 +83,9 @@ internal sealed class AppLoggerFactory : IDesuwaLoggerFactory, IDisposable {
     public string LogDirectory => _logDirectory;
     public event Action<LogEntry>? EntryWritten;
 
-    public IDesuwaLogger CreateLogger(string category) {
-        var name = string.IsNullOrWhiteSpace(category) ? "Desuwa" : category.Trim();
-        return new ScopedLogger(this, name);
+    public ILogger CreateLogger(string categoryName) {
+        var name = string.IsNullOrWhiteSpace(categoryName) ? "Desuwa" : categoryName.Trim();
+        return new CategoryLogger(this, name);
     }
 
     public IReadOnlyList<LogEntry> GetRecentEntries() {
@@ -71,7 +110,7 @@ internal sealed class AppLoggerFactory : IDesuwaLoggerFactory, IDisposable {
         }
     }
 
-    bool IsEnabled(LogLevel level) => !_disposed && level >= _minimumLevel;
+    bool IsEnabled(LogLevel level) => !_disposed && level != LogLevel.None && level >= _minimumLevel;
 
     void Write(LogLevel level, string category, string message, Exception? exception) {
         if (!IsEnabled(level))
@@ -80,10 +119,6 @@ internal sealed class AppLoggerFactory : IDesuwaLoggerFactory, IDisposable {
         var now = _clock();
         var entry = new LogEntry(now, level, category, message ?? string.Empty, exception);
         var formatted = FormatLine(entry);
-
-#if DEBUG
-        Debug.WriteLine(formatted);
-#endif
 
         lock (_gate) {
             if (_disposed) return;
@@ -154,10 +189,17 @@ internal sealed class AppLoggerFactory : IDesuwaLoggerFactory, IDisposable {
         return $"{ts} [{tag}] [{entry.Category}] {entry.Message}{Environment.NewLine}{entry.Exception}";
     }
 
-    sealed class ScopedLogger(AppLoggerFactory owner, string category) : IDesuwaLogger {
-        public string Category => category;
+    sealed class CategoryLogger(RollingFileLoggerProvider owner, string category) : ILogger {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel level) => owner.IsEnabled(level);
-        public void Log(LogLevel level, string message, Exception? exception = null) =>
-            owner.Write(level, category, message, exception);
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
+            if (!owner.IsEnabled(logLevel))
+                return;
+            var message = formatter(state, exception);
+            if (string.IsNullOrEmpty(message) && exception == null)
+                return;
+            owner.Write(logLevel, category, message, exception);
+        }
     }
 }

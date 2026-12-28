@@ -1,4 +1,5 @@
-using Desuwa.Framework.Logging;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -26,19 +27,19 @@ public sealed partial class PluginLoader {
     readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
     readonly List<PluginLoadResult> _results = [];
     readonly string _pluginDataRoot;
-    readonly IDesuwaLoggerFactory _loggerFactory;
-    readonly IDesuwaLogger _log;
+    readonly ILoggerFactory _loggerFactory;
+    readonly ILogger _log;
 
-    public PluginLoader(string? pluginDataRoot = null, IDesuwaLoggerFactory? loggerFactory = null) {
+    public PluginLoader(string? pluginDataRoot = null, ILoggerFactory? loggerFactory = null) {
         _pluginDataRoot = string.IsNullOrWhiteSpace(pluginDataRoot)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Desuwa", "plugin-data")
             : Path.GetFullPath(pluginDataRoot);
-        _loggerFactory = loggerFactory ?? NullDesuwaLoggerFactory.Instance;
+        _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         _log = _loggerFactory.CreateLogger("PluginLoader");
     }
 
     public PluginRegistry Registry { get; } = new();
-    public IDesuwaLoggerFactory LoggerFactory => _loggerFactory;
+    public ILoggerFactory LoggerFactory => _loggerFactory;
     public IReadOnlyList<PluginLoadResult> Results => _results;
     public IReadOnlyCollection<string> LoadedPluginIds => _loaded;
     public bool IsLoaded(string pluginId) => _loaded.Contains(pluginId);
@@ -216,20 +217,23 @@ public sealed partial class PluginLoader {
         _results.Add(result);
         switch (result.Status) {
             case PluginLoadStatus.Loaded:
-                _log.Info($"Loaded plugin '{result.PluginId}' v{result.Manifest?.Version ?? "?"}" +
-                    (result.IsDevOverride ? " (dev override)" : result.IsBuiltIn ? " (built-in)" : string.Empty));
+                var kind = result.IsDevOverride ? " (dev override)" : result.IsBuiltIn ? " (built-in)" : string.Empty;
+                _log.LogInformation("Loaded plugin '{PluginId}' v{Version}{Kind}",
+                    result.PluginId, result.Manifest?.Version ?? "?", kind);
                 break;
             case PluginLoadStatus.Disabled:
             case PluginLoadStatus.Shadowed:
             case PluginLoadStatus.SafeMode:
-                _log.Info($"Skipped plugin '{result.PluginId}' ({result.Status}).");
+                _log.LogInformation("Skipped plugin '{PluginId}' ({Status}).", result.PluginId, result.Status);
                 break;
             case PluginLoadStatus.Incompatible:
             case PluginLoadStatus.Conflict:
-                _log.Warn($"Rejected plugin '{result.PluginId}' ({result.Status}): {result.Error}");
+                _log.LogWarning("Rejected plugin '{PluginId}' ({Status}): {Error}",
+                    result.PluginId, result.Status, result.Error);
                 break;
             default:
-                _log.Error($"Failed to load plugin '{result.PluginId}': {result.Error}", result.Exception);
+                _log.LogError(result.Exception, "Failed to load plugin '{PluginId}': {Error}",
+                    result.PluginId, result.Error);
                 break;
         }
         return result;

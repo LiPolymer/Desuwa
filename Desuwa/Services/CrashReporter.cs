@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
-using Desuwa.Framework.Logging;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
 
@@ -39,7 +39,7 @@ internal static class CrashReporter {
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     static int _fatal;
     internal static Func<PluginBootRecord?>? PluginProgress { get; set; }
-    internal static IDesuwaLogger? Logger { get; set; }
+    internal static ILogger? Logger { get; set; }
 
     internal static string LogDirectory => Path.Combine(AppSettings.DefaultDirectory, "logs");
 
@@ -71,7 +71,7 @@ internal static class CrashReporter {
     }
 
     internal static CrashRecord Capture(Exception exception, string source, bool fatal) {
-        Logger?.Log(fatal ? LogLevel.Critical : LogLevel.Error, $"Unhandled exception from {source}: {exception.Message}", exception);
+        Logger?.Log(fatal ? LogLevel.Critical : LogLevel.Error, exception, "Unhandled exception from {Source}: {Message}", source, exception.Message);
         var eventId = Telemetry.Capture(exception, source, fatal);
         var record = new CrashRecord(Telemetry.Version, DateTimeOffset.Now, source, fatal, eventId,
             exception.GetType().FullName ?? exception.GetType().Name,

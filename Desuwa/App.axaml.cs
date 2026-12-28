@@ -7,7 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
-using Desuwa.Framework.Logging;
+using Microsoft.Extensions.Logging;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
@@ -26,7 +26,8 @@ public partial class App : Application {
     bool _crashWindowOpen;
     bool _restartAfterExit;
     bool _noticeShowing;
-    internal AppLoggerFactory LoggerFactory { get; }
+    internal ILoggerFactory LoggerFactory { get; }
+    internal RollingFileLoggerProvider FileLogProvider { get; }
     public PluginLoader Plugins { get; }
 
     public App() {
@@ -35,7 +36,8 @@ public partial class App : Application {
 #else
         const LogLevel minLevel = LogLevel.Information;
 #endif
-        LoggerFactory = new AppLoggerFactory(CrashReporter.LogDirectory, minLevel);
+        LoggerFactory = AppLogging.CreateFactory(CrashReporter.LogDirectory, minLevel, out var fileProvider);
+        FileLogProvider = fileProvider;
         CrashReporter.Logger = LoggerFactory.CreateLogger("CrashReporter");
         Plugins = new PluginLoader(AppSettings.PluginDataDirectory, LoggerFactory);
     }

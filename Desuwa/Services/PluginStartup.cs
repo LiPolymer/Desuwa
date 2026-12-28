@@ -6,7 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Desuwa.Framework.Logging;
+using Microsoft.Extensions.Logging;
 using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Services;
@@ -16,7 +16,7 @@ internal sealed record PluginBootRecord(string Stage, string? PluginId, string? 
 
 internal sealed class PluginStartup(string baseDirectory, PluginLoader loader, AppSettings settings, string[] args) : IDisposable {
     readonly string[] _development = App.ParseExternalPluginDirectories(args).ToArray();
-    readonly IDesuwaLogger _log = loader.LoggerFactory.CreateLogger("PluginStartup");
+    readonly ILogger _log = loader.LoggerFactory.CreateLogger("PluginStartup");
     FileStream? _lease;
     string Marker => Path.Combine(Store.State, "startup.json");
     internal string SettingsPath { get; } = Path.Combine(baseDirectory, "settings.json");
@@ -67,12 +67,13 @@ internal sealed class PluginStartup(string baseDirectory, PluginLoader loader, A
             return PluginBootMode.Safe;
         }
         if (args.Contains("--safe-mode", StringComparer.OrdinalIgnoreCase)) {
-            _log.Warn("Booting in Safe Mode (--safe-mode).");
+            _log.LogWarning("Booting in Safe Mode (--safe-mode).");
             return PluginBootMode.Safe;
         }
         var mode = Previous == null ? PluginBootMode.Normal : Silent ? PluginBootMode.Safe : PluginBootMode.Prompt;
         if (Previous != null)
-            _log.Warn($"Previous startup did not finish (stage: {Previous.Stage}, plugin: {Previous.PluginId ?? "none"}); boot mode = {mode}.");
+            _log.LogWarning("Previous startup did not finish (stage: {Stage}, plugin: {PluginId}); boot mode = {Mode}.",
+                Previous.Stage, Previous.PluginId ?? "none", mode);
         return mode;
     }
 
@@ -95,7 +96,7 @@ internal sealed class PluginStartup(string baseDirectory, PluginLoader loader, A
         var results = loader.LoadDiscovered(allowed, settings.DisabledPlugins, SafeMode, candidate => Stage("Loading", candidate));
         if (!SafeMode) Store.RecordResults(results);
         foreach (var notice in Store.Notices)
-            _log.Warn(notice);
+            _log.LogWarning("{Notice}", notice);
         Stage("Services");
     }
 
@@ -112,7 +113,7 @@ internal sealed class PluginStartup(string baseDirectory, PluginLoader loader, A
             File.Delete(Marker);
         }
         Progress = Progress! with { Stage = SafeMode ? "SafeMode" : "Ready" };
-        _log.Info($"Plugin startup completed ({Progress.Stage}).");
+        _log.LogInformation("Plugin startup completed ({Stage}).", Progress.Stage);
         Updated?.Invoke();
     }
 

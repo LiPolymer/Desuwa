@@ -34,6 +34,7 @@ internal sealed class PluginAssemblyLoadContext : AssemblyLoadContext {
             return false;
         return simpleName.Equals("Desuwa.Framework", StringComparison.OrdinalIgnoreCase)
             || simpleName.Equals("CommunityToolkit.Mvvm", StringComparison.OrdinalIgnoreCase)
+            || simpleName.Equals("Microsoft.Extensions.Logging.Abstractions", StringComparison.OrdinalIgnoreCase)
             || simpleName.Equals("Avalonia", StringComparison.OrdinalIgnoreCase)
             || simpleName.StartsWith("Avalonia.", StringComparison.OrdinalIgnoreCase)
             || simpleName.Equals("SkiaSharp", StringComparison.OrdinalIgnoreCase)
