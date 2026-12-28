@@ -44,9 +44,10 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         VerticalAlignment = VerticalAlignment.Center
     };
     readonly Decorator _buttonIconHost = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock _buttonBadge = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 84, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly TextBlock _buttonBadge = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     (bool Missing, int Count, string? SourceId)? _buttonIconKey;
 
+    TextBlock? _liveReadout;
     DispatcherTimer? _liveReadoutTimer;
     bool _attached;
     SceneVariable? _drop;
@@ -114,6 +115,21 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         PointerEntered += OnFieldHover;
         PointerExited += OnFieldHover;
         UpdateAppearance();
+    }
+
+    internal Control CreateLiveReadout() {
+        _liveReadout = new TextBlock {
+            FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace"),
+            FontSize = 11,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 2, 2, 0),
+            Opacity = 0.8,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            IsVisible = false
+        };
+        _liveReadout.Bind(TextBlock.ForegroundProperty, _liveReadout.GetResourceObservable("TextFillColorSecondaryBrush"));
+        UpdateAppearance();
+        return _liveReadout;
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
@@ -210,19 +226,20 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
                 _ => MakeIcon(FluentGlyph.Layer, 14)
             };
         }
-        bool showLiveReadout = _isInline && _slots.Count == 1 && active && !missing && _experience?.PowerMode == true;
-        bool showCount = !showLiveReadout && _showBadgeCount && layers.Count > 1;
-        _buttonBadge.IsVisible = showLiveReadout || showCount;
+        bool showCount = _showBadgeCount && layers.Count > 1;
+        _buttonBadge.IsVisible = showCount;
+        if (showCount)
+            _buttonBadge.Text = layers.Count.ToString();
+
+        bool showLiveReadout = _isInline && _liveReadout != null && _slots.Count == 1 && active && !missing && _experience?.PowerMode == true;
+        if (_liveReadout != null)
+            _liveReadout.IsVisible = showLiveReadout;
+
         if (showLiveReadout) {
             UpdateLiveReadout(_slots[0], layers);
             EnsureLiveReadoutTimer();
         } else {
             StopLiveReadoutTimer();
-            if (showCount)
-                _buttonBadge.Text = layers.Count.ToString();
-        }
-
-        if (!showLiveReadout) {
             var label = _slots.Count == 1 ? _slots[0].Label : "属性";
             var tip = active ? $"{label} · {string.Join("、", layers.Select(Describe))}" : $"驱动{label} · 选择来源或拖入变量";
             AutomationProperties.SetName(this, tip);
@@ -275,7 +292,10 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         } else {
             text = "—";
         }
-        _buttonBadge.Text = text;
+        if (_liveReadout != null) {
+            _liveReadout.Text = $"→ {text}";
+            ToolTip.SetTip(_liveReadout, tip);
+        }
         AutomationProperties.SetName(this, tip);
         ToolTip.SetTip(this, tip);
     }

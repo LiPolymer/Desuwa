@@ -16,8 +16,15 @@ public sealed class DriverField : Grid {
 
     public void AttachButton(Control button) {
         ColumnDefinitions = new ColumnDefinitions("*,Auto");
+        RowDefinitions = new RowDefinitions("Auto,Auto");
         ColumnSpacing = 3;
         SetColumn(button, 1);
         Children.Add(button);
+    }
+
+    public void AttachReadout(Control readout) {
+        SetRow(readout, 1);
+        SetColumnSpan(readout, 2);
+        Children.Add(readout);
     }
 }
