@@ -215,6 +215,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider) : IPlugin {
             .Inspector("图形设置", static ui => {
                 ui.Field(ShapeElement.KindField);
                 ui.Custom(ShapeInspectorHelpers.CreateGizmoHint);
+                ui.Custom(ShapePonder.Create);
                 ui.Row(static r => {
                     r.Owned(static m => m.FillModel, "填充");
                     r.Owned(static m => m.StrokeModel, "描边");
