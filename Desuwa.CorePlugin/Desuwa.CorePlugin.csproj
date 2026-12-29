@@ -10,6 +10,8 @@
         <ProjectReference Include="..\Desuwa.Framework\Desuwa.Framework.csproj" />
         <ProjectReference Include="..\Desuwa.Media\Desuwa.Media.csproj" />
         <ProjectReference Include="..\Desuwa.SourceGenerators\Desuwa.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+        <InternalsVisibleTo Include="Desuwa.Tests" />
+        <PackageReference Include="Jint" Version="4.19.0" />
         <PackageReference Include="SkiaSharp" Version="3.119.4" />
         <PackageReference Include="FluentAvaloniaUI" Version="3.1.0" />
         <PackageReference Include="FluentIcons.Avalonia.Fluent" Version="2.1.345" />

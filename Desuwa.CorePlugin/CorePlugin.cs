@@ -310,6 +310,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider) : IPlugin {
         Sources.ValueOperations.Register(builder);
         Sources.ConversionOperations.Register(builder);
         Sources.SignalOperations.Register(builder);
+        Sources.JavaScriptDriver.Register(builder);
         AudioDriverSources.Register(builder);
         MediaCoverDriver.Register(builder);
         ResourceSequenceDriver.Register(builder);
