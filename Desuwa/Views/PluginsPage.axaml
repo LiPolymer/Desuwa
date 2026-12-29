@@ -210,9 +210,6 @@
                                             IsVisible="{Binding SelectedPlugin.CanUninstall}"
                                             Command="{Binding SelectedPlugin.ToggleUninstallCommand}"
                                             VerticalAlignment="Center" />
-                                    <TextBlock Classes="detail" Text="通过 --extPlugDir 加载（开发覆盖模式）"
-                                               VerticalAlignment="Center"
-                                               IsVisible="{Binding SelectedPlugin.IsDevOverride}" />
                                 </StackPanel>
                             </StackPanel>
 
@@ -246,8 +243,6 @@
                         <TextBlock Text="{Binding SelectedPlugin.BlockingReason}" FontSize="12" TextWrapping="Wrap"
                                    Foreground="{DynamicResource SystemFillColorCautionBrush}"
                                    IsVisible="{Binding SelectedPlugin.BlockingReason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        <SelectableTextBlock Classes="detail" Text="{Binding SelectedPlugin.Location}" TextWrapping="Wrap" Opacity="0.75"
-                                             IsVisible="{Binding SelectedPlugin.Location, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     </StackPanel>
 
                     <!-- Native WinUI 3 Top Detail Tabs -->
