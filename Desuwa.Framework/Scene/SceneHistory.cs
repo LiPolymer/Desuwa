@@ -15,7 +15,10 @@ namespace Desuwa.Framework.Scene;
 public sealed class SceneHistory {
     const int Capacity = 64;
     readonly SceneObserver _observer;
-    readonly List<(State Before, State After)> _edits = [];
+    readonly List<(State Before, State After, Guid? Author)> _edits = [];
+    internal bool IsBusy => !_editing || _applying || _transactionDepth != 0;
+    internal Guid? UndoAuthor => _position > 0 && _pending == null ? _edits[_position - 1].Author : null;
+    internal Guid? RedoAuthor => CanRedo ? _edits[_position].Author : null;
     int _position;
     Element[] _selection = [];
     State? _pending;
@@ -116,7 +119,32 @@ public sealed class SceneHistory {
             CommitCheckpoint(getSelection());
     }
 
-    void CommitCheckpoint(IReadOnlyList<Element> selection) {
+    // The editor owns selection and structural notifications. A rejected batch
+    // must restore live references without consuming an undo or dropping redo.
+    internal void ApplyAtomic(Guid author, IReadOnlyList<Element> selection, Action apply) {
+        if (IsBusy) throw new InvalidOperationException("Editor is busy.");
+        CommitCheckpoint(selection);
+        _transactionDepth++;
+        try {
+            apply();
+        } catch {
+            _applying = true;
+            try {
+                _pending?.Restore();
+            } finally {
+                _pending = null;
+                _applying = false;
+                _observer.Arm();
+                Changed?.Invoke();
+            }
+            throw;
+        } finally {
+            _transactionDepth--;
+        }
+        CommitCheckpoint(selection, author);
+    }
+
+    void CommitCheckpoint(IReadOnlyList<Element> selection, Guid? author = null) {
         if (!_selection.SequenceEqual(selection))
             _selection = [.. selection];
         if (_pending is not { } before)
@@ -127,7 +155,7 @@ public sealed class SceneHistory {
         var after = before.Complete(_selection);
         if (after.HasChanges) {
             _edits.RemoveRange(_position, _edits.Count - _position);
-            _edits.Add((before, after));
+            _edits.Add((before, after, author));
             if (_edits.Count > Capacity)
                 _edits.RemoveAt(0);
             _position = _edits.Count;
