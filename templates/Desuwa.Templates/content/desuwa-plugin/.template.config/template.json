@@ -1,0 +1,131 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Desuwa",
+  "classifications": [
+    "Desuwa",
+    "Plugin",
+    "Avalonia"
+  ],
+  "identity": "Desuwa.Templates.Plugin.CSharp",
+  "name": "Desuwa Plugin",
+  "shortName": "desuwa-plugin",
+  "description": "Creates an external Desuwa wallpaper plugin project targeting Desuwa.Framework.",
+  "sourceName": "DesuwaPlugin",
+  "defaultName": "MyDesuwaPlugin",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "symbols": {
+    "NameLower": {
+      "type": "generated",
+      "generator": "casing",
+      "parameters": {
+        "source": "name",
+        "toLower": true
+      }
+    },
+    "PluginId": {
+      "type": "parameter",
+      "datatype": "string",
+      "displayName": "Plugin ID",
+      "description": "Unique plugin ID used in plugin.json and IPlugin.Id (defaults to lowercased project name).",
+      "defaultValue": ""
+    },
+    "ResolvedPluginId": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "PluginId",
+        "fallbackVariableName": "NameLower"
+      },
+      "replaces": "desuwa.plugin.template"
+    },
+    "PluginName": {
+      "type": "parameter",
+      "datatype": "string",
+      "displayName": "Plugin Display Name",
+      "description": "Human-readable plugin name displayed in Desuwa (defaults to project name).",
+      "defaultValue": ""
+    },
+    "ResolvedPluginName": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "PluginName",
+        "fallbackVariableName": "name"
+      },
+      "replaces": "Desuwa Plugin Template"
+    },
+    "Author": {
+      "type": "parameter",
+      "datatype": "string",
+      "displayName": "Author",
+      "description": "Plugin author written to plugin.json.",
+      "defaultValue": "Your Name",
+      "replaces": "TemplateAuthor"
+    },
+    "Description": {
+      "type": "parameter",
+      "datatype": "string",
+      "displayName": "Description",
+      "description": "Short plugin description written to plugin.json.",
+      "defaultValue": "A Desuwa wallpaper plugin.",
+      "replaces": "TemplateDescription"
+    },
+    "SdkVersion": {
+      "type": "parameter",
+      "datatype": "string",
+      "displayName": "Desuwa.Framework Version",
+      "description": "NuGet package version of Desuwa.Framework to reference.",
+      "defaultValue": "1.0.0-alpha.1",
+      "replaces": "1.0.0-alpha.1"
+    },
+    "WithElement": {
+      "type": "parameter",
+      "datatype": "bool",
+      "displayName": "Include sample Element",
+      "description": "Include a starter [Element] and AXAML UserControl view.",
+      "defaultValue": "true"
+    },
+    "WithSettings": {
+      "type": "parameter",
+      "datatype": "bool",
+      "displayName": "Include SettingsPage",
+      "description": "Include a starter SettingsPage with AXAML view and JSON config persistence.",
+      "defaultValue": "false"
+    },
+    "WithHostedService": {
+      "type": "parameter",
+      "datatype": "bool",
+      "displayName": "Include HostedService",
+      "description": "Include a starter IPluginHostedService background service.",
+      "defaultValue": "false"
+    }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "condition": "(!WithElement)",
+          "exclude": [
+            "Elements/**"
+          ]
+        },
+        {
+          "condition": "(!WithSettings)",
+          "exclude": [
+            "Settings/**"
+          ]
+        },
+        {
+          "condition": "(!WithHostedService)",
+          "exclude": [
+            "Services/**"
+          ]
+        }
+      ]
+    }
+  ]
+}

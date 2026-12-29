@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DesuwaPlugin.Settings.PluginSettingsView">
+    <StackPanel Spacing="12" MaxWidth="520" HorizontalAlignment="Left">
+        <TextBlock Text="Desuwa Plugin Template 设置" FontSize="16" FontWeight="SemiBold" />
+        <TextBlock x:Name="ApiVersionText" FontSize="12" Opacity="0.75" />
+        <TextBox x:Name="MessageBox" PlaceholderText="默认显示文本" />
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Content="保存配置" Click="OnSaveClick" />
+            <TextBlock x:Name="StatusText" FontSize="12" Opacity="0.75" VerticalAlignment="Center" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -80,9 +80,9 @@ public partial class PluginsPage : UserControl {
         if (topLevel?.StorageProvider == null)
             return;
         var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
-            Title = "选择插件压缩包 (.zip)",
+            Title = "选择插件包 (.desup)",
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("Desuwa 插件包") { Patterns = ["*.zip"] }]
+            FileTypeFilter = [new FilePickerFileType("Desuwa 插件包") { Patterns = ["*.desup", "*.zip"] }]
         });
         var path = files.FirstOrDefault()?.TryGetLocalPath();
         if (!string.IsNullOrWhiteSpace(path))
@@ -100,7 +100,8 @@ public partial class PluginsPage : UserControl {
         e.Handled = true;
         var path = e.DataTransfer.TryGetFiles()?
             .Select(static f => f.TryGetLocalPath())
-            .FirstOrDefault(static p => !string.IsNullOrWhiteSpace(p) && p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(static p => !string.IsNullOrWhiteSpace(p) &&
+                (p.EndsWith(".desup", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)));
         if (!string.IsNullOrWhiteSpace(path))
             await InstallZipWithConfirmationAsync(path);
     }

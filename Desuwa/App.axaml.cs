@@ -85,11 +85,11 @@ public partial class App : Application {
         for (int i = 0; i < args.Count; i++) {
             var arg = args[i];
             if (arg.Equals("--extPlugDir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count) {
-                var next = args[++i];
+                var next = args[++i].Trim().Trim('"');
                 if (!string.IsNullOrWhiteSpace(next))
-                    dirs.Add(next.Trim());
+                    dirs.Add(next);
             } else if (arg.StartsWith("--extPlugDir=", StringComparison.OrdinalIgnoreCase)) {
-                var val = arg["--extPlugDir=".Length..].Trim();
+                var val = arg["--extPlugDir=".Length..].Trim().Trim('"');
                 if (!string.IsNullOrWhiteSpace(val))
                     dirs.Add(val);
             }

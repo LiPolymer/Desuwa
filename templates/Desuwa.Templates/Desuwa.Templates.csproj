@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <PackageType>Template</PackageType>
+        <PackageId>Desuwa.Templates</PackageId>
+        <Version>1.0.0-alpha.1</Version>
+        <Title>Desuwa Plugin Templates</Title>
+        <Authors>Desuwa</Authors>
+        <Description>Project templates for creating external Desuwa wallpaper plugins.</Description>
+        <!-- All Rights Reserved (ARR); NuGet PackageLicenseExpression only accepts SPDX identifiers -->
+        <Copyright>All Rights Reserved</Copyright>
+        <RepositoryUrl>https://gitlab.com/LiPolymer/Desuwa</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+        <PackageTags>dotnet-new;templates;desuwa;avalonia;plugin</PackageTags>
+
+        <TargetFramework>net10.0</TargetFramework>
+        <IncludeContentInPack>true</IncludeContentInPack>
+        <IncludeBuildOutput>false</IncludeBuildOutput>
+        <ContentTargetFolders>content</ContentTargetFolders>
+        <NoWarn>$(NoWarn);NU5128</NoWarn>
+        <NoDefaultExcludes>true</NoDefaultExcludes>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Content Include="content\**\*" Exclude="content\**\bin\**;content\**\obj\**" />
+        <Compile Remove="**\*" />
+    </ItemGroup>
+</Project>

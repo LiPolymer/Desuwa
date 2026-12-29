@@ -13,6 +13,8 @@
                                         Condition="'%(Filename)' == 'Desuwa.Framework'
                                                 Or '%(Filename)' == 'CommunityToolkit.Mvvm'
                                                 Or '%(Filename)' == 'Microsoft.Extensions.Logging.Abstractions'
+                                                Or '%(Filename)' == 'Microsoft.Extensions.DependencyInjection.Abstractions'
+                                                Or '%(Filename)' == 'MicroCom.Runtime'
                                                 Or '%(Filename)' == 'Avalonia'
                                                 Or $([System.String]::Copy('%(Filename)').StartsWith('Avalonia.', System.StringComparison.OrdinalIgnoreCase))
                                                 Or '%(Filename)' == 'FluentAvalonia'
@@ -25,5 +27,29 @@
                                                 Or $([System.String]::Copy('%(Filename)').StartsWith('HarfBuzzSharp.', System.StringComparison.OrdinalIgnoreCase))" />
             <ReferenceCopyLocalPaths Remove="@(_DesuwaHostSharedCopyLocal)" />
         </ItemGroup>
+    </Target>
+
+    <!--
+        Packages the built plugin output directory into a distributable .desup (Zip) archive
+        ready for Desuwa's "Install from local..." or drag-and-drop installation.
+        Invoke explicitly via `dotnet build -t:PackDesuwaPlugin` or automatically on `dotnet publish`.
+    -->
+    <Target Name="PackDesuwaPlugin"
+            DependsOnTargets="Build"
+            AfterTargets="Publish"
+            Condition="'$(EnableDynamicLoading)' == 'true' And '$(DesuwaDisablePluginPackage)' != 'true'">
+        <PropertyGroup>
+            <_DesuwaPluginVersion Condition="'$(Version)' != ''">$(Version)</_DesuwaPluginVersion>
+            <_DesuwaPluginVersion Condition="'$(_DesuwaPluginVersion)' == ''">1.0.0</_DesuwaPluginVersion>
+            <DesuwaPluginPackageFileName Condition="'$(DesuwaPluginPackageFileName)' == ''">$(AssemblyName)-$(_DesuwaPluginVersion).desup</DesuwaPluginPackageFileName>
+            <DesuwaPluginPackageOutputDir Condition="'$(DesuwaPluginPackageOutputDir)' == ''">$([System.IO.Path]::GetFullPath('$(TargetDir)..'))</DesuwaPluginPackageOutputDir>
+            <DesuwaPluginPackageOutputPath Condition="'$(DesuwaPluginPackageOutputPath)' == ''">$([System.IO.Path]::Combine('$(DesuwaPluginPackageOutputDir)', '$(DesuwaPluginPackageFileName)'))</DesuwaPluginPackageOutputPath>
+        </PropertyGroup>
+
+        <MakeDir Directories="$(DesuwaPluginPackageOutputDir)" />
+        <ZipDirectory SourceDirectory="$(TargetDir)"
+                      DestinationFile="$(DesuwaPluginPackageOutputPath)"
+                      Overwrite="true" />
+        <Message Importance="High" Text="Desuwa plugin package created: $(DesuwaPluginPackageOutputPath)" />
     </Target>
 </Project>
