@@ -13,6 +13,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="Desuwa.Tests" />
+        <InternalsVisibleTo Include="Desuwa.Mcp" />
         <ProjectReference Include="..\Desuwa.SourceGenerators\Desuwa.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     </ItemGroup>
 
