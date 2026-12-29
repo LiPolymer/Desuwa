@@ -36,6 +36,8 @@ public partial class EditorToolWindow : FloatingToolWindow {
     internal void SetPicking(bool active) => PickingBanner.IsVisible = active;
     void OnExitPickingClick(object? sender, RoutedEventArgs e) => ExitPickingRequested?.Invoke();
     readonly HierarchyTree _tree = new();
+    internal bool HierarchyBusy => _tree.Busy || _creation != null || PickingBanner.IsVisible;
+    internal void RevealElement(Desuwa.Framework.Elements.Element element) => _tree.RevealElement(element);
     readonly List<(Window Child, Window Owner)> _hiddenChildren = [];
     HierarchyCommands _commands = null!;
     CancellationTokenSource? _creation;

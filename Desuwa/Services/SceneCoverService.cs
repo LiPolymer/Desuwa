@@ -95,7 +95,7 @@ internal sealed class SceneCoverService(SceneLibrary library) {
         return Encode(bitmap);
     }
 
-    static bool Ready(SceneSurface surface) {
+    internal static bool Ready(SceneSurface surface) {
         foreach (var host in surface.Hosts) {
             if (!host.IsEffectivelyVisible) continue;
             if (host.View is IFrameReadiness { HasFrame: false }) return false;

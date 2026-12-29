@@ -192,6 +192,14 @@ internal sealed class HierarchyTree : TreeView, IDisposable {
         }
     }
 
+    internal bool Busy => _editing != null || _pressed != null || _pointer != null;
+
+    internal void RevealElement(Element element) {
+        if (!_rows.TryGetValue(element, out var row))
+            throw new InvalidOperationException("Element not in the hierarchy.");
+        BringToRow(row);
+    }
+
     void BringToRow(HierarchyTreeItem row, bool focus = false) {
         Reveal(row);
         var focusManager = focus ? TopLevel.GetTopLevel(this)?.FocusManager : null;
