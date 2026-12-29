@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -14,7 +15,7 @@ namespace Desuwa.Controls;
 
 /// <summary>
 /// Lightweight, zero-dependency Fluent 2 Markdown renderer built on native Avalonia 12 controls.
-/// Supports headings, paragraphs, bold/italic/inline-code/links, bullet &amp; numbered lists,
+/// Supports headings, paragraphs, nested bold/italic/inline-code/links, bullet &amp; numbered lists,
 /// fenced code blocks, blockquotes, horizontal rules, and safe local relative images.
 /// </summary>
 public sealed partial class MarkdownView : UserControl {
@@ -23,6 +24,9 @@ public sealed partial class MarkdownView : UserControl {
 
     public static readonly StyledProperty<string?> BaseDirectoryProperty =
         AvaloniaProperty.Register<MarkdownView, string?>(nameof(BaseDirectory));
+
+    static readonly FontFamily MonoFont = new("Cascadia Code, Consolas, monospace");
+    static readonly Cursor HandCursor = new(StandardCursorType.Hand);
 
     readonly StackPanel _root = new() { Spacing = 8 };
 
@@ -118,7 +122,7 @@ public sealed partial class MarkdownView : UserControl {
 
             // Unordered list - / * / +
             if (UnorderedListRegex().IsMatch(line)) {
-                var listPanel = new StackPanel { Spacing = 4, Margin = new Thickness(4, 0, 0, 0) };
+                var listPanel = new StackPanel { Spacing = 5, Margin = new Thickness(4, 0, 0, 0) };
                 while (i < lines.Length) {
                     var m = UnorderedListRegex().Match(lines[i]);
                     if (!m.Success) break;
@@ -131,7 +135,7 @@ public sealed partial class MarkdownView : UserControl {
 
             // Ordered list 1.
             if (OrderedListRegex().IsMatch(line)) {
-                var listPanel = new StackPanel { Spacing = 4, Margin = new Thickness(4, 0, 0, 0) };
+                var listPanel = new StackPanel { Spacing = 5, Margin = new Thickness(4, 0, 0, 0) };
                 while (i < lines.Length) {
                     var m = OrderedListRegex().Match(lines[i]);
                     if (!m.Success) break;
@@ -177,7 +181,7 @@ public sealed partial class MarkdownView : UserControl {
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, level == 1 ? 2 : 8, 0, 0)
         };
-        AppendInlines(tb.Inlines!, text);
+        AppendInlines(tb.Inlines!, text, size, FontWeight.SemiBold, italic: false);
         if (level <= 2) {
             return new StackPanel {
                 Spacing = 5,
@@ -197,10 +201,10 @@ public sealed partial class MarkdownView : UserControl {
     Control BuildParagraph(string text) {
         var tb = new SelectableTextBlock {
             FontSize = 13.5,
-            LineHeight = 21,
+            LineSpacing = 4,
             TextWrapping = TextWrapping.Wrap
         };
-        AppendInlines(tb.Inlines!, text);
+        AppendInlines(tb.Inlines!, text, 13.5, FontWeight.Normal, italic: false);
         return tb;
     }
 
@@ -212,16 +216,16 @@ public sealed partial class MarkdownView : UserControl {
         var marker = new TextBlock {
             Text = bullet,
             FontSize = 13.5,
-            LineHeight = 21,
             MinWidth = 14,
-            Opacity = 0.75
+            Opacity = 0.75,
+            VerticalAlignment = VerticalAlignment.Top
         };
         var body = new SelectableTextBlock {
             FontSize = 13.5,
-            LineHeight = 21,
+            LineSpacing = 4,
             TextWrapping = TextWrapping.Wrap
         };
-        AppendInlines(body.Inlines!, text);
+        AppendInlines(body.Inlines!, text, 13.5, FontWeight.Normal, italic: false);
         Grid.SetColumn(body, 1);
         grid.Children.Add(marker);
         grid.Children.Add(body);
@@ -231,11 +235,11 @@ public sealed partial class MarkdownView : UserControl {
     Control BuildBlockquote(string text) {
         var tb = new SelectableTextBlock {
             FontSize = 13,
-            LineHeight = 20,
+            LineSpacing = 4,
             TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.85
+            Opacity = 0.88
         };
-        AppendInlines(tb.Inlines!, text);
+        AppendInlines(tb.Inlines!, text, 13, FontWeight.Normal, italic: false);
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("3,*"), ColumnSpacing = 10 };
         var bar = new Border {
@@ -265,9 +269,9 @@ public sealed partial class MarkdownView : UserControl {
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Content = new SelectableTextBlock {
                 Text = code,
-                FontFamily = new FontFamily("Cascadia Code, Consolas, monospace"),
+                FontFamily = MonoFont,
                 FontSize = 12.5,
-                LineHeight = 19
+                LineSpacing = 3
             }
         }
     };
@@ -303,47 +307,71 @@ public sealed partial class MarkdownView : UserControl {
         }
     }
 
-    void AppendInlines(InlineCollection inlines, string text) {
+    void AppendInlines(InlineCollection inlines, string text, double fontSize, FontWeight weight, bool italic) {
         int pos = 0;
         foreach (Match m in InlineRegex().Matches(text)) {
             if (m.Index > pos)
-                inlines.Add(new Run(text[pos..m.Index]));
+                inlines.Add(CreateRun(text[pos..m.Index], fontSize, weight, italic));
 
             if (m.Groups["code"].Success) {
-                inlines.Add(new Run(m.Groups["code"].Value) {
-                    FontFamily = new FontFamily("Cascadia Code, Consolas, monospace"),
-                    FontSize = 12.5
-                });
+                var run = new Run($" {m.Groups["code"].Value} ") {
+                    FontFamily = MonoFont,
+                    FontSize = Math.Max(11.5, fontSize - 1),
+                    FontWeight = weight,
+                    FontStyle = italic ? FontStyle.Italic : FontStyle.Normal,
+                    [!TextElement.BackgroundProperty] = this.GetResourceObservable("ControlFillColorSecondaryBrush").ToBinding()
+                };
+                inlines.Add(run);
             } else if (m.Groups["bold"].Success) {
-                inlines.Add(new Run(m.Groups["bold"].Value) { FontWeight = FontWeight.SemiBold });
+                AppendInlines(inlines, m.Groups["bold"].Value, fontSize, FontWeight.Bold, italic);
             } else if (m.Groups["italic"].Success) {
-                inlines.Add(new Run(m.Groups["italic"].Value) { FontStyle = FontStyle.Italic });
+                AppendInlines(inlines, m.Groups["italic"].Value, fontSize, weight, italic: true);
             } else if (m.Groups["linkText"].Success) {
                 var label = m.Groups["linkText"].Value;
                 var url = m.Groups["linkUrl"].Value;
                 if (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
                     (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)) {
-                    var btn = new HyperlinkButton {
-                        Content = label,
-                        Padding = new Thickness(0),
-                        MinHeight = 0,
-                        VerticalAlignment = VerticalAlignment.Center
-                    };
-                    btn.Click += (_, _) => {
-                        try {
-                            Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
-                        } catch (Exception) { }
-                    };
-                    inlines.Add(new InlineUIContainer(btn));
+                    inlines.Add(CreateLinkInline(label, uri, fontSize, weight, italic));
                 } else {
-                    inlines.Add(new Run(label));
+                    AppendInlines(inlines, label, fontSize, weight, italic);
                 }
             }
 
             pos = m.Index + m.Length;
         }
         if (pos < text.Length)
-            inlines.Add(new Run(text[pos..]));
+            inlines.Add(CreateRun(text[pos..], fontSize, weight, italic));
+    }
+
+    static Run CreateRun(string text, double fontSize, FontWeight weight, bool italic) => new(text) {
+        FontSize = fontSize,
+        FontWeight = weight,
+        FontStyle = italic ? FontStyle.Italic : FontStyle.Normal
+    };
+
+    InlineUIContainer CreateLinkInline(string label, Uri uri, double fontSize, FontWeight weight, bool italic) {
+        var linkText = new TextBlock {
+            Text = label,
+            FontSize = fontSize,
+            FontWeight = weight,
+            FontStyle = italic ? FontStyle.Italic : FontStyle.Normal,
+            TextDecorations = TextDecorations.Underline,
+            Cursor = HandCursor,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            [!TextBlock.ForegroundProperty] = this.GetResourceObservable("AccentTextFillColorPrimaryBrush").ToBinding(),
+            [ToolTip.TipProperty] = uri.AbsoluteUri
+        };
+        linkText.PointerPressed += (_, e) => {
+            if (!e.GetCurrentPoint(linkText).Properties.IsLeftButtonPressed)
+                return;
+            e.Handled = true;
+            try {
+                Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
+            } catch (Exception) { }
+        };
+        return new InlineUIContainer(linkText) {
+            BaselineAlignment = BaselineAlignment.TextBottom
+        };
     }
 
     [GeneratedRegex(@"^(#{1,4})\s+(.+)$")]
@@ -361,6 +389,6 @@ public sealed partial class MarkdownView : UserControl {
     [GeneratedRegex(@"^!\[([^\]]*)\]\(([^)]+)\)$")]
     private static partial Regex StandaloneImageRegex();
 
-    [GeneratedRegex(@"`(?<code>[^`]+)`|\*\*(?<bold>[^*]+)\*\*|\*(?<italic>[^*]+)\*|\[(?<linkText>[^\]]+)\]\((?<linkUrl>[^)]+)\)")]
+    [GeneratedRegex(@"`(?<code>[^`]+)`|\*\*(?<bold>.+?)\*\*|\*(?<italic>[^*]+)\*|\[(?<linkText>[^\]]+)\]\((?<linkUrl>[^)]+)\)")]
     private static partial Regex InlineRegex();
 }
