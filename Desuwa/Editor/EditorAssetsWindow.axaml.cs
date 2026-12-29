@@ -1,7 +1,6 @@
 using System;
 using System.Linq;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
@@ -10,7 +9,7 @@ using Desuwa.Views;
 
 namespace Desuwa.Editor;
 
-public partial class EditorAssetsWindow : Window {
+public partial class EditorAssetsWindow : FloatingToolWindow {
     AssetPreviewWindow? _preview;
     internal EditorWorkspace? Workspace { get; init; }
 
@@ -21,14 +20,7 @@ public partial class EditorAssetsWindow : Window {
         assetBrowser.Invoked += entry => Preview(library, assetBrowser, entry);
         BrowserHost.Child = assetBrowser;
 
-        Dismiss.Click += (_, _) => Close();
         Closed += (_, _) => _preview?.Close();
-        KeyDown += (_, e) => {
-            if (!e.Handled && e.Key == Key.Escape) {
-                e.Handled = true;
-                Close();
-            }
-        };
 
         this.ShowBeside(owner);
     }
@@ -52,13 +44,4 @@ public partial class EditorAssetsWindow : Window {
         _preview.ShowFor(this, ownerLibrary, entry, items);
     }
 
-    void OnDrag(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginMoveDrag(e);
-    }
-
-    void OnResize(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginResizeDrag(WindowEdge.SouthEast, e);
-    }
 }

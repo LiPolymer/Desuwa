@@ -55,7 +55,7 @@ internal sealed record ParameterRow(string Group, ParameterDefinition? Definitio
     public static string GroupTitle(string group) => group.Length == 0 ? "未分组" : group;
 }
 
-public partial class ParametersWindow : Window {
+public partial class ParametersWindow : FloatingToolWindow {
     enum Page { Manage, Pick, Preview, Edit }
     Page _page;
     EditorWorkspace _workspace = null!;
@@ -89,12 +89,10 @@ public partial class ParametersWindow : Window {
         _workspace = workspace;
         _locate = locate;
         _title = workspace.EditingModifierPrefab ? "修饰器预置参数" : workspace.EditingPrefab ? "预置参数" : "壁纸参数";
-        Title = $"Desuwa · {_title}";
         if (workspace.EditingModifierPrefab) SelectionScope.Content = "修饰器";
         _picker = new ParameterPicker(workspace, this, Publish);
         _picker.PickingChanged += PickingChanged;
         PickField.Click += (_, _) => _picker.IsPicking = PickField.IsChecked == true;
-        Dismiss.Click += (_, _) => Close();
         Back.Click += (_, _) => Manage();
         Preview.Click += (_, _) => Open(Page.Preview);
         AddSource.Click += (_, _) => Pick();
@@ -136,15 +134,18 @@ public partial class ParametersWindow : Window {
         SelectRow();
     }
 
+    protected override void OnEscape() {
+        if (_finishRename != null) return;
+        if (_pointer != null) _pointer.Capture(null);
+        else if (_picker.IsPicking) _picker.IsPicking = false;
+        else if (_page != Page.Manage) Manage();
+        else if (!string.IsNullOrEmpty(Search.Text)) Search.Clear();
+        else base.OnEscape();
+    }
+
     void OnPanelKey(object? sender, KeyEventArgs e) {
         if (e.Handled || _finishRename != null) return;
-        if (e.Key == Key.Escape) {
-            if (_pointer != null) _pointer.Capture(null);
-            else if (_picker.IsPicking) _picker.IsPicking = false;
-            else if (_page != Page.Manage) Manage();
-            else if (!string.IsNullOrEmpty(Search.Text)) Search.Clear();
-            else Close();
-        } else if (e.Key == Key.Enter && _page == Page.Pick && (Rows.IsKeyboardFocusWithin || Search.IsFocused)) {
+        if (e.Key == Key.Enter && _page == Page.Pick && (Rows.IsKeyboardFocusWithin || Search.IsFocused)) {
             Accept();
         } else if (_page == Page.Manage && Rows.IsKeyboardFocusWithin && Current is { } row) {
             switch (e.Key) {
@@ -259,7 +260,7 @@ public partial class ParametersWindow : Window {
             if (Editors.Children.Count > 0 && _preview == null) return;
         }
         _refreshing = false;
-        Heading.Text = _page switch {
+        Heading = _page switch {
             Page.Pick => _replace == null ? "公开属性" : "更换来源", Page.Preview => "参数预览",
             Page.Edit => "编辑默认值", _ => _title
         };
@@ -990,11 +991,4 @@ public partial class ParametersWindow : Window {
         _dragStarted = false;
     }
 
-    void OnDrag(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
-    }
-
-    void OnResize(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginResizeDrag(WindowEdge.SouthEast, e);
-    }
 }

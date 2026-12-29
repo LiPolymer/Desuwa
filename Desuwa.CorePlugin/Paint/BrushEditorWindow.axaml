@@ -1,17 +1,10 @@
-<Window xmlns="https://github.com/avaloniaui"
+<editing:FloatingToolWindow xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         xmlns:paint="using:Desuwa.CorePlugin.Paint"
         xmlns:editing="using:Desuwa.Framework.Editing"
         x:Class="Desuwa.CorePlugin.Paint.BrushEditorWindow"
-        Title="Desuwa · 画刷" Width="380" MaxHeight="620" SizeToContent="Height"
-        WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
-        CanResize="False" CanMinimize="False" CanMaximize="False"
-        Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
-        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorBaseBrush}">
-    <Window.Background>
-        <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
-    </Window.Background>
+        Heading="画刷" Width="380" MaxHeight="620" SizeToContent="Height" CanResize="False">
     <Window.Styles>
         <Style Selector="Border.gradientIcon">
             <Setter Property="Width" Value="16" />
@@ -71,137 +64,124 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
     </Window.Styles>
-    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" CornerRadius="{DynamicResource OverlayCornerRadius}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-        <Grid RowDefinitions="48,Auto,*">
-            <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
-                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
-                    <TextBlock Classes="caption" Text="画刷" FontSize="16" FontWeight="SemiBold" />
-                    <TextBlock x:Name="ModeName" Classes="caption" FontSize="13"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+    <editing:FloatingToolWindow.HeaderDetail>
+        <TextBlock x:Name="ModeName" Classes="caption" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+    </editing:FloatingToolWindow.HeaderDetail>
+    <Grid RowDefinitions="Auto,*">
+        <Decorator x:Name="ModeHost" Margin="16,2,16,12" />
+        <ScrollViewer x:Name="Fields" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="10" Margin="16,0,16,16">
+                <Border x:Name="PreviewFrame" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <Grid>
+                        <paint:BrushSurface x:Name="Preview" CornerRadius="5" />
+                        <TextBlock x:Name="PreviewHint" Classes="caption" HorizontalAlignment="Center" />
+                    </Grid>
+                </Border>
+                <editing:DriverField x:Name="OpacityField" Slot="opacity">
+                    <editing:ScrubNumber x:Name="Alpha" Label="不透明度（%）" Format="0.###" />
+                </editing:DriverField>
+                <StackPanel x:Name="StopFields" Spacing="2">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="2">
+                        <TextBlock Classes="caption" Text="色标" FontWeight="SemiBold" />
+                        <TextBlock x:Name="StopIndex" Grid.Column="1" Classes="caption" Margin="6,0,0,0" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Button x:Name="PreviousStop" Classes="tool" Grid.Column="2"
+                                ToolTip.Tip="上一个色标" AutomationProperties.Name="上一个色标">
+                            <icons:FluentIcon Icon="ChevronLeft" FontSize="15" />
+                        </Button>
+                        <Button x:Name="NextStop" Classes="tool" Grid.Column="3"
+                                ToolTip.Tip="下一个色标" AutomationProperties.Name="下一个色标">
+                            <icons:FluentIcon Icon="ChevronRight" FontSize="15" />
+                        </Button>
+                        <Border Grid.Column="4" Width="1" Height="16" Margin="6,0"
+                                Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                        <Button x:Name="AddStop" Classes="tool" Grid.Column="5"
+                                ToolTip.Tip="添加色标" AutomationProperties.Name="添加色标">
+                            <icons:FluentIcon Icon="Add" FontSize="17" />
+                        </Button>
+                        <Button x:Name="RemoveStop" Classes="tool" Grid.Column="6"
+                                ToolTip.Tip="删除色标" AutomationProperties.Name="删除色标">
+                            <icons:FluentIcon Icon="Subtract" FontSize="17" />
+                        </Button>
+                        <Button x:Name="ReverseStops" Classes="tool" Grid.Column="7"
+                                ToolTip.Tip="反转渐变" AutomationProperties.Name="反转渐变色标">
+                            <icons:FluentIcon Icon="ArrowSwap" FontSize="17" />
+                        </Button>
+                    </Grid>
+                    <Decorator x:Name="StopTrack" Height="36" Margin="-2,0"
+                               ToolTip.Tip="单击空白处添加色标，拖动色标调整位置。" />
                 </StackPanel>
-                <Button x:Name="Dismiss" Grid.Column="1" Margin="0,8,8,8" Width="32" Height="32" Padding="0"
-                        Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center"
-                        AutomationProperties.Name="关闭画刷编辑器" ToolTip.Tip="关闭画刷编辑器 (Esc)">
-                    <icons:FluentIcon Icon="Dismiss" FontSize="16" />
-                </Button>
-            </Grid>
-            <Decorator x:Name="ModeHost" Grid.Row="1" Margin="16,2,16,12" />
-            <ScrollViewer x:Name="Fields" Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="10" Margin="16,0,16,16">
-                    <Border x:Name="PreviewFrame" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-                        <Grid>
-                            <paint:BrushSurface x:Name="Preview" CornerRadius="5" />
-                            <TextBlock x:Name="PreviewHint" Classes="caption" HorizontalAlignment="Center" />
-                        </Grid>
-                    </Border>
-                    <editing:DriverField x:Name="OpacityField" Slot="opacity">
-                        <editing:ScrubNumber x:Name="Alpha" Label="不透明度（%）" Format="0.###" />
+                <editing:DriverField x:Name="ColorFields">
+                    <Grid ColumnDefinitions="72,64,*">
+                        <TextBlock x:Name="ColorLabel" Classes="caption" />
+                        <ColorPicker x:Name="Picker" Grid.Column="1" />
+                        <TextBox x:Name="ColorHex" Classes="hex" Grid.Column="2" Margin="8,0,0,0" />
+                    </Grid>
+                </editing:DriverField>
+                <editing:DriverField x:Name="OffsetField" Slot="offset">
+                    <editing:ScrubNumber x:Name="StopOffset" Label="色标位置（%）" Format="0.###" />
+                </editing:DriverField>
+                <editing:DriverField x:Name="FallbackFields" Slot="fallback">
+                    <Grid ColumnDefinitions="72,64,*">
+                        <TextBlock Classes="caption" Text="回退颜色" />
+                        <ColorPicker x:Name="FallbackPicker" Grid.Column="1" AutomationProperties.Name="回退颜色" />
+                        <TextBox x:Name="FallbackHex" Classes="hex" Grid.Column="2" Margin="8,0,0,0"
+                                 AutomationProperties.Name="回退颜色 HEX" />
+                    </Grid>
+                </editing:DriverField>
+                <Grid x:Name="GeometryFields" ColumnDefinitions="64,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+                    <TextBlock Classes="hint" Text="相对尺寸" />
+                    <TextBlock Classes="hint" Grid.Column="1" Text="X · 宽度 %" />
+                    <TextBlock Classes="hint" Grid.Column="2" Text="Y · 高度 %" />
+                    <editing:DriverField x:Name="FirstField" Grid.Row="1">
+                        <TextBlock x:Name="FirstLabel" Classes="caption" />
                     </editing:DriverField>
-                    <StackPanel x:Name="StopFields" Spacing="2">
-                        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="2">
-                            <TextBlock Classes="caption" Text="色标" FontWeight="SemiBold" />
-                            <TextBlock x:Name="StopIndex" Grid.Column="1" Classes="caption" Margin="6,0,0,0" FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <Button x:Name="PreviousStop" Classes="tool" Grid.Column="2"
-                                    ToolTip.Tip="上一个色标" AutomationProperties.Name="上一个色标">
-                                <icons:FluentIcon Icon="ChevronLeft" FontSize="15" />
-                            </Button>
-                            <Button x:Name="NextStop" Classes="tool" Grid.Column="3"
-                                    ToolTip.Tip="下一个色标" AutomationProperties.Name="下一个色标">
-                                <icons:FluentIcon Icon="ChevronRight" FontSize="15" />
-                            </Button>
-                            <Border Grid.Column="4" Width="1" Height="16" Margin="6,0"
-                                    Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
-                            <Button x:Name="AddStop" Classes="tool" Grid.Column="5"
-                                    ToolTip.Tip="添加色标" AutomationProperties.Name="添加色标">
-                                <icons:FluentIcon Icon="Add" FontSize="17" />
-                            </Button>
-                            <Button x:Name="RemoveStop" Classes="tool" Grid.Column="6"
-                                    ToolTip.Tip="删除色标" AutomationProperties.Name="删除色标">
-                                <icons:FluentIcon Icon="Subtract" FontSize="17" />
-                            </Button>
-                            <Button x:Name="ReverseStops" Classes="tool" Grid.Column="7"
-                                    ToolTip.Tip="反转渐变" AutomationProperties.Name="反转渐变色标">
-                                <icons:FluentIcon Icon="ArrowSwap" FontSize="17" />
-                            </Button>
-                        </Grid>
-                        <Decorator x:Name="StopTrack" Height="36" Margin="-2,0"
-                                   ToolTip.Tip="单击空白处添加色标，拖动色标调整位置。" />
-                    </StackPanel>
-                    <editing:DriverField x:Name="ColorFields">
-                        <Grid ColumnDefinitions="72,64,*">
-                            <TextBlock x:Name="ColorLabel" Classes="caption" />
-                            <ColorPicker x:Name="Picker" Grid.Column="1" />
-                            <TextBox x:Name="ColorHex" Classes="hex" Grid.Column="2" Margin="8,0,0,0" />
-                        </Grid>
+                    <editing:ScrubNumber x:Name="FirstX" Grid.Row="1" Grid.Column="1" Format="0.###" />
+                    <editing:ScrubNumber x:Name="FirstY" Grid.Row="1" Grid.Column="2" Format="0.###" />
+                    <editing:DriverField x:Name="SecondField" Grid.Row="2">
+                        <TextBlock x:Name="SecondLabel" Classes="caption" />
                     </editing:DriverField>
-                    <editing:DriverField x:Name="OffsetField" Slot="offset">
-                        <editing:ScrubNumber x:Name="StopOffset" Label="色标位置（%）" Format="0.###" />
+                    <editing:ScrubNumber x:Name="SecondX" Grid.Row="2" Grid.Column="1" Format="0.###" />
+                    <editing:ScrubNumber x:Name="SecondY" Grid.Row="2" Grid.Column="2" Format="0.###" />
+                    <TextBlock x:Name="RadiusLabel" Grid.Row="3" Classes="caption" Text="半径" />
+                    <editing:DriverField x:Name="RadiusXField" Slot="radiusX" Grid.Row="3" Grid.Column="1">
+                        <editing:ScrubNumber x:Name="RadiusX" Format="0.###" AutomationProperties.Name="水平半径（%）" />
                     </editing:DriverField>
-                    <editing:DriverField x:Name="FallbackFields" Slot="fallback">
-                        <Grid ColumnDefinitions="72,64,*">
-                            <TextBlock Classes="caption" Text="回退颜色" />
-                            <ColorPicker x:Name="FallbackPicker" Grid.Column="1" AutomationProperties.Name="回退颜色" />
-                            <TextBox x:Name="FallbackHex" Classes="hex" Grid.Column="2" Margin="8,0,0,0"
-                                     AutomationProperties.Name="回退颜色 HEX" />
-                        </Grid>
+                    <editing:DriverField x:Name="RadiusYField" Slot="radiusY" Grid.Row="3" Grid.Column="2">
+                        <editing:ScrubNumber x:Name="RadiusY" Format="0.###" AutomationProperties.Name="垂直半径（%）" />
                     </editing:DriverField>
-                    <Grid x:Name="GeometryFields" ColumnDefinitions="64,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
-                        <TextBlock Classes="hint" Text="相对尺寸" />
-                        <TextBlock Classes="hint" Grid.Column="1" Text="X · 宽度 %" />
-                        <TextBlock Classes="hint" Grid.Column="2" Text="Y · 高度 %" />
-                        <editing:DriverField x:Name="FirstField" Grid.Row="1">
-                            <TextBlock x:Name="FirstLabel" Classes="caption" />
+                </Grid>
+                <StackPanel x:Name="ImageFields" Spacing="8">
+                    <editing:DriverField x:Name="ImageSourceField" Slot="source">
+                        <editing:FilePicker x:Name="ImagePicker" AutomationProperties.Name="选择图片" />
+                    </editing:DriverField>
+                    <Grid ColumnDefinitions="64,*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+                        <TextBlock Classes="caption" Text="适配" />
+                        <ComboBox x:Name="Fit" Grid.Column="1" Grid.ColumnSpan="2" AutomationProperties.Name="拉伸方式" />
+                        <TextBlock Grid.Row="1" Classes="caption" Text="对齐" />
+                        <ComboBox x:Name="AlignX" Grid.Row="1" Grid.Column="1" AutomationProperties.Name="水平对齐" />
+                        <ComboBox x:Name="AlignY" Grid.Row="1" Grid.Column="2" AutomationProperties.Name="垂直对齐" />
+                        <TextBlock Grid.Row="2" Classes="caption" Text="偏移" />
+                        <editing:DriverField x:Name="ShiftXField" Slot="offsetX" Grid.Row="2" Grid.Column="1">
+                            <editing:ScrubNumber x:Name="ShiftX" Label="X %" Format="0.###" AutomationProperties.Name="水平偏移（宽度 %）" />
                         </editing:DriverField>
-                        <editing:ScrubNumber x:Name="FirstX" Grid.Row="1" Grid.Column="1" Format="0.###" />
-                        <editing:ScrubNumber x:Name="FirstY" Grid.Row="1" Grid.Column="2" Format="0.###" />
-                        <editing:DriverField x:Name="SecondField" Grid.Row="2">
-                            <TextBlock x:Name="SecondLabel" Classes="caption" />
-                        </editing:DriverField>
-                        <editing:ScrubNumber x:Name="SecondX" Grid.Row="2" Grid.Column="1" Format="0.###" />
-                        <editing:ScrubNumber x:Name="SecondY" Grid.Row="2" Grid.Column="2" Format="0.###" />
-                        <TextBlock x:Name="RadiusLabel" Grid.Row="3" Classes="caption" Text="半径" />
-                        <editing:DriverField x:Name="RadiusXField" Slot="radiusX" Grid.Row="3" Grid.Column="1">
-                            <editing:ScrubNumber x:Name="RadiusX" Format="0.###" AutomationProperties.Name="水平半径（%）" />
-                        </editing:DriverField>
-                        <editing:DriverField x:Name="RadiusYField" Slot="radiusY" Grid.Row="3" Grid.Column="2">
-                            <editing:ScrubNumber x:Name="RadiusY" Format="0.###" AutomationProperties.Name="垂直半径（%）" />
+                        <editing:DriverField x:Name="ShiftYField" Slot="offsetY" Grid.Row="2" Grid.Column="2">
+                            <editing:ScrubNumber x:Name="ShiftY" Label="Y %" Format="0.###" AutomationProperties.Name="垂直偏移（高度 %）" />
                         </editing:DriverField>
                     </Grid>
-                    <StackPanel x:Name="ImageFields" Spacing="8">
-                        <editing:DriverField x:Name="ImageSourceField" Slot="source">
-                            <editing:FilePicker x:Name="ImagePicker" AutomationProperties.Name="选择图片" />
-                        </editing:DriverField>
-                        <Grid ColumnDefinitions="64,*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
-                            <TextBlock Classes="caption" Text="适配" />
-                            <ComboBox x:Name="Fit" Grid.Column="1" Grid.ColumnSpan="2" AutomationProperties.Name="拉伸方式" />
-                            <TextBlock Grid.Row="1" Classes="caption" Text="对齐" />
-                            <ComboBox x:Name="AlignX" Grid.Row="1" Grid.Column="1" AutomationProperties.Name="水平对齐" />
-                            <ComboBox x:Name="AlignY" Grid.Row="1" Grid.Column="2" AutomationProperties.Name="垂直对齐" />
-                            <TextBlock Grid.Row="2" Classes="caption" Text="偏移" />
-                            <editing:DriverField x:Name="ShiftXField" Slot="offsetX" Grid.Row="2" Grid.Column="1">
-                                <editing:ScrubNumber x:Name="ShiftX" Label="X %" Format="0.###" AutomationProperties.Name="水平偏移（宽度 %）" />
-                            </editing:DriverField>
-                            <editing:DriverField x:Name="ShiftYField" Slot="offsetY" Grid.Row="2" Grid.Column="2">
-                                <editing:ScrubNumber x:Name="ShiftY" Label="Y %" Format="0.###" AutomationProperties.Name="垂直偏移（高度 %）" />
-                            </editing:DriverField>
-                        </Grid>
-                        <editing:DriverField x:Name="ZoomField" Slot="zoom">
-                            <editing:ScrubNumber x:Name="Zoom" Label="缩放（%）" Format="0.###" />
-                        </editing:DriverField>
-                    </StackPanel>
-                    <StackPanel x:Name="AcrylicFields" Spacing="8">
-                        <editing:DriverField x:Name="TintField" Slot="tintOpacity">
-                            <editing:ScrubNumber x:Name="TintAlpha" Label="着色不透明度（%）" Format="0.###" />
-                        </editing:DriverField>
-                        <editing:DriverField x:Name="MaterialField" Slot="materialOpacity">
-                            <editing:ScrubNumber x:Name="MaterialAlpha" Label="材质不透明度（%）" Format="0.###" />
-                        </editing:DriverField>
-                    </StackPanel>
+                    <editing:DriverField x:Name="ZoomField" Slot="zoom">
+                        <editing:ScrubNumber x:Name="Zoom" Label="缩放（%）" Format="0.###" />
+                    </editing:DriverField>
                 </StackPanel>
-            </ScrollViewer>
-        </Grid>
-    </Border>
-</Window>
+                <StackPanel x:Name="AcrylicFields" Spacing="8">
+                    <editing:DriverField x:Name="TintField" Slot="tintOpacity">
+                        <editing:ScrubNumber x:Name="TintAlpha" Label="着色不透明度（%）" Format="0.###" />
+                    </editing:DriverField>
+                    <editing:DriverField x:Name="MaterialField" Slot="materialOpacity">
+                        <editing:ScrubNumber x:Name="MaterialAlpha" Label="材质不透明度（%）" Format="0.###" />
+                    </editing:DriverField>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</editing:FloatingToolWindow>

@@ -1,65 +1,39 @@
-<Window xmlns="https://github.com/avaloniaui"
+<editing:FloatingToolWindow xmlns="https://github.com/avaloniaui"
+        xmlns:editing="using:Desuwa.Framework.Editing"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         x:Class="Desuwa.Editor.WallpaperMetadataWindow"
-        Title="Desuwa · 壁纸信息" Width="420" Height="652" MinWidth="356" MinHeight="360"
-        WindowDecorations="None" WindowStartupLocation="Manual" ShowInTaskbar="False"
-        CanResize="True" CanMinimize="False" CanMaximize="False"
-        Win32Properties.WindowCornerPreference="Round" TransparencyLevelHint="AcrylicBlur,Mica,Transparent"
-        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorBaseBrush}">
-    <Window.Background>
-        <SolidColorBrush Color="{DynamicResource SolidBackgroundFillColorBase}" Opacity="0.82" />
-    </Window.Background>
-    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            CornerRadius="{DynamicResource OverlayCornerRadius}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-        <Grid RowDefinitions="48,*,Auto,Auto">
-            <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag">
-                    <icons:FluentIcon Classes="dragGrip" Icon="ReOrderDotsVertical" Margin="12,0,0,0" VerticalAlignment="Center" />
-                    <TextBlock Text="壁纸信息" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+        Heading="壁纸信息" Width="420" Height="652" MinWidth="356" MinHeight="360">
+    <Grid RowDefinitions="*,Auto,Auto">
+        <ScrollViewer>
+            <StackPanel Spacing="8" Margin="16,2,16,8">
+                <TextBlock Text="名称" />
+                <TextBox x:Name="WallpaperName" />
+                <TextBlock Text="作者" />
+                <TextBox x:Name="Author" MaxLength="128" PlaceholderText="可选" />
+                <TextBlock Text="简介" />
+                <TextBox x:Name="Description" MaxLength="1000" AcceptsReturn="True" TextWrapping="Wrap"
+                         MinHeight="80" MaxHeight="136" PlaceholderText="简要描述壁纸内容或来源" />
+                <TextBlock Text="封面" />
+                <Border Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="6" ClipToBounds="True">
+                    <Grid>
+                        <TextBlock x:Name="Placeholder" Text="暂无封面" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Image x:Name="Cover" Stretch="Uniform" Height="178" />
+                    </Grid>
+                </Border>
+                <StackPanel x:Name="CoverActions" Orientation="Horizontal" Spacing="6">
+                    <Button x:Name="Capture" Content="截取封面" />
+                    <Button x:Name="Choose" Content="选择图片…" />
+                    <Button x:Name="Restore" Content="恢复自动封面" />
                 </StackPanel>
-                <Button x:Name="Dismiss" Grid.Column="1" Margin="0,8,8,8" Width="32" Height="32" Padding="0" Classes="tool"
-                        AutomationProperties.Name="关闭壁纸信息" ToolTip.Tip="关闭 (Esc)">
-                    <icons:FluentIcon Icon="Dismiss" FontSize="16" />
-                </Button>
-            </Grid>
-            <ScrollViewer Grid.Row="1">
-                <StackPanel Spacing="8" Margin="16,2,16,8">
-                    <TextBlock Text="名称" />
-                    <TextBox x:Name="WallpaperName" />
-                    <TextBlock Text="作者" />
-                    <TextBox x:Name="Author" MaxLength="128" PlaceholderText="可选" />
-                    <TextBlock Text="简介" />
-                    <TextBox x:Name="Description" MaxLength="1000" AcceptsReturn="True" TextWrapping="Wrap"
-                             MinHeight="80" MaxHeight="136" PlaceholderText="简要描述壁纸内容或来源" />
-                    <TextBlock Text="封面" />
-                    <Border Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="6" ClipToBounds="True">
-                        <Grid>
-                            <TextBlock x:Name="Placeholder" Text="暂无封面" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <Image x:Name="Cover" Stretch="Uniform" Height="178" />
-                        </Grid>
-                    </Border>
-                    <StackPanel x:Name="CoverActions" Orientation="Horizontal" Spacing="6">
-                        <Button x:Name="Capture" Content="截取封面" />
-                        <Button x:Name="Choose" Content="选择图片…" />
-                        <Button x:Name="Restore" Content="恢复自动封面" />
-                    </StackPanel>
-                </StackPanel>
-            </ScrollViewer>
-            <TextBlock x:Name="Status" Grid.Row="2" Margin="16,2" TextWrapping="Wrap" FontSize="13"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="16,10,28,14" Spacing="8">
-                <Button x:Name="Cancel" Content="取消" MinWidth="80" />
-                <Button x:Name="Save" Content="保存" Classes="accent" MinWidth="80" />
             </StackPanel>
-            <Border Grid.Row="3" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                    Background="Transparent" Cursor="BottomRightCorner" PointerPressed="OnResize"
-                    AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">
-                <icons:FluentIcon Icon="ArrowMaximizeTopLeftBottomRight" FontSize="14"
-                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </Border>
-        </Grid>
-    </Border>
-</Window>
+        </ScrollViewer>
+        <TextBlock x:Name="Status" Grid.Row="1" Margin="16,2" TextWrapping="Wrap" FontSize="13"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="16,10,28,14" Spacing="8">
+            <Button x:Name="Cancel" Content="取消" MinWidth="80" />
+            <Button x:Name="Save" Content="保存" Classes="accent" MinWidth="80" />
+        </StackPanel>
+    </Grid>
+</editing:FloatingToolWindow>

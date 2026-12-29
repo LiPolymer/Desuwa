@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Desuwa.Framework.Editing;
@@ -13,7 +12,7 @@ using Desuwa.Services;
 
 namespace Desuwa.Editor;
 
-public partial class WallpaperMetadataWindow : Window {
+public partial class WallpaperMetadataWindow : FloatingToolWindow {
     readonly CancellationTokenSource _lifetime = new();
     byte[]? _pending;
     bool _restore;
@@ -25,14 +24,7 @@ public partial class WallpaperMetadataWindow : Window {
         WallpaperName.Text = preset.Name;
         Author.Text = preset.Author;
         Description.Text = preset.Description;
-        Dismiss.Click += (_, _) => Close();
         Cancel.Click += (_, _) => Close();
-        KeyDown += (_, e) => {
-            if (!e.Handled && e.Key == Key.Escape) {
-                e.Handled = true;
-                Close();
-            }
-        };
         Closed += (_, _) => {
             _lifetime.Cancel();
             _lifetime.Dispose();
@@ -121,11 +113,4 @@ public partial class WallpaperMetadataWindow : Window {
         old?.Dispose();
     }
 
-    void OnDrag(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
-    }
-
-    void OnResize(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginResizeDrag(WindowEdge.SouthEast, e);
-    }
 }

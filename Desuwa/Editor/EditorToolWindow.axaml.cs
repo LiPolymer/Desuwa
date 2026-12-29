@@ -12,13 +12,14 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform;
 using Avalonia.VisualTree;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 
 namespace Desuwa.Editor;
 
-public partial class EditorToolWindow : Window {
+public partial class EditorToolWindow : FloatingToolWindow {
     double ExpandedMinWidth => ModifierPanel.IsVisible ? 370 : 560;
     double ExpandedMinHeight => ModifierPanel.IsVisible ? 350 : 260;
     const double CollapsedWidth = 360;
@@ -270,16 +271,6 @@ public partial class EditorToolWindow : Window {
     void OnToggleCollapseClick(object? sender, RoutedEventArgs e) => SetCollapsed(!_collapsed);
     void OnSaveClick(object? sender, RoutedEventArgs e) => SaveRequested?.Invoke();
     void OnFinishClick(object? sender, RoutedEventArgs e) => FinishRequested?.Invoke();
-
-    void OnDrag(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginMoveDrag(e);
-    }
-
-    void OnResize(object? sender, PointerPressedEventArgs e) {
-        if (!_collapsed && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginResizeDrag(WindowEdge.SouthEast, e);
-    }
 
     void OnWindowClosing(object? sender, WindowClosingEventArgs e) {
         if (e.CloseReason == WindowCloseReason.WindowClosing && !ModifierPanel.IsVisible) {

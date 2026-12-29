@@ -21,7 +21,7 @@ using FluentIcons.Common;
 
 namespace Desuwa.Views;
 
-public partial class AssetPreviewWindow : Window {
+public partial class AssetPreviewWindow : FloatingToolWindow {
     AssetLibrary? _library;
     IReadOnlyList<AssetEntry> _items = [];
     int _index;
@@ -235,17 +235,6 @@ public partial class AssetPreviewWindow : Window {
 
     void OnPrevClick(object? sender, RoutedEventArgs e) => Step(-1);
     void OnNextClick(object? sender, RoutedEventArgs e) => Step(1);
-    void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
-
-    void OnDrag(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginMoveDrag(e);
-    }
-
-    void OnResize(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginResizeDrag(WindowEdge.SouthEast, e);
-    }
 
     void DisposePreview() {
         if (_preview != null) {
