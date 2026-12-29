@@ -78,7 +78,7 @@ public sealed class AppLoggerTests {
             using var factory = AppLogging.CreateFactory(root.FullName, LogLevel.Information, out var provider, false, false);
             var loader = new PluginLoader(root.FullName, factory);
             loader.Load(new HostShellPlugin(factory, new AppSettings().Experience));
-            using (var standalone = loader.Registry.CreateServiceScope(ServiceScope.Scene))
+            using (var standalone = loader.Registry.CreateServiceScope(ServiceScope.Application))
                 Assert.Same(factory, standalone.GetService(typeof(ILoggerFactory)));
             var path = root.CreateSubdirectory("broken").FullName;
             File.WriteAllText(Path.Combine(path, "plugin.json"), "{");

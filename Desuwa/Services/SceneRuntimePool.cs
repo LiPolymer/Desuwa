@@ -60,13 +60,19 @@ internal sealed class SceneRuntimeInstance : IDisposable {
             return;
         _disposed = true;
         DetachEvents();
-        Session.Dispose();
-        _scopedServices?.Dispose();
+        try {
+            Session.Dispose();
+        } finally {
+            _scopedServices?.Dispose();
+        }
     }
 
     public void Dispose() {
-        DisposeSessionOnly();
-        Storage.Dispose();
+        try {
+            DisposeSessionOnly();
+        } finally {
+            Storage.Dispose();
+        }
     }
 
     void HandleSaved() => _onSaved(SceneId);
@@ -214,17 +220,12 @@ internal sealed class SceneRuntimePool : IDisposable {
         IServiceProvider shared = workspace;
         if (workspace.GetService(typeof(AssetLibrary)) is AssetLibrary globalAssets &&
             workspace.GetService(typeof(PrefabLibrary)) is PrefabLibrary globalPrefabs) {
-            scoped = new ScopedAssetServices(_library.Bundles.GetBundle(sceneId), globalAssets, globalPrefabs);
-            shared = new ChainedServiceProvider(scoped, workspace);
+            scoped = new ScopedAssetServices(_library.Bundles.GetBundle(sceneId), globalAssets, globalPrefabs, _appServices);
+            shared = scoped.WithParent(workspace);
         }
-        var session = new SceneSession(document, _library.Registry, sharedServices: shared);
+        var session = new SceneSession(document, _library.Registry, ScenePurpose.Runtime, shared);
         session.VariableOverrides.ReplaceAll(_library.Overrides.Load(sceneId));
         return (session, scoped);
-    }
-
-    sealed class ChainedServiceProvider(IServiceProvider primary, IServiceProvider fallback) : IServiceProvider {
-        public object? GetService(Type serviceType) =>
-            primary.GetService(serviceType) ?? fallback.GetService(serviceType);
     }
 
     internal void CommitReload(string sceneId, SceneRuntimeInstance replacement) {

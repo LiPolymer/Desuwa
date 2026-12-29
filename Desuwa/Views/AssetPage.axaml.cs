@@ -17,6 +17,7 @@ using FluentAvalonia.UI.Controls;
 namespace Desuwa.Views;
 
 public partial class AssetPage : UserControl {
+    internal IServiceProvider? ApplicationServices { get; init; }
     AssetPageViewModel? _model;
     AssetBrowser? _browser;
     ScopedAssetServices? _scoped;
@@ -40,7 +41,7 @@ public partial class AssetPage : UserControl {
         if (DataContext is not AssetPageViewModel model)
             return;
         _model = model;
-        _scoped = model.Prefabs != null ? new ScopedAssetServices(null, model.Library, model.Prefabs) : null;
+        _scoped = model.Prefabs != null ? new ScopedAssetServices(null, model.Library, model.Prefabs, ApplicationServices) : null;
         _browser = new AssetBrowser(model.Library, manager: model, prefabs: _scoped);
         _browser.SelectionChanged += ShowSelection;
         _browser.Invoked += Preview;

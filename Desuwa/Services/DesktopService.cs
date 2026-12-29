@@ -717,7 +717,9 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         }
 
         // Fallback when editing an unplaced prefab directly from the asset browser.
-        var prefabSession = new SceneSession(prefab.Content, _library.Registry, sharedServices: scoped);
+        var prefabSession = scoped.CreateEditorSession(prefab.Content);
+        _prefabEdit = new PrefabEditSession(returnSceneId, prefab, ownerLibrary, prefabSession, prefabStorage,
+            ownsSession: true, swaps, dimmed, null);
         try {
             foreach (var monitor in host.Monitors) {
                 if (Mounted.TryGetValue(monitor.MonitorId, out var entry) &&
@@ -729,8 +731,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 }
             }
             if (targets.Count == 0) {
-                prefabSession.Dispose();
-                prefabStorage.Dispose();
+                DiscardPrefabEditing();
                 return;
             }
 
@@ -738,8 +739,6 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 $"{returnName}  ›  {prefab.Name}",
                 () => ownerLibrary.Save(prefab with { Content = prefabSession.Document }));
 
-            _prefabEdit = new PrefabEditSession(returnSceneId, prefab, ownerLibrary, prefabSession, prefabStorage,
-                ownsSession: true, swaps, dimmed, null);
             _editingSceneId = returnSceneId;
             _editingMonitors = targets.Select(static t => t.Monitor).ToList();
             _editor = new EditorSession(prefabSession, prefabStorage, FinishPrefabEditing, prefabContext: prefabContext);

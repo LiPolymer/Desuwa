@@ -74,7 +74,7 @@ public sealed class PluginPrefabTests : IDisposable {
         var slot = PrefabParameters.SlotIdFor(parameter.Id);
         instance.Drivers.For(slot).Operations = [op];
         var scene = TestRegistry.CreateDocument(registry, root => root.Children.Add(instance));
-        using var session = new SceneSession(scene, registry, ScenePurpose.Editor, scoped);
+        using var session = SceneSession.CreateIsolated(scene, registry, ScenePurpose.Editor, scoped);
         using var workspace = new EditorWorkspace(registry, session.History);
         var actions = new PrefabActions(session, workspace, null, null, (_, _) => Assert.Fail("Opened read-only master"));
         actions.EditPrefab(instance);

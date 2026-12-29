@@ -65,7 +65,7 @@ public sealed class PropertyBindingAndUndoTests {
             root.Children.Add(e3);
         });
 
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         var history = session.History;
         var selection = new Element[] { e1, e2, e3 };
         var editSession = new TestRegistry.TestEditSession(history, () => selection);
@@ -182,7 +182,7 @@ public sealed class PropertyBindingAndUndoTests {
         Assert.Equal(templateBrush, bg.BrushModel.Value); // Template base untouched!
 
         // Apply into a fresh clone via SceneSession runtime presentation copy.
-        using var session = new SceneSession(doc, registry, ScenePurpose.Runtime);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Runtime);
         session.VariableOverrides.Set(paramId, overrideExposed.DefaultValue);
         Assert.Equal(templateBrush, bg.BrushModel.Value); // Original document untouched!
 

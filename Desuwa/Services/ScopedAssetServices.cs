@@ -11,6 +11,7 @@ using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Services;
 
@@ -33,7 +34,11 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
     readonly PluginRegistry _registry;
     readonly PrefabSerializer _reader;
 
-    internal ScopedAssetServices(SceneBundle? bundle, AssetLibrary globalAssets, PrefabLibrary globalPrefabs) {
+    readonly IServiceProvider? _application;
+
+    internal ScopedAssetServices(SceneBundle? bundle, AssetLibrary globalAssets, PrefabLibrary globalPrefabs,
+        IServiceProvider? application = null) {
+        _application = application;
         _registry = globalPrefabs.Registry;
         _reader = globalPrefabs.Serializer;
         _bundle = bundle;
@@ -44,6 +49,16 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
         _globalPrefabs.Changed += OnPrefabChanged;
         if (_bundle != null)
             _bundle.Prefabs.Changed += OnPrefabChanged;
+    }
+
+    internal SceneSession CreateEditorSession(SceneDocument document) =>
+        SceneSession.CreateEditorWorkspace(document, _registry,
+            WithParent(_application ?? throw new InvalidOperationException("预置编辑需要应用服务。")));
+
+    internal IServiceProvider WithParent(IServiceProvider parent) => new AssetOverlay(this, parent);
+
+    sealed class AssetOverlay(ScopedAssetServices assets, IServiceProvider parent) : IServiceProvider {
+        public object? GetService(Type serviceType) => assets.GetService(serviceType) ?? parent.GetService(serviceType);
     }
 
     internal void AttachBundle(SceneBundle bundle) {

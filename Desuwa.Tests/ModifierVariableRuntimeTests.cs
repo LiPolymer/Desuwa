@@ -53,7 +53,7 @@ public sealed class ModifierVariableRuntimeTests : IDisposable {
         document.Variables.Add(variable);
         opacity.Drivers.For("opacity").Operations = [new VariableDriver(variable.Id)];
 
-        using var session = new SceneSession(document, loader.Registry, ScenePurpose.Preview);
+        using var session = SceneSession.CreateIsolated(document, loader.Registry, ScenePurpose.Preview);
         using var surface = session.CreateSurface();
         var host = surface.FindHost(visible.Id)!;
         Assert.Equal("Visible", Assert.IsType<TextBlock>(host.View).Text);
@@ -69,7 +69,7 @@ public sealed class ModifierVariableRuntimeTests : IDisposable {
         var scene = TestRegistry.CreateDocument(_registry);
         var original = new OpacityModifier { Opacity = .7 };
         scene.Root.Modifiers.Add(original);
-        using var session = new SceneSession(scene, _registry, ScenePurpose.Editor, _services);
+        using var session = SceneSession.CreateIsolated(scene, _registry, ScenePurpose.Editor, _services);
         using var surface = session.CreateSurface();
         using var mirror = session.CreateSurface();
         var host = surface.Root.Host;
@@ -80,7 +80,7 @@ public sealed class ModifierVariableRuntimeTests : IDisposable {
         var document = new SceneDocument(root);
         var member = new OpacityModifier { Opacity = .4 };
         draft.Modifiers.Add(member);
-        using var editor = new SceneSession(document, _registry, ScenePurpose.Editor, _services);
+        using var editor = SceneSession.CreateIsolated(document, _registry, ScenePurpose.Editor, _services);
         using (var preview = editor.CreateModifierPreview(host, [original], draft)) {
             Assert.Equal(.4, host.Child!.Opacity);
             Assert.Equal(.7, mirror.Root.Host.Child!.Opacity);
@@ -118,7 +118,7 @@ public sealed class ModifierVariableRuntimeTests : IDisposable {
         second.SetOverride(input.Id, DriverValue.FromNumber(.7));
         scene.Root.Modifiers.Add(first);
         scene.Root.Modifiers.Add(second);
-        using var session = new SceneSession(scene, _registry, sharedServices: _services);
+        using var session = SceneSession.CreateIsolated(scene, _registry, sharedServices: _services);
         using var surface = session.CreateSurface();
         Decorator Outer() => Assert.IsAssignableFrom<Decorator>(surface.Root.Host.Child);
         Decorator Inner() => Assert.IsAssignableFrom<Decorator>(Outer().Child);
@@ -166,7 +166,7 @@ public sealed class ModifierVariableRuntimeTests : IDisposable {
         link.Drivers.For(PrefabParameters.SlotIdFor(field)).Operations = [drive];
         link.Drivers.For(PrefabParameters.SlotIdFor(unused.Id)).Operations = [dormant];
         scene.Root.Modifiers.Add(link);
-        using var session = new SceneSession(scene, _registry, sharedServices: _services);
+        using var session = SceneSession.CreateIsolated(scene, _registry, sharedServices: _services);
         using var surface = session.CreateSurface();
         var wrapper = Assert.IsAssignableFrom<Decorator>(surface.Root.Host.Child);
         Assert.Equal(.6, wrapper.Opacity);

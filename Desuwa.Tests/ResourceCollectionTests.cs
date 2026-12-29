@@ -77,7 +77,7 @@ public sealed class ResourceCollectionTests : IDisposable {
         _registry.VisitFiles(doc, file => { if (file.Value is { } item) found.Add(item); });
         Assert.Equal(2, found.Count(x => x == a));
         Assert.Contains(b, found);
-        using var session = new SceneSession(doc, _registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, _registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
         Assert.True(surface.TryGetDriverResult(copy.FillModel, sequence.Id, out var result));
         Assert.Null(result.Issue);
@@ -121,7 +121,7 @@ public sealed class ResourceCollectionTests : IDisposable {
         var registry = TestRegistry.CreateCore();
         var copy = new SceneSerializer(registry).Deserialize(new SceneSerializer(_registry).Serialize(scene));
         using var scoped = new ScopedAssetServices(null, new AssetLibrary(_dir, registry), new PrefabLibrary(_dir, registry));
-        using var session = new SceneSession(copy, registry, ScenePurpose.Preview, scoped);
+        using var session = SceneSession.CreateIsolated(copy, registry, ScenePurpose.Preview, scoped);
         using var surface = session.CreateSurface();
         Assert.True(surface.TryGetPrefabTarget(instance.Id, out var child, out var nested, out _));
         Assert.Equal(ScenePurpose.Preview, child!.Purpose);
@@ -145,7 +145,7 @@ public sealed class ResourceCollectionTests : IDisposable {
     public void UnsetMediaDoesNotBlockCaptureButAnUnpresentedImageDoes() {
         var media = new MediaElement();
         var document = TestRegistry.CreateDocument(_registry, root => root.Children.Add(media));
-        using var session = new SceneSession(document, _registry, ScenePurpose.Preview);
+        using var session = SceneSession.CreateIsolated(document, _registry, ScenePurpose.Preview);
         using var surface = session.CreateSurface();
         var readiness = Assert.IsAssignableFrom<Desuwa.Framework.Runtime.IFrameReadiness>(surface.FindHost(media.Id)!.View);
         Assert.True(readiness.HasFrame);

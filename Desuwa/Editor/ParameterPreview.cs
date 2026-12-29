@@ -19,7 +19,7 @@ internal sealed class ParameterPreview : Decorator, IDisposable {
         var serializer = new SceneSerializer(author.Registry);
         var copy = serializer.Deserialize(serializer.Serialize(author.Document));
         _parameters = ParameterCatalog.Resolve(copy, author.Registry).ToDictionary(p => p.Id);
-        _session = new SceneSession(copy, author.Registry, ScenePurpose.Preview, author.Services);
+        _session = SceneSession.CreateIsolated(copy, author.Registry, ScenePurpose.Preview, author.Services);
         var root = new Border { CornerRadius = new CornerRadius(6), ClipToBounds = true, BorderThickness = new Thickness(1) };
         root.Bind(Border.BackgroundProperty, root.GetResourceObservable("SubtleFillColorTertiaryBrush"));
         root.Bind(Border.BorderBrushProperty, root.GetResourceObservable("CardStrokeColorDefaultBrush"));

@@ -109,7 +109,7 @@ public sealed class ResourceReferenceTests {
         image.FillModel.Drivers.For("source").Operations = [read];
         var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(image));
         doc.Variables.Add(variable);
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
         Assert.True(surface.TryGetDriverResult(image.FillModel, read.Id, out var result));
         Assert.Null(result.Issue);
@@ -173,7 +173,7 @@ public sealed class ResourceReferenceTests {
         var field = TestRegistry.FindField<ResourceReference?>(registry, typeof(BrushModel), "source");
         Assert.True(field.AcceptsSignal(image.Value));
         Assert.False(field.AcceptsSignal(DriverValue.FromResource(MediaFiles.Video, new FileReference.External("x.mp4"))));
-        using var session = new SceneSession(restored, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(restored, registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
         Assert.True(surface.TryGetDriverResult(copy.FillModel, read.Id, out var result));
         Assert.Null(result.Issue);
@@ -207,7 +207,7 @@ public sealed class ResourceReferenceTests {
         restored.Source = new FileReference.External("clip.mp4");
         Assert.True(volume.Visible!(restored));
         Assert.Equal("wall", restored.SyncGroup);
-        using var session = new SceneSession(copy, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(copy, registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
         for (int i = 0; i < slots.Length; i++) {
             var operation = Assert.Single(restored.Drivers.Get(slots[i]));
@@ -239,7 +239,7 @@ public sealed class ResourceReferenceTests {
         var doc = TestRegistry.CreateDocument(registry, root => { root.Children.Add(image); root.Children.Add(video); });
         doc.Variables.Add(flag);
         doc.Variables.Add(mixed);
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
         DriverResult Result(MediaElement owner) {
             Assert.True(surface.TryGetDriverResult(owner, select.Id, out var result));

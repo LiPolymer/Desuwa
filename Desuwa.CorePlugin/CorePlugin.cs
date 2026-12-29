@@ -42,7 +42,8 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin;
 
-public sealed class CorePlugin(TimeProvider? timeProvider = null) : IPlugin {
+public sealed class CorePlugin(TimeProvider? timeProvider) : IPlugin {
+    public CorePlugin() : this(TimeProvider.System) { }
     public string Id => "desuwa.core";
 
     public void Register(PluginBuilder builder) {

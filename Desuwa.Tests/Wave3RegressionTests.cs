@@ -126,7 +126,7 @@ public sealed partial class Wave3RegressionTests {
         var changedProps = new List<string?>();
         bg.BrushModel.PropertyChanged += (_, e) => changedProps.Add(e.PropertyName);
 
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         var history = session.History;
         var editSession = new TestRegistry.TestEditSession(history, () => [elem]);
 
@@ -201,7 +201,7 @@ public sealed partial class Wave3RegressionTests {
             root.Children.Add(e3);
         });
 
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         var history = session.History;
         var editSession = new TestRegistry.TestEditSession(history, () => [e1, e2, e3]);
 
@@ -239,7 +239,7 @@ public sealed partial class Wave3RegressionTests {
         elem.Modifiers.Add(model);
         var doc = new SceneDocument(elem);
 
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         var editSession = new TestRegistry.TestEditSession(session.History, () => [elem]);
 
         using var binding = new ModelBinding<double>(model, opacityField, editSession);
@@ -339,7 +339,7 @@ public sealed partial class Wave3RegressionTests {
             root.Children.Add(e2);
         });
 
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         var editSession = new TestRegistry.TestEditSession(session.History, () => [e1, e2]);
         using var outer = new MultiBinding<double?>([m1, m2], widthField, editSession);
         var innerType = widthField.Type.Hints.InnerType!;

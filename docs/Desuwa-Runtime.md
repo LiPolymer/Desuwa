@@ -52,7 +52,9 @@ flowchart TB
         doc -.->|SceneObserver 通知| storage
         instance --> session[SceneSession]
         session -->|Document| doc
-        session --> services["SessionServices.GetService<br/>PluginRegistry.CreateService"]
+        session --> services["Scene · 每个会话独立"]
+        services -->|向上解析| workspaceServices["Workspace · 桌面场景共享"]
+        workspaceServices --> applicationServices["Application · 应用共享"]
         session -->|CreateSurface / Dispose| surfaces["SceneSurface × N<br/>由 Session 统一计数与回收"]
         pool -->|最后一屏退出| retire["Retire · Flush · DisposeSessionOnly"]
         retire -->|保存失败保留唯一写入者| pending[PendingStorage]
@@ -70,6 +72,8 @@ flowchart TB
         tools -->|属性和结构变更| live
         gallery[GalleryViewModel] -->|读取静态封面| covers[SceneCoverService]
         surface1 -->|运行时画面| covers
+        es -->|独立预置编辑| editorServices["独立 Workspace"] --> applicationServices
+        es -->|参数预览| isolated["CreateIsolated · 私有 Application / Workspace / Scene"]
         es --> metadata[WallpaperMetadataWindow]
         metadata -->|手动截帧| covers
     end

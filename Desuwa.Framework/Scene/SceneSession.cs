@@ -30,7 +30,7 @@ public sealed class SceneSession : IDisposable {
     public SceneClock Clock => Scheduler.Clock;
     public int SurfaceCount => _surfaces.Count;
 
-    // Lazy: passive wallpapers and gallery previews never pay for editor history.
+    // Lazy: passive wallpapers and parameter previews never pay for editor history.
     public SceneHistory History {
         get {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -43,13 +43,33 @@ public sealed class SceneSession : IDisposable {
     public ScenePurpose Purpose { get; private set; }
     internal bool IsPreview => Purpose == ScenePurpose.Preview;
 
-    public SceneSession(SceneDocument document, PluginRegistry registry, ScenePurpose purpose = ScenePurpose.Runtime,
-        IServiceProvider? sharedServices = null) {
+    /// <summary>Attaches to a borrowed workspace. The caller owns its lifetime and application services.</summary>
+    public SceneSession(SceneDocument document, PluginRegistry registry, ScenePurpose purpose, IServiceProvider sharedServices)
+        : this(registry.CreateServiceScope(ServiceScope.Scene, sharedServices ?? throw new ArgumentNullException(nameof(sharedServices))),
+            document, registry, purpose) { }
+
+    /// <summary>
+    /// Creates a standalone session with private application and workspace scopes, disposed with the session.
+    /// The optional provider supplies unregistered host services only. ServiceInstance registrations remain borrowed.
+    /// </summary>
+    public static SceneSession CreateIsolated(SceneDocument document, PluginRegistry registry,
+        ScenePurpose purpose = ScenePurpose.Runtime, IServiceProvider? sharedServices = null) {
+        var application = registry.CreateServiceScope(ServiceScope.Application, sharedServices);
+        var workspace = application.CreateOwningChild(ServiceScope.Workspace);
+        return new SceneSession(workspace.CreateOwningChild(ServiceScope.Scene), document, registry, purpose);
+    }
+
+    internal static SceneSession CreateEditorWorkspace(SceneDocument document, PluginRegistry registry, IServiceProvider application) {
+        var workspace = registry.CreateServiceScope(ServiceScope.Workspace, application);
+        return new SceneSession(workspace.CreateOwningChild(ServiceScope.Scene), document, registry, ScenePurpose.Editor);
+    }
+
+    SceneSession(ServiceContainer services, SceneDocument document, PluginRegistry registry, ScenePurpose purpose) {
         Purpose = purpose;
         Document = document;
         Registry = registry;
         Scheduler = new SceneScheduler(_surfaces);
-        _services = new ServiceContainer(registry, ServiceScope.Scene, sharedServices);
+        _services = services;
         VariableOverrides.Changed += ApplyParameters;
     }
 
@@ -123,13 +143,24 @@ public sealed class SceneSession : IDisposable {
             return;
         _disposed = true;
         VariableOverrides.Changed -= ApplyParameters;
+        // Keep the clock usable until the last view and service has detached. A failing
+        // plugin must not strand the remaining surfaces or an owned workspace.
+        List<Exception>? errors = null;
+        void Release(IDisposable owner) {
+            try {
+                owner.Dispose();
+            } catch (Exception ex) {
+                (errors ??= []).Add(ex);
+            }
+        }
         _history?.Dispose();
-        // Disposing one mirror may briefly change the demand of a surviving player.
-        // Keep its clock usable until all view and service owners have detached.
-        foreach (var surface in _surfaces)
-            surface.Dispose();
+        foreach (var surface in _surfaces) Release(surface);
         _surfaces.Clear();
-        _services.Dispose();
+        Release(_services);
         Scheduler.Close();
+        if (errors is { Count: 1 })
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(errors[0]);
+        if (errors is { Count: > 1 })
+            throw new AggregateException(errors);
     }
 }

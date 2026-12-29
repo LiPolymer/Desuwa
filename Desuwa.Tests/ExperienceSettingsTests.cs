@@ -18,7 +18,9 @@ public sealed class ExperienceSettingsTests : IDisposable {
         var experience = new ExperienceSettings(settings, FilePath);
         var loader = new PluginLoader(_dir.FullName);
         loader.Load(new HostShellPlugin(loader.LoggerFactory, experience));
-        using var scope = loader.Registry.CreateServiceScope(ServiceScope.Scene);
+        using var app = loader.Registry.CreateServiceScope(ServiceScope.Application);
+        using var workspace = loader.Registry.CreateServiceScope(ServiceScope.Workspace, app);
+        using var scope = loader.Registry.CreateServiceScope(ServiceScope.Scene, workspace);
         var reader = Assert.IsAssignableFrom<IExperienceSettings>(scope.GetService(typeof(IExperienceSettings)));
         Assert.False(reader.DevMode || reader.PowerMode);
         var changes = new List<string?>();

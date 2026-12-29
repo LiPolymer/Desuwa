@@ -290,7 +290,7 @@ public sealed class ModelPropertyGeneratorTests {
         var mod = new GenDerivedModel();
         element.Modifiers.Add(mod);
         var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(element));
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         var history = session.History;
 
         int changing = 0, changed = 0;

@@ -34,7 +34,9 @@ internal sealed class HostShellPlugin(ILoggerFactory loggerFactory, IExperienceS
         builder.Page("assets", "素材库")
             .Placement(PagePlacement.Primary, order: 20)
             .Icon(static selected => MakeIcon(Icon.Collections, selected))
-            .Content(static ctx => new AssetPage { DataContext = ((MainViewModel)ctx.Owner.DataContext!).Assets });
+            .Content(static ctx => new AssetPage {
+                ApplicationServices = ctx.Services, DataContext = ((MainViewModel)ctx.Owner.DataContext!).Assets
+            });
 
         builder.Page("plugins", "插件")
             .Placement(PagePlacement.Footer, order: 10)
