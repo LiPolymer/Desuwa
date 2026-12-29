@@ -92,8 +92,22 @@ try {
             throw "Could not find packed Desuwa.Templates.*.nupkg in '$resolvedFeed'."
         }
 
+        # --force can register the same local nupkg repeatedly. Match only the
+        # package ID line, independent of the CLI's localized labels.
+        $installed = & dotnet new uninstall
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to list installed templates (exit code $LASTEXITCODE)."
+        }
+        if ($installed -match '^\s*Desuwa\.Templates\s*$') {
+            Write-Host "==> Removing existing Desuwa.Templates registrations" -ForegroundColor Cyan
+            & dotnet new uninstall Desuwa.Templates
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to uninstall Desuwa.Templates (exit code $LASTEXITCODE)."
+            }
+        }
+
         Write-Host "==> Installing template package $($templatePkg.Name)" -ForegroundColor Cyan
-        & dotnet new install $templatePkg.FullName --force
+        & dotnet new install $templatePkg.FullName
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to install template package (exit code $LASTEXITCODE)."
         }
