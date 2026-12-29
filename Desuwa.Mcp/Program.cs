@@ -18,6 +18,10 @@ internal static class Program {
         // Reserve the original stdout stream for the protocol, including during plugin startup.
         var transport = new StdioServerTransport("Desuwa.Mcp");
         Console.SetOut(Console.Error);
+        var options = new McpServerOptions {
+            ServerInfo = new Implementation { Name = "Desuwa.Mcp", Version = "0.2.0" },
+            ToolCollection = new()
+        };
         var builder = AppBuilder.Configure<Application>().UseSkia()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
         if (OperatingSystem.IsLinux()) builder.With(new Avalonia.Media.FontManagerOptions {
@@ -29,10 +33,6 @@ internal static class Program {
         var directory = Directory.CreateDirectory(Path.GetFullPath(args[1])).FullName;
         using var lease = File.Open(Path.Combine(directory, ".authoring.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         var workspace = new Workspace(directory, AuthoringPlugins.Load(directory, args.Length == 4 ? args[3] : null));
-        var options = new McpServerOptions {
-            ServerInfo = new Implementation { Name = "Desuwa.Mcp", Version = "0.1.0" },
-            ToolCollection = new()
-        };
         new Tools(workspace).Register(options);
         using var done = new CancellationTokenSource();
         var run = Task.Run(async () => {

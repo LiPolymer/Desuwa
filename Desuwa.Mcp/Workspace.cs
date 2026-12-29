@@ -85,15 +85,20 @@ internal sealed partial class Workspace {
         return Status();
     }
 
-    internal object Patch(long revision, JsonObject[] operations) {
+    internal async Task<object> ScriptAsync(string code, long? revision, CancellationToken token) {
+        if (revision is { } expected) Check(expected);
+        var input = new ScriptInput(_revision, Current);
+        var output = await AuthoringScript.RunAsync(input, code, revision != null, token);
+        token.ThrowIfCancellationRequested();
+        var patch = output.Operations.Length == 0 ? null : Patch(input.Revision, output.Operations, script: true);
+        return output.Report(input.Revision, patch);
+    }
+
+    internal PatchResult Patch(long revision, JsonObject[] operations, bool script = false) {
         Check(revision);
-        if (operations.Length is < 1 or > 256) throw new ArgumentException("Expected 1–256 operations.");
         var candidate = _serializer.Deserialize(Current);
         var edit = new PatchExecutor(candidate, Registry);
-        for (int i = 0; i < operations.Length; i++) {
-            try { edit.Apply(operations[i]); }
-            catch (Exception e) { throw new ArgumentException($"operations[{i}]: {e.Message}", e); }
-        }
+        edit.ApplyBatch(operations, limit: script ? AuthoringScript.MaxOperations : 256);
         var bytes = _serializer.Serialize(candidate);
         Verify(_serializer.Deserialize(bytes));
         _history.RemoveRange(_cursor + 1, _history.Count - _cursor - 1);
@@ -101,7 +106,7 @@ internal sealed partial class Workspace {
         if (_history.Count > 33) _history.RemoveAt(0);
         _cursor = _history.Count - 1;
         _revision++;
-        return new { revision = _revision, ids = edit.Aliases };
+        return new(_revision, edit.Aliases);
     }
 
     internal object Replay(long revision, bool redo) {
@@ -119,24 +124,8 @@ internal sealed partial class Workspace {
     }
 
     void Verify(SceneDocument document) {
-        if (document.MissingTypes.Count > 0) throw new InvalidDataException(string.Join(", ", document.MissingTypes));
-        var variables = document.Variables.Select(v => v.Id).ToHashSet();
         using var scope = new ScopedAssetServices(null, _assets, _prefabs);
-        ContentGraph.VisitReferences(document, Registry, hit => {
-            var r = hit.Reference;
-            if (r.File is FileReference.External) throw new InvalidDataException("Use assets.import instead of external paths.");
-            if (r.AssetId is { } asset && _assets.Find(asset) == null) throw new InvalidDataException($"Unknown asset {asset}");
-            if (r.Kind == ReferenceKind.Variable && r.TargetId is { } id && !variables.Contains(id))
-                throw new InvalidDataException($"Unknown variable {id}");
-            if (r.Kind == ReferenceKind.Prefab && r.TargetId is { } prefab && scope.Describe(prefab) == null)
-                throw new InvalidDataException($"Unknown prefab {prefab}");
-        });
-        ContentGraph.Walk(document, Registry, node => {
-            if (node.Model is Framework.Modifiers.Modifier { Owner: { } owner } m &&
-                ModifierPrefabs.Issue(owner, m, Registry, scope) is { } issue) throw new InvalidDataException(issue);
-        });
-        var resolved = ParameterCatalog.Resolve(document, Registry).Select(p => p.Id).ToHashSet();
-        if (document.Parameters.Any(p => !resolved.Contains(p.Id))) throw new InvalidDataException("Dangling exposed parameter.");
+        AuthoringValidation.Verify(document, Registry, scope, id => _assets.Find(id) != null);
     }
 
     internal object Save(long revision, string name, bool overwrite) {

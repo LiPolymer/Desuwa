@@ -1,8 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media.Imaging;
 using Desuwa.Framework.Scene;
-using Desuwa.Graphics;
 using Desuwa.Services;
 
 namespace Desuwa.Mcp;
@@ -29,23 +27,8 @@ internal sealed partial class Workspace {
                 if (surface.IsLoaded && SceneCoverService.Ready(surface)) break;
                 if (i >= 124) throw new TimeoutException("Scene did not produce a ready frame within five seconds.");
             }
-            var elements = surface.Hosts.Select(host => {
-                var rect = new Rect(host.Bounds.Size).TransformToAABB(host.TransformToVisual(surface) ?? Matrix.Identity);
-                return new { host.Context.Element.Id, host.Context.Element.Name, rect.X, rect.Y, rect.Width, rect.Height };
-            }).ToArray();
-            var info = new { revision = _revision, width, height, crop, elements };
-            if (!image) return new Frame(info, null);
-            using var target = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
-            GpuFrame.RenderSnapshot(target, surface);
-            using var output = new MemoryStream();
-            if (crop == null) target.Save(output, PngBitmapEncoderOptions.Default);
-            else {
-                using var region = new RenderTargetBitmap(new PixelSize(crop[2], crop[3]), new Vector(96, 96));
-                using (var drawing = region.CreateDrawingContext())
-                    drawing.DrawImage(target, new Rect(crop[0], crop[1], crop[2], crop[3]), new Rect(0, 0, crop[2], crop[3]));
-                region.Save(output, PngBitmapEncoderOptions.Default);
-            }
-            return new Frame(info, output.ToArray());
+            var info = new { revision = _revision, width, height, crop, elements = SceneFrame.Measure(surface) };
+            return new Frame(info, image ? SceneFrame.Capture(surface, width, height, crop) : null);
         } finally {
             window.Content = null;
             window.Close();

@@ -40,6 +40,7 @@ internal sealed class EditorSession : IDisposable {
     readonly HashSet<Window> _observedWindows = [];
     readonly EditorWorkspace _workspace;
     readonly EditorToolWindow _tools = new();
+    EditorCollaboration? _collaboration;
     readonly AssetLibrary? _library;
     readonly ScopedAssetServices? _scoped;
     readonly PrefabActions? _prefabs;
@@ -311,6 +312,8 @@ internal sealed class EditorSession : IDisposable {
 
     void BindTools(Window main, int displayCount, string? breadcrumb) {
         _tools.Initialize(main, _commands, displayCount, breadcrumb, _prefabContext?.SetBackgroundDimmed);
+        if (!_workspace.EditingPrefab)
+            _collaboration = new EditorCollaboration(_session, _workspace, _tools);
         _session.History.Changed += UpdateHistory;
         _tools.UndoButton.Click += Undo;
         _tools.RedoButton.Click += Redo;
@@ -381,7 +384,11 @@ internal sealed class EditorSession : IDisposable {
         window.AddHandler(InputElement.KeyUpEvent, OnToolsKeyUp, RoutingStrategies.Bubble, true);
     }
 
-    void OnEditBoundary(object? sender, RoutedEventArgs e) => _workspace.Checkpoint();
+    void OnEditBoundary(object? sender, RoutedEventArgs e) {
+        if (_collaboration != null && e is PointerPressedEventArgs press)
+            _collaboration.PressedPointer = press.Pointer;
+        _workspace.Checkpoint();
+    }
 
     void OnInputLostFocus(object? sender, RoutedEventArgs e) {
         if (e.Source is TextBox)
@@ -547,6 +554,7 @@ internal sealed class EditorSession : IDisposable {
         if (_disposed)
             return;
         _disposed = true;
+        _collaboration?.Dispose();
         _workspace.SelectionChanged -= UpdateSelection;
         _workspace.ParametersRequested -= ShowParameters;
         _tools.ParametersButton.IsCheckedChanged -= ToggleParameters;

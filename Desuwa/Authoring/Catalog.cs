@@ -1,7 +1,8 @@
-using Desuwa.Services;
+using System;
+using System.Linq;
 using Desuwa.Framework.Plugins;
 
-namespace Desuwa.Mcp;
+namespace Desuwa.Services;
 
 internal static class Catalog {
     static string? Label(ModelRegistration registration) => registration switch {

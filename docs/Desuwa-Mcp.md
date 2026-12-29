@@ -1,8 +1,59 @@
 # Desuwa.Mcp 壁纸创作
 
-独立的 stdio 进程。一个连接维护一份内存草稿，启动时为空白场景。它复用宿主注册、场景序列化、预览和打包服务，不启动桌面外壳，不连接正在运行的可视化编辑器。默认只注册内置插件。
+共编当前壁纸时，直接连接编辑器提供的 **Streamable HTTP** 服务，不需要启动 `Desuwa.Mcp.exe`。独立草稿仍用 **stdio** 和 `--workspace`，无需启动桌面外壳，默认只注册内置插件。使用非自包含发行版时，需要安装 .NET 10 和 ASP.NET Core 10 运行时。
 
-## 启动
+## 与助手共编
+
+1. 打开壁纸编辑器，点击撤销按钮左侧的 **MCP 协作** 连接图标，选择 **允许请求连接**。服务默认关闭，只监听 `127.0.0.1:17321`。如果提示端口被占用，先关闭占用端口的程序，不要连接未经确认的服务。
+2. 将编辑器显示的地址复制到支持 Streamable HTTP 的客户端。例如：
+
+```json
+{
+  "mcpServers": {
+    "desuwa": {
+      "type": "http",
+      "url": "http://127.0.0.1:17321/mcp"
+    }
+  }
+}
+```
+
+3. 让助手调用 `editor.attach`（无需参数）。核对双方显示的六位配对码，在编辑器选择 **只读** 或 **允许编辑**，让助手在同一 MCP 会话中再次调用 `editor.attach`。一次只授权一个会话。只读也能看到场景内容、本地路径和壁纸画面，请仅授权可信客户端。
+4. 例如：「我负责背景，你调整我选中的时钟。先用 `editor.selection` 和 `scene.inspect(target)` 看选区，再用 `editor.capture` 看真实画面。不要改变我的选区，调完用 `editor.highlight` 指给我看。」`editor.reveal` 还会展开并滚动场景树。`scene.tree`、`scene.search`、`scene.measure` 分别返回层级、匹配项和当前显示器的 DIP 边界。截图只含场景，默认最长边 1600 像素，上限 2048。
+5. `editor.context` 返回当前版本和忙碌状态。`scene.patch` 传读取时的 revision 和下方同格式的 operations，一批对应一次 Ctrl+Z。不同字段可合并，`setField` 还可用 `expected` 指定旧值。遇到冲突先重新读取，勿直接换版本重试。手势或输入未结束时请等待。`editor.changes(revision)` 返回两次读取之间的变化，保留最近 16 个版本；过期后重新读取。助手只能撤销或重做自己位于栈顶的操作。
+6. 配对请求两分钟内有效，授权后 30 分钟未调用工具需重新配对。`editor.detach` 或删除 MCP 会话只释放授权；在协作菜单可以暂停读写或关闭监听，退出编辑器也会关闭服务。修改直接进入编辑器，沿用原有保存机制。实时模式不提供替换草稿、导入文件、另存和导出工具。
+
+## 创作脚本
+
+创作脚本仅通过 MCP 工具提供给 Agent。代码是同步 JavaScript 函数体，使用 `return` 返回结果。脚本不会嵌入壁纸，结果是普通组件、修饰器、变量和驱动器。
+
+实时 HTTP 和独立 stdio 客户端使用相同工具：
+
+- `script.describe()` 获取简短帮助，`script.describe({type:"clock"})` 查询字段和默认值。`script.describe({typescript:true})` 获取当前插件的类型声明，保存为 `desuwa.d.ts` 即可在外部编辑器使用。
+- `script.evaluate({code})` 仅查询，适合过滤后返回少量结果。`return scene.elements("clock").map(e => [e.name, e.get("format")]);`
+- `script.execute({revision,code})` 需要编辑授权和当前版本号。脚本在快照上运行，提交前再检查版本及权限；如有冲突，重新读取后再决定是否执行。返回 `{revision, operations, result}`，无操作时不产生撤销记录。
+
+例如，在空白画布上创建一组共享透明度变量的时钟：
+
+```js
+const group = scene.create("container", { name: "时钟组" });
+group.place({ left: 20, top: 20, width: 640, height: 180 });
+const alpha = scene.variable("透明度", "number", 0.8);
+for (let i = 0; i < 3; i++) {
+    const clock = group.create("clock", { name: `时钟 ${i+1}`, format: "HH:mm" });
+    clock.place({ left: i*210, top: 40, width: 200, height: 80 });
+    clock.modifier("opacity").drive("opacity", [driver.variable(alpha)]);
+}
+return { group, count: group.children.length };
+```
+
+`scene.root` 是根容器，`scene.elements()` 按层级遍历非根元素，`scene.get(id)` 按 ID 查找。核心类型可省略 `desuwa.core:`，第三方类型使用完整 ID。用 `.set(...)`、`.place(...)`、`.rename(...)` 等方法写入，不要直接给属性赋值。返回新对象或它的 `.id` 可获得提交后的 GUID。`scene.patch(op)` 追加原生操作，原生操作不会回写到脚本的查询视图。
+
+实时模式的 `scene.selection`、`canvas` 和 `.bounds` 来自执行前的当前显示器，单位为 DIP；新建元素要在提交后重新查询布局。独立模式没有选区，`canvas` 和 `.bounds` 为 `null`。
+
+脚本不提供 CLR、文件、网络、动态求值或异步 API。单次最多 65,536 个代码字符、1,024 项操作；解释器限制 200,000 条语句、2 秒、32 MiB 分配和 128 层递归。这是进程内解释器的资源限制，不是操作系统沙箱。只执行可信代码；插件仍由宿主加载并执行。
+
+## 独立草稿：启动
 
 在仓库根目录用 .NET 10 SDK 构建。
 
@@ -28,7 +79,7 @@ dotnet build Desuwa.Mcp -c Release
 
 使用专用、可信、单进程独占的工作目录，勿指向日常使用的壁纸库。可附加 `--plugins <目录>` 加载可信插件。插件运行本机代码，场景预览也会实例化组件。这里没有进程沙箱，不要加载不可信内容。依赖桌面后台服务的插件可能无法独立运行。
 
-## 给 Agent 的第一个任务
+## 独立草稿：给 Agent 的第一个任务
 
 > 打开 TidalLight，先看 1920×1080 原图和布局。保留山脊和日轮，把时钟改成 24 小时制，留出左侧 320 DIP 放图标。分别检查 16:9 和 21:9，裁剪放大时钟附近，确认文字没被切掉。保存为 tide-v2，导出壁纸包，告诉我还需要在真机检查什么。
 

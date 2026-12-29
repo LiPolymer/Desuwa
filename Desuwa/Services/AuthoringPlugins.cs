@@ -1,11 +1,28 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Desuwa.Framework.Driving;
-using System;
-using System.IO;
 using Desuwa.Framework.Plugins;
+using ModelContextProtocol.Protocol;
 
 namespace Desuwa.Services;
+
+internal static class AuthoringResponse {
+    // MCP text content is not HTML. Keep Unicode readable and declarations directly copyable.
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) {
+        MaxDepth = 256, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    internal static CallToolResult Create(object data, byte[]? png) {
+        List<ContentBlock> content = [new TextContentBlock { Text = data as string ?? JsonSerializer.Serialize(data, Json) }];
+        if (png != null) content.Add(ImageContentBlock.FromBytes(png, "image/png"));
+        return new() { Content = content };
+    }
+}
 
 // Standalone authoring uses the same registrations, without the desktop shell or hosted services.
 internal static class AuthoringPlugins {

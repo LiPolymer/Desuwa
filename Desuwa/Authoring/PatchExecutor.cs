@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using Desuwa.Framework.Arrangements;
@@ -7,11 +10,20 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
-using Desuwa.Services;
 
-namespace Desuwa.Mcp;
+namespace Desuwa.Services;
 
 internal sealed class PatchExecutor(SceneDocument scene, PluginRegistry registry) {
+    internal const string Help = """
+        Use GUIDs, root, or $aliases declared earlier in this batch. Operations:
+        createElement(parent,type,name,as,fields), addModifier(target,type,as,fields), setField(target,field,value,expected?),
+        setOwned(target,field,value), setPlacement(target,fields), setArrangement(target,type,as,fields), setEnabled(target,value), rename(target,name), move(target,index), remove(target),
+        createVariable(name,kind,value,as), setVariable(target,value), setDriverStack(target,field,drivers),
+        expose(target,field,name,group), unexpose(id), instantiatePrefab(target,id,as).
+        Use target paths like $bg/brush for fixed owned fields. setOwned accepts native child records. fields is an object of native encoded values. Driver list items: {type,fields?,stacks?} or {variable:"$ref"}.
+        For variable targets drive "value". Example [{"op":"createElement","parent":"root","type":"desuwa.core:clock","as":"$c","fields":{"format":"HH:mm"}}].
+        """;
+
     internal Dictionary<string, Guid> Aliases { get; } = [];
 
     static string Key(JsonObject op, string key) => op[key]?.GetValue<string>() ?? throw new ArgumentException($"Missing {key}.");
@@ -22,21 +34,25 @@ internal sealed class PatchExecutor(SceneDocument scene, PluginRegistry registry
         Driver d => d.Id, SceneVariable v => v.Id, _ => null
     };
 
-    ModelNode Find(string path) {
+    internal ModelNode Find(string path) {
         var parts = path.Split('/');
         var key = parts[0];
         var id = key == "root" ? scene.Root.Id : Aliases.TryGetValue(key, out var alias) ? alias : Guid.Parse(key);
-        ModelNode? result = null;
-        ContentGraph.Walk(scene, registry, n => { if (Id(n.Model) == id) result = n.Model; });
+        ModelNode? result = id == scene.Root.Id ? scene.Root : null;
+        if (result == null)
+            ContentGraph.Walk(scene, registry, n => { if (Id(n.Model) == id) result = n.Model; });
         if (result == null) throw new ArgumentException($"Unknown target {key}.");
         foreach (var child in parts.Skip(1))
             result = AuthoringPlugins.Child(registry[result.GetType()], result, child);
         return result;
     }
 
-    static void Set(ModelRegistration entry, ModelNode model, string key, JsonNode? value) {
-        var field = entry.GetFields().FirstOrDefault(f => f.Id == key && !f.Transient)
+    static ModelField Field(ModelRegistration entry, string key) =>
+        entry.GetFields().FirstOrDefault(f => f.Id == key && !f.Transient)
             ?? throw new ArgumentException($"Unknown field {entry.Id}.{key}. Check catalog.describe.");
+
+    static void Set(ModelRegistration entry, ModelNode model, string key, JsonNode? value) {
+        var field = Field(entry, key);
         field.DecodeValue(model, value?.DeepClone());
     }
 
@@ -45,7 +61,73 @@ internal sealed class PatchExecutor(SceneDocument scene, PluginRegistry registry
         foreach (var (key, value) in fields.AsObject()) Set(entry, model, key, value);
     }
 
-    internal void Apply(JsonObject op) {
+    internal void ApplyBatch(JsonObject[] operations, PatchExecutor? baseline = null, int limit = 256) {
+        if (operations.Length < 1 || operations.Length > limit) throw new ArgumentException($"Expected 1–{limit} operations.");
+        // Compare against the common starting point, not our own earlier writes.
+        if (baseline != null) RunOperations(operations, op => CheckConcurrent(op, baseline));
+        RunOperations(operations, Apply);
+    }
+
+    static void RunOperations(JsonObject[] operations, Action<JsonObject> action) {
+        for (int i = 0; i < operations.Length; i++) {
+            try {
+                action(operations[i]);
+            } catch (Exception e) {
+                throw new ArgumentException($"operations[{i}]: {e.Message}", e);
+            }
+        }
+    }
+
+    // Rebase only additive operations and independent field edits. Destructive
+    // operations must be reconsidered against the latest document.
+    void CheckConcurrent(JsonObject op, PatchExecutor baseline) {
+        string action = Key(op, "op");
+        if (action is "createElement" or "addModifier" or "instantiatePrefab" or "createVariable") return;
+        if (op["target"]?.GetValue<string>() is not { } target)
+            throw new InvalidOperationException("Stale revision. Inspect before retrying.");
+        if (target.StartsWith('$')) return;
+        var current = Find(target);
+        var original = baseline.Find(target);
+        if (current.GetType() != original.GetType() || Id(current) != Id(original))
+            throw new InvalidOperationException("Target was replaced.");
+        if (action == "rename") {
+            static string Name(ModelNode node) => node switch {
+                Element e => e.Name, SceneVariable v => v.Name, _ => throw new ArgumentException("Expected an element or variable.")
+            };
+            Expect(target, "name", Name(original), Name(current));
+        } else if (action == "setEnabled") {
+            static bool Enabled(ModelNode node) => node switch {
+                Element e => e.IsEnabled, Modifier m => m.IsEnabled, _ => throw new ArgumentException("Expected an element or modifier.")
+            };
+            Expect(target, "isEnabled", Enabled(original), Enabled(current));
+        } else if (action == "setVariable" && current is SceneVariable variable && original is SceneVariable oldVariable) {
+            if (variable.Value != oldVariable.Value) throw new InvalidOperationException($"Conflict at {target}.value.");
+        } else if (action == "setField") {
+            var field = Field(registry[current.GetType()], Key(op, "field"));
+            Expect(target, field.Id, field.EncodeValue(original), field.EncodeValue(current));
+        } else if (action == "setPlacement" && current is Element child && original is Element old &&
+                   child.Parent?.Arrangement is { } layout && old.Parent?.Arrangement is { } previous &&
+                   layout.Id == previous.Id && registry[layout].Placement is { } placement) {
+            foreach (var (key, _) in op["fields"]!.AsObject()) {
+                var field = Field(placement, key);
+                Expect(target, key, field.EncodeValue(placement.Resolve(previous, old)), field.EncodeValue(placement.Resolve(layout, child)));
+            }
+        } else throw new InvalidOperationException("Stale revision. Inspect before retrying this operation.");
+    }
+
+    static void Expect(string target, string field, JsonNode? expected, JsonNode? actual) {
+        if (!JsonNode.DeepEquals(expected, actual))
+            throw new InvalidOperationException($"Conflict at {target}.{field}: expected {expected?.ToJsonString() ?? "null"}, actual {actual?.ToJsonString() ?? "null"}.");
+    }
+
+    static void Append(IContainer parent, Element child) {
+        int depth = 0;
+        for (var ancestor = parent as Element; ancestor != null; ancestor = ancestor.Parent as Element)
+            if (++depth > 125) throw new ArgumentException("Scene nesting exceeds the document limit.");
+        parent.Children.Add(child);
+    }
+
+    void Apply(JsonObject op) {
         ModelNode Target() => Find(Key(op, "target"));
         ModelRegistration TypeEntry() => registry[Key(op, "type")];
         void Created(ModelNode model) {
@@ -60,7 +142,7 @@ internal sealed class PatchExecutor(SceneDocument scene, PluginRegistry registry
                 var element = entry.Create();
                 element.Name = op["name"]?.GetValue<string>() ?? entry.Catalog?.Name ?? entry.Id;
                 Configure(entry, element, op);
-                ((IContainer)Find(Key(op, "parent"))).Children.Add(element);
+                Append((IContainer)Find(Key(op, "parent")), element);
                 Created(element);
                 break;
             }
@@ -77,7 +159,7 @@ internal sealed class PatchExecutor(SceneDocument scene, PluginRegistry registry
                 var info = registry.FindPrefab(id)?.Info ?? throw new ArgumentException("Unknown plugin prefab.");
                 if (info.Kind == PrefabKind.Element) {
                     var element = new PrefabElement { PrefabId = id, Name = info.Name };
-                    ((IContainer)Target()).Children.Add(element);
+                    Append((IContainer)Target(), element);
                     Created(element);
                 } else {
                     var modifier = new PrefabModifier { PrefabId = id };
@@ -88,7 +170,11 @@ internal sealed class PatchExecutor(SceneDocument scene, PluginRegistry registry
             }
             case "setField": {
                 var model = Target();
-                Set(registry[model.GetType()], model, Key(op, "field"), Value(op));
+                var entry = registry[model.GetType()];
+                var key = Key(op, "field");
+                if (op.TryGetPropertyValue("expected", out var expected))
+                    Expect(Key(op, "target"), key, expected, Field(entry, key).EncodeValue(model));
+                Set(entry, model, key, Value(op));
                 break;
             }
             case "setOwned": {
@@ -191,7 +277,11 @@ internal sealed class PatchExecutor(SceneDocument scene, PluginRegistry registry
         }
     }
 
-    ImmutableList<Driver> Stack(JsonArray items, DriverValueKind input, DriverValueKind output, DriverSlot? slot = null, int depth = 1) {
+    ImmutableList<Driver> Stack(JsonArray items, DriverValueKind input, DriverValueKind output, DriverSlot slot) =>
+        Stack(items, input, output, out _, slot);
+
+    ImmutableList<Driver> Stack(JsonArray items, DriverValueKind input, DriverValueKind? output, out DriverValueKind resultKind,
+        DriverSlot? slot = null, int depth = 1) {
         if (depth > DriverTree.MaxDepth) throw new ArgumentException("Driver nesting too deep.");
         var result = ImmutableList.CreateBuilder<Driver>();
         var kind = input;
@@ -207,19 +297,25 @@ internal sealed class PatchExecutor(SceneDocument scene, PluginRegistry registry
             var driver = entry.Create(slot);
             Configure(entry, driver, spec);
             var signature = entry.Signature(driver);
-            if (!signature.Input.Accepts(kind)) throw new ArgumentException($"{entry.Id} cannot consume {kind}.");
+            if (entry.TransparentStack == null && !signature.Input.Accepts(kind))
+                throw new ArgumentException($"{entry.Id} cannot consume {kind}.");
+            var next = entry.TransparentStack == null ? signature.Output : kind;
             if (spec["stacks"] is JsonObject stacks) {
                 foreach (var (key, steps) in stacks) {
                     var branch = entry.Stacks.FirstOrDefault(s => s.Id == key);
                     var field = entry.GetFields().FirstOrDefault(f => f.Id == key && f.Drivable);
                     var start = branch?.InputKind ?? field?.SignalKind ?? throw new ArgumentException($"Unknown stack {key}.");
-                    driver.GetStack(key).Operations = Stack(steps!.AsArray(), start, branch?.OutputKind ?? start, depth: depth + 1);
+                    bool transparent = entry.TransparentStack == key;
+                    driver.GetStack(key).Operations = Stack(steps!.AsArray(), transparent ? kind : start,
+                        transparent ? null : branch?.OutputKind ?? start, out var end, depth: depth + 1);
+                    if (transparent) next = end;
                 }
             }
-            kind = signature.Output;
+            kind = next;
             result.Add(driver);
         }
-        if (kind != output) throw new ArgumentException($"Stack produces {kind}, expected {output}.");
+        if (output != null && kind != output) throw new ArgumentException($"Stack produces {kind}, expected {output}.");
+        resultKind = kind;
         return result.ToImmutable();
     }
 }
