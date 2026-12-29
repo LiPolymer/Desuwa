@@ -23,6 +23,7 @@ internal sealed class EditorLayer : IDisposable {
     readonly PluginRegistry _registry;
     readonly SceneSurface _surface;
     readonly IPrefabResolver? _prefabs;
+    readonly IExperienceSettings? _experience;
     readonly Visual _coordinateRoot;
     readonly SelectionOutline _outline;
     readonly OverlayGeometry _geometry;
@@ -65,6 +66,14 @@ internal sealed class EditorLayer : IDisposable {
         _prefabs = surface.Services.Get<IPrefabResolver>();
         if (_prefabs != null)
             _prefabs.PrefabChanged += OnPrefabChanged;
+        _experience = surface.Services.Get<IExperienceSettings>();
+        if (_experience != null)
+            _experience.PropertyChanged += OnExperienceChanged;
+    }
+
+    void OnExperienceChanged(object? sender, PropertyChangedEventArgs e) {
+        if (e.PropertyName is null or "" or nameof(IExperienceSettings.PowerMode) or nameof(IExperienceSettings.DevMode))
+            RefreshGizmos();
     }
 
     // Both windows cover exactly the same monitor in DIPs. Transform within the scene
@@ -225,7 +234,7 @@ internal sealed class EditorLayer : IDisposable {
         bool propertyActive = _slots.Count > _registeredCount;
         if (!propertyActive && section != null) {
             foreach (var slot in _slots) {
-                if (_selected.Contains(slot.Host) && slot.Matches(section)) {
+                if (_selected.Contains(slot.Host) && slot.Matches(section, _experience)) {
                     hasFocusedGizmo = true;
                     break;
                 }
@@ -238,7 +247,7 @@ internal sealed class EditorLayer : IDisposable {
             if (propertyActive && i < _registeredCount)
                 slot.Dispose();
             else
-                slot.Refresh(hasFocusedGizmo ? section : null, _selected.Contains(slot.Host), _hover == slot.Host);
+                slot.Refresh(hasFocusedGizmo ? section : null, _selected.Contains(slot.Host), _hover == slot.Host, _experience);
             if (slot.Context is { } context) {
                 _mounted.Add(slot);
                 if (context.ReplacesSelectionOutline && _selected.Contains(slot.Host))
@@ -401,6 +410,8 @@ internal sealed class EditorLayer : IDisposable {
         _surface.ChildrenChanged -= OnChildrenChanged;
         if (_prefabs != null)
             _prefabs.PrefabChanged -= OnPrefabChanged;
+        if (_experience != null)
+            _experience.PropertyChanged -= OnExperienceChanged;
         Overlay.PointerPressed -= OnPressed;
         Overlay.PointerMoved -= OnMoved;
         Overlay.PointerReleased -= OnReleased;

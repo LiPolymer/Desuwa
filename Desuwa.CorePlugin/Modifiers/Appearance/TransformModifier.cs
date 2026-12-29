@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
@@ -13,6 +12,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
+[Modifier("transform", "变换", "外观")]
 public sealed partial class TransformModifier : Modifier {
     internal const double MaxRotation = 180;
     internal const double MinScale = 0.1;
@@ -29,38 +29,31 @@ public sealed partial class TransformModifier : Modifier {
     static readonly PropertyType<Vector> OriginType =
         Properties.RelativePoint.WithRange(0, 1);
 
-    internal static readonly ModelField<double> RotationField = new("rotation", "旋转",
-        RotationType, 0.0, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("rotation", "旋转", -MaxRotation, MaxRotation, "°", clamp: false,
-            minAmount: -MaxRotation, maxAmount: MaxRotation, defaultAmount: 15,
-            smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<Vector> ScaleField = new("scale", "缩放",
-        ScaleType, new(1, 1), drivable: true, showInInspector: false,
-        slot: DriverSlot.Vector2("scale", "缩放", MinScale, MaxScale, "×", smallChange: 0.05));
-    internal static readonly ModelField<Vector> OffsetField = new("offset", "偏移",
-        OffsetType, default, drivable: true, showInInspector: false,
-        slot: DriverSlot.Vector2("offset", "偏移", -MaxOffset, MaxOffset, "DIP", smallChange: 2, format: "0.#"));
-    internal static readonly ModelField<Vector> OriginField = new("origin", "变换中心",
-        OriginType, new(0.5, 0.5), drivable: true, showInInspector: false,
-        slot: DriverSlot.Vector2("origin", "变换中心", 0, 1, "%", displayScale: 100));
-    internal static readonly ModelField<bool> FlipXField = new("flipX", "水平翻转",
-        Properties.Boolean, false, drivable: true, showInInspector: false,
-        slot: DriverSlot.Bool("flipX", "水平翻转"));
-    internal static readonly ModelField<bool> FlipYField = new("flipY", "垂直翻转",
-        Properties.Boolean, false, showInInspector: false);
+    static readonly DriverSlot RotationSlot = DriverSlot.Number("rotation", "旋转", -MaxRotation, MaxRotation, "°", clamp: false,
+        minAmount: -MaxRotation, maxAmount: MaxRotation, defaultAmount: 15,
+        smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#");
+    static readonly DriverSlot ScaleSlot = DriverSlot.Vector2("scale", "缩放", MinScale, MaxScale, "×", smallChange: 0.05);
+    static readonly DriverSlot OffsetSlot = DriverSlot.Vector2("offset", "偏移", -MaxOffset, MaxOffset, "DIP", smallChange: 2, format: "0.#");
+    static readonly DriverSlot OriginSlot = DriverSlot.Vector2("origin", "变换中心", 0, 1, "%", displayScale: 100);
+    static readonly DriverSlot FlipXSlot = DriverSlot.Bool("flipX", "水平翻转");
 
-    [ObservableProperty] public partial double Rotation { get; set; }
-    [ObservableProperty] public partial Vector Scale { get; set; } = new(1, 1);
-    [ObservableProperty] public partial bool FlipX { get; set; }
-    [ObservableProperty] public partial bool FlipY { get; set; }
-    [ObservableProperty] public partial Vector Offset { get; set; }
-    [ObservableProperty] public partial Vector Origin { get; set; } = new(0.5, 0.5);
+    [ModelProperty("rotation", "旋转", Type = nameof(RotationType), Drivable = true, ShowInInspector = false, Slot = nameof(RotationSlot))]
+    public partial double Rotation { get; set; }
+    [ModelProperty("scale", "缩放", Type = nameof(ScaleType), Drivable = true, ShowInInspector = false, Slot = nameof(ScaleSlot))]
+    public partial Vector Scale { get; set; } = new(1, 1);
+    [ModelProperty("flipX", "水平翻转", PropertyKind.Boolean, Drivable = true, ShowInInspector = false, Slot = nameof(FlipXSlot))]
+    public partial bool FlipX { get; set; }
+    [ModelProperty("flipY", "垂直翻转", PropertyKind.Boolean, ShowInInspector = false)]
+    public partial bool FlipY { get; set; }
+    [ModelProperty("offset", "偏移", Type = nameof(OffsetType), Drivable = true, ShowInInspector = false, Slot = nameof(OffsetSlot))]
+    public partial Vector Offset { get; set; }
+    [ModelProperty("origin", "变换中心", Type = nameof(OriginType), Drivable = true, ShowInInspector = false, Slot = nameof(OriginSlot))]
+    public partial Vector Origin { get; set; } = new(0.5, 0.5);
 
     internal static void Register(PluginBuilder builder) {
         builder.Service(static () => new TransformGizmo.Previews());
-        builder.Modifier<TransformModifier>("transform")
-            .Catalog("变换", "外观", static () => new FluentIcon { Icon = FluentGlyph.SelectObjectSkew, FontSize = 16 })
-            .Runtime<TransformRuntime>()
+        builder.Modifier<TransformModifier, TransformRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.SelectObjectSkew, FontSize = 16 })
             .Gizmo<TransformGizmo>(GizmoActivation.Focused)
             .Inspector("变换", static ui => {
                 ui.Field(RotationField, "旋转（°）");
@@ -86,13 +79,7 @@ public sealed partial class TransformModifier : Modifier {
                     };
                     return reset;
                 });
-            })
-            .Field(RotationField, static model => model.Rotation, static (model, value) => model.Rotation = value)
-            .Field(ScaleField, static model => model.Scale, static (model, value) => model.Scale = value)
-            .Field(OffsetField, static model => model.Offset, static (model, value) => model.Offset = value)
-            .Field(OriginField, static model => model.Origin, static (model, value) => model.Origin = value)
-            .Field(FlipXField, static model => model.FlipX, static (model, value) => model.FlipX = value)
-            .Field(FlipYField, static model => model.FlipY, static (model, value) => model.FlipY = value);
+            });
     }
 }
 
@@ -133,11 +120,11 @@ internal sealed class TransformRuntime : Decorator, IModifierRuntime<TransformMo
     void ApplyEvaluated() {
         if (_model is not { } model)
             return;
-        Apply(_drivers?.Get(TransformModifier.RotationField, model.Rotation) ?? model.Rotation,
-            _drivers?.Get(TransformModifier.ScaleField, model.Scale) ?? model.Scale,
-            _drivers?.Get(TransformModifier.FlipXField, model.FlipX) ?? model.FlipX, model.FlipY,
-            _drivers?.Get(TransformModifier.OffsetField, model.Offset) ?? model.Offset,
-            _drivers?.Get(TransformModifier.OriginField, model.Origin) ?? model.Origin);
+        Apply(_drivers?.Get(TransformModifier.RotationField) ?? model.Rotation,
+            _drivers?.Get(TransformModifier.ScaleField) ?? model.Scale,
+            _drivers?.Get(TransformModifier.FlipXField) ?? model.FlipX, model.FlipY,
+            _drivers?.Get(TransformModifier.OffsetField) ?? model.Offset,
+            _drivers?.Get(TransformModifier.OriginField) ?? model.Origin);
     }
 
     void Apply(double rotation, Vector scale, bool flipX, bool flipY, Vector offset, Vector origin) {

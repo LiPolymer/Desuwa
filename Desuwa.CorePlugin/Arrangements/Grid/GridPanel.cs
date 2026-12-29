@@ -90,10 +90,10 @@ internal sealed class GridPanel : Panel, IArrangementPresenter {
 
         int columns = _layout.Columns;
         double colSpacing = Math.Clamp(
-            _drivers?.Get(GridArrangement.ColumnSpacingField, _layout.ColumnSpacing) ?? _layout.ColumnSpacing,
+            _drivers?.Get(GridArrangement.ColumnSpacingField) ?? _layout.ColumnSpacing,
             0, Layouts.MaxSpacing);
         double rowSpacing = Math.Clamp(
-            _drivers?.Get(GridArrangement.RowSpacingField, _layout.RowSpacing) ?? _layout.RowSpacing,
+            _drivers?.Get(GridArrangement.RowSpacingField) ?? _layout.RowSpacing,
             0, Layouts.MaxSpacing);
         bool stretchColumns = _layout.ColumnSizing == GridColumnSizing.EqualStretch && !double.IsInfinity(availableSize.Width);
         double stretchWidth = double.PositiveInfinity;

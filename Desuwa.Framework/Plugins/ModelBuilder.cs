@@ -6,10 +6,55 @@ using Desuwa.Framework.Editing;
 
 namespace Desuwa.Framework.Plugins;
 
+internal static class ModelBuilder {
+    internal static void RegisterBoundField(ModelRegistration entry, ModelField bound) {
+        bound.Validate();
+        entry.AddField(bound);
+        if (bound.Drivable)
+            entry.AddDriverSlot(bound.CreateBoundDriverSlot());
+    }
+}
+
 public abstract partial class ModelBuilder<T, TBuilder> where T : class where TBuilder : ModelBuilder<T, TBuilder> {
     private protected readonly ModelRegistration Entry;
 
-    private protected ModelBuilder(ModelRegistration entry) => Entry = entry;
+    private protected ModelBuilder(ModelRegistration entry) {
+        Entry = entry;
+        GeneratedModelSchemas.Apply(typeof(T), entry);
+    }
+
+    /// <summary>
+    /// Registers a pre-bound <see cref="ModelField{TValue}"/> (created via <see cref="ModelField.Bind{TModel, TValue}"/>).
+    /// </summary>
+    public TBuilder Field<TValue>(
+        ModelField<TValue> field,
+        Func<T, bool>? visible = null,
+        Func<T, bool>? active = null,
+        Func<T, bool>? persist = null,
+        Func<T, bool>? when = null) {
+        ArgumentNullException.ThrowIfNull(field);
+        if (!field.IsBound || !field.IsWritable)
+            throw new ArgumentException($"Field '{field.Id}' is not pre-bound; supply getter and setter delegates.", nameof(field));
+        if (when != null) {
+            if (visible != null || active != null || persist != null)
+                throw new ArgumentException($"Cannot combine 'when' with explicit predicates on field '{field.Id}'.");
+            visible = active = persist = when;
+        }
+        if (visible != null && field.Visible != null ||
+            active != null && field.Active != null ||
+            persist != null && field.Persist != null)
+            throw new ArgumentException($"Duplicate predicate for field '{field.Id}'.");
+
+        var bound = visible == null && active == null && persist == null
+            ? field
+            : field with {
+                Visible = visible == null ? field.Visible : model => visible((T)model),
+                Active = active == null ? field.Active : model => active((T)model),
+                Persist = persist == null ? field.Persist : model => persist((T)model)
+            };
+        ModelBuilder.RegisterBoundField(Entry, bound);
+        return (TBuilder)this;
+    }
 
     /// <summary>
     /// Registers a declared <see cref="ModelField{TValue}"/> on this model.
@@ -44,16 +89,7 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
             Active = active == null ? field.Active : model => active((T)model),
             Persist = persist == null ? field.Persist : model => persist((T)model)
         };
-        bound.Validate();
-        Entry.AddField(bound);
-        if (bound.Drivable) {
-            var signal = bound.TypedType.Signal!;
-            var slot = bound.Slot ?? bound.TypedType.CreateDriverSlot(bound.Id, bound.Label)!;
-            Entry.AddDriverSlot(slot with {
-                ReadBase = model => signal.ToSignal(get((T)model)),
-                Active = bound.Active
-            });
-        }
+        ModelBuilder.RegisterBoundField(Entry, bound);
         return (TBuilder)this;
     }
 
@@ -79,6 +115,16 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
             drivable: drivable, transient: transient, showInInspector: showInInspector, exposable: exposable,
             useSlotUnits: useSlotUnits == null ? null : model => useSlotUnits((T)model), slot: slot),
             get, set, visible: visible, active: active, persist: persist, when: when);
+
+    /// <summary>Attaches a custom Avalonia property editor to a registered field, keeping the model class UI-free.</summary>
+    public TBuilder Editor<TValue>(ModelField<TValue> field, PropertyEditorFactory<TValue> factory) {
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(factory);
+        var key = new PropertyEditorKey<TValue>();
+        EditorRegistry.Register(key, factory);
+        Entry.SetFieldEditor(field.Id, key);
+        return (TBuilder)this;
+    }
 
     /// <summary>Declare a derived binding without introducing a second editable or persisted property.</summary>
     public TBuilder Drive(DriverSlot slot) {

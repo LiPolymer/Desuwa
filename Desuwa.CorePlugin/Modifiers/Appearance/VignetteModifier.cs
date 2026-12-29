@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
@@ -13,6 +12,7 @@ namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
 public enum VignetteMode { Tint, Vignette, Top, Bottom, Left, Right }
 
+[Modifier("vignette", "压暗与暗角", "外观")]
 public sealed partial class VignetteModifier : Modifier {
     internal const double MinSoftness = 0.05;
 
@@ -24,41 +24,33 @@ public sealed partial class VignetteModifier : Modifier {
         (VignetteMode.Left, "左侧渐暗"),
         (VignetteMode.Right, "右侧渐暗"));
 
-    static readonly ModelField<VignetteMode> ModeField = new("mode", "压暗模式",
-        ModeType, VignetteMode.Vignette, showInInspector: false);
-    internal static readonly ModelField<Color> ColorField = new("color", "压暗颜色",
-        Properties.Color, Colors.Black, drivable: true, showInInspector: false,
-        slot: DriverSlot.Color("color", "压暗颜色"));
-    internal static readonly ModelField<double> IntensityField = new("intensity", "强度",
-        Properties.Ratio, 0.45, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("intensity", "强度", 0, 1, "%", displayScale: 100,
-            minAmount: -100, maxAmount: 100, defaultAmount: 0.25, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> SoftnessField = new("softness", "柔和度",
-        Properties.Ratio.WithRange(MinSoftness, 1), 0.6, drivable: true, showInInspector: false,
-        active: static model => ((VignetteModifier)model).Mode != VignetteMode.Tint,
-        slot: DriverSlot.Number("softness", "柔和度", MinSoftness, 1, "%", displayScale: 100,
-            minAmount: -95, maxAmount: 95, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
+    static readonly DriverSlot ColorSlot = DriverSlot.Color("color", "压暗颜色");
+    static readonly DriverSlot IntensitySlot = DriverSlot.Number("intensity", "强度", 0, 1, "%", displayScale: 100,
+        minAmount: -100, maxAmount: 100, defaultAmount: 0.25, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#");
+    static readonly DriverSlot SoftnessSlot = DriverSlot.Number("softness", "柔和度", MinSoftness, 1, "%", displayScale: 100,
+        minAmount: -95, maxAmount: 95, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#");
 
-    [ObservableProperty] public partial VignetteMode Mode { get; set; } = VignetteMode.Vignette;
-    [ObservableProperty] public partial Color Color { get; set; } = Colors.Black;
-    [ObservableProperty] public partial double Intensity { get; set; } = 0.45;
-    [ObservableProperty] public partial double Softness { get; set; } = 0.6;
+    bool UsesSoftness => Mode != VignetteMode.Tint;
+
+    [ModelProperty("mode", "压暗模式", Type = nameof(ModeType), ShowInInspector = false)]
+    public partial VignetteMode Mode { get; set; } = VignetteMode.Vignette;
+    [ModelProperty("color", "压暗颜色", PropertyKind.Color, Drivable = true, ShowInInspector = false, Slot = nameof(ColorSlot))]
+    public partial Color Color { get; set; } = Colors.Black;
+    [ModelProperty("intensity", "强度", PropertyKind.Ratio, Drivable = true, ShowInInspector = false, Slot = nameof(IntensitySlot))]
+    public partial double Intensity { get; set; } = 0.45;
+    [ModelProperty("softness", "柔和度", PropertyKind.Ratio, Min = MinSoftness, Max = 1, Drivable = true, ShowInInspector = false,
+        Visible = nameof(UsesSoftness), Active = nameof(UsesSoftness), Slot = nameof(SoftnessSlot))]
+    public partial double Softness { get; set; } = 0.6;
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<VignetteModifier>("vignette")
-            .Catalog("压暗与暗角", "外观", static () => new FluentIcon { Icon = FluentGlyph.BrightnessLow, FontSize = 16 })
-            .Runtime<VignetteRuntime>()
+        builder.Modifier<VignetteModifier, VignetteRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.BrightnessLow, FontSize = 16 })
             .Inspector("压暗与暗角", static ui => {
                 ui.Field(ModeField);
                 ui.Field(ColorField);
                 ui.Field(IntensityField, "强度（%）");
                 ui.Field(SoftnessField, "柔和度（%）");
-            })
-            .Field(ModeField, static model => model.Mode, static (model, value) => model.Mode = value)
-            .Field(ColorField, static model => model.Color, static (model, value) => model.Color = value)
-            .Field(IntensityField, static model => model.Intensity, static (model, value) => model.Intensity = value)
-            .Field(SoftnessField, static model => model.Softness, static (model, value) => model.Softness = value,
-                visible: static model => model.Mode != VignetteMode.Tint);
+            });
     }
 }
 
@@ -84,9 +76,9 @@ internal sealed class VignetteRuntime : Decorator, IModifierRuntime<VignetteModi
             return;
         _overlay.Configure(
             model.Mode,
-            _drivers?.Get(VignetteModifier.ColorField, model.Color) ?? model.Color,
-            _drivers?.Get(VignetteModifier.IntensityField, model.Intensity) ?? model.Intensity,
-            _drivers?.Get(VignetteModifier.SoftnessField, model.Softness) ?? model.Softness);
+            _drivers?.Get(VignetteModifier.ColorField) ?? model.Color,
+            _drivers?.Get(VignetteModifier.IntensityField) ?? model.Intensity,
+            _drivers?.Get(VignetteModifier.SoftnessField) ?? model.Softness);
     }
 
     protected override Size MeasureOverride(Size availableSize) {

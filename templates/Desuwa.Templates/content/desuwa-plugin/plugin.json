@@ -1,0 +1,10 @@
+{
+  "id": "desuwa.plugin.template",
+  "name": "Desuwa Plugin Template",
+  "version": "0.1.0",
+  "author": "TemplateAuthor",
+  "description": "TemplateDescription",
+  "readme": "README.md",
+  "entryAssembly": "DesuwaPlugin.dll",
+  "minApiVersion": "1.1.0"
+}

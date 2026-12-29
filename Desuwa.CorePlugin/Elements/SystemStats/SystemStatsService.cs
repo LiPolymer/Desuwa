@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Avalonia.Threading;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.SystemStats;
 
@@ -57,7 +58,9 @@ internal sealed class SystemStatsService : IDisposable {
         if (OperatingSystem.IsWindows()) {
             cpu = ReadCpuPercent();
             (memPercent, usedGb, totalGb) = ReadMemory();
-            (battery, charging) = ReadBattery();
+            var power = SystemPower.Current;
+            battery = power.BatteryPercent;
+            charging = power.IsOnBattery == false || power.IsCharging;
         }
 
         Current = new SystemStatsSnapshot(cpu, memPercent, usedGb, totalGb, battery, charging);
@@ -104,15 +107,6 @@ internal sealed class SystemStatsService : IDisposable {
         return (percent, used, total);
     }
 
-    static (int? Percent, bool Charging) ReadBattery() {
-        if (!GetSystemPowerStatus(out var power))
-            return (null, false);
-        // 128 = No system battery; 255 = Unknown status
-        if ((power.BatteryFlag & 128) != 0 || power.BatteryLifePercent > 100)
-            return (null, false);
-        return (power.BatteryLifePercent, power.ACLineStatus == 1 || (power.BatteryFlag & 8) != 0);
-    }
-
     static ulong ToUInt64(FileTime ft) => ((ulong)ft.HighDateTime << 32) | ft.LowDateTime;
 
     public void Dispose() {
@@ -140,22 +134,9 @@ internal sealed class SystemStatsService : IDisposable {
         public ulong AvailExtendedVirtual;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    struct SystemPowerStatus {
-        public byte ACLineStatus;
-        public byte BatteryFlag;
-        public byte BatteryLifePercent;
-        public byte SystemStatusFlag;
-        public uint BatteryLifeTime;
-        public uint BatteryFullLifeTime;
-    }
-
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetSystemTimes(out FileTime lpIdleTime, out FileTime lpKernelTime, out FileTime lpUserTime);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx lpBuffer);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool GetSystemPowerStatus(out SystemPowerStatus lpSystemPowerStatus);
 }

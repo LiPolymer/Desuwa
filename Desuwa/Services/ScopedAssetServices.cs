@@ -11,6 +11,7 @@ using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.Services;
 
@@ -32,12 +33,14 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
 
     readonly PluginRegistry _registry;
     readonly PrefabSerializer _reader;
-    Dictionary<Guid, byte[]>? _coverPrefabs;
+
+    readonly IServiceProvider? _application;
 
     internal ScopedAssetServices(SceneBundle? bundle, AssetLibrary globalAssets, PrefabLibrary globalPrefabs,
-        PluginRegistry? previewRegistry = null) {
-        _registry = previewRegistry ?? globalPrefabs.Registry;
-        _reader = previewRegistry == null ? globalPrefabs.Serializer : new PrefabSerializer(previewRegistry);
+        IServiceProvider? application = null) {
+        _application = application;
+        _registry = globalPrefabs.Registry;
+        _reader = globalPrefabs.Serializer;
         _bundle = bundle;
         _globalAssets = globalAssets;
         _globalPrefabs = globalPrefabs;
@@ -46,6 +49,16 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
         _globalPrefabs.Changed += OnPrefabChanged;
         if (_bundle != null)
             _bundle.Prefabs.Changed += OnPrefabChanged;
+    }
+
+    internal SceneSession CreateEditorSession(SceneDocument document) =>
+        SceneSession.CreateEditorWorkspace(document, _registry,
+            WithParent(_application ?? throw new InvalidOperationException("预置编辑需要应用服务。")));
+
+    internal IServiceProvider WithParent(IServiceProvider parent) => new AssetOverlay(this, parent);
+
+    sealed class AssetOverlay(ScopedAssetServices assets, IServiceProvider parent) : IServiceProvider {
+        public object? GetService(Type serviceType) => assets.GetService(serviceType) ?? parent.GetService(serviceType);
     }
 
     internal void AttachBundle(SceneBundle bundle) {
@@ -98,13 +111,7 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
         return _globalAssets.DisplayName(reference);
     }
 
-    // Keep frozen collection recipes local to this cover render. Each mount still gets its own models.
-    internal byte[] FreezeCoverPrefab(ElementPrefabDocument document) =>
-        (_coverPrefabs ??= [])[document.Id] = _reader.Serialize(document);
-
     public PrefabDocument? Resolve(Guid id) {
-        if (_coverPrefabs != null && _coverPrefabs.TryGetValue(id, out var bytes))
-            return _reader.Deserialize(bytes);
         if (_registry.FindPrefab(id) is { } plugin)
             return plugin.Load(_reader);
         return OwnerLibraryOf(id)?.Load(id, _reader);

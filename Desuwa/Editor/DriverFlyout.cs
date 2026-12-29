@@ -31,6 +31,8 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     readonly IReadOnlyList<SceneVariable> _variables;
     readonly bool _allowHostSources;
     readonly bool _showBadgeCount;
+    readonly bool _isInline;
+    readonly IExperienceSettings? _experience;
     readonly Flyout _flyout;
     readonly StackPanel _panel = new() { Spacing = 6, Width = 292 };
     readonly ScrollViewer _scroll;
@@ -44,6 +46,8 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
     readonly TextBlock _buttonBadge = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     (bool Missing, int Count, string? SourceId)? _buttonIconKey;
 
+    TextBlock? _liveReadout;
+    PowerReadout? _readout;
     SceneVariable? _drop;
     bool _disposed;
     bool _editingParameter;
@@ -59,6 +63,8 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         _variables = section?.ParameterVariables ?? surface.Document.Variables;
         _allowHostSources = allowHostSources;
         _showBadgeCount = showBadgeCount;
+        _isInline = isInline;
+        _experience = surface.Services.Get<IExperienceSettings>();
 
         Classes.Add("driverSlot");
         Height = isInline ? 32 : 28;
@@ -101,6 +107,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
 
         model.Drivers.Changed += OnModelChanged;
         if (_variables is INotifyCollectionChanged observable) observable.CollectionChanged += OnVariablesChanged;
+        if (_experience != null) _experience.PropertyChanged += OnExperienceChanged;
         ListenForDrop(this);
         VariableDrag.Changed += OnDragChanged;
         PointerEntered += OnFieldHover;
@@ -108,9 +115,25 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         UpdateAppearance();
     }
 
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
-        base.OnAttachedToVisualTree(e);
+    internal Control CreateLiveReadout() {
+        _liveReadout = new TextBlock {
+            FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace"),
+            FontSize = 11,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 2, 2, 0),
+            Opacity = 0.8,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            IsVisible = false
+        };
+        _liveReadout.Bind(TextBlock.ForegroundProperty, _liveReadout.GetResourceObservable("TextFillColorSecondaryBrush"));
+        _readout = new PowerReadout(_liveReadout, RefreshLiveReadout);
         UpdateAppearance();
+        return _liveReadout;
+    }
+
+    void OnExperienceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) {
+        if (!_disposed && e.PropertyName is null or "" or nameof(IExperienceSettings.PowerMode))
+            UpdateAppearance();
     }
 
     void OnModelChanged() {
@@ -195,19 +218,53 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         if (showCount)
             _buttonBadge.Text = layers.Count.ToString();
 
-        var label = _slots.Count == 1 ? _slots[0].Label : "属性";
-        var tip = active ? $"{label} · {string.Join("、", layers.Select(Describe))}" : $"驱动{label} · 选择来源或拖入变量";
-        AutomationProperties.SetName(this, tip);
-        if (active && _slots.Count == 1 && _slots[0].ReadBase?.Invoke(_model) is { } basis) {
-            var result = EvaluateSlot(_slots[0], basis);
-            tip += $"\n基础值 {Display(_slots[0], basis)}  →  当前 {Display(_slots[0], result)}";
+        bool showLiveReadout = _isInline && _liveReadout != null && _slots.Count == 1 && active && !missing && _experience?.PowerMode == true;
+        if (_liveReadout != null)
+            _liveReadout.IsVisible = showLiveReadout;
+
+        if (showLiveReadout) {
+            UpdateLiveReadout(_slots[0], layers);
+        } else {
+            var label = _slots.Count == 1 ? _slots[0].Label : "属性";
+            var tip = active ? $"{label} · {string.Join("、", layers.Select(Describe))}" : $"驱动{label} · 选择来源或拖入变量";
+            AutomationProperties.SetName(this, tip);
+            if (active && _slots.Count == 1 && _slots[0].ReadBase?.Invoke(_model) is { } basis) {
+                var result = EvaluateSlot(_slots[0], basis);
+                tip += $"\n基础值 {Display(_slots[0], basis)}  →  当前 {Display(_slots[0], result)}";
+            }
+            ToolTip.SetTip(this, tip);
         }
-        ToolTip.SetTip(this, tip);
 
         Classes.Set("active", active && !missing);
         Classes.Set("missing", missing);
         Classes.Set("dropTarget", _highlight);
         Classes.Set("fieldHover", !active && !missing && !_highlight && _field?.IsPointerOver == true);
+    }
+
+    void RefreshLiveReadout() {
+        var slot = _slots[0];
+        UpdateLiveReadout(slot, _model.Drivers.Get(slot.Id));
+    }
+
+    void UpdateLiveReadout(DriverSlot slot, IReadOnlyList<Driver> layers) {
+        string text;
+        string tip = $"{slot.Label} · {string.Join(" → ", layers.Select(Describe))}";
+        if (slot.Active?.Invoke(_model) == false) {
+            text = "停用";
+            tip += "\n当前条件不满足，驱动未生效";
+        } else if (slot.ReadBase?.Invoke(_model) is { } basis) {
+            var result = EvaluateSlot(slot, basis);
+            text = Display(slot, result);
+            tip += $"\n基础值 {Display(slot, basis)}  →  当前 {text}";
+        } else {
+            text = "—";
+        }
+        if (_liveReadout != null) {
+            _liveReadout.Text = $"→ {text}";
+            ToolTip.SetTip(_liveReadout, tip);
+        }
+        AutomationProperties.SetName(this, tip);
+        ToolTip.SetTip(this, tip);
     }
 
     static TextBlock Label(string text, bool heading = false, bool secondary = false) {
@@ -575,9 +632,11 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
         if (_disposed)
             return;
         _disposed = true;
+        _readout?.Dispose();
         _stack?.Close();
         _flyout.Hide();
         if (_variables is INotifyCollectionChanged observable) observable.CollectionChanged -= OnVariablesChanged;
+        if (_experience != null) _experience.PropertyChanged -= OnExperienceChanged;
         _model.Drivers.Changed -= OnModelChanged;
         VariableDrag.Changed -= OnDragChanged;
         StopListening(this);

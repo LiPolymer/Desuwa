@@ -1,0 +1,14 @@
+{
+  "id": "desuwa.sample",
+  "name": "Sample Greeting Plugin",
+  "version": "1.0.0",
+  "author": "Desuwa",
+  "description": "Standalone external plugin loaded dynamically via AssemblyLoadContext.",
+  "url": "https://github.com/Desuwa/Desuwa",
+  "readme": "README.md",
+  "entryAssembly": "Desuwa.SamplePlugin.dll",
+  "minApiVersion": "1.0.0",
+  "dependencies": [
+    "desuwa.core"
+  ]
+}

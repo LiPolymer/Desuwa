@@ -67,7 +67,7 @@ public sealed class AssetCollectionTests : IDisposable {
         media.Drivers.For("source").Operations = [read];
         var doc = TestRegistry.CreateDocument(_registry, root => root.Children.Add(media));
         doc.Variables.Add(album);
-        using var session = new SceneSession(doc, _registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, _registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
         Assert.True(surface.TryGetDriverResult(media, read.Id, out var result));
         Assert.Null(result.Issue);
@@ -97,7 +97,7 @@ public sealed class AssetCollectionTests : IDisposable {
         Assert.Equal(type, input.Value.Constraint);
         Assert.False(MediaFiles.Visual.MayAccept(input.Value.AsResource()));
         Assert.False(type.MayAccept(a));
-        using var session = new SceneSession(restored, _registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(restored, _registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
         void Check(FileReference? expected) {
             Assert.True(surface.TryGetDriverResult(owner, read.Id, out var before));

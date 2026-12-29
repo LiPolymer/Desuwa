@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Reflection;
+using Microsoft.Extensions.Logging;
 using Sentry;
 
 namespace Desuwa.Services;
@@ -79,7 +79,7 @@ internal static class Telemetry {
                 });
         } catch (Exception ex) {
             // Telemetry is optional infrastructure; any failure here must not block startup.
-            Debug.WriteLine($"Telemetry init failed: {ex}");
+            AppLogging.CreateLogger("Telemetry").LogWarning(ex, "Telemetry init failed.");
             IsEnabled = false;
         }
 #endif
@@ -92,7 +92,7 @@ internal static class Telemetry {
             // Ends the session as a normal exit and flushes the queue.
             SentrySdk.Close();
         } catch (Exception ex) {
-            Debug.WriteLine($"Telemetry shutdown failed: {ex}");
+            AppLogging.CreateLogger("Telemetry").LogWarning(ex, "Telemetry shutdown failed.");
         }
         IsEnabled = false;
     }
@@ -115,7 +115,7 @@ internal static class Telemetry {
             }
             return id == SentryId.Empty ? null : id.ToString();
         } catch (Exception ex) {
-            Debug.WriteLine($"Telemetry capture failed: {ex}");
+            AppLogging.CreateLogger("Telemetry").LogWarning(ex, "Telemetry capture failed.");
             return null;
         }
     }
@@ -130,7 +130,7 @@ internal static class Telemetry {
             SentrySdk.FlushAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
             return id == SentryId.Empty ? null : id.ToString();
         } catch (Exception ex) {
-            Debug.WriteLine($"Telemetry test failed: {ex}");
+            AppLogging.CreateLogger("Telemetry").LogWarning(ex, "Telemetry test failed.");
             return null;
         }
     }

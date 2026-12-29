@@ -8,6 +8,7 @@ using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
 
@@ -59,13 +60,19 @@ internal sealed class SceneRuntimeInstance : IDisposable {
             return;
         _disposed = true;
         DetachEvents();
-        Session.Dispose();
-        _scopedServices?.Dispose();
+        try {
+            Session.Dispose();
+        } finally {
+            _scopedServices?.Dispose();
+        }
     }
 
     public void Dispose() {
-        DisposeSessionOnly();
-        Storage.Dispose();
+        try {
+            DisposeSessionOnly();
+        } finally {
+            Storage.Dispose();
+        }
     }
 
     void HandleSaved() => _onSaved(SceneId);
@@ -77,6 +84,7 @@ internal sealed class SceneRuntimeInstance : IDisposable {
 }
 
 internal sealed class SceneRuntimePool : IDisposable {
+    readonly ILogger _log = AppLogging.CreateLogger<SceneRuntimePool>();
     readonly SceneLibrary _library;
     readonly IServiceProvider _appServices;
     ServiceContainer? _workspaceServices;
@@ -180,8 +188,10 @@ internal sealed class SceneRuntimePool : IDisposable {
             pending.Detach();
             storage = pending.Storage;
         } else {
-            if (!TryLoadStorage(sceneId, out var loaded, out error))
+            if (!TryLoadStorage(sceneId, out var loaded, out error)) {
+                _log.LogWarning("Failed to acquire scene '{SceneId}': {Error}", sceneId, error);
                 return null;
+            }
             storage = loaded;
         }
 
@@ -189,6 +199,7 @@ internal sealed class SceneRuntimePool : IDisposable {
         var instance = new SceneRuntimeInstance(sceneId, storage, session, _sceneSaved, _stateChanged, scoped);
         instance.AttachEvents();
         _active.Add(sceneId, instance);
+        _log.LogInformation("Acquired scene runtime '{SceneId}'.", sceneId);
         return instance;
     }
 
@@ -209,17 +220,12 @@ internal sealed class SceneRuntimePool : IDisposable {
         IServiceProvider shared = workspace;
         if (workspace.GetService(typeof(AssetLibrary)) is AssetLibrary globalAssets &&
             workspace.GetService(typeof(PrefabLibrary)) is PrefabLibrary globalPrefabs) {
-            scoped = new ScopedAssetServices(_library.Bundles.GetBundle(sceneId), globalAssets, globalPrefabs);
-            shared = new ChainedServiceProvider(scoped, workspace);
+            scoped = new ScopedAssetServices(_library.Bundles.GetBundle(sceneId), globalAssets, globalPrefabs, _appServices);
+            shared = scoped.WithParent(workspace);
         }
-        var session = new SceneSession(document, _library.Registry, sharedServices: shared);
+        var session = new SceneSession(document, _library.Registry, ScenePurpose.Runtime, shared);
         session.VariableOverrides.ReplaceAll(_library.Overrides.Load(sceneId));
         return (session, scoped);
-    }
-
-    sealed class ChainedServiceProvider(IServiceProvider primary, IServiceProvider fallback) : IServiceProvider {
-        public object? GetService(Type serviceType) =>
-            primary.GetService(serviceType) ?? fallback.GetService(serviceType);
     }
 
     internal void CommitReload(string sceneId, SceneRuntimeInstance replacement) {
@@ -230,6 +236,7 @@ internal sealed class SceneRuntimePool : IDisposable {
 
         replacement.AttachEvents();
         _active[sceneId] = replacement;
+        _log.LogInformation("Reloaded scene runtime '{SceneId}'.", sceneId);
         _stateChanged();
     }
 
@@ -258,6 +265,7 @@ internal sealed class SceneRuntimePool : IDisposable {
         }
 
         failure = storage.Failure ?? "当前场景尚未保存。";
+        _log.LogWarning("Failed to flush scene '{SceneId}': {Failure}", sceneId, failure);
         return false;
     }
 

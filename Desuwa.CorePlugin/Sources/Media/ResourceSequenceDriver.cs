@@ -1,6 +1,4 @@
-using static Desuwa.CorePlugin.Sources.Media.SequenceControls;
 using Avalonia.Controls;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
@@ -10,17 +8,17 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Sources.Media;
 
+[Driver("resource-collection", "集合", "媒体")]
 public sealed partial class ResourceCollectionDriver : Driver {
-    [ObservableProperty] public partial ResourceCollection? Source { get; set; }
+    static readonly PropertyType<ResourceCollection?> SourceType = Properties.Collection(MediaFiles.Visual);
 
-    static readonly ModelField<ResourceCollection?> SourceField = new("source", "集合",
-        Properties.Collection(MediaFiles.Visual), null, drivable: true);
+    [ModelProperty("集合", Type = nameof(SourceType), Drivable = true)]
+    public partial ResourceCollection? Source { get; set; }
 
-    internal static void Register(PluginBuilder builder) => builder.Driver<ResourceCollectionDriver>("resource-collection")
-        .Catalog("集合", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Folder, FontSize = 14 })
+    internal static void Register(PluginBuilder builder) => builder.Driver<ResourceCollectionDriver>()
+        .Icon(static () => new FluentIcon { Icon = FluentGlyph.Folder, FontSize = 14 })
         .Input(DriverInput.None).Output(ResourceConstraint.CollectionOf(MediaFiles.Visual))
         .Activity(PresentationActivity.Static)
-        .Field(SourceField, static d => d.Source, static (d, v) => d.Source = v)
         .Inspector("集合", static ui => ui.Field(SourceField, stacked: true))
         .Runtime(static (_, _) => new Runtime());
 
@@ -33,20 +31,22 @@ public sealed partial class ResourceCollectionDriver : Driver {
     }
 }
 
+[Driver("resource-sequence", "序列播放", "媒体")]
 public sealed partial class ResourceSequenceDriver : Driver {
-    [ObservableProperty] public partial double Interval { get; set; } = 30;
-    [ObservableProperty] public partial bool Shuffle { get; set; }
+    [ModelProperty("切换间隔（秒）", Min = 1, Max = 86400, Unit = "s", Drivable = true)]
+    public partial double Interval { get; set; } = 30;
+
+    [ModelProperty("随机播放", Drivable = true)]
+    public partial bool Shuffle { get; set; }
 
     readonly SequenceControls _controls = new();
 
     internal static void Register(PluginBuilder builder) {
         ResourceCollectionDriver.Register(builder);
-        builder.Driver<ResourceSequenceDriver>("resource-sequence")
-            .Catalog("序列播放", "媒体", static () => new FluentIcon { Icon = FluentGlyph.SlidePlay, FontSize = 14 })
+        builder.Driver<ResourceSequenceDriver>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.SlidePlay, FontSize = 14 })
             .Input(ResourceConstraint.CollectionOf(MediaFiles.Visual)).Output(MediaFiles.Visual)
             .Activity(PresentationActivity.Animated)
-            .Field(IntervalField, static d => d.Interval, static (d, value) => d.Interval = value)
-            .Field(ShuffleField, static d => d.Shuffle, static (d, value) => d.Shuffle = value)
             .Inspector("序列播放", static ui => {
                 ui.Field(IntervalField);
                 ui.Field(ShuffleField);

@@ -1,32 +1,80 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Desuwa.Framework.Plugins;
+using Desuwa.Services;
 using Desuwa.ViewModels;
 using FluentAvalonia.UI.Controls;
 using FluentAvalonia.UI.Windowing;
-using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Views;
 
 public partial class MainWindow : FAAppWindow {
+    readonly ILogger _log = AppLogging.CreateLogger<MainWindow>();
+    readonly Dictionary<string, (PageRegistration Page, FANavigationViewItem Item)> _navItems = new(StringComparer.Ordinal);
+    readonly Dictionary<string, Control> _pageCache = new(StringComparer.Ordinal);
+    readonly CancellationTokenSource _lifetime = new();
+    PluginRegistry? _registry;
+    IServiceProvider? _services;
+    string? _currentPageId;
+
     public MainWindow() {
         InitializeComponent();
         TitleBar.ExtendsContentIntoTitleBar = true;
         TitleBar.Height = 44;
-        Navigation.SelectedItem = GalleryItem;
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragEnterHandler(this, OnDragOver);
         DragDrop.AddDragOverHandler(this, OnDragOver);
         DragDrop.AddDragLeaveHandler(this, OnDragLeave);
         DragDrop.AddDropHandler(this, OnDrop);
+    }
+
+    internal void InitializePages(PluginRegistry registry, IServiceProvider services) {
+        _registry = registry;
+        _services = services;
+        _navItems.Clear();
+        _pageCache.Clear();
+        Navigation.MenuItems.Clear();
+        Navigation.FooterMenuItems.Clear();
+
+        foreach (var page in registry.Pages) {
+            var item = NavigationShellHelper.CreateItem(page.Title, page.Id, ResolveIconSource(page, selected: false));
+            _navItems[page.Id] = (page, item);
+
+            if (page.Placement == PagePlacement.Footer)
+                Navigation.FooterMenuItems.Add(item);
+            else
+                Navigation.MenuItems.Add(item);
+        }
+
+        if (_navItems.ContainsKey(HostShellPlugin.GalleryPageId))
+            NavigateTo(HostShellPlugin.GalleryPageId);
+        else if (registry.Pages.Count > 0)
+            NavigateTo(registry.Pages[0].Id);
+        _log.LogDebug("Initialized {Count} navigation page(s).", _navItems.Count);
+    }
+
+    internal void NavigateTo(string pageId) {
+        if (_navItems.TryGetValue(pageId, out var entry))
+            Navigation.SelectedItem = entry.Item;
+    }
+
+    internal void ShowGallery() => NavigateTo(HostShellPlugin.GalleryPageId);
+
+    protected override void OnClosed(EventArgs e) {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+        base.OnClosed(e);
     }
 
     void OnDragOver(object? sender, DragEventArgs e) {
@@ -35,8 +83,8 @@ public partial class MainWindow : FAAppWindow {
             e.DragEffects = DragDropEffects.None;
             return;
         }
-        bool gallery = model.CurrentPage == model.Gallery;
-        bool assets = model.CurrentPage == model.Assets && model.Assets.IsManagedVisible;
+        bool gallery = _currentPageId == HostShellPlugin.GalleryPageId;
+        bool assets = _currentPageId == HostShellPlugin.AssetsPageId && model.Assets.IsManagedVisible;
         if (!gallery && !assets) {
             e.DragEffects = DragDropEffects.None;
             model.Gallery.IsDragOver = model.Assets.IsDragOver = false;
@@ -61,8 +109,8 @@ public partial class MainWindow : FAAppWindow {
         model.Gallery.IsDragOver = model.Assets.IsDragOver = false;
         if (e.DragEffects == DragDropEffects.None)
             return;
-        bool assets = model.CurrentPage == model.Assets && model.Assets.IsManagedVisible;
-        bool gallery = model.CurrentPage == model.Gallery;
+        bool assets = _currentPageId == HostShellPlugin.AssetsPageId && model.Assets.IsManagedVisible;
+        bool gallery = _currentPageId == HostShellPlugin.GalleryPageId;
         if (!assets && !gallery)
             return;
         // The transfer belongs to the drag source and expires when this event returns.
@@ -90,8 +138,6 @@ public partial class MainWindow : FAAppWindow {
         }
     }
 
-    internal void ShowGallery() => Navigation.SelectedItem = GalleryItem;
-
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
         base.OnPropertyChanged(change);
         if (change.Property == ActualTransparencyLevelProperty) {
@@ -104,21 +150,50 @@ public partial class MainWindow : FAAppWindow {
     }
 
     void OnSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
-        UpdateIcon(GalleryItem);
-        UpdateIcon(AssetsItem);
-        UpdateIcon(DiagnosticsItem);
-        UpdateIcon(SettingsItem);
+        if (e.SelectedItem is not FANavigationViewItem selectedItem || selectedItem.Tag is not string pageId)
+            return;
 
-        void UpdateIcon(FANavigationViewItem item) {
-            if (item.IconSource is FluentIconSource icon)
-                icon.IconVariant = item == e.SelectedItem ? IconVariant.Filled : IconVariant.Regular;
+        NavigationShellHelper.UpdateSelectionIcons(_navItems, pageId, ResolveIconSource);
+
+        if (_registry == null || _services == null || !_navItems.TryGetValue(pageId, out var target))
+            return;
+
+        _currentPageId = pageId;
+        if (target.Page.KeepAlive && _pageCache.TryGetValue(pageId, out var cached)) {
+            Navigation.Content = cached;
+            return;
         }
 
-        if (DataContext is MainViewModel model) {
-            model.CurrentPage = e.SelectedItem == SettingsItem ? model.Settings
-                : e.SelectedItem == DiagnosticsItem ? model.Diagnostics
-                : e.SelectedItem == AssetsItem ? model.Assets
-                : model.Gallery;
+        try {
+            var context = new PageContext(_services, this, _registry, NavigateTo, _lifetime.Token, _registry.FindEnvironment(target.Page.PluginId));
+            var content = target.Page.CreateContent(context);
+            if (target.Page.KeepAlive)
+                _pageCache[pageId] = content;
+            Navigation.Content = content;
+        } catch (Exception ex) {
+            _log.LogError(ex, "Failed to load navigation page '{PageId}' ({Title}).", pageId, target.Page.Title);
+            Navigation.Content = new Border {
+                Padding = new Thickness(32, 24),
+                Child = new StackPanel {
+                    Spacing = 8,
+                    Children = {
+                        new TextBlock { Text = $"无法加载页面「{target.Page.Title}」", FontSize = 18, FontWeight = FontWeight.SemiBold },
+                        new TextBlock { Text = ex.Message, TextWrapping = TextWrapping.Wrap, Opacity = 0.8 }
+                    }
+                }
+            };
         }
     }
+
+    readonly HashSet<string> _failedIcons = new(StringComparer.Ordinal);
+
+    FAIconSource ResolveIconSource(PageRegistration page, bool selected) =>
+        NavigationShellHelper.ResolveIconSource(
+            page.Id,
+            IconSize.Size20,
+            FluentIcons.Common.Icon.Apps,
+            selected,
+            page.CreateIcon,
+            _failedIcons,
+            (_, ex) => CrashReporter.Capture(ex, $"Plugin icon: {page.PluginId} / {page.Id}", fatal: false));
 }

@@ -2,7 +2,6 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
@@ -13,6 +12,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
+[Modifier("alignment", "对齐", "外观")]
 public sealed partial class AlignmentModifier : Modifier {
     static readonly PropertyType<HorizontalAlignment> HorizontalType = Properties.Enum<HorizontalAlignment>(
         (HorizontalAlignment.Stretch, "拉伸"),
@@ -25,11 +25,6 @@ public sealed partial class AlignmentModifier : Modifier {
         (VerticalAlignment.Top, "靠上"),
         (VerticalAlignment.Center, "居中"),
         (VerticalAlignment.Bottom, "靠下"));
-
-    internal static readonly ModelField<HorizontalAlignment> HorizontalField = new("horizontal", "水平对齐",
-        HorizontalType, HorizontalAlignment.Stretch, showInInspector: false);
-    internal static readonly ModelField<VerticalAlignment> VerticalField = new("vertical", "竖直对齐",
-        VerticalType, VerticalAlignment.Stretch, showInInspector: false);
 
     internal static readonly IReadOnlyList<string> HorizontalLabels = ["拉伸", "靠左", "居中", "靠右"];
     internal static readonly IReadOnlyList<string> VerticalLabels = ["拉伸", "靠上", "居中", "靠下"];
@@ -53,17 +48,16 @@ public sealed partial class AlignmentModifier : Modifier {
         new("拉伸", AlignmentIcons.VerticalStretch)
     ];
 
-    [ObservableProperty] public partial HorizontalAlignment Horizontal { get; set; } = HorizontalAlignment.Stretch;
-    [ObservableProperty] public partial VerticalAlignment Vertical { get; set; } = VerticalAlignment.Stretch;
+    [ModelProperty("horizontal", "水平对齐", Type = nameof(HorizontalType), ShowInInspector = false)]
+    public partial HorizontalAlignment Horizontal { get; set; } = HorizontalAlignment.Stretch;
+    [ModelProperty("vertical", "竖直对齐", Type = nameof(VerticalType), ShowInInspector = false)]
+    public partial VerticalAlignment Vertical { get; set; } = VerticalAlignment.Stretch;
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<AlignmentModifier>("alignment")
-            .Catalog("对齐", "外观", static () => new FluentIcon { Icon = FluentGlyph.AlignLeft, FontSize = 16 })
-            .Runtime<AlignmentRuntime>()
+        builder.Modifier<AlignmentModifier, AlignmentRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.AlignLeft, FontSize = 16 })
             .Gizmo<AlignmentGizmo>(GizmoActivation.Focused)
-            .Inspector("对齐", static ui => ui.CustomMulti(BuildChoices))
-            .Field(HorizontalField, static model => model.Horizontal, static (model, value) => model.Horizontal = value)
-            .Field(VerticalField, static model => model.Vertical, static (model, value) => model.Vertical = value);
+            .Inspector("对齐", static ui => ui.CustomMulti(BuildChoices));
     }
 
     static Control BuildChoices(IReadOnlyList<AlignmentModifier> targets, InspectorContext context) {

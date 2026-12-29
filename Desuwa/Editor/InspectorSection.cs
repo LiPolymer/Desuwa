@@ -79,13 +79,16 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
         var button = new DriverSlotButton(target, [slot], _workspace.ActiveLayer.Surface, _workspace, this, isInline: true);
         button.AttachField(field.Editor);
         field.AttachButton(button);
-        return new FieldBinding(field, button);
+        var readout = button.CreateLiveReadout();
+        field.AttachReadout(readout);
+        return new FieldBinding(field, button, readout);
     }
 
-    sealed class FieldBinding(DriverField field, DriverSlotButton button) : IDisposable {
+    sealed class FieldBinding(DriverField field, DriverSlotButton button, Control readout) : IDisposable {
         public void Dispose() {
             button.Dispose();
             field.Children.Remove(button);
+            field.Children.Remove(readout);
             FieldHost.ClearTarget(field);
         }
     }
@@ -119,6 +122,7 @@ internal sealed class InspectorSection : InspectorContext, IDisposable {
                     _driverButtons.Add(button);
                     button.AttachField(field.Editor);
                     field.AttachButton(button);
+                    field.AttachReadout(button.CreateLiveReadout());
                     remaining.RemoveAt(i);
                     break;
                 }

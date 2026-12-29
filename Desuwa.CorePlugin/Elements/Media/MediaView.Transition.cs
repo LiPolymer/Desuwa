@@ -49,7 +49,7 @@ public sealed partial class MediaView {
     double Duration {
         get {
             var t = _element!.Transition;
-            return t.Kind == TransitionKind.None ? 0 : _transitionValues!.Get(MediaTransition.DurationField, t.Duration);
+            return t.Kind == TransitionKind.None ? 0 : _transitionValues!.Get(MediaTransition.DurationField);
         }
     }
 
@@ -108,7 +108,7 @@ public sealed partial class MediaView {
         return new Rect(new Point(x, y), size);
     }
 
-    void DrawTransition(DrawingContext context, Rect bounds, MediaElement element, Bitmap current) {
+    void DrawTransition(DrawingContext context, Rect bounds, MediaElement element, Bitmap current, Bitmap outgoing) {
         var transition = element.Transition;
         double p = _progress;
         p = transition.Easing switch {
@@ -130,23 +130,23 @@ public sealed partial class MediaView {
             var incoming = shift - distance;
             if (transition.Kind == TransitionKind.Push) {
                 using var outgoingClip = context.PushClip(bounds.Translate(shift));
-                context.DrawImage(_outgoing!, from.Translate(shift));
+                context.DrawImage(outgoing, from.Translate(shift));
             } else {
-                context.DrawImage(_outgoing!, from);
+                context.DrawImage(outgoing, from);
             }
             using var incomingClip = context.PushClip(bounds.Translate(incoming));
             context.DrawImage(current, to.Translate(incoming));
             return;
         }
         if (transition.Kind == TransitionKind.ZoomFade) {
-            var scale = _transitionValues!.Get(MediaTransition.ScaleField, transition.Scale);
+            var scale = _transitionValues!.Get(MediaTransition.ScaleField);
             var size = to.Size * (1 + (scale - 1) * (1 - p));
             to = to.CenterRect(new Rect(size));
         }
         // Source-over with two partial opacities leaks the background even for opaque frames.
         // Isolate additive premultiplied weights from whatever is behind the media element.
         using var layer = context.PushOpacityMask(Brushes.White, bounds);
-        using (context.PushOpacity(1 - p)) context.DrawImage(_outgoing!, from);
+        using (context.PushOpacity(1 - p)) context.DrawImage(outgoing, from);
         using var blend = context.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Plus });
         using (context.PushOpacity(p)) context.DrawImage(current, to);
     }

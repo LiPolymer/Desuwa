@@ -3,11 +3,55 @@
         <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <NoWarn>$(NoWarn);CS1591</NoWarn>
+        <PackageId>Desuwa.Framework</PackageId>
+        <Version>1.1.0-alpha.1</Version>
+        <Authors>Desuwa</Authors>
+        <Description>Public plugin SDK, runtime host primitives, and pure-data content model for Desuwa.</Description>
+        <!-- All Rights Reserved (ARR); NuGet PackageLicenseExpression only accepts SPDX identifiers -->
+        <Copyright>All Rights Reserved</Copyright>
+        <RepositoryUrl>https://gitlab.com/LiPolymer/Desuwa</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
     </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Desuwa" />
+        <InternalsVisibleTo Include="Desuwa.Tests" />
+    </ItemGroup>
 
     <ItemGroup>
         <PackageReference Include="Avalonia" Version="12.2.1" />
         <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.1" />
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
     </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Desuwa.SourceGenerators\Desuwa.SourceGenerators.csproj"
+                          ReferenceOutputAssembly="false"
+                          OutputItemType="Analyzer"
+                          PrivateAssets="all" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="buildTransitive\Desuwa.Framework.props" Pack="true" PackagePath="buildTransitive\" />
+        <None Include="buildTransitive\Desuwa.Framework.targets" Pack="true" PackagePath="buildTransitive\" />
+    </ItemGroup>
+
+    <Target Name="PackDesuwaSourceGenerators"
+            DependsOnTargets="ResolveProjectReferences"
+            BeforeTargets="_GetPackageFiles">
+        <MSBuild Projects="..\Desuwa.SourceGenerators\Desuwa.SourceGenerators.csproj"
+                 Targets="GetTargetPath"
+                 Properties="Configuration=$(Configuration)">
+            <Output TaskParameter="TargetOutputs" ItemName="_DesuwaSourceGeneratorOutput" />
+        </MSBuild>
+        <ItemGroup>
+            <None Include="@(_DesuwaSourceGeneratorOutput)"
+                  Pack="true"
+                  PackagePath="analyzers/dotnet/cs"
+                  Visible="false" />
+        </ItemGroup>
+    </Target>
 </Project>

@@ -1,3 +1,5 @@
+using System.Reflection;
+using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Assets;
@@ -15,11 +17,19 @@ public sealed class PluginBuilder {
     readonly List<ModelRegistration> _registrations = [];
     readonly Dictionary<Type, ServiceRegistration> _services = [];
 
-    internal PluginBuilder(string pluginId) {
+    internal PluginBuilder(string pluginId, PluginEnvironment? environment = null) {
         ValidateId(pluginId);
         _pluginId = pluginId;
+        Environment = environment ?? new PluginEnvironment(
+            pluginId,
+            Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Desuwa", "plugin-data", pluginId),
+            isBuiltIn: true);
     }
 
+    /// <summary>Read-only environment information for this plugin (directories, manifest, host API version).</summary>
+    public PluginEnvironment Environment { get; }
+
+    internal string PluginId => _pluginId;
     internal bool Published { get; set; }
 
     internal IReadOnlyList<ModelRegistration> Registrations => _registrations;
@@ -73,8 +83,47 @@ public sealed class PluginBuilder {
         EnsureMutable();
         CollectionScenes.Add(new(constraint, create));
     }
-    internal List<Func<SceneSession, CancellationToken, Task>> PreviewLoaders { get; } = [];
     internal List<Func<IDiagnosticsProbe>> DiagnosticsProbes { get; } = [];
+    internal List<PageRegistration> Pages { get; } = [];
+    internal List<SettingsPageRegistration> SettingsPages { get; } = [];
+    internal List<(string PluginId, Func<IServiceProvider, IPluginHostedService> Factory)> HostedServices { get; } = [];
+
+    /// <summary>Registers a settings sub-page inside the host's Settings navigation.</summary>
+    public SettingsPageBuilder SettingsPage(string id, string title) {
+        var key = Qualify(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        var entry = new SettingsPageRegistration(key, _pluginId, title.Trim());
+        SettingsPages.Add(entry);
+        return new SettingsPageBuilder(entry);
+    }
+
+    /// <summary>Registers a settings sub-page backed by a parameterless <typeparamref name="TControl"/>.</summary>
+    public SettingsPageBuilder SettingsPage<TControl>(string id, string title) where TControl : Control, new() =>
+        SettingsPage(id, title).Content<TControl>();
+
+    /// <summary>Registers an application-scoped background service started after host boot and disposed on exit.</summary>
+    public void HostedService<T>(Func<IServiceProvider, T> factory) where T : class, IPluginHostedService {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(factory);
+        HostedServices.Add((_pluginId, services => factory(services) ?? throw new InvalidOperationException($"Hosted service factory for '{typeof(T).Name}' returned null.")));
+    }
+
+    /// <summary>Registers a parameterless application-scoped background service.</summary>
+    public void HostedService<T>() where T : class, IPluginHostedService, new() =>
+        HostedService(static _ => new T());
+
+    /// <summary>Registers a main-window navigation page contributed by this plugin.</summary>
+    public PageBuilder Page(string id, string title) {
+        var key = Qualify(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        var entry = new PageRegistration(key, _pluginId, title.Trim());
+        Pages.Add(entry);
+        return new PageBuilder(entry);
+    }
+
+    /// <summary>Registers a main-window navigation page backed by a parameterless <typeparamref name="TControl"/>.</summary>
+    public PageBuilder Page<TControl>(string id, string title) where TControl : Control, new() =>
+        Page(id, title).Content<TControl>();
 
     public void FileAsset(string id, FileSlotType type, Func<string, CancellationToken, Task<Bitmap>> thumbnailAsync,
         Func<FileReference, Element>? createElement = null, bool isPlayable = false,
@@ -93,12 +142,6 @@ public sealed class PluginBuilder {
         FileScenes.Add(new FileSceneFactory(type, create));
     }
 
-    public void PreparePreview(Func<SceneSession, CancellationToken, Task> load) {
-        EnsureMutable();
-        ArgumentNullException.ThrowIfNull(load);
-        PreviewLoaders.Add(load);
-    }
-
     public void Diagnostics(Func<IDiagnosticsProbe> factory) {
         EnsureMutable();
         ArgumentNullException.ThrowIfNull(factory);
@@ -108,12 +151,63 @@ public sealed class PluginBuilder {
     public OwnedBuilder<T> Model<T>(string id) where T : OwnedModel, new() =>
         new(Add(new OwnedRegistration(Qualify(id), typeof(T), static () => new T())));
 
+    /// <summary>Registers an <see cref="OwnedModel"/> using its <see cref="ModelAttribute"/> metadata.</summary>
+    public OwnedBuilder<T> Model<T>() where T : OwnedModel, new() {
+        var attr = typeof(T).GetCustomAttribute<ModelAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Model(\"id\")] to use Model<T>().");
+        return Model<T>(attr.Id);
+    }
+
     public ElementBuilder<T> Element<T>(string id) where T : Element, new() =>
         new(Add(new ElementRegistration(Qualify(id), typeof(T), static () => new T())));
+
+    /// <summary>Registers an <see cref="Elements.Element"/> using its <see cref="ElementAttribute"/> metadata.</summary>
+    public ElementBuilder<T> Element<T>() where T : Element, new() {
+        var attr = typeof(T).GetCustomAttribute<ElementAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Element(\"id\")] to use Element<T>().");
+        var builder = Element<T>(attr.Id);
+        if (!string.IsNullOrWhiteSpace(attr.Name) && !string.IsNullOrWhiteSpace(attr.Category))
+            builder.Catalog(attr.Name, attr.Category);
+        return builder;
+    }
+
+    /// <summary>Registers an <see cref="Elements.Element"/> and its <typeparamref name="TView"/> using <see cref="ElementAttribute"/> metadata.</summary>
+    public ElementBuilder<TElement> Element<TElement, TView>()
+        where TElement : Element, new()
+        where TView : Control, new() =>
+        Element<TElement>().View<TView>();
+
     public ArrangementBuilder<T> Arrangement<T>(string id) where T : Arrangement, new() =>
         new(Add(new ArrangementRegistration(Qualify(id), typeof(T), static () => new T())));
+
+    /// <summary>Registers an <see cref="Arrangements.Arrangement"/> using its <see cref="ArrangementAttribute"/> metadata.</summary>
+    public ArrangementBuilder<T> Arrangement<T>() where T : Arrangement, new() {
+        var attr = typeof(T).GetCustomAttribute<ArrangementAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Arrangement(\"id\")] to use Arrangement<T>().");
+        var builder = Arrangement<T>(attr.Id);
+        if (!string.IsNullOrWhiteSpace(attr.Name))
+            builder.Catalog(attr.Name);
+        return builder;
+    }
+
     public ModifierBuilder<T> Modifier<T>(string id) where T : Modifier, new() =>
         new(Add(new ModifierRegistration(Qualify(id), typeof(T), static () => new T())));
+
+    /// <summary>Registers a <see cref="Modifiers.Modifier"/> using its <see cref="ModifierAttribute"/> metadata.</summary>
+    public ModifierBuilder<T> Modifier<T>() where T : Modifier, new() {
+        var attr = typeof(T).GetCustomAttribute<ModifierAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Modifier(\"id\")] to use Modifier<T>().");
+        var builder = Modifier<T>(attr.Id);
+        if (!string.IsNullOrWhiteSpace(attr.Name) && !string.IsNullOrWhiteSpace(attr.Category))
+            builder.Catalog(attr.Name, attr.Category);
+        return builder;
+    }
+
+    /// <summary>Registers a <see cref="Modifiers.Modifier"/> and its <typeparamref name="TRuntime"/> using <see cref="ModifierAttribute"/> metadata.</summary>
+    public ModifierBuilder<TModifier> Modifier<TModifier, TRuntime>()
+        where TModifier : Modifier, new()
+        where TRuntime : class, IModifierRuntime<TModifier>, new() =>
+        Modifier<TModifier>().Runtime<TRuntime>();
 
     public void Service<T>(Func<T> factory) where T : class =>
         Service(ServiceScope.Scene, factory);
@@ -126,17 +220,36 @@ public sealed class PluginBuilder {
     public void Service<T>(Func<IServiceProvider, T> factory) where T : class =>
         Service(ServiceScope.Scene, factory);
 
-    public void Service<T>(ServiceScope scope, Func<IServiceProvider, T> factory) where T : class {
+    public void Service<T>(ServiceScope scope, Func<IServiceProvider, T> factory) where T : class =>
+        AddService(scope, factory, owned: true);
+
+    /// <summary>Shares an existing application service. Its owner, not the service container, disposes it.</summary>
+    public void ServiceInstance<T>(T instance) where T : class {
+        ArgumentNullException.ThrowIfNull(instance);
+        AddService<T>(ServiceScope.Application, _ => instance, owned: false);
+    }
+
+    void AddService<T>(ServiceScope scope, Func<IServiceProvider, T> factory, bool owned) where T : class {
         EnsureMutable();
         if (!Enum.IsDefined(scope))
             throw new ArgumentOutOfRangeException(nameof(scope));
         ArgumentNullException.ThrowIfNull(factory);
-        if (!_services.TryAdd(typeof(T), new ServiceRegistration(scope, factory)))
+        if (!_services.TryAdd(typeof(T), new ServiceRegistration(PluginId, scope, factory, owned)))
             throw new InvalidOperationException($"Service '{typeof(T)}' is already registered.");
     }
 
     public DriverBuilder<T> Driver<T>(string id) where T : Driver, new() =>
         new(Add(new DriverRegistration(Qualify(id), typeof(T), static () => new T())));
+
+    /// <summary>Registers a <see cref="Driving.Driver"/> using its <see cref="DriverAttribute"/> metadata.</summary>
+    public DriverBuilder<T> Driver<T>() where T : Driver, new() {
+        var attr = typeof(T).GetCustomAttribute<DriverAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must be decorated with [Driver(\"id\")] to use Driver<T>().");
+        var builder = Driver<T>(attr.Id);
+        if (!string.IsNullOrWhiteSpace(attr.Label) && !string.IsNullOrWhiteSpace(attr.Category))
+            builder.Catalog(attr.Label, attr.Category);
+        return builder;
+    }
 
     string Qualify(string id) {
         EnsureMutable();

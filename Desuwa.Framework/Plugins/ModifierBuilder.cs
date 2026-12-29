@@ -16,6 +16,15 @@ public sealed class ModifierBuilder<T> : InspectableModelBuilder<T, ModifierBuil
         return this;
     }
 
+    /// <summary>Sets the catalog icon on an already-declared catalog entry (e.g. from <see cref="ModifierAttribute"/>).</summary>
+    public ModifierBuilder<T> Icon(Func<Control> icon) {
+        ArgumentNullException.ThrowIfNull(icon);
+        if (Entry.Published || Entry.Catalog == null)
+            throw new InvalidOperationException($"Declare Catalog (or [Modifier] Name/Category) before Icon on '{Entry.Id}'.");
+        Entry.Catalog.IconFactory = icon;
+        return this;
+    }
+
     public ModifierBuilder<T> Runtime<TRuntime>() where TRuntime : class, IModifierRuntime<T>, new() {
         if (Entry.Published || Entry.MountModifier != null)
             throw new InvalidOperationException($"Cannot redefine the runtime for '{Entry.Id}'.");
@@ -38,9 +47,10 @@ public sealed class ModifierBuilder<T> : InspectableModelBuilder<T, ModifierBuil
         return this;
     }
 
-    public ModifierBuilder<T> Gizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected)
+    public ModifierBuilder<T> Gizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected,
+        ExperienceRequirement requirement = ExperienceRequirement.None)
         where TGizmo : IGizmo<T>, new() {
-        Entry.AddGizmo<T, TGizmo>(activation);
+        Entry.AddGizmo<T, TGizmo>(activation, requirement);
         return this;
     }
 }

@@ -142,7 +142,7 @@ public class ContentConsistencyTests {
         var doc = TestRegistry.CreateDocument(registry);
         doc.Root.Modifiers.Add(first);
         doc.Root.Modifiers.Add(second);
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         var field = TestRegistry.FindField<double>(registry, typeof(OpacityModifier), "opacity");
         using var binding = new MultiBinding<double>([first, second], field, new TestRegistry.TestEditSession(session.History, () => []));
         second.PropertyChanged += (_, _) => { if (second.Opacity == .9) throw new InvalidOperationException("rejected"); };

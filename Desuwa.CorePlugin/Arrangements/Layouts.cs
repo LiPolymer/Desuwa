@@ -18,13 +18,8 @@ internal static class Layouts {
     internal static void Register(PluginBuilder builder) {
         FreeLayout.Register(builder);
 
-        builder.Arrangement<GridArrangement>("grid")
-            .Catalog("网格布局")
+        builder.Arrangement<GridArrangement>()
             .Presenter(static (layout, context) => new GridPanel(layout, context))
-            .Field(GridArrangement.ColumnsField, static layout => layout.Columns, static (layout, value) => layout.Columns = value)
-            .Field(GridArrangement.ColumnSizingField, static layout => layout.ColumnSizing, static (layout, value) => layout.ColumnSizing = value)
-            .Field(GridArrangement.ColumnSpacingField, static layout => layout.ColumnSpacing, static (layout, value) => layout.ColumnSpacing = value)
-            .Field(GridArrangement.RowSpacingField, static layout => layout.RowSpacing, static (layout, value) => layout.RowSpacing = value)
             .Inspector("网格设置", static ui => {
                 ui.Row(static r => {
                     r.Field(GridArrangement.ColumnsField);
@@ -37,15 +32,10 @@ internal static class Layouts {
             })
             .PlacementGizmo<GridPlacementGizmo>()
             .Placement(static (layout, child) => layout.GetPlacement(child))
-            .Field(GridPlacement.CellField, static placement => placement.Cell, static (placement, value) => placement.Cell = value)
             .Inspector<GridPlacementInspector>("位置 · 网格布局");
 
-        builder.Arrangement<StackArrangement>("stack")
-            .Catalog("堆叠布局")
+        builder.Arrangement<StackArrangement>()
             .Presenter(static (layout, context) => new StackArrangementPresenter(layout, context))
-            .Field(StackArrangement.OrientationField, static layout => layout.Orientation, static (layout, value) => layout.Orientation = value)
-            .Field(StackArrangement.SpacingField, static layout => layout.Spacing, static (layout, value) => layout.Spacing = value)
-            .Field(StackArrangement.CrossAlignmentField, static layout => layout.CrossAlignment, static (layout, value) => layout.CrossAlignment = value)
             .Inspector("堆叠设置", static ui => {
                 ui.Row(static r => {
                     r.Field(StackArrangement.OrientationField);

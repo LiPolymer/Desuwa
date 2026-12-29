@@ -15,6 +15,7 @@ public abstract class ModelRegistration {
     private protected ModelRegistration(string id, Type modelType) => (Id, ModelType) = (id, modelType);
 
     public string Id { get; }
+    public string PluginId { get; internal set; } = string.Empty;
     public Type ModelType { get; }
     public string? InspectorTitle { get; internal set; }
     internal bool Published { get; private set; }
@@ -35,6 +36,22 @@ public abstract class ModelRegistration {
         if (Published || HasKey(field.Id))
             throw new InvalidOperationException($"Cannot redefine field '{Id}.{field.Id}'.");
         (_fields ??= []).Add(field);
+    }
+
+    internal void SetFieldEditor<TValue>(string fieldId, PropertyEditorKey<TValue> editorKey) {
+        if (Published)
+            throw new InvalidOperationException($"Cannot configure editor on published registration '{Id}'.");
+        if (_fields != null) {
+            for (int i = 0; i < _fields.Count; i++) {
+                if (_fields[i].Id == fieldId) {
+                    if (_fields[i] is not ModelField<TValue> typed)
+                        throw new InvalidOperationException($"Field '{Id}.{fieldId}' is not of type '{typeof(TValue).Name}'.");
+                    _fields[i] = typed.WithType(typed.TypedType.WithEditorKey(editorKey));
+                    return;
+                }
+            }
+        }
+        throw new InvalidOperationException($"Field '{fieldId}' is not registered on '{Id}'.");
     }
 
     public IReadOnlyList<ModelField> GetFields() => _fields is { } fields ? fields : [];

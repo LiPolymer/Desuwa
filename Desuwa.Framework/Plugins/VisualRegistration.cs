@@ -14,11 +14,11 @@ public abstract class VisualRegistration<T> : ModelRegistration<T> where T : cla
 
     public ImmutableArray<GizmoRegistration> Gizmos { get; private set; } = [];
 
-    internal void AddGizmo<TModel, TGizmo>(GizmoActivation activation)
+    internal void AddGizmo<TModel, TGizmo>(GizmoActivation activation, ExperienceRequirement requirement = ExperienceRequirement.None)
         where TModel : class, T where TGizmo : IGizmo<TModel>, new() {
         if (Published)
             throw new InvalidOperationException($"Cannot add a gizmo to published registration '{Id}'.");
-        Gizmos = Gizmos.Add(new GizmoRegistration<TModel, TGizmo>(activation));
+        Gizmos = Gizmos.Add(new GizmoRegistration<TModel, TGizmo>(activation, requirement));
     }
 }
 
@@ -27,7 +27,6 @@ public sealed class ElementRegistration : VisualRegistration<Element> {
 
     public ElementCatalogEntry? Catalog { get; internal set; }
     internal Action<ElementHost>? ViewFactory { get; set; }
-    internal Action<ElementHost>? PreviewFactory { get; set; }
 
     internal override void Prepare() {
         if (Catalog != null && ViewFactory == null)

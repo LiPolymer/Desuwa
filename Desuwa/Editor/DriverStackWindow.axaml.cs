@@ -15,29 +15,13 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
 
-public partial class DriverStackWindow : Window {
+public partial class DriverStackWindow : FloatingToolWindow {
     internal Func<bool>? EscapeHandler { get; set; }
 
-    public DriverStackWindow() {
-        InitializeComponent();
-        Dismiss.Click += (_, _) => Close();
-        KeyDown += (_, e) => {
-            if (!e.Handled && e.Key == Key.Escape) {
-                e.Handled = true;
-                if (EscapeHandler?.Invoke() == true) return;
-                Close();
-            }
-        };
-    }
+    public DriverStackWindow() => InitializeComponent();
 
-    void OnDrag(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginMoveDrag(e);
-    }
-
-    void OnResize(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginResizeDrag(WindowEdge.SouthEast, e);
+    protected override void OnEscape() {
+        if (EscapeHandler?.Invoke() != true) base.OnEscape();
     }
 }
 

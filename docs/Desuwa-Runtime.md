@@ -11,7 +11,7 @@ flowchart TB
     subgraph boot["01 · Desuwa 启动与注册"]
         direction TB
         app[App] -->|Initialize| loader[PluginLoader]
-        loader -->|Load| plugins[CorePlugin / MissingContentPlugin]
+        loader -->|Load| plugins[CorePlugin / DesuwaFrameworkPlugin]
         plugins -->|Register| builder[PluginBuilder]
         builder --> registry["PluginRegistry<br/>元素、布局、修饰器、服务、迁移"]
         app -->|OnFrameworkInitializationCompleted| env["AppSettings · SceneLibrary · MainWindow"]
@@ -52,7 +52,9 @@ flowchart TB
         doc -.->|SceneObserver 通知| storage
         instance --> session[SceneSession]
         session -->|Document| doc
-        session --> services["SessionServices.GetService<br/>PluginRegistry.CreateService"]
+        session --> services["Scene · 每个会话独立"]
+        services -->|向上解析| workspaceServices["Workspace · 桌面场景共享"]
+        workspaceServices --> applicationServices["Application · 应用共享"]
         session -->|CreateSurface / Dispose| surfaces["SceneSurface × N<br/>由 Session 统一计数与回收"]
         pool -->|最后一屏退出| retire["Retire · Flush · DisposeSessionOnly"]
         retire -->|保存失败保留唯一写入者| pending[PendingStorage]
@@ -68,11 +70,12 @@ flowchart TB
         workspace -->|每屏| layer["EditorLayer · GizmoSlot"]
         es --> tools["InspectorSession · HierarchyCommands"]
         tools -->|属性和结构变更| live
-        gallery[GalleryViewModel] --> previews[GalleryPreviews]
-        previews -->|缓存命中| cache[CoverCache]
-        previews -->|CreateAsync| preview[GalleryPreview]
-        preview -->|新建隔离会话| gallerySession["SceneSession<br/>Preview 或 Thumbnail"]
-        preview -->|LoadAsync| still["PreviewMedia · PreviewFrame<br/>缩略图静态，动态预览至多一路静音视频"]
+        gallery[GalleryViewModel] -->|读取静态封面| covers[SceneCoverService]
+        surface1 -->|运行时画面| covers
+        es -->|独立预置编辑| editorServices["独立 Workspace"] --> applicationServices
+        es -->|参数预览| isolated["CreateIsolated · 私有 Application / Workspace / Scene"]
+        es --> metadata[WallpaperMetadataWindow]
+        metadata -->|手动截帧| covers
     end
 
     subgraph tree["05 · Framework 每屏挂载树"]

@@ -134,7 +134,7 @@ public sealed class TemplateTextTests {
         string token = TemplateText.Token(variable.Id);
         variable.Value = DriverValue.FromString(token + "{year}");
         doc.Variables.Add(variable);
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
         int updates = 0;
         using var template = new TemplateTextBinding(surface.Root, () => updates++);
@@ -161,7 +161,7 @@ public sealed class TemplateTextTests {
         doc.Variables.Add(a);
         doc.Variables.Add(b);
         doc.Variables.Add(source);
-        using var session = new SceneSession(doc, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
         var context = surface.Root.Find(text.Id)!;
         int updates = 0;

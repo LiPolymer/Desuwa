@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Plugins;
 using Desuwa.Models;
 using Desuwa.Services;
 
@@ -33,7 +34,16 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase {
     [ObservableProperty] public partial IReadOnlyList<DiagnosticsSectionViewModel> PluginSections { get; private set; } = [];
     [ObservableProperty] public partial DisplayDiagnostics[] Screens { get; private set; } = [];
 
-    internal DiagnosticsViewModel(DesktopService desktop) => _desktop = desktop;
+    [ObservableProperty] public partial bool ShowingLogs { get; set; }
+    internal LogViewModel Logs { get; }
+
+    public IExperienceSettings Experience { get; }
+
+    internal DiagnosticsViewModel(DesktopService desktop, RollingFileLoggerProvider provider, IExperienceSettings experience) {
+        _desktop = desktop;
+        Experience = experience;
+        Logs = new(provider, experience);
+    }
 
     internal void SetVisible(bool visible) {
         if (_visible == visible)

@@ -1,9 +1,8 @@
 using System.ComponentModel;
-using Avalonia.Automation;
+using System.ComponentModel.DataAnnotations;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Controls;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
@@ -13,36 +12,30 @@ using Desuwa.Framework.Runtime;
 namespace Desuwa.CorePlugin.Arrangements.Stack;
 
 public enum StackCrossAlignment {
+    [Display(Name = "拉伸")]
     Stretch,
+    [Display(Name = "起点")]
     Start,
+    [Display(Name = "居中")]
     Center,
+    [Display(Name = "终点")]
     End
 }
 
+[Arrangement("stack", "堆叠布局")]
 public sealed partial class StackArrangement : Arrangement {
-    internal static readonly ModelField<Orientation> OrientationField = new(
-        "orientation", "排列方向",
-        Properties.Enum(
-            (Orientation.Vertical, "垂直"),
-            (Orientation.Horizontal, "水平")),
-        Orientation.Vertical);
-    internal static readonly ModelField<double> SpacingField = new(
-        "spacing", "间距",
-        Properties.Length.WithRange(0, Layouts.MaxSpacing).WithUnit("DIP"), 8.0,
-        drivable: true);
-    internal static readonly ModelField<StackCrossAlignment> CrossAlignmentField = new(
-        "crossAlignment", "交叉轴对齐",
-        Properties.Enum(
-            (StackCrossAlignment.Stretch, "拉伸"),
-            (StackCrossAlignment.Start, "起点"),
-            (StackCrossAlignment.Center, "居中"),
-            (StackCrossAlignment.End, "终点")),
-        StackCrossAlignment.Stretch);
+    static readonly PropertyType<Orientation> OrientationType = Properties.Enum(
+        (Orientation.Vertical, "垂直"),
+        (Orientation.Horizontal, "水平"));
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ScrollAxes))]
+    [ModelProperty("排列方向", Type = nameof(OrientationType), NotifyAlso = [nameof(ScrollAxes)])]
     public partial Orientation Orientation { get; set; } = Orientation.Vertical;
-    [ObservableProperty] public partial double Spacing { get; set; } = 8;
-    [ObservableProperty] public partial StackCrossAlignment CrossAlignment { get; set; } = StackCrossAlignment.Stretch;
+
+    [ModelProperty("间距", PropertyKind.Length, Min = 0, Max = Layouts.MaxSpacing, Unit = "DIP", Drivable = true)]
+    public partial double Spacing { get; set; } = 8;
+
+    [ModelProperty("交叉轴对齐")]
+    public partial StackCrossAlignment CrossAlignment { get; set; } = StackCrossAlignment.Stretch;
 
     public override ScrollAxes ScrollAxes =>
         Orientation == Orientation.Vertical ? ScrollAxes.Vertical : ScrollAxes.Horizontal;
@@ -59,11 +52,11 @@ internal sealed class StackArrangementPresenter : StackPanel, IArrangementPresen
         _layout = layout;
         layout.PropertyChanged += OnChanged;
         if (context != null)
-            _drivers = context.BindDrivers(layout, values => Spacing = values.Get(StackArrangement.SpacingField, layout.Spacing), out _driverHandle);
+            _drivers = context.BindDrivers(layout, values => Spacing = values.Get(StackArrangement.SpacingField), out _driverHandle);
         Apply();
     }
 
-    void ApplySpacing() => Spacing = _drivers?.Get(StackArrangement.SpacingField, _layout.Spacing) ?? _layout.Spacing;
+    void ApplySpacing() => Spacing = _drivers?.Get(StackArrangement.SpacingField) ?? _layout.Spacing;
 
     void OnChanged(object? sender, PropertyChangedEventArgs args) {
         if (args.PropertyName == nameof(StackArrangement.Spacing))

@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Modifiers;
@@ -12,40 +11,26 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Hover;
 
+[Modifier("hover-opacity", "悬浮不透明度", "交互")]
 public sealed partial class HoverOpacityModifier : Modifier {
-    static readonly PropertyType<int> DurationMsType =
-        Properties.Integer.WithRange(0, 60_000).WithHints(static h => h with {
-            Number = (h.Number ?? new NumberHints()) with { Step = 10, LargeStep = 100, DragStep = 10, Unit = "ms", Format = "0", IsInteger = true }
-        });
-
-    internal static readonly ModelField<double> RestOpacityField = new("restOpacity", "静止不透明度",
-        Properties.Ratio, 0.2, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("restOpacity", "静止不透明度", 0, 1, "%", displayScale: 100,
-            minAmount: -100, maxAmount: 100, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> HoverOpacityField = new("hoverOpacity", "悬浮不透明度",
-        Properties.Ratio, 0.8, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("hoverOpacity", "悬浮不透明度", 0, 1, "%", displayScale: 100,
-            minAmount: -100, maxAmount: 100, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<int> DurationMsField = new("durationMs", "动画时长（毫秒）",
-        DurationMsType, 200, showInInspector: false);
-
     public override PresentationActivity Activity => RestOpacity != HoverOpacity
         ? PresentationActivity.Pointer : PresentationActivity.Static;
 
-    [ObservableProperty] public partial double RestOpacity { get; set; } = 0.2;
-    [ObservableProperty] public partial double HoverOpacity { get; set; } = 0.8;
-    [ObservableProperty] public partial int DurationMs { get; set; } = 200;
+    [ModelProperty("restOpacity", "静止不透明度", PropertyKind.Ratio, Drivable = true, ShowInInspector = false,
+        Step = 0.05, LargeStep = 0.1, DragStep = 0.005, MinAmount = -100, MaxAmount = 100, DefaultAmount = 0.2)]
+    public partial double RestOpacity { get; set; } = 0.2;
+    [ModelProperty("hoverOpacity", "悬浮不透明度", PropertyKind.Ratio, Drivable = true, ShowInInspector = false,
+        Step = 0.05, LargeStep = 0.1, DragStep = 0.005, MinAmount = -100, MaxAmount = 100, DefaultAmount = 0.2)]
+    public partial double HoverOpacity { get; set; } = 0.8;
+    [ModelProperty("durationMs", "动画时长（毫秒）", Min = 0, Max = 60_000, Step = 10, LargeStep = 100, DragStep = 10, Unit = "ms", ShowInInspector = false)]
+    public partial int DurationMs { get; set; } = 200;
 }
 
 internal static class HoverModifiers {
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<HoverOpacityModifier>("hover-opacity")
-            .Catalog("悬浮不透明度", "交互", static () => new FluentIcon { Icon = FluentGlyph.CursorHover, FontSize = 16 })
+        builder.Modifier<HoverOpacityModifier, HoverOpacityRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.CursorHover, FontSize = 16 })
             .SingleInstance()
-            .Runtime<HoverOpacityRuntime>()
-            .Field(HoverOpacityModifier.RestOpacityField, static model => model.RestOpacity, static (model, value) => model.RestOpacity = value)
-            .Field(HoverOpacityModifier.HoverOpacityField, static model => model.HoverOpacity, static (model, value) => model.HoverOpacity = value)
-            .Field(HoverOpacityModifier.DurationMsField, static model => model.DurationMs, static (model, value) => model.DurationMs = value)
             .Inspector("悬浮不透明度", static ui => {
                 ui.Field(HoverOpacityModifier.RestOpacityField, "静止不透明度（%）");
                 ui.Field(HoverOpacityModifier.HoverOpacityField, "悬浮不透明度（%）");

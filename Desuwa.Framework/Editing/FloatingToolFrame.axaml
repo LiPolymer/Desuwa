@@ -1,0 +1,31 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Desuwa.Framework.Editing.FloatingToolFrame" x:ClassModifier="internal"
+        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+        CornerRadius="{DynamicResource OverlayCornerRadius}"
+        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+    <Grid RowDefinitions="Auto,*">
+        <Grid x:Name="TitleBar" Height="48" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" Margin="0,0,8,0">
+            <Grid Background="Transparent" Cursor="SizeAll" x:Name="DragRegion"
+                  ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8" ClipToBounds="True">
+                <PathIcon Width="8" Height="14" Margin="16,0,4,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                          Data="M0 1a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M5 1a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M0 6a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M5 6a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M0 11a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M5 11a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+                <TextBlock x:Name="Caption" Grid.Column="1" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Decorator x:Name="DetailHost" Grid.Column="2" VerticalAlignment="Center" />
+            </Grid>
+            <Decorator x:Name="ActionsHost" Grid.Column="1" VerticalAlignment="Center" />
+            <Button x:Name="CloseTool" Grid.Column="2" Classes="tool" Width="32" Height="32" Padding="0"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    AutomationProperties.Name="关闭窗口" ToolTip.Tip="关闭 (Esc)">
+                <PathIcon Width="12" Height="12" Data="M0 1L1 0 6 5 11 0 12 1 7 6 12 11 11 12 6 7 1 12 0 11 5 6Z" />
+            </Button>
+        </Grid>
+        <Decorator x:Name="BodyHost" Grid.Row="1" />
+        <Border x:Name="ResizeGrip" Grid.Row="1" Width="26" Height="26" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Background="Transparent" Cursor="BottomRightCorner"
+                AutomationProperties.Name="调整窗口大小" ToolTip.Tip="调整窗口大小">
+            <PathIcon Width="12" Height="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                      Data="M0 0H5V1H1.7L11 10.3V7H12V12H7V11H10.3L1 1.7V5H0Z" />
+        </Border>
+    </Grid>
+</Border>

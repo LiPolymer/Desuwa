@@ -237,10 +237,10 @@ public sealed class ShapeView : Control, IElementView<ShapeElement> {
     }
 
     double EffectiveCornerRadius(double baseRadius) =>
-        _drivers?.Get(ShapeElement.CornerRadiusField, baseRadius) ?? baseRadius;
+        Preview is not null ? baseRadius : _drivers?.Get(ShapeElement.CornerRadiusField) ?? baseRadius;
 
     double EffectiveStrokeThickness(double baseThickness) =>
-        _drivers?.Get(ShapeElement.StrokeThicknessField, baseThickness) ?? baseThickness;
+        _drivers?.Get(ShapeElement.StrokeThicknessField) ?? baseThickness;
 
     void OnPaintChanged() {
         if (VisualRoot == null) return;

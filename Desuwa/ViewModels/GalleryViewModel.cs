@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -13,6 +15,7 @@ using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Desuwa.Framework.Assets;
+using Desuwa.Framework.Plugins;
 using Desuwa.Services;
 using Desuwa.Views;
 using FluentAvalonia.UI.Controls;
@@ -71,7 +74,6 @@ public sealed partial class ScenePresetItemViewModel : ViewModelBase {
     public string FavoriteTooltip => IsFavorite ? "取消收藏" : "收藏";
 
     internal GalleryViewModel Gallery { get; }
-    internal GalleryPreviews Previews => Gallery.Previews;
     internal GalleryMetadata? Metadata { get; set; }
     internal Task<bool>? MediaCheck { get; set; }
     internal int MediaScan { get; set; }
@@ -129,11 +131,12 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     readonly SceneLibrary _library;
     readonly PrefabLibrary _prefabs;
     readonly Window _owner;
-    readonly GalleryPreviews _previews;
+    internal SceneCoverService Covers { get; }
     readonly WallpaperPackageService _packages;
-    internal GalleryPreviews Previews => _previews;
+    readonly IExperienceSettings? _experience;
     readonly List<ScenePresetItemViewModel> _allPresets = [];
     bool _autoCollapsedDetail;
+    CancellationTokenSource? _summaryRequest;
 
     internal event Action? LibraryChanged;
 
@@ -147,29 +150,72 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
     [ObservableProperty] public partial ScenePresetItemViewModel? SelectedPreset { get; set; }
     [ObservableProperty] public partial bool IsDetailOpen { get; set; } = true;
     [ObservableProperty] public partial bool IsDragOver { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSceneSummary))]
+    public partial SceneSummary? SelectedSceneSummary { get; private set; }
 
+    public bool IsPowerMode => _experience?.PowerMode == true;
+    public bool ShowSceneSummary => IsPowerMode && SelectedSceneSummary != null;
     public bool ShowDetailPane => IsDetailOpen && SelectedPreset != null;
     public bool IsEmptyFiltered => FilteredPresets.Count == 0;
     public bool HasActiveFilters => !string.IsNullOrWhiteSpace(SearchText) || FilterIndex != 0;
     public string EmptyStateText => HasActiveFilters ? "没有符合当前搜索或筛选条件的壁纸。" : "壁纸库中还没有壁纸，拖入图片或视频即可添加。";
     public string DetailToggleTooltip => IsDetailOpen ? "收起详情面板" : "展开详情面板";
 
-    internal GalleryViewModel(DesktopService desktop, SceneLibrary library, Window owner, AssetServices assets, SceneCoverService covers) {
+    internal GalleryViewModel(DesktopService desktop, SceneLibrary library, Window owner, AssetServices assets, SceneCoverService covers, IExperienceSettings? experience = null) {
         _assets = assets.Library;
         _prefabs = assets.Prefabs;
         _media = new WallpaperMedia(library.Registry, _assets);
         _desktop = desktop;
         _library = library;
         _owner = owner;
-        _previews = new GalleryPreviews(covers);
+        Covers = covers;
         _packages = new WallpaperPackageService(library, _assets, assets.Prefabs);
+        _experience = experience;
         Notice = library.RecoveryNotice;
         IsNoticeError = library.RecoveryNotice != null;
         _desktop.SceneSaved += OnSceneSaved;
+        _library.MetadataChanged += OnMetadataChanged;
         _desktop.ActiveSceneChanged += Refresh;
         _desktop.PropertyChanged += OnDesktopPropertyChanged;
+        if (_experience != null)
+            _experience.PropertyChanged += OnExperienceChanged;
         InitParameters(assets);
         Refresh();
+    }
+
+    void OnExperienceChanged(object? sender, PropertyChangedEventArgs e) {
+        if (e.PropertyName is not (null or "" or nameof(IExperienceSettings.PowerMode)))
+            return;
+        OnPropertyChanged(nameof(IsPowerMode));
+        RefreshSelectedSceneSummary();
+    }
+
+    void RefreshSelectedSceneSummary() {
+        _summaryRequest?.Cancel();
+        SelectedSceneSummary = null;
+        if (!_visible || !IsDetailOpen || !IsPowerMode || SelectedPreset is not { } preset) return;
+        _ = LoadSummaryAsync(preset.Id);
+    }
+
+    async Task LoadSummaryAsync(string id) {
+        using var request = new CancellationTokenSource();
+        _summaryRequest = request;
+        try {
+            var summary = await SceneSummary.TryReadFileAsync(_library.GetScenePath(id), request.Token);
+            if (!request.IsCancellationRequested)
+                SelectedSceneSummary = summary;
+        } catch (OperationCanceledException) when (request.IsCancellationRequested) {
+        } catch (KeyNotFoundException) {
+            // The selected preset was removed during a library refresh.
+        } finally {
+            if (_summaryRequest == request) _summaryRequest = null;
+        }
+    }
+
+    [RelayCommand]
+    void OpenSelectedSceneFolder() {
+        if (SelectedSceneSummary is { } summary)
+            ShellLauncher.RevealInExplorer(summary.FilePath);
     }
 
     internal ScopedAssetServices CreateScopedServices(string sceneId) =>
@@ -210,10 +256,12 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             _ = CheckMediaAsync(newValue);
             _ = LoadExposedParametersAsync(newValue);
         }
+        RefreshSelectedSceneSummary();
         OnPropertyChanged(nameof(ShowDetailPane));
     }
 
     partial void OnIsDetailOpenChanged(bool value) {
+        RefreshSelectedSceneSummary();
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(DetailToggleTooltip));
     }
@@ -232,11 +280,21 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         }
     }
 
+    void OnMetadataChanged(ScenePresetInfo preset) {
+        if (_allPresets.FirstOrDefault(p => p.Id == preset.Id) is not { } item) return;
+        item.Name = preset.Name;
+        item.UpdatedAt = preset.UpdatedAt;
+        ApplyView();
+        NotifyLibraryChanged();
+    }
+
     void OnSceneSaved(string sceneId) {
         if (_allPresets.FirstOrDefault(p => p.Id == sceneId) is { } item) {
             InvalidateMedia(item);
-            if (ReferenceEquals(SelectedPreset, item))
+            if (ReferenceEquals(SelectedPreset, item)) {
                 _ = LoadExposedParametersAsync(item);
+                RefreshSelectedSceneSummary();
+            }
         }
     }
 
@@ -479,7 +537,7 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         double topologyHeight = ComputeTopologyHeight(topologyItems);
         var topology = new DisplayTopologyView {
             SelectionMode = DisplayTopologySelectionMode.Multiple,
-            Covers = _previews.Covers,
+            Covers = Covers,
             Preview = new(sceneId, sceneName, "待应用", "已应用"),
             Height = topologyHeight
         };
@@ -663,7 +721,6 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
             }
             Refresh();
             NotifyLibraryChanged();
-            await _previews.RemoveAsync(item.Id);
         });
     }
 
@@ -708,7 +765,10 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         _operation?.Cancel();
         DisposeParameters();
         _desktop.SceneSaved -= OnSceneSaved;
+        _library.MetadataChanged -= OnMetadataChanged;
         _desktop.ActiveSceneChanged -= Refresh;
         _desktop.PropertyChanged -= OnDesktopPropertyChanged;
+        if (_experience != null)
+            _experience.PropertyChanged -= OnExperienceChanged;
     }
 }

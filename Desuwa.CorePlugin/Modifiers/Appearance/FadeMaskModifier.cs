@@ -14,13 +14,15 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
-public sealed class FadeMaskModifier : Modifier {
+[Modifier("fade-mask", "渐隐蒙版", "外观")]
+public sealed partial class FadeMaskModifier : Modifier {
     static ImmutableArray<ColorStop> Stops => [
         new(0, Colors.White), new(.55, Colors.White), new(1, Color.FromArgb(0, 255, 255, 255))
     ];
 
     public FadeMaskModifier() => MaskModel = new(this, () => OnPropertyChanged(nameof(Mask)), Down());
 
+    [Owned("mask")]
     public BrushModel MaskModel { get; }
     public BrushSpec? Mask { get => MaskModel.Value; set => MaskModel.Value = value; }
 
@@ -31,10 +33,8 @@ public sealed class FadeMaskModifier : Modifier {
     internal static RadialSpec Edges() => new(Stops, new Point(.5, .5), new Point(.5, .5), .5, .5);
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<FadeMaskModifier>("fade-mask")
-            .Catalog("渐隐蒙版", "外观", static () => new FluentIcon { Icon = FluentGlyph.CircleHalfFill, FontSize = 16 })
-            .Runtime<FadeMaskRuntime>()
-            .Owned("mask", static model => model.MaskModel)
+        builder.Modifier<FadeMaskModifier, FadeMaskRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.CircleHalfFill, FontSize = 16 })
             .Inspector("渐隐蒙版", static ui => {
                 ui.CustomMulti(static (targets, _) => BuildPresets(targets));
                 ui.Owned(static m => m.MaskModel, "蒙版画刷");

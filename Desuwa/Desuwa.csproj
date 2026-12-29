@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-        <OutputType>WinExe</OutputType>
+        <OutputType Condition="'$(Configuration)' == 'Debug'">Exe</OutputType>
+        <OutputType Condition="'$(Configuration)' != 'Debug'">WinExe</OutputType>
         <TargetFramework>net10.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -12,10 +13,14 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="Desuwa.Tests" />
+        <InternalsVisibleTo Include="Desuwa.Mcp" />
+        <ProjectReference Include="..\Desuwa.SourceGenerators\Desuwa.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     </ItemGroup>
 
     <ItemGroup>
         <AvaloniaResource Include="Assets\**"/>
+        <EmbeddedResource Include="Assets\PluginReadmes\*.md" />
+        <EmbeddedResource Include="Authoring\SceneScript.js" />
         <None Include="../Desuwa.Media/ThirdParty/*.txt" Link="licenses/%(Filename)%(Extension)"
               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
         <None Include="../docs/Desuwa-Ffmpeg.md" Link="licenses/Desuwa-Ffmpeg.md"
@@ -30,6 +35,9 @@
     </ItemGroup>
 
     <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <PackageReference Include="ModelContextProtocol.AspNetCore" Version="1.4.1" />
+        <PackageReference Include="Jint" Version="4.19.0" />
         <PackageReference Include="Avalonia" Version="12.2.1"/>
         <PackageReference Include="Avalonia.Desktop" Version="12.2.1"/>
         <PackageReference Include="FluentAvaloniaUI" Version="3.1.0"/>

@@ -229,7 +229,7 @@ public sealed class NowPlayingView : UserControl, IElementView<NowPlayingElement
     }
 
     static bool IsPreviewPurpose(ScenePurpose purpose) =>
-        purpose is ScenePurpose.Preview or ScenePurpose.Thumbnail;
+        purpose == ScenePurpose.Preview;
 
     void OnPausedChanged(bool _) {
         UpdateServiceSubscription();

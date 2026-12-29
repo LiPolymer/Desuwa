@@ -17,7 +17,20 @@ public partial class DiagnosticsPage : UserControl {
 
     public DiagnosticsPage() {
         InitializeComponent();
-        DataContextChanged += (_, _) => UpdateSampling();
+        DataContextChanged += (_, _) => {
+            if (DataContext is DiagnosticsViewModel model) {
+                LogPanel.DataContext = model.Logs;
+                Tabs.SelectedItem = model.ShowingLogs ? LogsTab : PerformanceTab;
+            }
+            UpdateSampling();
+        };
+    }
+
+    void OnTabChanged(object? sender, FANavigationViewSelectionChangedEventArgs e) {
+        if (DataContext is DiagnosticsViewModel model && e.SelectedItem != null) {
+            model.ShowingLogs = e.SelectedItem == LogsTab;
+            UpdateSampling();
+        }
     }
 
     protected override void OnLoaded(RoutedEventArgs e) {
@@ -25,6 +38,8 @@ public partial class DiagnosticsPage : UserControl {
         _window = TopLevel.GetTopLevel(this) as Window;
         if (_window != null)
             _window.PropertyChanged += OnWindowChanged;
+        if (DataContext is DiagnosticsViewModel model)
+            Tabs.SelectedItem = model.ShowingLogs ? LogsTab : PerformanceTab;
         UpdateSampling();
     }
 
@@ -44,12 +59,13 @@ public partial class DiagnosticsPage : UserControl {
     void UpdateSampling() {
         var next = _window is { IsVisible: true, WindowState: not WindowState.Minimized }
             ? DataContext as DiagnosticsViewModel : null;
-        if (_model == next)
-            return;
-        CopyStatus.Text = string.Empty;
-        _model?.SetVisible(false);
-        _model = next;
-        _model?.SetVisible(true);
+        if (_model != next) {
+            CopyStatus.Text = string.Empty;
+            _model?.SetVisible(false);
+            _model = next;
+        }
+        _model?.SetVisible(!_model.ShowingLogs);
+        LogPanel.SetActive(_model is { ShowingLogs: true } ? _model.Logs : null);
     }
 
     void SendTestEvent(object? sender, RoutedEventArgs e) {

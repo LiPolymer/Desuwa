@@ -74,7 +74,7 @@ public sealed class PluginPrefabTests : IDisposable {
         var slot = PrefabParameters.SlotIdFor(parameter.Id);
         instance.Drivers.For(slot).Operations = [op];
         var scene = TestRegistry.CreateDocument(registry, root => root.Children.Add(instance));
-        using var session = new SceneSession(scene, registry, ScenePurpose.Editor, scoped);
+        using var session = SceneSession.CreateIsolated(scene, registry, ScenePurpose.Editor, scoped);
         using var workspace = new EditorWorkspace(registry, session.History);
         var actions = new PrefabActions(session, workspace, null, null, (_, _) => Assert.Fail("Opened read-only master"));
         actions.EditPrefab(instance);
@@ -131,7 +131,9 @@ public sealed class PluginPrefabTests : IDisposable {
         var saved = Assert.IsType<ElementPrefabDocument>(bundle.Prefabs.Load(local.Id));
         Assert.Contains(linked, ContentGraph.CollectPrefabIds(saved.Content.Root, receiver));
         Assert.False(bundle.Prefabs.Exists(linked));
-        using var preview = new ScopedAssetServices(null, assets, prefabs, receiver);
-        Assert.Null(preview.Resolve(linked));
+        using var preview = new ScopedAssetServices(null, assets, prefabs);
+        Assert.NotNull(preview.Resolve(linked));
+        using var missing = new ScopedAssetServices(bundle, new AssetLibrary(target, receiver), new PrefabLibrary(target, receiver));
+        Assert.Null(missing.Resolve(linked));
     }
 }

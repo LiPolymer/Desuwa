@@ -6,7 +6,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
@@ -16,6 +15,7 @@ using SkiaSharp;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
+[Modifier("color-adjust", "色彩调整", "外观")]
 public sealed partial class ColorAdjustModifier : Modifier {
     static readonly PropertyType<double> BipolarRatioType =
         Properties.Ratio.WithRange(-1, 1);
@@ -24,32 +24,27 @@ public sealed partial class ColorAdjustModifier : Modifier {
     static readonly PropertyType<double> HueType =
         Properties.Angle.WithRange(-180, 180, clamp: false).WithStep(5, largeStep: 15, dragStep: 0.5).WithFormat("0.#");
 
-    internal static readonly ModelField<double> BrightnessField = new("brightness", "亮度",
-        BipolarRatioType, 0.0, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("brightness", "亮度", -1, 1, "%", displayScale: 100,
-            minAmount: -100, maxAmount: 100, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> ContrastField = new("contrast", "对比度",
-        DoubleRatioType, 1.0, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("contrast", "对比度", 0, 2, "%", displayScale: 100,
-            minAmount: -100, maxAmount: 100, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> SaturationField = new("saturation", "饱和度",
-        DoubleRatioType, 1.0, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("saturation", "饱和度", 0, 2, "%", displayScale: 100,
-            minAmount: -100, maxAmount: 100, defaultAmount: 0.25, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#"));
-    internal static readonly ModelField<double> HueField = new("hue", "色相",
-        HueType, 0.0, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("hue", "色相", -180, 180, "°", clamp: false,
-            minAmount: -180, maxAmount: 180, defaultAmount: 30, smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#"));
+    static readonly DriverSlot BrightnessSlot = DriverSlot.Number("brightness", "亮度", -1, 1, "%", displayScale: 100,
+        minAmount: -100, maxAmount: 100, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#");
+    static readonly DriverSlot ContrastSlot = DriverSlot.Number("contrast", "对比度", 0, 2, "%", displayScale: 100,
+        minAmount: -100, maxAmount: 100, defaultAmount: 0.2, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#");
+    static readonly DriverSlot SaturationSlot = DriverSlot.Number("saturation", "饱和度", 0, 2, "%", displayScale: 100,
+        minAmount: -100, maxAmount: 100, defaultAmount: 0.25, smallChange: 5, largeChange: 10, dragStep: 0.5, format: "0.#");
+    static readonly DriverSlot HueSlot = DriverSlot.Number("hue", "色相", -180, 180, "°", clamp: false,
+        minAmount: -180, maxAmount: 180, defaultAmount: 30, smallChange: 5, largeChange: 15, dragStep: 0.5, format: "0.#");
 
-    [ObservableProperty] public partial double Brightness { get; set; }
-    [ObservableProperty] public partial double Contrast { get; set; } = 1;
-    [ObservableProperty] public partial double Saturation { get; set; } = 1;
-    [ObservableProperty] public partial double Hue { get; set; }
+    [ModelProperty("brightness", "亮度", Type = nameof(BipolarRatioType), Drivable = true, ShowInInspector = false, Slot = nameof(BrightnessSlot))]
+    public partial double Brightness { get; set; }
+    [ModelProperty("contrast", "对比度", Type = nameof(DoubleRatioType), Drivable = true, ShowInInspector = false, Slot = nameof(ContrastSlot))]
+    public partial double Contrast { get; set; } = 1;
+    [ModelProperty("saturation", "饱和度", Type = nameof(DoubleRatioType), Drivable = true, ShowInInspector = false, Slot = nameof(SaturationSlot))]
+    public partial double Saturation { get; set; } = 1;
+    [ModelProperty("hue", "色相", Type = nameof(HueType), Drivable = true, ShowInInspector = false, Slot = nameof(HueSlot))]
+    public partial double Hue { get; set; }
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<ColorAdjustModifier>("color-adjust")
-            .Catalog("色彩调整", "外观", static () => new FluentIcon { Icon = FluentGlyph.Color, FontSize = 16 })
-            .Runtime<ColorAdjustRuntime>()
+        builder.Modifier<ColorAdjustModifier, ColorAdjustRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.Color, FontSize = 16 })
             .Inspector("色彩调整", static ui => {
                 ui.Field(BrightnessField, "亮度（%）");
                 ui.Field(ContrastField, "对比度（%）");
@@ -69,11 +64,7 @@ public sealed partial class ColorAdjustModifier : Modifier {
                     };
                     return reset;
                 });
-            })
-            .Field(BrightnessField, static model => model.Brightness, static (model, value) => model.Brightness = value)
-            .Field(ContrastField, static model => model.Contrast, static (model, value) => model.Contrast = value)
-            .Field(SaturationField, static model => model.Saturation, static (model, value) => model.Saturation = value)
-            .Field(HueField, static model => model.Hue, static (model, value) => model.Hue = value);
+            });
     }
 }
 
@@ -99,10 +90,10 @@ internal sealed class ColorAdjustRuntime : FilterLayer, IModifierRuntime<ColorAd
         _filter?.Dispose();
         _filter = null;
         if (_model is { } model) {
-            var brightness = _drivers?.Get(ColorAdjustModifier.BrightnessField, model.Brightness) ?? model.Brightness;
-            var contrast = _drivers?.Get(ColorAdjustModifier.ContrastField, model.Contrast) ?? model.Contrast;
-            var saturation = _drivers?.Get(ColorAdjustModifier.SaturationField, model.Saturation) ?? model.Saturation;
-            var hue = _drivers?.Get(ColorAdjustModifier.HueField, model.Hue) ?? model.Hue;
+            var brightness = _drivers?.Get(ColorAdjustModifier.BrightnessField) ?? model.Brightness;
+            var contrast = _drivers?.Get(ColorAdjustModifier.ContrastField) ?? model.Contrast;
+            var saturation = _drivers?.Get(ColorAdjustModifier.SaturationField) ?? model.Saturation;
+            var hue = _drivers?.Get(ColorAdjustModifier.HueField) ?? model.Hue;
             if (brightness != 0 || contrast != 1 || saturation != 1 || hue != 0) {
                 Span<float> matrix = stackalloc float[20];
                 BuildColorMatrix((float)brightness, (float)contrast, (float)saturation, (float)hue, matrix);

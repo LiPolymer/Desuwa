@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -62,8 +63,7 @@ public sealed class GpuBridge {
     }
 }
 
-// A submission holds the texture until the compositor has taken its own immutable
-// GPU copy. Dropping an unsubmitted frame returns it without touching Avalonia.
+// A displayed bitmap keeps the source texture available for on-demand still capture.
 public sealed class GpuFrame : IDisposable {
     GpuTexture? _texture;
     TaskCompletionSource<Bitmap>? _snapshot;
@@ -90,14 +90,16 @@ public sealed class GpuFrame : IDisposable {
         if (texture == null)
             return;
         try {
-            var bitmap = new TextureBitmap(texture.Snapshot());
+            var bitmap = new TextureBitmap(texture.Snapshot(), texture);
+            texture.Presented = true;
+            texture = null; // ownership moved to the bitmap
             if (!_snapshot!.TrySetResult(bitmap))
                 bitmap.Dispose();
         } catch (Exception ex) {
             // Avalonia logs and swallows handler exceptions. Always settle the waiting consumer here.
             _snapshot!.TrySetException(new GpuException("GPU 纹理导入失败。", ex));
         } finally {
-            texture.Release();
+            texture?.Release();
         }
     }
 
@@ -106,5 +108,33 @@ public sealed class GpuFrame : IDisposable {
             Interlocked.Exchange(ref _texture, null)?.Release();
     }
 
-    sealed class TextureBitmap(IBitmapImpl image) : Bitmap(image);
+    sealed class TextureBitmap(IBitmapImpl image, GpuTexture texture) : Bitmap(image) {
+        GpuTexture? _source = texture;
+        internal Bitmap Readback() => (_source ?? throw new ObjectDisposedException(nameof(TextureBitmap))).Readback();
+
+        public override void Dispose() {
+            Interlocked.Exchange(ref _source, null)?.Release();
+            base.Dispose();
+        }
+    }
+
+    [ThreadStatic] static Dictionary<Bitmap, Bitmap>? _capture;
+
+    public static void RenderSnapshot(RenderTargetBitmap target, Visual visual) {
+        var previous = _capture;
+        var copies = _capture = new();
+        try {
+            target.Render(visual);
+        } finally {
+            _capture = previous;
+            foreach (var copy in copies.Values) copy.Dispose();
+        }
+    }
+
+    public static Bitmap ForDrawing(Bitmap bitmap) {
+        if (_capture == null || bitmap is not TextureBitmap texture) return bitmap;
+        if (!_capture.TryGetValue(bitmap, out var copy))
+            _capture.Add(bitmap, copy = texture.Readback());
+        return copy;
+    }
 }

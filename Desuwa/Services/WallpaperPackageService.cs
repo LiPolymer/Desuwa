@@ -14,11 +14,13 @@ using Desuwa.Framework.Driving;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
 
 internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary assets, PrefabLibrary prefabs) {
     static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    readonly ILogger _log = AppLogging.CreateLogger<WallpaperPackageService>();
     readonly CatalogServices _catalog = new(assets);
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, MaxDepth = 256 };
     static readonly JsonDocumentOptions ParseOptions = new() { MaxDepth = 256, AllowDuplicateProperties = false };
@@ -78,6 +80,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         token.ThrowIfCancellationRequested();
         var preset = scenes.Presets.FirstOrDefault(p => p.Id == presetId)
             ?? throw new IOException("找不到要导出的壁纸。");
+        _log.LogInformation("Exporting wallpaper package '{Name}' ({Id}) to '{Path}'.", preset.Name, presetId, destinationPath);
         var snapshot = scenes.ReadSnapshot(presetId);
         var rootNode = ParseObject(snapshot, "场景文件无效。");
         ValidateSceneVersion(rootNode);
@@ -269,8 +272,10 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             try {
                 var coverBytes = await WallpaperPackage.ReadBoundedEntryAsync(coverEntry, WallpaperPackage.MaxCoverBytes,
                     checkExpansion: false, token).ConfigureAwait(false);
-                using var ms = new MemoryStream(coverBytes, writable: false);
-                cover = new Bitmap(ms);
+                if (SceneCoverService.IsPng(coverBytes)) {
+                    using var ms = new MemoryStream(coverBytes, writable: false);
+                    cover = new Bitmap(ms);
+                }
             } catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or InvalidOperationException or NotSupportedException) {
                 cover?.Dispose();
                 cover = null;
@@ -288,6 +293,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
 
     async Task<ScenePresetInfo> ImportCoreAsync(string packagePath, PackageImportOptions options, CancellationToken token) {
         token.ThrowIfCancellationRequested();
+        _log.LogInformation("Importing wallpaper package from '{Path}'.", packagePath);
         await using var stream = AssetStore.OpenRead(packagePath);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
         var entries = IndexArchive(archive);
@@ -385,7 +391,15 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
 
             // Validate final scene can be parsed by SceneSerializer (unknown plugin types become IMissingModel).
             _ = new SceneSerializer(scenes.Registry).Deserialize(rewritten);
-            return scenes.ImportSnapshotWithId(newSceneId, rewritten, wallName);
+            if (manifest.HasCover && entries.TryGetValue(WallpaperPackage.CoverEntry, out var coverEntry)
+                && coverEntry.Length is > 0 and <= WallpaperPackage.MaxCoverBytes) {
+                var png = await WallpaperPackage.ReadBoundedEntryAsync(coverEntry, WallpaperPackage.MaxCoverBytes,
+                    checkExpansion: false, token).ConfigureAwait(false);
+                if (SceneCoverService.IsPng(png))
+                    SceneLibrary.WriteAtomic(Path.Combine(targetBundle.DirectoryPath, WallpaperPackage.CoverEntry), png);
+            }
+            token.ThrowIfCancellationRequested();
+            return scenes.ImportSnapshotWithId(newSceneId, rewritten, wallName, manifest.Author, manifest.Description);
         } catch {
             scenes.Bundles.Delete(newSceneId);
             throw;
@@ -741,7 +755,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         if (node is not JsonObject obj)
             return;
         if (obj["type"] is JsonValue typeVal && typeVal.TryGetValue<string>(out var typeId) &&
-            typeId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId &&
+            typeId is DesuwaFrameworkPlugin.PrefabElementTypeId or DesuwaFrameworkPlugin.PrefabModifierTypeId &&
             obj["state"] is JsonObject state &&
             state["prefabId"] is JsonValue idVal && idVal.TryGetValue<string>(out var idText) &&
             Guid.TryParse(idText, out var id) && id != Guid.Empty && seen.Add(id)) {

@@ -40,6 +40,7 @@ internal sealed class EditorSession : IDisposable {
     readonly HashSet<Window> _observedWindows = [];
     readonly EditorWorkspace _workspace;
     readonly EditorToolWindow _tools = new();
+    EditorCollaboration? _collaboration;
     readonly AssetLibrary? _library;
     readonly ScopedAssetServices? _scoped;
     readonly PrefabActions? _prefabs;
@@ -48,6 +49,7 @@ internal sealed class EditorSession : IDisposable {
     EditorAssetsWindow? _assets;
     VariablesWindow? _variables;
     ParametersWindow? _parameters;
+    WallpaperMetadataWindow? _metadata;
     InspectorSession? _inspector;
     IDisposable? _windowOpened;
     IDisposable? _fieldActions;
@@ -63,7 +65,7 @@ internal sealed class EditorSession : IDisposable {
     internal EditorSession(SceneSession session, ScenePersistence? storage, Action finish,
         EditorOverrideController? overrides = null,
         string? sceneId = null,
-        SceneBundleManager? bundles = null,
+        SceneLibrary? scenes = null,
         Action<Guid, Guid?>? openPrefabEditor = null,
         EditorPrefabContext? prefabContext = null, ModifierPrefabEditor? modifierEditor = null) {
         _modifierEditor = modifierEditor;
@@ -90,7 +92,22 @@ internal sealed class EditorSession : IDisposable {
             Avalonia.Automation.AutomationProperties.SetName(_tools.VariablesButton, "预置变量");
         }
         if (_scoped != null && !_workspace.EditingPrefab)
-            _prefabs = new PrefabActions(session, _workspace, sceneId, bundles, openPrefabEditor);
+            _prefabs = new PrefabActions(session, _workspace, sceneId, scenes?.Bundles, openPrefabEditor);
+        if (scenes != null && sceneId != null && !_workspace.EditingPrefab) {
+            _tools.MetadataButton.IsVisible = true;
+            _tools.MetadataButton.IsCheckedChanged += (_, _) => {
+                if (_tools.MetadataButton.IsChecked != true) {
+                    _metadata?.Close();
+                    return;
+                }
+                _metadata = new WallpaperMetadataWindow();
+                _metadata.Closed += (_, _) => {
+                    _metadata = null;
+                    _tools.MetadataButton.IsChecked = false;
+                };
+                _metadata.ShowFor(_workspace, _tools, scenes, sceneId);
+            };
+        }
         _commands = new HierarchyCommands(session, _workspace, _tools.OpenCatalog, _prefabs, () => _tools);
         _workspace.SelectionChanged += UpdateSelection;
         _workspace.ParametersRequested += ShowParameters;
@@ -295,6 +312,8 @@ internal sealed class EditorSession : IDisposable {
 
     void BindTools(Window main, int displayCount, string? breadcrumb) {
         _tools.Initialize(main, _commands, displayCount, breadcrumb, _prefabContext?.SetBackgroundDimmed);
+        if (!_workspace.EditingPrefab)
+            _collaboration = new EditorCollaboration(_session, _workspace, _tools);
         _session.History.Changed += UpdateHistory;
         _tools.UndoButton.Click += Undo;
         _tools.RedoButton.Click += Redo;
@@ -365,7 +384,11 @@ internal sealed class EditorSession : IDisposable {
         window.AddHandler(InputElement.KeyUpEvent, OnToolsKeyUp, RoutingStrategies.Bubble, true);
     }
 
-    void OnEditBoundary(object? sender, RoutedEventArgs e) => _workspace.Checkpoint();
+    void OnEditBoundary(object? sender, RoutedEventArgs e) {
+        if (_collaboration != null && e is PointerPressedEventArgs press)
+            _collaboration.PressedPointer = press.Pointer;
+        _workspace.Checkpoint();
+    }
 
     void OnInputLostFocus(object? sender, RoutedEventArgs e) {
         if (e.Source is TextBox)
@@ -531,9 +554,11 @@ internal sealed class EditorSession : IDisposable {
         if (_disposed)
             return;
         _disposed = true;
+        _collaboration?.Dispose();
         _workspace.SelectionChanged -= UpdateSelection;
         _workspace.ParametersRequested -= ShowParameters;
         _tools.ParametersButton.IsCheckedChanged -= ToggleParameters;
+        _metadata?.Close();
         _parameters?.Close();
         _session.History.Changed -= UpdateHistory;
         _tools.UndoButton.Click -= Undo;

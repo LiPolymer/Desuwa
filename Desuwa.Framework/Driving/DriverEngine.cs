@@ -13,6 +13,7 @@ using Desuwa.Framework.Scene;
 namespace Desuwa.Framework.Driving;
 
 public interface IDriverValues {
+    IDrivable? Model => null;
     bool HasDrivers { get; }
     bool Suspended { get; set; }
     double GetNumber(string slotId, double baseValue);
@@ -681,7 +682,7 @@ internal sealed partial class DriverEngine : IDisposable {
         bool _previewHovered;
         bool _applying;
 
-        internal IDrivable Model { get; }
+        public IDrivable Model { get; }
         internal ElementContext Owner { get; }
         internal Visual? HoverLayer { get; }
         internal Plan Plan { get; private set; } = null!;

@@ -90,7 +90,7 @@ internal sealed class ModifierPrefabEditor {
             return false;
         }
         if (owner is EditorAssetsWindow { Owner: EditorToolWindow main }) owner = main;
-        using var scene = new SceneSession(_preview, _scope.GlobalPrefabs.Registry, ScenePurpose.Editor, _scope);
+        using var scene = _scope.CreateEditorSession(_preview);
         using var editor = new EditorSession(scene, null, () => _ = SaveAsync(true), modifierEditor: this);
         return await editor.OpenModifier(owner, _parent, _originals);
     }

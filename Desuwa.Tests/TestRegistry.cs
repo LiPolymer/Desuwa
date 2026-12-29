@@ -11,8 +11,7 @@ namespace Desuwa.Tests;
 internal static class TestRegistry {
     public static PluginRegistry CreateCore() {
         var loader = new PluginLoader();
-        loader.Load(new PrefabPlugin());
-        loader.Load(new MissingContentPlugin());
+        loader.Load(new DesuwaFrameworkPlugin());
         loader.Load(new Desuwa.CorePlugin.CorePlugin(TimeProvider.System));
         return loader.Registry;
     }

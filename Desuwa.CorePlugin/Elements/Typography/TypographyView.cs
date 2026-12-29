@@ -6,8 +6,8 @@ using Avalonia.Media;
 using Desuwa.CorePlugin.Elements.Clock;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Runtime;
-using Desuwa.Framework.Scene;
 
 namespace Desuwa.CorePlugin.Elements.Typography;
 
@@ -117,11 +117,11 @@ public sealed class TypographyView : Control, IElementView<TypographyElement> {
 
     void ApplyText(IDriverValues values) {
         if (_element == null || _template == null) return;
-        string source = values.GetString(TypographyElement.TextField.Id, _element.Text);
+        string source = values.Get(TypographyElement.TextField);
         if (source != _template.Source) {
             _template.SetSource(source);
             _usesClock = TypographyElement.ContainsDynamicTokens(source);
-            SetClockSubscribed(_context?.Purpose != ScenePurpose.Thumbnail && _usesClock);
+            SetClockSubscribed(_usesClock);
         }
         UpdateResolvedText();
     }

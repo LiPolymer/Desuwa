@@ -96,8 +96,10 @@ public sealed class SceneSurface : Decorator, IDisposable {
         Session = session;
         DisplayName = displayName;
         Pacer = new FramePacer(session.Scheduler, OnPresentationChanged);
-        if (session.IsPreview)
+        if (session.IsPreview) {
             IsHitTestVisible = false;
+            KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.None);
+        }
         ClipToBounds = true;
         if (target != null) {
             // Borrow the mounted view and its clock, never reparent or dispose it.
@@ -116,8 +118,6 @@ public sealed class SceneSurface : Decorator, IDisposable {
         Drivers = new DriverEngine(this);
         _root = new ElementHost(this, Document.Root, null);
         Child = _root;
-        // Mount samples preview-safe drivers at t=0 before freezing the still. No surface is presenting yet.
-        if (session.Purpose == ScenePurpose.Thumbnail) SetPaused(true);
     }
 
     internal void Remount() {

@@ -14,13 +14,14 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Services;
 using FluentIcons.Common;
 
 namespace Desuwa.Views;
 
-public partial class AssetPreviewWindow : Window {
+public partial class AssetPreviewWindow : FloatingToolWindow {
     AssetLibrary? _library;
     IReadOnlyList<AssetEntry> _items = [];
     int _index;
@@ -40,7 +41,7 @@ public partial class AssetPreviewWindow : Window {
         IReadOnlyList<AssetEntry>? items = null,
         Func<AssetEntry, bool>? canCreate = null,
         Func<AssetEntry, Task>? create = null) {
-        if (current.KindId is PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId)
+        if (current.KindId is DesuwaFrameworkPlugin.PrefabElementTypeId or DesuwaFrameworkPlugin.PrefabModifierTypeId)
             return;
         if (_library != library) {
             if (_library != null)
@@ -51,7 +52,7 @@ public partial class AssetPreviewWindow : Window {
         _canCreate = canCreate;
         _create = create;
         var list = items is { Count: > 0 }
-            ? items.Where(static e => e.KindId is not (PrefabPlugin.ElementTypeId or PrefabPlugin.ModifierTypeId)).ToList()
+            ? items.Where(static e => e.KindId is not (DesuwaFrameworkPlugin.PrefabElementTypeId or DesuwaFrameworkPlugin.PrefabModifierTypeId)).ToList()
             : [current];
         if (list.Count == 0)
             list.Add(current);
@@ -234,17 +235,6 @@ public partial class AssetPreviewWindow : Window {
 
     void OnPrevClick(object? sender, RoutedEventArgs e) => Step(-1);
     void OnNextClick(object? sender, RoutedEventArgs e) => Step(1);
-    void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
-
-    void OnDrag(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginMoveDrag(e);
-    }
-
-    void OnResize(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginResizeDrag(WindowEdge.SouthEast, e);
-    }
 
     void DisposePreview() {
         if (_preview != null) {

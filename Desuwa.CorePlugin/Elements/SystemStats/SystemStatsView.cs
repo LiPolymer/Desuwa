@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 
 namespace Desuwa.CorePlugin.Elements.SystemStats;
 
@@ -27,7 +28,8 @@ public sealed class SystemStatsView : UserControl, IElementView<SystemStatsEleme
     }
 
     public void Mount(SystemStatsElement element, ElementContext context) {
-        _service = context.Services.Require<SystemStatsService>();
+        if (context.Purpose != ScenePurpose.Preview)
+            _service = context.Services.Require<SystemStatsService>();
         _element = element;
         _context = context;
         _foregroundBinding = this.Bind(ForegroundProperty, this.GetResourceObservable("TextFillColorPrimaryBrush"));
@@ -37,7 +39,7 @@ public sealed class SystemStatsView : UserControl, IElementView<SystemStatsEleme
         element.PropertyChanged += OnSettingsChanged;
         context.PausedChanged += OnPausedChanged;
         UpdateSubscription();
-        Render(_service.Current);
+        RenderCurrent();
     }
 
     public void Unmount() {
@@ -75,10 +77,9 @@ public sealed class SystemStatsView : UserControl, IElementView<SystemStatsEleme
         _subscribed = false;
     }
 
-    void OnSettingsChanged(object? sender, PropertyChangedEventArgs e) {
-        if (_service != null)
-            Render(_service.Current);
-    }
+    void OnSettingsChanged(object? sender, PropertyChangedEventArgs e) => RenderCurrent();
+
+    void RenderCurrent() => Render(_service?.Current ?? new SystemStatsSnapshot(24, 50, 8, 16, 80, false));
 
     void Render(SystemStatsSnapshot snapshot) {
         if (_element is not { } element)

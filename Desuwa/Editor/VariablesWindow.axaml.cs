@@ -26,7 +26,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
 
-public partial class VariablesWindow : Window {
+public partial class VariablesWindow : FloatingToolWindow {
     EditorWorkspace _workspace = null!;
     SceneSurface _surface = null!;
     SceneObserver _observer = null!;
@@ -55,11 +55,7 @@ public partial class VariablesWindow : Window {
             item.Click += (_, _) => AddVariable(DriverValueKind.Resource, resource: type);
             ((FAMenuFlyout)AddButton.Flyout!).Items.Add(item);
         }
-        if (workspace.EditingPrefab) {
-            Heading.Text = "预置变量";
-            Title = "Desuwa · 预置变量";
-        }
-        Dismiss.Click += (_, _) => Close();
+        if (workspace.EditingPrefab) Heading = "预置变量";
         Search.TextChanging += (_, _) => {
             ClearSearch.IsVisible = !string.IsNullOrEmpty(Search.Text);
             LayoutRows();
@@ -74,10 +70,6 @@ public partial class VariablesWindow : Window {
                 Search.Focus();
                 Search.SelectAll();
                 e.Handled = true;
-            } else if (e.Key == Key.Escape) {
-                e.Handled = true;
-                if (!string.IsNullOrEmpty(Search.Text)) Search.Clear();
-                else Close();
             }
         };
         Variables.CollectionChanged += OnCollectionChanged;
@@ -289,14 +281,9 @@ public partial class VariablesWindow : Window {
     void OnAddColor(object? sender, RoutedEventArgs e) => AddVariable(DriverValueKind.Color);
     void OnAddString(object? sender, RoutedEventArgs e) => AddVariable(DriverValueKind.String);
 
-    void OnDrag(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginMoveDrag(e);
-    }
-
-    void OnResize(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginResizeDrag(WindowEdge.SouthEast, e);
+    protected override void OnEscape() {
+        if (!string.IsNullOrEmpty(Search.Text)) Search.Clear();
+        else base.OnEscape();
     }
 
     void ShowUsages(SceneVariable variable, Button target) {

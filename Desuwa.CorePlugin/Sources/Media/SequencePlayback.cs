@@ -9,9 +9,6 @@ namespace Desuwa.CorePlugin.Sources.Media;
 
 // Commands belong to the editable model; each mounted consumer owns its own cursor and clock.
 internal sealed class SequenceControls {
-    internal static readonly ModelField<double> IntervalField = new("interval", "切换间隔（秒）",
-        Properties.Number.WithRange(1, 86400).WithUnit("s"), 30, drivable: true);
-    internal static readonly ModelField<bool> ShuffleField = new("shuffle", "随机播放", Properties.Boolean, false, drivable: true);
     event Action? Advance;
     RelayCommand? _next;
     internal RelayCommand Next => _next ??= new(() => Advance?.Invoke(), () => Advance != null);
@@ -36,6 +33,7 @@ internal sealed class SequencePlayback(IRuntimeContext context, SequenceControls
     internal event Action? Changed;
     internal FileReference? Current => _index < 0 ? null : _items[_index];
     internal bool Loading => _request != null;
+    internal bool IsEmpty => _loaded && !Loading && _items.IsEmpty;
 
     internal void SetActive(bool active) {
         if (_active == active) return;

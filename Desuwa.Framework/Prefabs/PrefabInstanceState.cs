@@ -6,27 +6,6 @@ using Desuwa.Framework.Plugins;
 
 namespace Desuwa.Framework.Prefabs;
 
-/// <summary>
-/// Built-in plugin registering the reference-based <see cref="PrefabElement"/>.
-/// </summary>
-public sealed class PrefabPlugin : IPlugin {
-    public const string PluginId = "desuwa.prefabs";
-    public const string ElementLocalId = "element";
-    public const string ElementTypeId = $"{PluginId}:{ElementLocalId}";
-    public const string ModifierTypeId = $"{PluginId}:modifier";
-
-    public string Id => PluginId;
-
-    public void Register(PluginBuilder builder) {
-        builder.Modifier<PrefabModifier>("modifier")
-            .State(PrefabInstanceState.Write, PrefabInstanceState.Read);
-        builder.Element<PrefabElement>(ElementLocalId)
-            .State(PrefabInstanceState.Write, PrefabInstanceState.Read)
-            .View(static (_, _) => new PrefabElementView())
-            .Preview();
-    }
-}
-
 internal static class PrefabInstanceState {
     internal static void Write(IPrefabInstance element, JsonObject state) {
         state["prefabId"] = element.PrefabId == Guid.Empty ? null : element.PrefabId.ToString("D");

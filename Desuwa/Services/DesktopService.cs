@@ -16,17 +16,20 @@ using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 using Desuwa.Models;
 using Desuwa.Views;
+using Microsoft.Extensions.Logging;
 using static Desuwa.Services.DisplayAssignmentStore;
 
 namespace Desuwa.Services;
 
 public sealed partial class DesktopService : ObservableObject, IDisposable {
     const string HotKeyUnavailable = "紧急快捷键不可用，请在壁纸库中停用桌面或从托盘退出。";
+    readonly ILogger _log = AppLogging.CreateLogger<DesktopService>();
     readonly Window _main;
     readonly SceneLibrary _library;
     readonly AppSettings _settings;
     readonly DisplayAssignmentStore _assignments;
     readonly SceneRuntimePool _pool;
+    readonly Dictionary<string, object> _coverRequests = new(StringComparer.Ordinal);
     readonly ScenePersistence _idleStorage;
     readonly DesktopMountManager _mounts;
     readonly DesktopPlaybackPolicy _playback;
@@ -127,7 +130,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
 
         _assignments = new DisplayAssignmentStore(settings, library);
         _pool = new SceneRuntimePool(library, appServices, OnPoolSceneSaved, OnPoolStateChanged);
-        _mounts = new DesktopMountManager(_pool, UpdatePointerObserver, OnWindowClosing, OnWindowClosed);
+        _mounts = new DesktopMountManager(_pool, UpdatePointerObserver, OnWindowClosing, OnWindowClosed, ScheduleCover);
         _playback = new DesktopPlaybackPolicy(settings, Mounted, OnPausedChanged);
         _idleStorage = new ScenePersistence(null, library.Registry);
         Storage = _idleStorage;
@@ -141,6 +144,30 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
     }
 
     internal DesktopSampler CreateSampler() => new(Mounted, _playback, _library);
+
+    internal void ScheduleCover(string sceneId) {
+        if (_disposed || !Mounted.Values.Any(entry => entry.SceneId == sceneId)) return;
+        var request = _coverRequests[sceneId] = new object();
+        _ = CaptureAsync();
+
+        async System.Threading.Tasks.Task CaptureAsync() {
+            // Coalesce mirrored mounts and parameter scrubbing. Never capture a detached or swapped scene.
+            await System.Threading.Tasks.Task.Delay(400);
+            if (_coverRequests.GetValueOrDefault(sceneId) != request) return;
+            try {
+                if (_disposed || _editingSceneId == sceneId) return;
+                var entry = Mounted.Values.FirstOrDefault(m => m.SceneId == sceneId && !m.Instance.IsReadOnly && m.Surface.IsPresenting)
+                    ?? Mounted.Values.FirstOrDefault(m => m.SceneId == sceneId && !m.Instance.IsReadOnly);
+                if (entry == null) return;
+                var surface = entry.Surface;
+                await _library.Covers.CaptureWhenReadyAsync(sceneId, surface, () =>
+                    !_disposed && _editingSceneId != sceneId && entry.Surface == surface &&
+                    _coverRequests.GetValueOrDefault(sceneId) == request && entry.Instance.Storage.Failure == null);
+            } finally {
+                if (_coverRequests.GetValueOrDefault(sceneId) == request) _coverRequests.Remove(sceneId);
+            }
+        }
+    }
 
     public IReadOnlyList<DisplayInfo> GetDisplaysForScene(string sceneId) {
         if (string.IsNullOrWhiteSpace(sceneId))
@@ -486,6 +513,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         };
 
         _displayErrors.Clear();
+        _log.LogInformation("Enabling desktop wallpaper (mode={Mode}).", target);
         try {
             if (_host is null) {
                 _host = new AvaloniaDesktopHost(CreateDesktopWindow) { ShowDetachedWindows = false };
@@ -498,6 +526,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 _host.SwitchMode(target);
             }
         } catch (Win32Exception ex) {
+            _log.LogError(ex, "Failed to enable desktop wallpaper (mode={Mode}).", target);
             Disable();
             Notice = $"无法启用桌面：{ex.Message}";
         }
@@ -511,6 +540,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         _playback.Stop();
         _displayErrors.Clear();
         if (_host is { } host) {
+            _log.LogInformation("Disabling desktop wallpaper.");
             _host = null;
             host.MonitorsUpdated -= OnMonitorsUpdated;
             host.StateChanged -= OnHostStateChanged;
@@ -559,7 +589,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 FinishEditing,
                 overrides,
                 sceneId: sceneId,
-                bundles: _library.Bundles,
+                scenes: _library,
                 openPrefabEditor: (prefabId, elementId) => Dispatcher.UIThread.Post(() => EditPrefab(sceneId, prefabId, elementId)));
             UpdatePauseEvaluation();
             UpdatePointerObserver();
@@ -687,7 +717,9 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         }
 
         // Fallback when editing an unplaced prefab directly from the asset browser.
-        var prefabSession = new SceneSession(prefab.Content, _library.Registry, sharedServices: scoped);
+        var prefabSession = scoped.CreateEditorSession(prefab.Content);
+        _prefabEdit = new PrefabEditSession(returnSceneId, prefab, ownerLibrary, prefabSession, prefabStorage,
+            ownsSession: true, swaps, dimmed, null);
         try {
             foreach (var monitor in host.Monitors) {
                 if (Mounted.TryGetValue(monitor.MonitorId, out var entry) &&
@@ -699,8 +731,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 }
             }
             if (targets.Count == 0) {
-                prefabSession.Dispose();
-                prefabStorage.Dispose();
+                DiscardPrefabEditing();
                 return;
             }
 
@@ -708,8 +739,6 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
                 $"{returnName}  ›  {prefab.Name}",
                 () => ownerLibrary.Save(prefab with { Content = prefabSession.Document }));
 
-            _prefabEdit = new PrefabEditSession(returnSceneId, prefab, ownerLibrary, prefabSession, prefabStorage,
-                ownsSession: true, swaps, dimmed, null);
             _editingSceneId = returnSceneId;
             _editingMonitors = targets.Select(static t => t.Monitor).ToList();
             _editor = new EditorSession(prefabSession, prefabStorage, FinishPrefabEditing, prefabContext: prefabContext);
@@ -828,6 +857,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
 
         if (saveAndTouch && editedSceneId != null) {
             _pool.TryGetStorage(editedSceneId)?.Save();
+            ScheduleCover(editedSceneId);
             try {
                 if (_assignments.HasPreset(editedSceneId))
                     _library.Touch(editedSceneId);
@@ -1070,6 +1100,10 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
 
         if (host.CurrentMode == CoupMode.Detached) {
             var failure = host.AttachResults.Values.FirstOrDefault(static result => !result.Succeeded).FailureReason;
+            if (failure is null)
+                _log.LogInformation("Desktop host detached via panic hotkey.");
+            else
+                _log.LogError("Desktop host detached due to attach failure: {Failure}", failure);
             Disable();
             if (failure is null)
                 Status = "已通过快捷键停用";
@@ -1122,6 +1156,7 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
         CloseIdentifiers();
         if (_host == null) {
             RefreshTopologySnapshot();
+            _log.LogDebug("Display topology changed ({Count} monitor(s)).", _monitors.Count);
             _assignments.EnsureKnownAssignments(_monitors, allowPersist: _library.RecoveryNotice == null);
             RefreshRuntimeState(notifyActiveChanged: true);
         }
@@ -1137,8 +1172,9 @@ public sealed partial class DesktopService : ObservableObject, IDisposable {
             try {
                 _monitors = MonitorTopologyManager.EnumerateMonitors();
                 return;
-            } catch (Win32Exception) {
+            } catch (Win32Exception ex) {
                 // Fall back to Avalonia screen enumeration if Win32 monitor query fails.
+                _log.LogWarning(ex, "Win32 monitor enumeration failed; falling back to Avalonia screens.");
             }
         }
 

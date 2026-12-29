@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
+             xmlns:vm="using:Desuwa.ViewModels"
+             x:Class="Desuwa.Views.Settings.AdvancedSettingsView" x:DataType="vm:SettingsViewModel">
+    <StackPanel Spacing="6">
+        <ui:FASettingsExpander Header="高级模式" IconSource="{icx:FluentIconSource Icon=Options}"
+                               Description="在编辑器和壁纸库中显示实时驱动求值、元素几何尺寸与场景结构依赖等创作者详情。">
+            <ui:FASettingsExpander.Footer>
+                <ToggleSwitch AutomationProperties.Name="高级模式" OnContent="开" OffContent="关"
+                              IsChecked="{Binding Experience.PowerMode, Mode=TwoWay}" />
+            </ui:FASettingsExpander.Footer>
+        </ui:FASettingsExpander>
+        <ui:FASettingsExpander Header="开发者模式" IconSource="{icx:FluentIconSource Icon=Code}"
+                               Description="记录调试日志，显示插件和元素内部信息及崩溃测试工具。">
+            <ui:FASettingsExpander.Footer>
+                <ToggleSwitch AutomationProperties.Name="开发者模式" OnContent="开" OffContent="关"
+                              IsChecked="{Binding Experience.DevMode, Mode=TwoWay}" />
+            </ui:FASettingsExpander.Footer>
+        </ui:FASettingsExpander>
+        <TextBlock Text="{Binding Experience.SaveError}" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                   IsVisible="{Binding Experience.SaveError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
+</UserControl>

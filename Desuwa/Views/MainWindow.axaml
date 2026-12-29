@@ -3,40 +3,16 @@
                xmlns:w="using:FluentAvalonia.UI.Windowing"
                xmlns:ui="using:FluentAvalonia.UI.Controls"
                xmlns:primitives="using:FluentAvalonia.UI.Controls.Primitives"
-               xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
                xmlns:vm="using:Desuwa.ViewModels"
-               xmlns:views="using:Desuwa.Views"
                x:Class="Desuwa.Views.MainWindow" x:DataType="vm:MainViewModel"
                Title="Desuwa" Icon="/Assets/Desuwa.ico"
                Width="1024" Height="680" MinWidth="620" MinHeight="480"
                WindowStartupLocation="CenterScreen"
                RequestedThemeVariant="{Binding Settings.Theme.Variant}"
                Classes.mica="{Binding Settings.UseMica}">
-    <w:FAAppWindow.DataTemplates>
-        <DataTemplate DataType="vm:GalleryViewModel">
-            <views:GalleryPage />
-        </DataTemplate>
-        <DataTemplate DataType="vm:AssetPageViewModel">
-            <views:AssetPage />
-        </DataTemplate>
-        <DataTemplate DataType="vm:DiagnosticsViewModel">
-            <views:DiagnosticsPage />
-        </DataTemplate>
-        <DataTemplate DataType="vm:SettingsViewModel">
-            <views:SettingsPage />
-        </DataTemplate>
-    </w:FAAppWindow.DataTemplates>
     <w:FAAppWindow.Styles>
         <Style Selector="w|FAAppWindow.mica">
             <Setter Property="TransparencyLevelHint" Value="Mica" />
-        </Style>
-        <Style Selector="ScrollViewer.page">
-            <Setter Property="Padding" Value="32,24,32,32" />
-            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
-        </Style>
-        <Style Selector="TextBlock.section">
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,18,0,4" />
         </Style>
     </w:FAAppWindow.Styles>
 
@@ -52,29 +28,13 @@
         <ui:FANavigationView x:Name="Navigation" Grid.Row="1" OpenPaneLength="216"
                              PaneDisplayMode="LeftCompact" IsPaneOpen="False" AlwaysShowHeader="False"
                              IsBackButtonVisible="False" IsSettingsVisible="False"
-                             SelectionChanged="OnSelectionChanged" Content="{Binding CurrentPage}">
+                             SelectionChanged="OnSelectionChanged">
             <ui:FANavigationView.Styles>
                 <!-- Keep the 20 DIP glyphs at native size instead of scaling them through the 16 DIP icon box. -->
                 <Style Selector="primitives|FANavigationViewItemPresenter /template/ Viewbox#IconBox">
                     <Setter Property="MinHeight" Value="20" />
                 </Style>
             </ui:FANavigationView.Styles>
-            <ui:FANavigationView.MenuItems>
-                <ui:FANavigationViewItem x:Name="GalleryItem" Content="壁纸库" ToolTip.Tip="壁纸库"
-                                         TextOptions.TextRenderingMode="Antialias"
-                                         IconSource="{icx:FluentIconSource Icon=ImageMultiple, IconSize=Size20}" />
-                <ui:FANavigationViewItem x:Name="AssetsItem" Content="素材库" ToolTip.Tip="素材库"
-                                         TextOptions.TextRenderingMode="Antialias"
-                                         IconSource="{icx:FluentIconSource Icon=Collections, IconSize=Size20}" />
-            </ui:FANavigationView.MenuItems>
-            <ui:FANavigationView.FooterMenuItems>
-                <ui:FANavigationViewItem x:Name="DiagnosticsItem" Content="运行诊断" ToolTip.Tip="运行诊断"
-                                         TextOptions.TextRenderingMode="Antialias"
-                                         IconSource="{icx:FluentIconSource Icon=DesktopPulse, IconSize=Size20}" />
-                <ui:FANavigationViewItem x:Name="SettingsItem" Content="设置" ToolTip.Tip="设置"
-                                         TextOptions.TextRenderingMode="Antialias"
-                                         IconSource="{icx:FluentIconSource Icon=Settings, IconSize=Size20}" />
-            </ui:FANavigationView.FooterMenuItems>
         </ui:FANavigationView>
     </Grid>
 </w:FAAppWindow>

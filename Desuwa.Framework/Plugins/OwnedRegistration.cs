@@ -23,33 +23,24 @@ public sealed class OwnedBuilder<T> : ModelBuilder<T, OwnedBuilder<T>> where T :
 internal sealed record ChildRegistration(string Key, Func<IDrivable, DriverStateContext, JsonNode?> Write,
     Action<IDrivable, DriverStateContext, JsonNode?> Read, Func<IDrivable, IEnumerable<OwnedModel>> Get);
 
-public abstract partial class ModelBuilder<T, TBuilder> {
-    /// <summary>A permanent child created and attached by the parent constructor.</summary>
-    public TBuilder Owned<TChild>(string key, Func<T, TChild> get) where TChild : OwnedModel {
-        ArgumentNullException.ThrowIfNull(get);
-        Entry.AddChild(new(key,
-            (model, context) => context.WriteChild(model, get((T)model)),
-            (model, context, node) => {
-                var child = get((T)model);
-                if (!ReferenceEquals(child.Owner, model)) throw new InvalidOperationException("Unattached fixed child.");
-                context.ReadChild<TChild>(node, child);
-            }, model => [get((T)model)]));
-        return (TBuilder)this;
-    }
+internal static class OwnedChildFactory {
+    internal static ChildRegistration CreateFixed<T, TChild>(string key, Func<T, TChild> get)
+        where T : class where TChild : OwnedModel => new(key,
+        (model, context) => context.WriteChild(model, get((T)model)),
+        (model, context, node) => {
+            var child = get((T)model);
+            if (!ReferenceEquals(child.Owner, model)) throw new InvalidOperationException("Unattached fixed child.");
+            context.ReadChild<TChild>(node, child);
+        }, model => [get((T)model)]);
 
-    /// <summary>Allow any registered subtype assignable to the declared slot.</summary>
-    public TBuilder Owned<TChild>(string key, Func<T, OwnedSlot<TChild>> get) where TChild : OwnedModel {
-        ArgumentNullException.ThrowIfNull(get);
-        Entry.AddChild(new(key,
-            (model, context) => get((T)model).Value is { } child ? context.WriteChild(model, child) : null,
-            (model, context, node) => get((T)model).Value = node == null ? null : context.ReadChild<TChild>(node),
-            model => get((T)model).Value is { } child ? [child] : []));
-        return (TBuilder)this;
-    }
+    internal static ChildRegistration CreateSlot<T, TChild>(string key, Func<T, OwnedSlot<TChild>> get)
+        where T : class where TChild : OwnedModel => new(key,
+        (model, context) => get((T)model).Value is { } child ? context.WriteChild(model, child) : null,
+        (model, context, node) => get((T)model).Value = node == null ? null : context.ReadChild<TChild>(node),
+        model => get((T)model).Value is { } child ? [child] : []);
 
-    public TBuilder OwnedCollection<TChild>(string key, Func<T, OwnedList<TChild>> get) where TChild : OwnedModel {
-        ArgumentNullException.ThrowIfNull(get);
-        Entry.AddChild(new(key, (model, context) => {
+    internal static ChildRegistration CreateList<T, TChild>(string key, Func<T, OwnedList<TChild>> get)
+        where T : class where TChild : OwnedModel => new(key, (model, context) => {
             var array = new JsonArray();
             foreach (var child in get((T)model).Items) array.Add(context.WriteChild(model, child));
             return array;
@@ -58,7 +49,27 @@ public abstract partial class ModelBuilder<T, TBuilder> {
             var items = ImmutableList.CreateBuilder<TChild>();
             foreach (var item in array) items.Add(context.ReadChild<TChild>(item));
             get((T)model).Items = items.ToImmutable();
-        }, model => get((T)model).Items));
+        }, model => get((T)model).Items);
+}
+
+public abstract partial class ModelBuilder<T, TBuilder> {
+    /// <summary>A permanent child created and attached by the parent constructor.</summary>
+    public TBuilder Owned<TChild>(string key, Func<T, TChild> get) where TChild : OwnedModel {
+        ArgumentNullException.ThrowIfNull(get);
+        Entry.AddChild(OwnedChildFactory.CreateFixed(key, get));
+        return (TBuilder)this;
+    }
+
+    /// <summary>Allow any registered subtype assignable to the declared slot.</summary>
+    public TBuilder Owned<TChild>(string key, Func<T, OwnedSlot<TChild>> get) where TChild : OwnedModel {
+        ArgumentNullException.ThrowIfNull(get);
+        Entry.AddChild(OwnedChildFactory.CreateSlot(key, get));
+        return (TBuilder)this;
+    }
+
+    public TBuilder OwnedCollection<TChild>(string key, Func<T, OwnedList<TChild>> get) where TChild : OwnedModel {
+        ArgumentNullException.ThrowIfNull(get);
+        Entry.AddChild(OwnedChildFactory.CreateList(key, get));
         return (TBuilder)this;
     }
 }

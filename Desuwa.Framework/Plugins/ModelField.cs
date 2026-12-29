@@ -82,6 +82,53 @@ public abstract record ModelField {
             throw new ArgumentException($"Invalid field key '{key}'.");
     }
 
+    /// <summary>Creates a pre-bound <see cref="ModelField{TValue}"/> with typed getter/setter accessors (used by source generators and reusable declarations).</summary>
+    public static ModelField<TValue> Bind<TModel, TValue>(
+        string id,
+        string label,
+        PropertyType<TValue> type,
+        TValue defaultValue,
+        Func<TModel, TValue> getter,
+        Action<TModel, TValue> setter,
+        bool drivable = false,
+        bool transient = false,
+        bool showInInspector = true,
+        bool exposable = true,
+        Func<TModel, bool>? visible = null,
+        Func<TModel, bool>? active = null,
+        Func<TModel, bool>? persist = null,
+        Func<TModel, bool>? when = null,
+        Func<TModel, bool>? useSlotUnits = null,
+        DriverSlot? slot = null) where TModel : class, IDrivable {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(getter);
+        ArgumentNullException.ThrowIfNull(setter);
+        if (when != null) {
+            if (visible != null || active != null || persist != null)
+                throw new ArgumentException($"Cannot combine 'when' with explicit predicates on field '{id}'.");
+            visible = active = persist = when;
+        }
+        return new ModelField<TValue>(id, label, type, defaultValue,
+            drivable: drivable, transient: transient, showInInspector: showInInspector, exposable: exposable,
+            visible: visible == null ? null : model => visible((TModel)model),
+            active: active == null ? null : model => active((TModel)model),
+            persist: persist == null ? null : model => persist((TModel)model),
+            useSlotUnits: useSlotUnits == null ? null : model => useSlotUnits((TModel)model),
+            slot: slot) {
+            TypedGetter = model => getter((TModel)model),
+            TypedSetter = (model, value) => setter((TModel)model, value)
+        };
+    }
+
+    internal virtual DriverSlot CreateBoundDriverSlot() {
+        var signal = Type.SignalKind.HasValue ? Type : throw new InvalidOperationException($"Field '{Id}' cannot create a driver slot without a signal adapter.");
+        var slot = Slot ?? signal.CreateDriverSlot(Id, Label)!;
+        return slot with {
+            ReadBase = ReadSignal,
+            Active = Active
+        };
+    }
+
     internal virtual void Validate() {
         ValidateKey(Id);
         ArgumentException.ThrowIfNullOrWhiteSpace(Label);
@@ -206,6 +253,16 @@ public sealed record ModelField<T> : ModelField {
 
     public override DriverValue DefaultSignal => ToSignal(DefaultValue);
     public override DriverValue ReadSignal(IDrivable model) => ToSignal(Read(model));
+
+    internal override DriverSlot CreateBoundDriverSlot() {
+        var signal = TypedType.Signal ?? throw new InvalidOperationException($"Field '{Id}' cannot create a driver slot without a signal adapter.");
+        var slot = Slot ?? TypedType.CreateDriverSlot(Id, Label)!;
+        var getter = TypedGetter ?? throw new InvalidOperationException($"Unbound field '{Id}'.");
+        return slot with {
+            ReadBase = model => signal.ToSignal(getter(model)),
+            Active = Active
+        };
+    }
 
     public override void WriteSignal(IDrivable model, DriverValue value) {
         if (!AcceptsSignal(value)) throw new ArgumentOutOfRangeException(nameof(value));
@@ -332,57 +389,5 @@ public sealed record ModelField<T> : ModelField {
             return Unsafe.As<Point, T>(ref p);
         }
         throw new NotSupportedException($"No scalar signal unpacking for '{typeof(T)}'.");
-    }
-}
-
-/// <summary>Zero-reflection, zero-boxing hot-path driver value accessors.</summary>
-public static class ModelFieldValues {
-    public static T Get<T>(this IDriverValues values, ModelField<T> field, T baseValue) {
-        if (!field.Drivable || !values.HasDrivers)
-            return baseValue;
-        if (typeof(T) == typeof(double)) {
-            double r = values.GetNumber(field.Id, Unsafe.As<T, double>(ref baseValue));
-            return Unsafe.As<double, T>(ref r);
-        }
-        if (typeof(T) == typeof(Vector)) {
-            var r = values.GetVector(field.Id, Unsafe.As<T, Vector>(ref baseValue));
-            return Unsafe.As<Vector, T>(ref r);
-        }
-        if (typeof(T) == typeof(bool)) {
-            bool r = values.GetBool(field.Id, Unsafe.As<T, bool>(ref baseValue));
-            return Unsafe.As<bool, T>(ref r);
-        }
-        if (typeof(T) == typeof(Color)) {
-            var r = values.GetColor(field.Id, Unsafe.As<T, Color>(ref baseValue));
-            return Unsafe.As<Color, T>(ref r);
-        }
-        if (typeof(T) == typeof(string)) {
-            var r = values.GetString(field.Id, Unsafe.As<T, string>(ref baseValue));
-            return Unsafe.As<string, T>(ref r);
-        }
-        if (typeof(T) == typeof(int)) {
-            double r = values.GetNumber(field.Id, Unsafe.As<T, int>(ref baseValue));
-            int i = (int)Math.Round(r);
-            return Unsafe.As<int, T>(ref i);
-        }
-        if (typeof(T) == typeof(Point)) {
-            var p = Unsafe.As<T, Point>(ref baseValue);
-            var v = values.GetVector(field.Id, new Vector(p.X, p.Y));
-            var r = new Point(v.X, v.Y);
-            return Unsafe.As<Point, T>(ref r);
-        }
-        if (field.TypedType.Signal is { } signal) {
-            var basis = signal.ToSignal(baseValue);
-            var driven = signal.Kind switch {
-                DriverValueKind.Number => DriverValue.FromNumber(values.GetNumber(field.Id, basis.AsNumber())),
-                DriverValueKind.Vector2 => DriverValue.FromVector(values.GetVector(field.Id, basis.AsVector())),
-                DriverValueKind.Bool => DriverValue.FromBool(values.GetBool(field.Id, basis.AsBool())),
-                DriverValueKind.Color => DriverValue.FromColor(values.GetColor(field.Id, basis.AsColor())),
-                DriverValueKind.Resource => values.GetResource(field.Id, basis),
-                _ => DriverValue.FromString(values.GetString(field.Id, basis.AsString()))
-            };
-            return signal.FromSignal(driven);
-        }
-        return baseValue;
     }
 }

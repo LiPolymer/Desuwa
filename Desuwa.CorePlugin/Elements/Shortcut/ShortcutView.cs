@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Desuwa.CorePlugin.Sources.Files;
 using Desuwa.Framework.Runtime;
+using Desuwa.Framework.Scene;
 using FluentIcons.Avalonia.Fluent;
 using FluentIcons.Common;
 
@@ -15,7 +16,7 @@ namespace Desuwa.CorePlugin.Elements.Shortcut;
 public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
     static readonly IBrush HoverFill = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255));
     static readonly IBrush PressedFill = new SolidColorBrush(Color.FromArgb(68, 255, 255, 255));
-    static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+    static Cursor HandCursor => field ??= new Cursor(StandardCursorType.Hand);
 
     readonly Avalonia.Controls.Image _iconImage = new() { Stretch = Stretch.Uniform, IsVisible = false };
     readonly FluentIcon _fallbackIcon = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -28,6 +29,7 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
     FileIcons.Request? _request;
     IDisposable? _foregroundBinding;
     IDisposable? _textStyle;
+    bool _preview;
     bool _pressed;
 
     public ShortcutView() {
@@ -43,7 +45,9 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
 
     public void Mount(ShortcutElement element, ElementContext context) {
         _element = element;
-        _icons = context.Services.Get<FileIcons>();
+        _preview = context.Purpose == ScenePurpose.Preview;
+        if (!_preview)
+            _icons = context.Services.Get<FileIcons>();
         _foregroundBinding = this.Bind(TextElement.ForegroundProperty, this.GetResourceObservable("TextFillColorPrimaryBrush"));
         _textStyle = TextStyle.Bind(_label, defaultFontSize: 12.5);
         element.PropertyChanged += OnChanged;
@@ -64,7 +68,7 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
         base.OnAttachedToVisualTree(e);
-        if (_element is not null)
+        if (!_preview && _element is not null)
             LoadIcon(_element);
     }
 
@@ -90,7 +94,7 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
 
         _panel.Orientation = shortcut.Layout == ShortcutLayout.Horizontal ? Orientation.Horizontal : Orientation.Vertical;
         _label.IsVisible = shortcut.Layout != ShortcutLayout.IconOnly;
-        _label.Text = shortcut.ResolveLabel();
+        _label.Text = _preview && string.IsNullOrWhiteSpace(shortcut.Label) ? "快捷方式" : shortcut.ResolveLabel();
         if (shortcut.Layout == ShortcutLayout.Vertical) {
             _label.TextAlignment = TextAlignment.Center;
             _label.HorizontalAlignment = HorizontalAlignment.Center;
@@ -106,6 +110,10 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
             _label.MaxWidth = 240;
         }
 
+        if (_preview) {
+            ShowFallback(ShortcutElement.IsWebUrl(shortcut.Target) ? Icon.Globe : Icon.Link);
+            return;
+        }
         var target = shortcut.Target.Trim();
         Cursor = string.IsNullOrEmpty(target) ? Cursor.Default : HandCursor;
         ToolTip.SetTip(this, string.IsNullOrEmpty(target) ? null : target);
@@ -182,7 +190,7 @@ public sealed class ShortcutView : Border, IElementView<ShortcutElement> {
 
     protected override void OnPointerPressed(PointerPressedEventArgs e) {
         base.OnPointerPressed(e);
-        if (_element is null || string.IsNullOrWhiteSpace(_element.Target) ||
+        if (_preview || _element is null || string.IsNullOrWhiteSpace(_element.Target) ||
             !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
         _pressed = true;

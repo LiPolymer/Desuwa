@@ -14,7 +14,7 @@ using Kind = Desuwa.CorePlugin.Paint.BrushEditor.Kind;
 
 namespace Desuwa.CorePlugin.Paint;
 
-public partial class BrushEditorWindow : Window {
+public partial class BrushEditorWindow : FloatingToolWindow {
     static readonly Stretch[] Stretches = [Stretch.None, Stretch.Fill, Stretch.Uniform, Stretch.UniformToFill];
     static readonly AlignmentX[] Horizontal = [AlignmentX.Left, AlignmentX.Center, AlignmentX.Right];
     static readonly AlignmentY[] Vertical = [AlignmentY.Top, AlignmentY.Center, AlignmentY.Bottom];
@@ -48,14 +48,7 @@ public partial class BrushEditorWindow : Window {
         PreviewFrame.Background = BrushEditor.Checker;
         Preview.Services = editor.Context?.Services ?? editor.ParameterServices;
         Preview.ImageFailedChanged += RefreshPreviewHint;
-        Dismiss.Click += (_, _) => Close();
         AddHandler(KeyDownEvent, OnGestureKey, RoutingStrategies.Tunnel);
-        KeyDown += (_, e) => {
-            if (e.Key == Key.Escape) {
-                e.Handled = true;
-                Close();
-            }
-        };
         ConfigureColors();
         ConfigureGradient();
         ConfigureImage();
@@ -176,11 +169,6 @@ public partial class BrushEditorWindow : Window {
         Percent<ImageSpec>(Zoom, (b, n) => b with { Zoom = n }, .05, 20);
         Percent<ImageSpec>(ShiftX, (b, n) => b with { OffsetX = n }, -10, 10);
         Percent<ImageSpec>(ShiftY, (b, n) => b with { OffsetY = n }, -10, 10);
-    }
-
-    void OnDrag(object? sender, PointerPressedEventArgs e) {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginMoveDrag(e);
     }
 
     void OnGestureKey(object? sender, KeyEventArgs e) {

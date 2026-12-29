@@ -67,8 +67,8 @@ public sealed class HoverOpacityRuntime : Border, IModifierRuntime<HoverOpacityM
     }
 
     void UpdateOpacity(HoverOpacityModifier model) {
-        var rest = _drivers?.Get(HoverOpacityModifier.RestOpacityField, model.RestOpacity) ?? model.RestOpacity;
-        var hover = _drivers?.Get(HoverOpacityModifier.HoverOpacityField, model.HoverOpacity) ?? model.HoverOpacity;
+        var rest = _drivers?.Get(HoverOpacityModifier.RestOpacityField) ?? model.RestOpacity;
+        var hover = _drivers?.Get(HoverOpacityModifier.HoverOpacityField) ?? model.HoverOpacity;
         Opacity = double.Lerp(rest, hover, Progress);
         _context?.Element.InvalidatePresentation();
     }

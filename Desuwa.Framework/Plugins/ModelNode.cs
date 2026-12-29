@@ -19,4 +19,12 @@ public abstract class ModelNode : ObservableObject, IDrivable {
         for (ModelNode? node = this; node != null; node = node.ParentNode)
             if (ReferenceEquals(node, child)) throw new InvalidOperationException("A model cannot contain itself.");
     }
+
+    /// <summary>Attaches a newly created permanent <see cref="OwnedModel"/> child to this node and returns it.</summary>
+    protected T AttachOwned<T>(T child) where T : OwnedModel {
+        ArgumentNullException.ThrowIfNull(child);
+        child.CheckOwner(this);
+        child.Attach(this, child);
+        return child;
+    }
 }

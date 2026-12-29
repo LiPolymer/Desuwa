@@ -1,4 +1,7 @@
 using System.Collections.Immutable;
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
@@ -188,10 +191,20 @@ public static class Properties {
         var fromName = new Dictionary<string, TEnum>(values.Length, StringComparer.Ordinal);
         var choices = ImmutableArray.CreateBuilder<FieldChoice>(values.Length);
         foreach (var v in values) {
-            var raw = nameOf != null ? nameOf(v) : ToCamelCase(System.Enum.GetName(v) ?? v.ToString());
+            var memberName = System.Enum.GetName(v) ?? v.ToString();
+            var raw = nameOf != null ? nameOf(v) : ToCamelCase(memberName);
             toName[v] = raw;
             fromName[raw] = v;
-            choices.Add(new FieldChoice(raw, labelOf != null ? labelOf(v) : System.Enum.GetName(v) ?? v.ToString()));
+            string label;
+            if (labelOf != null) {
+                label = labelOf(v);
+            } else {
+                var field = typeof(TEnum).GetField(memberName, BindingFlags.Public | BindingFlags.Static);
+                label = field?.GetCustomAttribute<DisplayAttribute>()?.GetName()
+                    ?? field?.GetCustomAttribute<DescriptionAttribute>()?.Description
+                    ?? memberName;
+            }
+            choices.Add(new FieldChoice(raw, label));
         }
 
         return new PropertyType<TEnum>(

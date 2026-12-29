@@ -13,17 +13,21 @@ using Kind = Desuwa.Framework.Driving.DriverValueKind;
 
 namespace Desuwa.CorePlugin.Sources;
 
+[Driver("group", "编组", "容器")]
 public sealed class GroupDriver : Driver {
     public DriverStack Content { get; } = new();
 }
 
+[Driver("vector2-split", "拆轴", "容器")]
 public sealed class SplitDriver : Driver {
     public DriverStack X { get; } = new();
     public DriverStack Y { get; } = new();
 }
 
+[Driver("vector2-scale", "数乘", "处理")]
 public sealed partial class ScaleDriver : Driver {
-    [ObservableProperty] public partial double Factor { get; set; } = 1;
+    [ModelProperty("因子", Drivable = true)]
+    public partial double Factor { get; set; } = 1;
 }
 
 public abstract partial class LiteralDriver<T>(T initial) : OperandDriver {
@@ -36,9 +40,12 @@ public sealed class BoolDriver() : LiteralDriver<bool>(false) { }
 public sealed class ColorDriver() : LiteralDriver<Color>(Colors.White) { }
 public sealed class StringDriver() : LiteralDriver<string>("") { }
 
+[Driver("value-image", "指定图片", "输入")]
 public sealed partial class ImageSourceDriver : Driver {
-    internal static readonly ModelField<FileReference?> File = new("source", "图片", Properties.File(MediaFiles.ImageSlot), null);
-    [ObservableProperty] public partial FileReference? Source { get; set; }
+    static readonly PropertyType<FileReference?> FileType = Properties.File(MediaFiles.ImageSlot);
+
+    [ModelProperty("图片", Type = nameof(FileType))]
+    public partial FileReference? Source { get; set; }
 }
 
 public sealed class ConditionalDriver<T> : Driver {
@@ -48,24 +55,21 @@ public sealed class ConditionalDriver<T> : Driver {
 }
 
 internal static class ValueOperations {
-    static readonly ModelField<double> Factor = new("factor", "因子", Properties.Number, 1, drivable: true);
-
     internal static void Register(PluginBuilder builder) {
-        builder.Driver<GroupDriver>("group")
-            .Catalog("编组", "容器", static () => new FluentIcon { Icon = FluentGlyph.Layer, FontSize = 14 }).Input(DriverInput.Any).Output(Kind.Number).Activity(OnChange)
+        builder.Driver<GroupDriver>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.Layer, FontSize = 14 }).Input(DriverInput.Any).Output(Kind.Number).Activity(OnChange)
             .Stack(new("content", "内容", Kind.Number, Kind.Number, AllowRangeWrapping: true,
                 CanUnwrap: static d => d.IsEnabled && ((GroupDriver)d).Content.Operations.Count > 0, AlwaysEvaluate: true),
                 static d => d.Content)
             .Transparent("content")
             .Runtime(static (_, _) => new Group());
-        builder.Driver<SplitDriver>("vector2-split")
-            .Catalog("拆轴", "容器", static () => new FluentIcon { Icon = FluentGlyph.BranchFork, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
+        builder.Driver<SplitDriver>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.BranchFork, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
             .Stack(new("x", "X", Kind.Number, Kind.Number, AlwaysEvaluate: true), static d => d.X)
             .Stack(new("y", "Y", Kind.Number, Kind.Number, AlwaysEvaluate: true), static d => d.Y)
             .Runtime(static (_, _) => new Split());
-        builder.Driver<ScaleDriver>("vector2-scale")
-            .Catalog("数乘", "处理", static () => new FluentIcon { Icon = FluentGlyph.NumberSymbol, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
-            .Field(Factor, static d => d.Factor, static (d, v) => d.Factor = v)
+        builder.Driver<ScaleDriver>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.NumberSymbol, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
             .Summary(static d => $"×{FromNumber(d.Factor)}")
             .Runtime(static (_, _) => new Scale());
         Register<double, NumberDriver>(builder, Kind.Number, "number", Properties.Number, 0);
@@ -74,10 +78,9 @@ internal static class ValueOperations {
         Register<Color, ColorDriver>(builder, Kind.Color, "color", Properties.Color, Colors.White);
         Register<string, StringDriver>(builder, Kind.String, "string", Properties.Text, "");
         RegisterCondition<ResourceReference>(builder, Kind.Resource, "resource");
-        builder.Driver<ImageSourceDriver>("value-image")
-            .Catalog("指定图片", "输入", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 14 })
+        builder.Driver<ImageSourceDriver>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 14 })
             .Output(MediaFiles.Image).Activity(OnChange)
-            .Field(ImageSourceDriver.File, static d => d.Source, static (d, v) => d.Source = v)
             .Runtime(static (driver, _) => new ImageSource(driver));
     }
 
@@ -134,7 +137,7 @@ internal static class ValueOperations {
     sealed class Scale : IDriverRuntime {
         public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
             needsMore = false;
-            var result = context.Input.AsVector() * context.Parameter(Factor);
+            var result = context.Input.AsVector() * context.Parameter(ScaleDriver.FactorField);
             if (double.IsFinite(result.X) && double.IsFinite(result.Y)) return FromVector(result);
             context.Warn("计算结果溢出，已跳过");
             return context.Input;

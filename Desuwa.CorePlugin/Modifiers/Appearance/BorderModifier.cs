@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
@@ -11,39 +10,35 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Modifiers.Appearance;
 
+[Modifier("border", "边框", "外观")]
 public sealed partial class BorderModifier : Modifier {
     internal const double MaxThickness = 256;
 
     static readonly PropertyType<double> ThicknessType =
         CoreProperties.Dip.WithRange(0, MaxThickness).WithStep(0.1, largeStep: 1, dragStep: 0.1).WithFormat("0.##");
 
-    internal static readonly ModelField<double> ThicknessField = new("thickness", "线宽（DIP）",
-        ThicknessType, 1.5, showInInspector: false);
-    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角（DIP）",
-        CoreProperties.CornerRadius, 12.0, showInInspector: false);
-
     public BorderModifier() =>
         BrushModel = new(this, () => OnPropertyChanged(nameof(Brush)), new SolidSpec(Color.FromArgb(160, 255, 255, 255)));
 
+    [Owned("brush")]
     public BrushModel BrushModel { get; }
     public BrushSpec? Brush { get => BrushModel.Value; set => BrushModel.Value = value; }
-    [ObservableProperty] public partial double Thickness { get; set; } = 1.5;
-    [ObservableProperty] public partial double CornerRadius { get; set; } = 12;
+
+    [ModelProperty("thickness", "线宽（DIP）", Type = nameof(ThicknessType), ShowInInspector = false)]
+    public partial double Thickness { get; set; } = 1.5;
+    [ModelProperty("cornerRadius", "圆角（DIP）", Type = "CoreProperties.CornerRadius", ShowInInspector = false)]
+    public partial double CornerRadius { get; set; } = 12;
 
     internal static void Register(PluginBuilder builder) {
-        builder.Modifier<BorderModifier>("border")
-            .Catalog("边框", "外观", static () => new FluentIcon { Icon = FluentGlyph.BorderOutside, FontSize = 16 })
-            .Runtime<BorderRuntime>()
-            .Owned("brush", static model => model.BrushModel)
+        builder.Modifier<BorderModifier, BorderRuntime>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.BorderOutside, FontSize = 16 })
             .Inspector("边框", static ui => {
                 ui.Owned(static m => m.BrushModel, "画刷");
                 ui.Row(static row => {
                     row.Field(ThicknessField, "线宽（DIP）");
                     row.Field(CornerRadiusField, "圆角（DIP）");
                 });
-            })
-            .Field(ThicknessField, static model => model.Thickness, static (model, value) => model.Thickness = value)
-            .Field(CornerRadiusField, static model => model.CornerRadius, static (model, value) => model.CornerRadius = value);
+            });
     }
 }
 

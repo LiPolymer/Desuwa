@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Desuwa": {
+      "commandName": "Executable",
+      "executablePath": "$(DESUWA_DEV_BUILD_DIR)\\Desuwa.exe",
+      "workingDirectory": "$(DESUWA_DEV_BUILD_DIR)",
+      "commandLineArgs": "--extPlugDir \"$(TargetDir).\""
+    }
+  }
+}

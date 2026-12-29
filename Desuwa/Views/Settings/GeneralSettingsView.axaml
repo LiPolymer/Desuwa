@@ -1,0 +1,45 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
+             xmlns:vm="using:Desuwa.ViewModels"
+             x:Class="Desuwa.Views.Settings.GeneralSettingsView" x:DataType="vm:SettingsViewModel">
+    <StackPanel Spacing="6">
+        <TextBlock Classes="section" Text="外观" Margin="0,4,0,4" />
+        <ui:FASettingsExpander Header="窗口主题" IconSource="{icx:FluentIconSource Icon=DarkTheme}" Description="更改 Desuwa 主窗口的明暗主题。">
+            <ui:FASettingsExpander.Footer>
+                <ComboBox MinWidth="148" AutomationProperties.Name="窗口主题"
+                          ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ThemeOption">
+                            <TextBlock Text="{Binding Name}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </ui:FASettingsExpander.Footer>
+        </ui:FASettingsExpander>
+        <ui:FASettingsExpander Header="云母效果" IconSource="{icx:FluentIconSource Icon=WindowBrush}" IsVisible="{Binding SupportsMica}"
+                               Description="在系统允许透明效果时，让窗口背景融入桌面色彩。">
+            <ui:FASettingsExpander.Footer>
+                <ToggleSwitch AutomationProperties.Name="云母效果" OnContent="开" OffContent="关"
+                              IsChecked="{Binding UseMica, Mode=TwoWay}" />
+            </ui:FASettingsExpander.Footer>
+        </ui:FASettingsExpander>
+
+        <TextBlock Classes="section" Text="启动与行为" />
+        <ui:FASettingsExpander Header="开机自动启动" IconSource="{icx:FluentIconSource Icon=Rocket}" IsVisible="{Binding SupportsStartup}"
+                               Description="登录 Windows 时静默启动并驻留系统托盘。">
+            <ui:FASettingsExpander.Footer>
+                <ToggleSwitch AutomationProperties.Name="开机自动启动" OnContent="开" OffContent="关"
+                              IsChecked="{Binding LaunchAtStartup, Mode=TwoWay}" />
+            </ui:FASettingsExpander.Footer>
+        </ui:FASettingsExpander>
+        <ui:FASettingsExpander Header="启动时自动启用壁纸" IconSource="{icx:FluentIconSource Icon=ImageMultiple}"
+                               Description="启动 Desuwa 后自动应用上次使用的壁纸与桌面模式。">
+            <ui:FASettingsExpander.Footer>
+                <ToggleSwitch AutomationProperties.Name="启动时自动启用壁纸" OnContent="开" OffContent="关"
+                              IsChecked="{Binding AutoEnableWallpaper, Mode=TwoWay}" />
+            </ui:FASettingsExpander.Footer>
+        </ui:FASettingsExpander>
+    </StackPanel>
+</UserControl>

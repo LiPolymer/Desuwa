@@ -1,0 +1,16 @@
+<Project>
+    <!--
+        Shared MSBuild defaults for external Desuwa plugins loaded via AssemblyLoadContext.
+        Imported automatically when consuming Desuwa.Framework as a NuGet package, or directly
+        in source-tree plugin projects (such as samples/Desuwa.SamplePlugin).
+    -->
+    <PropertyGroup>
+        <EnableDynamicLoading>true</EnableDynamicLoading>
+    </PropertyGroup>
+
+    <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\Desuwa.SourceGenerators\Desuwa.SourceGenerators.csproj')">
+        <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\Desuwa.SourceGenerators\Desuwa.SourceGenerators.csproj"
+                          OutputItemType="Analyzer"
+                          ReferenceOutputAssembly="false" />
+    </ItemGroup>
+</Project>

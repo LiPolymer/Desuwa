@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Threading;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Prefabs;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
 
@@ -19,6 +20,7 @@ internal sealed record PrefabIndexRow(Guid Id, string Name, string Kind, string?
 internal sealed class PrefabLibrary {
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
+    readonly ILogger _log = AppLogging.CreateLogger<PrefabLibrary>();
     readonly string _directory;
     readonly string _indexPath;
     readonly PrefabSerializer _serializer;
@@ -38,6 +40,7 @@ internal sealed class PrefabLibrary {
         Registry = registry;
         _serializer = new PrefabSerializer(registry);
         LoadIndex();
+        _log.LogDebug("Loaded prefab library ({Count} prefab(s)) from '{Directory}'.", _rows.Count, _directory);
     }
 
     internal string GetPath(Guid id) => Path.Combine(_directory, $"{id:D}{PrefabSerializer.FileExtension}");
@@ -70,7 +73,8 @@ internal sealed class PrefabLibrary {
         try {
             var doc = (reader ?? _serializer).Deserialize(bytes);
             return doc.Id == id ? doc : null;
-        } catch (JsonException) {
+        } catch (JsonException ex) {
+            _log.LogWarning(ex, "Failed to deserialize prefab '{PrefabId}'.", id);
             return null;
         }
     }
@@ -98,6 +102,7 @@ internal sealed class PrefabLibrary {
             SaveIndexLocked();
         }
         RaiseChanged(id);
+        _log.LogInformation("Saved prefab '{Name}' ({Id}, {Kind}).", row.Name, id, row.Kind);
     }
 
     internal void Rename(Guid id, string newName) {
@@ -120,8 +125,10 @@ internal sealed class PrefabLibrary {
             removed = true;
         }
         TryDeleteFile(GetPath(id));
-        if (removed)
+        if (removed) {
+            _log.LogInformation("Deleted prefab '{PrefabId}'.", id);
             RaiseChanged(id);
+        }
         return removed;
     }
 

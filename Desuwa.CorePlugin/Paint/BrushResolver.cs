@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Runtime;
-using Desuwa.Framework.Scene;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Assets;
@@ -149,10 +148,7 @@ public sealed class BrushResolver : IDisposable {
             return current;
         }
         var brush = new ImageBrush { Stretch = Stretch.Fill };
-        if (_context is { Purpose: ScenePurpose.Thumbnail }) {
-            brush.Source = _context.Services.Require<PreviewMedia>().BrushFrame(spec.Source);
-            ImageFailed = brush.Source == null;
-        } else if (_context != null) {
+        if (_context != null) {
             _presentation = ImagePlaybackService.Acquire(_context, _view!, spec.Source, _model, OnFrame);
             brush.Source = _presentation.Frame;
             ImageFailed = _presentation.Active && !_presentation.Playback.Loading && brush.Source == null;

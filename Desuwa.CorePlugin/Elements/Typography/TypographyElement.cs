@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Modifiers.Typography;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Elements;
@@ -10,6 +9,7 @@ using Desuwa.Framework.Runtime;
 
 namespace Desuwa.CorePlugin.Elements.Typography;
 
+[Element("art-text", "艺术字", "文本")]
 public sealed partial class TypographyElement : Element, ITextElement {
     internal const double MinLetterSpacing = -20;
     internal const double MaxLetterSpacing = 120;
@@ -33,45 +33,42 @@ public sealed partial class TypographyElement : Element, ITextElement {
         ParseDynamicTokens,
         Category: "日期与时间");
 
-    internal static readonly ModelField<string> TextField = new("text", "文本内容",
-        Properties.TemplateText(ClockDialect)
-            .WithMultiline().WithPlaceholder("输入 { 插入变量、日期或时间…"),
-        "DESUWA", drivable: true, showInInspector: false);
-    internal static readonly ModelField<TextAlignment> TextAlignmentField = new("textAlignment", "对齐方式",
-        CoreProperties.TextAlignment,
-        TextAlignment.Center, showInInspector: false);
-    internal static readonly ModelField<double> LetterSpacingField = new("letterSpacing", "字距",
-        Properties.Number.WithRange(MinLetterSpacing, MaxLetterSpacing).WithStep(0.5, largeStep: 2, dragStep: 0.5).WithUnit("DIP").WithFormat("0.##"),
-        2.0, showInInspector: false);
-    internal static readonly ModelField<double> LineHeightField = new("lineHeight", "行距（0=自动）",
-        Properties.Number.WithRange(0, MaxLineHeight).WithStep(1, largeStep: 8, dragStep: 1).WithUnit("DIP").WithFormat("0.##")
-            .WithValidator(static v => double.IsFinite(v) && (v == 0 || v is >= MinLineHeight and <= MaxLineHeight))
-            .WithCoerce(static v => !double.IsFinite(v) || v < MinLineHeight ? 0 : Math.Clamp(v, MinLineHeight, MaxLineHeight)),
-        0, showInInspector: false);
-    internal static readonly ModelField<bool> VerticalField = new("vertical", "竖排", Properties.Boolean, false, showInInspector: false);
-    internal static readonly ModelField<bool> UppercaseField = new("uppercase", "全大写", Properties.Boolean, false, showInInspector: false);
-    internal static readonly ModelField<bool> WrapTextField = new("wrapText", "自动换行", Properties.Boolean, true, showInInspector: false);
-    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "描边宽度",
-        Properties.Number.WithRange(MinStrokeThickness, MaxStrokeThickness).WithStep(0.1, largeStep: 1, dragStep: 0.2).WithUnit("DIP").WithFormat("0.##"),
-        0, showInInspector: false);
+    static readonly PropertyType<string> TextType = Properties.TemplateText(ClockDialect)
+        .WithMultiline().WithPlaceholder("输入 { 插入变量、日期或时间…");
+    static readonly PropertyType<double> LineHeightType = Properties.Number
+        .WithRange(0, MaxLineHeight).WithStep(1, largeStep: 8, dragStep: 1).WithUnit("DIP").WithFormat("0.##")
+        .WithValidator(static v => double.IsFinite(v) && (v == 0 || v is >= MinLineHeight and <= MaxLineHeight))
+        .WithCoerce(static v => !double.IsFinite(v) || v < MinLineHeight ? 0 : Math.Clamp(v, MinLineHeight, MaxLineHeight));
 
-    [ObservableProperty] public partial string Text { get; set; } = "DESUWA";
-    [ObservableProperty] public partial bool Vertical { get; set; } = false;
-    [ObservableProperty] public partial double LetterSpacing { get; set; } = 2.0;
-    [ObservableProperty] public partial double LineHeight { get; set; } = 0;
-    [ObservableProperty] public partial TextAlignment TextAlignment { get; set; } = TextAlignment.Center;
-    [ObservableProperty] public partial bool WrapText { get; set; } = true;
+    [ModelProperty("text", "文本内容", Type = nameof(TextType), Drivable = true, ShowInInspector = false)]
+    public partial string Text { get; set; } = "DESUWA";
+    [ModelProperty("textAlignment", "对齐方式", Type = "CoreProperties.TextAlignment", ShowInInspector = false)]
+    public partial TextAlignment TextAlignment { get; set; } = TextAlignment.Center;
+    [ModelProperty("letterSpacing", "字距", PropertyKind.Number, Min = MinLetterSpacing, Max = MaxLetterSpacing, Step = 0.5, LargeStep = 2, DragStep = 0.5, Unit = "DIP", Format = "0.##",
+        ShowInInspector = false)]
+    public partial double LetterSpacing { get; set; } = 2.0;
+    [ModelProperty("lineHeight", "行距（0=自动）", Type = nameof(LineHeightType), ShowInInspector = false)]
+    public partial double LineHeight { get; set; } = 0;
+    [ModelProperty("vertical", "竖排", ShowInInspector = false)]
+    public partial bool Vertical { get; set; } = false;
+    [ModelProperty("uppercase", "全大写", ShowInInspector = false)]
+    public partial bool Uppercase { get; set; } = false;
+    [ModelProperty("wrapText", "自动换行", ShowInInspector = false)]
+    public partial bool WrapText { get; set; } = true;
     public TypographyElement() {
         FillModel = new(this, () => OnPropertyChanged(nameof(Fill)));
         StrokeModel = new(this, () => OnPropertyChanged(nameof(Stroke)));
     }
 
+    [Owned("fill")]
     public BrushModel FillModel { get; }
+    [Owned("stroke")]
     public BrushModel StrokeModel { get; }
     public BrushSpec? Fill { get => FillModel.Value; set => FillModel.Value = value; }
     public BrushSpec? Stroke { get => StrokeModel.Value; set => StrokeModel.Value = value; }
-    [ObservableProperty] public partial double StrokeThickness { get; set; } = 0;
-    [ObservableProperty] public partial bool Uppercase { get; set; } = false;
+    [ModelProperty("strokeThickness", "描边宽度", PropertyKind.Number, Min = MinStrokeThickness, Max = MaxStrokeThickness, Step = 0.1, LargeStep = 1, DragStep = 0.2, Unit = "DIP", Format = "0.##",
+        ShowInInspector = false)]
+    public partial double StrokeThickness { get; set; } = 0;
 
     public override PresentationActivity Activity =>
         ContainsDynamicTokens(Text) ? PresentationActivity.OnChange : PresentationActivity.Static;

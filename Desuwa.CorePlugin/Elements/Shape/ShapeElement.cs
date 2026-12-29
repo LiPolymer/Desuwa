@@ -1,5 +1,4 @@
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
@@ -17,6 +16,7 @@ public enum ShapeKind {
     CustomPath
 }
 
+[Element("shape", "图形", "图形")]
 public sealed partial class ShapeElement : Element {
     internal const double MinStrokeThickness = 0;
     internal const double MaxStrokeThickness = 64;
@@ -35,75 +35,71 @@ public sealed partial class ShapeElement : Element {
     internal const double MinDashGap = 0;
     internal const double MaxDashGap = 256;
 
-    internal static readonly ModelField<ShapeKind> KindField = new("kind", "图形类型",
-        Properties.Enum(
-            (ShapeKind.Rectangle, "矩形"),
-            (ShapeKind.Ellipse, "椭圆"),
-            (ShapeKind.Polygon, "多边形"),
-            (ShapeKind.Star, "星形"),
-            (ShapeKind.Line, "直线"),
-            (ShapeKind.Arc, "圆弧"),
-            (ShapeKind.CustomPath, "自定义路径")),
-        ShapeKind.Rectangle, showInInspector: false);
-    internal static readonly ModelField<double> CornerRadiusField = new("cornerRadius", "圆角",
-        Properties.Number.WithRange(MinCornerRadius, MaxCornerRadius).WithStep(1, largeStep: 8, dragStep: 1).WithUnit("DIP").WithFormat("0.##"),
-        16, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("cornerRadius", "圆角", MinCornerRadius, MaxCornerRadius, "px", defaultAmount: 12));
-    internal static readonly ModelField<double> StrokeThicknessField = new("strokeThickness", "描边粗细",
-        Properties.Number.WithRange(MinStrokeThickness, MaxStrokeThickness).WithStep(0.1, largeStep: 1, dragStep: 0.2).WithUnit("DIP").WithFormat("0.##"),
-        0, drivable: true, showInInspector: false,
-        slot: DriverSlot.Number("strokeThickness", "描边粗细", MinStrokeThickness, MaxStrokeThickness, "px", defaultAmount: 4));
-    internal static readonly ModelField<int> SidesField = new("sides", "边数 / 角数",
-        Properties.Integer.WithRange(MinSides, MaxSides),
-        6, showInInspector: false);
-    internal static readonly ModelField<double> InnerRadiusRatioField = new("innerRadiusRatio", "内径比例",
-        Properties.Number.WithRange(MinInnerRadiusRatio, MaxInnerRadiusRatio).WithStep(0.05, largeStep: 0.1, dragStep: 0.01).WithFormat("0.##"),
-        0.45, showInInspector: false);
-    internal static readonly ModelField<double> StartAngleField = new("startAngle", "起始角",
-        Properties.Number.WithRange(MinAngle, MaxAngle).WithStep(1, largeStep: 15, dragStep: 1).WithUnit("°").WithFormat("0.##"),
-        -90, showInInspector: false);
-    internal static readonly ModelField<double> SweepAngleField = new("sweepAngle", "扫掠角",
-        Properties.Number.WithRange(MinAngle, MaxAngle).WithStep(1, largeStep: 15, dragStep: 1).WithUnit("°").WithFormat("0.##"),
-        270, showInInspector: false);
-    internal static readonly ModelField<double> LineAngleField = new("lineAngle", "角度",
-        Properties.Number.WithRange(MinLineAngle, MaxLineAngle).WithStep(1, largeStep: 15, dragStep: 1).WithUnit("°").WithFormat("0.##"),
-        0, showInInspector: false);
-    internal static readonly ModelField<bool> DashedField = new("dashed", "虚线描边", Properties.Boolean, false, showInInspector: false);
-    internal static readonly ModelField<double> DashLengthField = new("dashLength", "虚线长度",
-        Properties.Number.WithRange(MinDashLength, MaxDashLength).WithStep(0.5, largeStep: 4, dragStep: 0.5).WithFormat("0.##"),
-        8, showInInspector: false);
-    internal static readonly ModelField<double> DashGapField = new("dashGap", "虚线间隔",
-        Properties.Number.WithRange(MinDashGap, MaxDashGap).WithStep(0.5, largeStep: 4, dragStep: 0.5).WithFormat("0.##"),
-        6, showInInspector: false);
-    internal static readonly ModelField<string> PathDataField = new("pathData", "SVG 路径数据",
-        Properties.Text.WithMultiline().WithPlaceholder("例如 M 0,0 L 100,100"),
-        string.Empty, showInInspector: false);
-    internal static readonly ModelField<Stretch> PathStretchField = new("pathStretch", "路径缩放方式",
-        CoreProperties.Stretch,
-        Stretch.Uniform, showInInspector: false);
+    static readonly PropertyType<ShapeKind> KindType = Properties.Enum(
+        (ShapeKind.Rectangle, "矩形"),
+        (ShapeKind.Ellipse, "椭圆"),
+        (ShapeKind.Polygon, "多边形"),
+        (ShapeKind.Star, "星形"),
+        (ShapeKind.Line, "直线"),
+        (ShapeKind.Arc, "圆弧"),
+        (ShapeKind.CustomPath, "自定义路径"));
+    static readonly DriverSlot CornerRadiusSlot = DriverSlot.Number("cornerRadius", "圆角", MinCornerRadius, MaxCornerRadius, "px", defaultAmount: 12);
+    static readonly DriverSlot StrokeThicknessSlot = DriverSlot.Number("strokeThickness", "描边粗细", MinStrokeThickness, MaxStrokeThickness, "px", defaultAmount: 4);
 
-    [ObservableProperty] public partial ShapeKind Kind { get; set; } = ShapeKind.Rectangle;
+    bool IsRectangle => Kind == ShapeKind.Rectangle;
+    bool HasSides => Kind is ShapeKind.Polygon or ShapeKind.Star;
+    bool IsStar => Kind == ShapeKind.Star;
+    bool IsArc => Kind == ShapeKind.Arc;
+    bool IsLine => Kind == ShapeKind.Line;
+    bool IsCustomPath => Kind == ShapeKind.CustomPath;
+
+    [ModelProperty("kind", "图形类型", Type = nameof(KindType), ShowInInspector = false)]
+    public partial ShapeKind Kind { get; set; } = ShapeKind.Rectangle;
+
     public ShapeElement() {
         FillModel = new(this, () => OnPropertyChanged(nameof(Fill)), new SolidSpec(Color.FromArgb(64, 255, 255, 255)));
         StrokeModel = new(this, () => OnPropertyChanged(nameof(Stroke)));
     }
 
+    [Owned("fill")]
     public BrushModel FillModel { get; }
+    [Owned("stroke")]
     public BrushModel StrokeModel { get; }
     public BrushSpec? Fill { get => FillModel.Value; set => FillModel.Value = value; }
     public BrushSpec? Stroke { get => StrokeModel.Value; set => StrokeModel.Value = value; }
-    [ObservableProperty] public partial double StrokeThickness { get; set; } = 0;
-    [ObservableProperty] public partial double CornerRadius { get; set; } = 16;
-    [ObservableProperty] public partial int Sides { get; set; } = 6;
-    [ObservableProperty] public partial double InnerRadiusRatio { get; set; } = 0.45;
-    [ObservableProperty] public partial double StartAngle { get; set; } = -90;
-    [ObservableProperty] public partial double SweepAngle { get; set; } = 270;
-    [ObservableProperty] public partial double LineAngle { get; set; } = 0;
-    [ObservableProperty] public partial bool Dashed { get; set; } = false;
-    [ObservableProperty] public partial double DashLength { get; set; } = 8;
-    [ObservableProperty] public partial double DashGap { get; set; } = 6;
-    [ObservableProperty] public partial string PathData { get; set; } = string.Empty;
-    [ObservableProperty] public partial Stretch PathStretch { get; set; } = Stretch.Uniform;
+
+    [ModelProperty("cornerRadius", "圆角", PropertyKind.Number, Min = MinCornerRadius, Max = MaxCornerRadius, Step = 1, LargeStep = 8, DragStep = 1, Unit = "DIP", Format = "0.##",
+        Drivable = true, ShowInInspector = false, Visible = nameof(IsRectangle), Slot = nameof(CornerRadiusSlot))]
+    public partial double CornerRadius { get; set; } = 16;
+    [ModelProperty("strokeThickness", "描边粗细", PropertyKind.Number, Min = MinStrokeThickness, Max = MaxStrokeThickness, Step = 0.1, LargeStep = 1, DragStep = 0.2, Unit = "DIP", Format = "0.##",
+        Drivable = true, ShowInInspector = false, Slot = nameof(StrokeThicknessSlot))]
+    public partial double StrokeThickness { get; set; } = 0;
+    [ModelProperty("sides", "边数 / 角数", PropertyKind.Integer, Min = MinSides, Max = MaxSides, ShowInInspector = false, Visible = nameof(HasSides))]
+    public partial int Sides { get; set; } = 6;
+    [ModelProperty("innerRadiusRatio", "内径比例", PropertyKind.Number, Min = MinInnerRadiusRatio, Max = MaxInnerRadiusRatio, Step = 0.05, LargeStep = 0.1, DragStep = 0.01, Format = "0.##",
+        ShowInInspector = false, Visible = nameof(IsStar))]
+    public partial double InnerRadiusRatio { get; set; } = 0.45;
+    [ModelProperty("startAngle", "起始角", PropertyKind.Number, Min = MinAngle, Max = MaxAngle, Step = 1, LargeStep = 15, DragStep = 1, Unit = "°", Format = "0.##",
+        ShowInInspector = false, Visible = nameof(IsArc))]
+    public partial double StartAngle { get; set; } = -90;
+    [ModelProperty("sweepAngle", "扫掠角", PropertyKind.Number, Min = MinAngle, Max = MaxAngle, Step = 1, LargeStep = 15, DragStep = 1, Unit = "°", Format = "0.##",
+        ShowInInspector = false, Visible = nameof(IsArc))]
+    public partial double SweepAngle { get; set; } = 270;
+    [ModelProperty("lineAngle", "角度", PropertyKind.Number, Min = MinLineAngle, Max = MaxLineAngle, Step = 1, LargeStep = 15, DragStep = 1, Unit = "°", Format = "0.##",
+        ShowInInspector = false, Visible = nameof(IsLine))]
+    public partial double LineAngle { get; set; } = 0;
+    [ModelProperty("dashed", "虚线描边", ShowInInspector = false)]
+    public partial bool Dashed { get; set; } = false;
+    [ModelProperty("dashLength", "虚线长度", PropertyKind.Number, Min = MinDashLength, Max = MaxDashLength, Step = 0.5, LargeStep = 4, DragStep = 0.5, Format = "0.##",
+        ShowInInspector = false, Visible = nameof(Dashed))]
+    public partial double DashLength { get; set; } = 8;
+    [ModelProperty("dashGap", "虚线间隔", PropertyKind.Number, Min = MinDashGap, Max = MaxDashGap, Step = 0.5, LargeStep = 4, DragStep = 0.5, Format = "0.##",
+        ShowInInspector = false, Visible = nameof(Dashed))]
+    public partial double DashGap { get; set; } = 6;
+    [ModelProperty("pathData", "SVG 路径数据", Multiline = true, Placeholder = "例如 M 0,0 L 100,100", ShowInInspector = false, Visible = nameof(IsCustomPath))]
+    public partial string PathData { get; set; } = string.Empty;
+    [ModelProperty("pathStretch", "路径缩放方式", Type = "CoreProperties.Stretch", ShowInInspector = false, Visible = nameof(IsCustomPath))]
+    public partial Stretch PathStretch { get; set; } = Stretch.Uniform;
 
     internal static ShapeElement CreateDefault() => new() {
         Kind = ShapeKind.Rectangle,

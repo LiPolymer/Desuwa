@@ -7,6 +7,7 @@ using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Scene;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -22,8 +23,13 @@ public sealed class PluginRegistry {
     readonly List<FileSceneFactory> _fileScenes = [];
     readonly List<CollectionSceneFactory> _collectionScenes = [];
     public IReadOnlyList<CollectionSceneFactory> CollectionScenes => _collectionScenes;
-    readonly List<Func<SceneSession, CancellationToken, Task>> _previewLoaders = [];
     readonly List<Func<IDiagnosticsProbe>> _diagnosticsProbes = [];
+    readonly List<PageRegistration> _pages = [];
+    readonly Dictionary<string, PageRegistration> _pagesById = new(StringComparer.Ordinal);
+    readonly List<SettingsPageRegistration> _settingsPages = [];
+    readonly Dictionary<string, SettingsPageRegistration> _settingsPagesById = new(StringComparer.Ordinal);
+    readonly Dictionary<string, PluginEnvironment> _environments = new(StringComparer.Ordinal);
+    readonly List<(string PluginId, Func<IServiceProvider, IPluginHostedService> Factory)> _hostedServices = [];
     readonly Dictionary<string, DriverRegistration> _drivers = new(StringComparer.Ordinal);
 
     readonly Dictionary<Guid, PluginPrefab> _prefabs = [];
@@ -49,12 +55,56 @@ public sealed class PluginRegistry {
 
     public IReadOnlyList<FileAssetKind> FileAssets => _fileAssets;
     public IReadOnlyList<FileSceneFactory> FileScenes => _fileScenes;
+    public IReadOnlyList<PageRegistration> Pages => _pages;
+    public PageRegistration? FindPage(string id) => _pagesById.GetValueOrDefault(id);
+    public IReadOnlyList<SettingsPageRegistration> SettingsPages => _settingsPages;
+    public SettingsPageRegistration? FindSettingsPage(string id) => _settingsPagesById.GetValueOrDefault(id);
+    public PluginEnvironment? FindEnvironment(string pluginId) => _environments.GetValueOrDefault(pluginId);
     public IReadOnlyDictionary<string, DriverRegistration> Drivers => _drivers;
     public DriverRegistration? FindDriver(string id) => _drivers.GetValueOrDefault(id);
 
-    public async Task PreparePreviewAsync(SceneSession session, CancellationToken token) {
-        foreach (var load in _previewLoaders)
-            await load(session, token);
+    /// <summary>
+    /// Instantiates and starts all registered <see cref="IPluginHostedService"/> instances.
+    /// Individual plugin startup failures are isolated and logged rather than aborting host boot.
+    /// Disposing the returned handle cancels the lifetime token and disposes all started services.
+    /// </summary>
+    public IDisposable StartHostedServices(IServiceProvider appServices, ILoggerFactory? loggerFactory = null) {
+        ArgumentNullException.ThrowIfNull(appServices);
+        var cts = new CancellationTokenSource();
+        var started = new List<(string PluginId, IPluginHostedService Service)>(_hostedServices.Count);
+        var log = loggerFactory?.CreateLogger("PluginHostedServices");
+        foreach (var (pluginId, factory) in _hostedServices) {
+            IPluginHostedService? service = null;
+            try {
+                service = factory(appServices);
+                service.Start(appServices, cts.Token);
+                started.Add((pluginId, service));
+                log?.LogDebug("Started hosted service '{ServiceType}' for plugin '{PluginId}'.", service.GetType().Name, pluginId);
+            } catch (Exception ex) {
+                log?.LogError(ex, "Failed to start hosted service for plugin '{PluginId}'.", pluginId);
+                try { service?.Dispose(); } catch { }
+            }
+        }
+        return new HostedServicesHandle(cts, started, log);
+    }
+
+    sealed class HostedServicesHandle(
+        CancellationTokenSource cts,
+        List<(string PluginId, IPluginHostedService Service)> started,
+        ILogger? log) : IDisposable {
+        bool _disposed;
+        public void Dispose() {
+            if (_disposed) return;
+            _disposed = true;
+            try { cts.Cancel(); } catch { }
+            for (int i = started.Count - 1; i >= 0; i--) {
+                var (pluginId, service) = started[i];
+                try { service.Dispose(); }
+                catch (Exception ex) { log?.LogWarning(ex, "Error disposing hosted service '{ServiceType}' for plugin '{PluginId}'.", service.GetType().Name, pluginId); }
+            }
+            started.Clear();
+            cts.Dispose();
+        }
     }
 
     public IReadOnlyList<IDiagnosticsProbe> CreateDiagnosticsProbes() {
@@ -74,7 +124,7 @@ public sealed class PluginRegistry {
         }
     }
 
-    public ServiceContainer CreateServiceScope(ServiceScope scope, IServiceProvider? parent = null) =>
+    internal ServiceContainer CreateServiceScope(ServiceScope scope, IServiceProvider? parent = null) =>
         new(this, scope, parent);
 
     internal PluginRegistry() { }
@@ -162,6 +212,12 @@ public sealed class PluginRegistry {
 
     public ModelRegistration? Find(string id) => _byId.GetValueOrDefault(id);
 
+    /// <summary>Enumerates the declared service contracts without resolving or constructing instances.</summary>
+    public IEnumerable<(Type Contract, ServiceScope Scope, bool Owned)> GetPluginServices(string pluginId) {
+        foreach (var (type, service) in _services)
+            if (service.PluginId == pluginId) yield return (type, service.Scope, service.Owned);
+    }
+
     internal bool TryGetService(Type type, out ServiceRegistration registration) =>
         _services.TryGetValue(type, out registration);
 
@@ -196,9 +252,23 @@ public sealed class PluginRegistry {
             if (!ids.Add(kind.Id) || _fileAssets.Any(existing => existing.Id == kind.Id))
                 throw new InvalidOperationException($"Duplicate asset kind '{kind.Id}'.");
         }
+        ids.Clear();
+        foreach (var page in builder.Pages) {
+            page.Prepare();
+            if (!ids.Add(page.Id) || _pagesById.ContainsKey(page.Id))
+                throw new InvalidOperationException($"Duplicate page ID '{page.Id}'.");
+        }
+        ids.Clear();
+        foreach (var sp in builder.SettingsPages) {
+            sp.Prepare();
+            if (!ids.Add(sp.Id) || _settingsPagesById.ContainsKey(sp.Id))
+                throw new InvalidOperationException($"Duplicate settings page ID '{sp.Id}'.");
+        }
 
         builder.Published = true;
+        _environments[builder.PluginId] = builder.Environment;
         foreach (var entry in entries) {
+            entry.PluginId = builder.PluginId;
             entry.Publish();
             _byId.Add(entry.Id, entry);
             _byType.Add(entry.ModelType, entry);
@@ -213,7 +283,38 @@ public sealed class PluginRegistry {
             _constraints.Add(constraint.Id, constraint);
         _fileScenes.AddRange(builder.FileScenes);
         _collectionScenes.AddRange(builder.CollectionScenes);
-        _previewLoaders.AddRange(builder.PreviewLoaders);
         _diagnosticsProbes.AddRange(builder.DiagnosticsProbes);
+        if (builder.HostedServices.Count > 0)
+            _hostedServices.AddRange(builder.HostedServices);
+        if (builder.SettingsPages.Count > 0) {
+            foreach (var sp in builder.SettingsPages) {
+                sp.Published = true;
+                _settingsPagesById.Add(sp.Id, sp);
+                _settingsPages.Add(sp);
+            }
+            _settingsPages.Sort(static (a, b) => {
+                int c = a.Placement.CompareTo(b.Placement);
+                if (c != 0) return c;
+                c = a.Order.CompareTo(b.Order);
+                if (c != 0) return c;
+                c = StringComparer.CurrentCultureIgnoreCase.Compare(a.Title, b.Title);
+                return c != 0 ? c : StringComparer.Ordinal.Compare(a.Id, b.Id);
+            });
+        }
+        if (builder.Pages.Count > 0) {
+            foreach (var page in builder.Pages) {
+                page.Published = true;
+                _pagesById.Add(page.Id, page);
+                _pages.Add(page);
+            }
+            _pages.Sort(static (a, b) => {
+                int c = a.Placement.CompareTo(b.Placement);
+                if (c != 0) return c;
+                c = a.Order.CompareTo(b.Order);
+                if (c != 0) return c;
+                c = StringComparer.CurrentCultureIgnoreCase.Compare(a.Title, b.Title);
+                return c != 0 ? c : StringComparer.Ordinal.Compare(a.Id, b.Id);
+            });
+        }
     }
 }

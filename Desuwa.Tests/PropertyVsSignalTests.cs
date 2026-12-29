@@ -54,7 +54,7 @@ public sealed class PropertyVsSignalTests {
         var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(element));
         doc.Variables.Add(variable);
 
-        using var session = new SceneSession(doc, registry, ScenePurpose.Runtime);
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Runtime);
         using var surface = session.CreateSurface("headless");
         var values = new TestDriverValues(0.42);
         Assert.Equal(0.42, values.Get(opacityField, modifier.Opacity));

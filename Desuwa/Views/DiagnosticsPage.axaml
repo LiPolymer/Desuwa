@@ -1,34 +1,36 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Desuwa.ViewModels"
+             xmlns:views="using:Desuwa.Views"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
              x:Class="Desuwa.Views.DiagnosticsPage" x:DataType="vm:DiagnosticsViewModel">
     <UserControl.Styles>
-        <Style Selector="Border.card">
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="16,12" />
-        </Style>
-        <Style Selector="TextBlock.detail">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
         <Style Selector="TextBlock.metric">
             <Setter Property="FontSize" Value="19" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
     </UserControl.Styles>
-    <ScrollViewer Classes="page">
+    <Grid Margin="32,22,32,20" RowDefinitions="Auto,Auto,*" RowSpacing="8">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="运行诊断" />
+            <Button Grid.Column="1" Classes="accent" Content="{Binding ActionLabel}" IsVisible="{Binding !ShowingLogs}"
+                    Command="{Binding ToggleBaselineCommand}" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Content="复制报告" IsEnabled="{Binding HasSample}" IsVisible="{Binding !ShowingLogs}"
+                    Click="CopyReport" VerticalAlignment="Center" />
+        </Grid>
+        <ui:FANavigationView Grid.Row="1" x:Name="Tabs" PaneDisplayMode="Top" IsSettingsVisible="False"
+                             IsBackButtonVisible="False" AlwaysShowHeader="False" Margin="-8,0"
+                             SelectionChanged="OnTabChanged">
+            <ui:FANavigationView.MenuItems>
+                <ui:FANavigationViewItem x:Name="PerformanceTab" Content="性能" />
+                <ui:FANavigationViewItem x:Name="LogsTab" Content="日志" />
+            </ui:FANavigationView.MenuItems>
+        </ui:FANavigationView>
+        <Panel Grid.Row="2" IsVisible="{Binding ShowingLogs}">
+            <views:LogPanel x:Name="LogPanel" />
+        </Panel>
+        <ScrollViewer Grid.Row="2" IsVisible="{Binding !ShowingLogs}">
         <StackPanel MaxWidth="1080" Spacing="6">
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                <TextBlock Theme="{StaticResource TitleTextBlockStyle}" Text="运行诊断" />
-                <Button Grid.Column="1" Classes="accent" Content="{Binding ActionLabel}"
-                        Command="{Binding ToggleBaselineCommand}" VerticalAlignment="Center" />
-                <Button Grid.Column="2" Content="复制报告" IsEnabled="{Binding HasSample}"
-                        Click="CopyReport" VerticalAlignment="Center" />
-            </Grid>
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Classes="detail" Text="{Binding Status}" />
                 <TextBlock Grid.Column="1" x:Name="CopyStatus" Classes="detail" />
@@ -119,10 +121,10 @@
             </ItemsControl>
             <TextBlock Classes="detail" Text="场景更新统计实际分发的连续帧和按需帧，不代表显示器刷新次数。按需更新的壁纸可以是 0 FPS。" />
             <TextBlock Classes="detail" Text="进程数据包含管理窗口；GPU 只显示本进程最忙的引擎，缺少计数器时显示不可用。采集基线时停止界面刷新，离开此页或最小化将中止采集。" />
-            <TextBlock Classes="section" Text="崩溃报告与遥测" />
-            <Border Classes="card">
+            <TextBlock Classes="section" Text="崩溃报告与遥测" IsVisible="{Binding Experience.DevMode}" />
+            <Border Classes="card" IsVisible="{Binding Experience.DevMode}">
                 <StackPanel Spacing="10">
-                    <TextBlock Classes="detail" Text="EA 版强制开启崩溃报告。下面的按钮用来验证上报链路与崩溃页面，三项都会在 Sentry 里留下可检索的事件。" />
+                    <TextBlock Classes="detail" Text="这些操作用于测试异常处理。启用遥测时，测试事件和崩溃报告会发送至 Sentry。" />
                     <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                         <Button Content="上报测试事件" Click="SendTestEvent"
                                 ToolTip.Tip="只上报一个已处理的测试异常，不影响程序运行。" />
@@ -135,5 +137,6 @@
                 </StackPanel>
             </Border>
         </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
+    </Grid>
 </UserControl>

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using Avalonia.Styling;
@@ -48,6 +47,7 @@ public sealed partial class SettingsViewModel : ViewModelBase {
     public IRelayCommand<string> OpenLinkCommand { get; }
     public IRelayCommand ExitCommand { get; }
     public DisplaySettingsViewModel Displays { get; }
+    internal ExperienceSettings Experience => _settings.Experience;
 
     [ObservableProperty] public partial ThemeOption Theme { get; set; }
     [ObservableProperty] public partial bool UseMica { get; set; }
@@ -126,13 +126,5 @@ public sealed partial class SettingsViewModel : ViewModelBase {
             LaunchAtStartup = AppSettings.GetLaunchAtStartup();
     }
 
-    static void OpenLink(string? url) {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
-            return;
-        try {
-            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-        } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) {
-            // Ignore when no default browser handler is available.
-        }
-    }
+    static void OpenLink(string? url) => ShellLauncher.OpenUrl(url);
 }

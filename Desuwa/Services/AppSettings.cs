@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Desuwa.Models;
+using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 
 namespace Desuwa.Services;
@@ -14,6 +15,9 @@ public sealed class AppSettings {
 
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
+    internal ExperienceSettings Experience => field ??= new(this);
+    public bool PowerMode { get; set; }
+    public bool DevMode { get; set; }
     public int ThemeIndex { get; set; }
     public bool UseMica { get; set; } = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
     public DesktopMode DesktopMode { get; set; } = DesktopMode.Wallpaper;
@@ -27,6 +31,7 @@ public sealed class AppSettings {
     public string? ActiveSceneId { get; set; }
     public Dictionary<string, string> WallpaperAssignments { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, int> DisplayTargetFps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> DisabledPlugins { get; set; } = new(StringComparer.Ordinal);
 
     public static string DefaultDirectory => Path.Combine(
         Environment.GetEnvironmentVariable("LOCALAPPDATA")
@@ -34,6 +39,8 @@ public sealed class AppSettings {
         "Desuwa");
 
     public static string DefaultPath => Path.Combine(DefaultDirectory, "settings.json");
+    public static string PluginsDirectory => Path.Combine(DefaultDirectory, "plugins");
+    public static string PluginDataDirectory => Path.Combine(DefaultDirectory, "plugin-data");
 
     public static AppSettings Load(string? path = null) {
         var target = Path.GetFullPath(path ?? DefaultPath);
@@ -47,6 +54,7 @@ public sealed class AppSettings {
             }
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
             // Fall back to defaults if settings file is unreadable or corrupt.
+            AppLogging.CreateLogger<AppSettings>().LogWarning(ex, "Failed to load settings from '{Path}'; using defaults.", target);
         }
         return new AppSettings();
     }
@@ -56,6 +64,7 @@ public sealed class AppSettings {
             SaveChecked(path);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
             // Preferences are best-effort. Assignment transactions use SaveChecked.
+            AppLogging.CreateLogger<AppSettings>().LogWarning(ex, "Failed to save settings.");
         }
     }
 
@@ -102,6 +111,15 @@ public sealed class AppSettings {
             }
         }
         DisplayTargetFps = normalizedDisplayFps;
+
+        var normalizedDisabled = new HashSet<string>(StringComparer.Ordinal);
+        if (DisabledPlugins is not null) {
+            foreach (var id in DisabledPlugins) {
+                if (!string.IsNullOrWhiteSpace(id))
+                    normalizedDisabled.Add(id.Trim());
+            }
+        }
+        DisabledPlugins = normalizedDisabled;
     }
 
     public static bool GetLaunchAtStartup() {

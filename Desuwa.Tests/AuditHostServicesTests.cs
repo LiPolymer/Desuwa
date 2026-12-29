@@ -270,6 +270,48 @@ public sealed class AuditHostServicesTests : IDisposable {
     }
 
     [Fact]
+    public async Task CoversFollowSceneLifetimeAndRequireExplicitExport() {
+        var registry = TestRegistry.CreateCore();
+        var library = new SceneLibrary(_dir, registry);
+        var scene = library.Add("Cover", TestRegistry.CreateDocument(registry));
+        var covers = library.Covers;
+        var automatic = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        var custom = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
+        covers.Save(scene.Id, automatic, false);
+        covers.Seed(scene.Id, custom);
+        Assert.Equal(automatic, await covers.ReadAsync(scene.Id, default));
+        covers.Save(scene.Id, custom, true);
+        covers.Save(scene.Id, automatic, false);
+        library.UpdateMetadata(scene.Id, " New title ", " Author ", " Description ");
+        var copy = library.Duplicate(scene.Id);
+        Assert.Equal("New title", library.GetPreset(scene.Id).Name);
+        Assert.Equal("Author", copy.Author);
+        Assert.Equal("Description", copy.Description);
+        Assert.Equal(automatic, await covers.ReadAsync(scene.Id, default, automaticOnly: true));
+        Assert.Equal(custom, await covers.ReadAsync(scene.Id, default));
+        covers.RestoreAutomatic(scene.Id);
+        Assert.Equal(automatic, await covers.ReadAsync(scene.Id, default));
+        Assert.Equal(custom, await covers.ReadAsync(copy.Id, default));
+
+        var packages = new WallpaperPackageService(library, new AssetLibrary(_dir, registry), new PrefabLibrary(_dir, registry));
+        var path = Path.Combine(_dir, "private.zip");
+        await packages.ExportAsync(copy.Id, path, new(), default);
+        using (var zip = ZipFile.OpenRead(path))
+            Assert.Null(zip.GetEntry(WallpaperPackage.CoverEntry));
+        path = Path.Combine(_dir, "shared.zip");
+        await packages.ExportAsync(copy.Id, path, new(copy.Author, copy.Description, custom), default);
+        var imported = await packages.ImportAsync(path, new(), default);
+        var reopened = new SceneLibrary(_dir, registry).GetPreset(imported.Id);
+        Assert.Equal(copy.Author, reopened.Author);
+        Assert.Equal(copy.Description, reopened.Description);
+        covers.Save(imported.Id, automatic, false);
+        Assert.Equal(custom, await covers.ReadAsync(imported.Id, default));
+        Assert.True(library.Delete(copy.Id));
+        covers.Seed(copy.Id, automatic);
+        Assert.Null(await covers.ReadAsync(copy.Id, default));
+    }
+
+    [Fact]
     public async Task DisplayTopologyView_OnCoverInvalidated_MarshalsFromBackgroundThread() {
         var view = new DisplayTopologyView();
         var method = typeof(DisplayTopologyView).GetMethod("OnCoverInvalidated", BindingFlags.Instance | BindingFlags.NonPublic);

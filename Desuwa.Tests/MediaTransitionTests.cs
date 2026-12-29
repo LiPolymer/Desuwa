@@ -37,7 +37,7 @@ public sealed class MediaTransitionTests {
         Assert.False(scale.Visible!(copy));
         copy.Kind = TransitionKind.ZoomFade;
         Assert.True(scale.Visible!(copy));
-        using var session = new SceneSession(restored, registry, ScenePurpose.Editor);
+        using var session = SceneSession.CreateIsolated(restored, registry, ScenePurpose.Editor);
         using var surface = session.CreateSurface();
         Assert.True(surface.TryGetDriverResult(copy, operation.Id, out var result));
         Assert.Null(result.Issue);

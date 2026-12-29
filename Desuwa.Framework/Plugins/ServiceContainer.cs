@@ -2,15 +2,19 @@ using System.Runtime.ExceptionServices;
 
 namespace Desuwa.Framework.Plugins;
 
+/// <summary>Factories run in their declared scope and may depend only on that scope or a broader one.</summary>
 public enum ServiceScope {
+    /// <summary>One instance per scene session, shared by its display surfaces.</summary>
     Scene,
+    /// <summary>Shared by sessions in one workspace. Independent editors have their own workspace.</summary>
     Workspace,
+    /// <summary>Shared across workspaces under the same application root.</summary>
     Application,
 }
 
-internal readonly record struct ServiceRegistration(ServiceScope Scope, Func<IServiceProvider, object> Factory);
+internal readonly record struct ServiceRegistration(string PluginId, ServiceScope Scope, Func<IServiceProvider, object> Factory, bool Owned);
 
-public sealed class ServiceContainer : IServiceProvider, IDisposable {
+internal sealed class ServiceContainer : IServiceProvider, IDisposable {
     readonly PluginRegistry _registry;
     readonly ServiceScope _scope;
     readonly IServiceProvider? _parent;
@@ -28,6 +32,13 @@ public sealed class ServiceContainer : IServiceProvider, IDisposable {
         _parent = parent;
     }
 
+    // For a private chain only. Shared parents must outlive their children and are never adopted.
+    internal ServiceContainer CreateOwningChild(ServiceScope scope) {
+        var child = new ServiceContainer(_registry, scope, this);
+        child._disposables.Add(this);
+        return child;
+    }
+
     public object? GetService(Type serviceType) {
         ArgumentNullException.ThrowIfNull(serviceType);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -42,10 +53,9 @@ public sealed class ServiceContainer : IServiceProvider, IDisposable {
         if (registration.Scope < _scope)
             return null;
 
-        // Delegate broader services upstream; fall back to local instance when no
-        // matching parent container exists (e.g., isolated preview or test sessions).
-        if (registration.Scope > _scope && _parent?.GetService(serviceType) is { } upstream)
-            return upstream;
+        // Missing ancestors must not turn a shared service into a local singleton.
+        if (registration.Scope > _scope)
+            return _parent?.GetService(serviceType);
 
         if (!(_creating ??= []).Add(serviceType))
             throw new InvalidOperationException($"Circular service dependency involving '{serviceType.Name}'.");
@@ -54,7 +64,7 @@ public sealed class ServiceContainer : IServiceProvider, IDisposable {
             var instance = registration.Factory(this)
                 ?? throw new InvalidOperationException($"Service factory for '{serviceType.Name}' returned null.");
             _instances.Add(serviceType, instance);
-            if (instance is IDisposable disposable)
+            if (registration.Owned && instance is IDisposable disposable)
                 _disposables.Add(disposable);
             return instance;
         } finally {

@@ -8,10 +8,11 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.CorePlugin.Sources.MediaSession;
 
+[Driver("media-cover", "正在播放 · 封面", "媒体")]
 public sealed class MediaCoverDriver : Driver {
     internal static void Register(PluginBuilder builder) {
-        builder.Driver<MediaCoverDriver>("media-cover")
-            .Catalog("正在播放 · 封面", "媒体", static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 14 })
+        builder.Driver<MediaCoverDriver>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.Image, FontSize = 14 })
             .Input(DriverValueKind.Resource)
             .Output(MediaFiles.Image)
             .Activity(PresentationActivity.Static, liveOnly: true)

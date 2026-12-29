@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Desuwa.CorePlugin.Sources.Media;
 using Desuwa.Framework.Runtime;
+using Desuwa.Graphics;
 using Desuwa.CorePlugin.Elements.Video;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Driving;
@@ -13,7 +14,7 @@ using System.ComponentModel;
 
 namespace Desuwa.CorePlugin.Elements.Media;
 
-public sealed partial class MediaView : Control, IElementView<MediaElement> {
+public sealed partial class MediaView : Control, IElementView<MediaElement>, IFrameReadiness {
     static readonly Size DefaultSize = new(480, 270);
     static readonly IBrush PlaceholderFill = new SolidColorBrush(Color.FromArgb(90, 28, 30, 38));
     static readonly Pen PlaceholderBorder = new(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 1);
@@ -36,6 +37,8 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
         _present = Present;
         _advance = AdvanceTransition;
     }
+    public bool HasFrame => _image?.Frame != null || _frame != null || _outgoing != null ||
+        (_source == null && (_slides == null || _slides.IsEmpty));
     internal long PresentedFrames { get; private set; }
     internal double OutputDivisor { get; private set; } = 1;
     internal VideoPlaybackMetrics? Playback => _playback?.Metrics;
@@ -79,10 +82,10 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
 
     void Apply(IDriverValues values) {
         if (_element is not { } model || _context is not { } context) return;
-        var source = values.Get(MediaElement.SourceField, model.Source);
-        var options = new PlaybackOptions(values.Get(MediaElement.IsPlayingField, model.IsPlaying),
-            values.Get(MediaElement.IsLoopingField, model.IsLooping), values.Get(MediaElement.PlaybackSpeedField, model.PlaybackSpeed),
-            values.Get(MediaElement.IsMutedField, model.IsMuted), values.Get(MediaElement.VolumeField, model.Volume));
+        var source = values.Get(MediaElement.SourceField);
+        var options = new PlaybackOptions(values.Get(MediaElement.IsPlayingField),
+            values.Get(MediaElement.IsLoopingField), values.Get(MediaElement.PlaybackSpeedField),
+            values.Get(MediaElement.IsMutedField), values.Get(MediaElement.VolumeField));
         model.SetDrivenCollection(source is ResourceCollection);
         if (source is ResourceCollection collection) {
             if (_slides == null) {
@@ -91,8 +94,8 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
                 _slides.SetActive(Demand > 0);
             }
             _slides.Configure(collection, MediaFiles.Image, MediaFiles.Image,
-                values.Get(SequenceControls.IntervalField, model.Interval),
-                values.Get(SequenceControls.ShuffleField, model.Shuffle), options.Playing);
+                values.Get(MediaElement.IntervalField),
+                values.Get(MediaElement.ShuffleField), options.Playing);
             source = _slides.Current;
             if (source == null && _slides.Loading && _source != null) return;
         } else {
@@ -286,14 +289,15 @@ public sealed partial class MediaView : Control, IElementView<MediaElement> {
         if (_element is { } element) {
             var current = _image?.Frame ?? _frame?.Bitmap;
             if (_outgoing != null) {
+                var outgoing = GpuFrame.ForDrawing(_outgoing);
                 if (current != null && _transitioning)
-                    DrawTransition(context, bounds, element, current);
+                    DrawTransition(context, bounds, element, GpuFrame.ForDrawing(current), outgoing);
                 else
-                    context.DrawImage(_outgoing, Fit(element, bounds, _outgoingSize));
+                    context.DrawImage(outgoing, Fit(element, bounds, _outgoingSize));
                 return;
             }
             if (current != null) {
-                context.DrawImage(current, Fit(element, bounds, NaturalSize));
+                context.DrawImage(GpuFrame.ForDrawing(current), Fit(element, bounds, NaturalSize));
                 return;
             }
         }

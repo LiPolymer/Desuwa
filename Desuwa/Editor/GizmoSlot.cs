@@ -18,15 +18,21 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
     internal ElementHost Host => host;
     internal GizmoContext? Context => _context;
 
-    internal bool Matches(InspectorSection section) =>
-        registration.Activation == GizmoActivation.Focused && section.MatchesGizmo(target);
+    internal bool Matches(InspectorSection section, IExperienceSettings? experience = null) =>
+        registration.Activation == GizmoActivation.Focused &&
+        registration.Requirement.IsSatisfiedBy(experience) &&
+        section.MatchesGizmo(target);
 
-    internal void Refresh(InspectorSection? section, bool selected, bool hovered) {
+    internal void Refresh(InspectorSection? section, bool selected, bool hovered, IExperienceSettings? experience = null) {
+        if (!registration.Requirement.IsSatisfiedBy(experience)) {
+            Dispose();
+            return;
+        }
         bool active = registration.Activation switch {
             GizmoActivation.Always => true,
             GizmoActivation.Hovered => hovered,
             GizmoActivation.Selected => selected && section == null,
-            GizmoActivation.Focused => selected && section != null && Matches(section),
+            GizmoActivation.Focused => selected && section != null && Matches(section, experience),
             _ => false
         };
         if (!active || !host.IsEffectivelyVisible || host.Context.Element.IsEffectivelyLocked()) {

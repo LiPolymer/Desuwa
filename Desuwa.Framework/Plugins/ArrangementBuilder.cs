@@ -31,17 +31,19 @@ public sealed class ArrangementBuilder<T> : InspectableModelBuilder<T, Arrangeme
         return this;
     }
 
-    public ArrangementBuilder<T> Gizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected)
+    public ArrangementBuilder<T> Gizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected,
+        ExperienceRequirement requirement = ExperienceRequirement.None)
         where TGizmo : IGizmo<T>, new() {
-        Entry.AddGizmo<T, TGizmo>(activation);
+        Entry.AddGizmo<T, TGizmo>(activation, requirement);
         return this;
     }
 
-    public ArrangementBuilder<T> PlacementGizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected)
+    public ArrangementBuilder<T> PlacementGizmo<TGizmo>(GizmoActivation activation = GizmoActivation.Selected,
+        ExperienceRequirement requirement = ExperienceRequirement.None)
         where TGizmo : IGizmo<T>, new() {
         if (Entry.Published)
             throw new InvalidOperationException($"Cannot add a placement gizmo to published registration '{Entry.Id}'.");
-        Entry.PlacementGizmos = Entry.PlacementGizmos.Add(new GizmoRegistration<T, TGizmo>(activation));
+        Entry.PlacementGizmos = Entry.PlacementGizmos.Add(new GizmoRegistration<T, TGizmo>(activation, requirement));
         return this;
     }
 

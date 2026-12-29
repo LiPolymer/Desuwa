@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Plugins;
+using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
 
@@ -125,6 +126,7 @@ internal sealed partial class AssetLibrary : IFileResolver, IResourceCatalog {
         }
     }
 
+    readonly ILogger _log = AppLogging.CreateLogger<AssetLibrary>();
     readonly AssetStore _store;
     readonly IReadOnlyList<FileAssetKind> _kinds;
     readonly string _indexPath;
@@ -138,7 +140,10 @@ internal sealed partial class AssetLibrary : IFileResolver, IResourceCatalog {
         _indexPath = Path.Combine(_store.Root, "library.json");
         try {
             _snapshot = BuildSnapshot(ReadIndex(allowDamaged: true), allowDamaged: true);
+            _log.LogInformation("Loaded asset library ({Assets} asset(s), {Groups} group(s), {Collections} collection(s), complete={Complete}).",
+                _snapshot.Entries.Count, _snapshot.Groups.Count, _snapshot.Collections.Count, _snapshot.Complete);
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
+            _log.LogWarning(ex, "Failed to load asset catalog from '{Path}'; starting with empty snapshot.", _indexPath);
             _snapshot = new Snapshot(new Catalog(CatalogVersion, [], [])) { Complete = false };
         }
     }

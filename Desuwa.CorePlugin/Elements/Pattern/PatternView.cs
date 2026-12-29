@@ -55,17 +55,17 @@ public sealed class PatternView : Control, IElementView<PatternElement> {
             return;
 
         var pitch = PreviewPitch ?? Math.Clamp(
-            _drivers?.Get(PatternElement.PitchField, _element.Pitch) ?? _element.Pitch,
+            _drivers?.Get(PatternElement.PitchField) ?? _element.Pitch,
             PatternElement.MinPitch, PatternElement.MaxPitch);
         var weightPercent = Math.Clamp(
-            _drivers?.Get(PatternElement.WeightPercentField, _element.WeightPercent) ?? _element.WeightPercent,
+            _drivers?.Get(PatternElement.WeightPercentField) ?? _element.WeightPercent,
             PatternElement.MinWeight, PatternElement.MaxWeight);
         var weight = pitch * weightPercent / 100;
         var bounds = new Rect(0, 0, pitch, pitch);
         var angle = _element.Kind == PatternKind.Dots ? 0 : Math.Clamp(
-            _drivers?.Get(PatternElement.MotifAngleField, _element.MotifAngle) ?? _element.MotifAngle,
+            _drivers?.Get(PatternElement.MotifAngleField) ?? _element.MotifAngle,
             -PatternElement.MaxMotifAngle, PatternElement.MaxMotifAngle);
-        var color = _drivers?.Get(PatternElement.ColorField, _element.Color) ?? _element.Color;
+        var color = _drivers?.Get(PatternElement.ColorField) ?? _element.Color;
         var drawing = new DrawingGroup {
             Children = {
                 // The transparent margin participates in the tile bounds.

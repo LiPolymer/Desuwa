@@ -1,4 +1,3 @@
-using CommunityToolkit.Mvvm.ComponentModel;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
 
@@ -6,28 +5,24 @@ namespace Desuwa.CorePlugin.Elements.Shortcut;
 
 public enum ShortcutLayout { Vertical, Horizontal, IconOnly }
 
+[Element("shortcut", "快捷方式", "文件")]
 public sealed partial class ShortcutElement : Element, ITextElement {
     internal const int MinIconSize = 16;
     internal const int MaxIconSize = 128;
 
-    internal static readonly ModelField<string> TargetField = new(
-        "target", "目标路径或网址", Properties.Text.WithPlaceholder("本地路径或 https:// 网址"), string.Empty);
-    internal static readonly ModelField<string> LabelField = new(
-        "label", "显示名称", Properties.Text.WithPlaceholder("留空则自动读取名称"), string.Empty);
-    internal static readonly ModelField<int> IconSizeField = new(
-        "iconSize", "图标大小（DIP）", Properties.Integer.WithRange(MinIconSize, MaxIconSize).WithUnit("DIP"), 40);
-    internal static readonly ModelField<ShortcutLayout> LayoutField = new(
-        "layout", "排列方式",
-        Properties.Enum(
-            (ShortcutLayout.Vertical, "图标在上"),
-            (ShortcutLayout.Horizontal, "图标在左"),
-            (ShortcutLayout.IconOnly, "仅图标")),
-        ShortcutLayout.Vertical);
+    static readonly PropertyType<ShortcutLayout> LayoutType = Properties.Enum(
+        (ShortcutLayout.Vertical, "图标在上"),
+        (ShortcutLayout.Horizontal, "图标在左"),
+        (ShortcutLayout.IconOnly, "仅图标"));
 
-    [ObservableProperty] public partial string Target { get; set; } = string.Empty;
-    [ObservableProperty] public partial string Label { get; set; } = string.Empty;
-    [ObservableProperty] public partial int IconSize { get; set; } = 40;
-    [ObservableProperty] public partial ShortcutLayout Layout { get; set; } = ShortcutLayout.Vertical;
+    [ModelProperty("target", "目标路径或网址", Placeholder = "本地路径或 https:// 网址")]
+    public partial string Target { get; set; } = string.Empty;
+    [ModelProperty("label", "显示名称", Placeholder = "留空则自动读取名称")]
+    public partial string Label { get; set; } = string.Empty;
+    [ModelProperty("iconSize", "图标大小（DIP）", PropertyKind.Integer, Min = MinIconSize, Max = MaxIconSize, Unit = "DIP")]
+    public partial int IconSize { get; set; } = 40;
+    [ModelProperty("layout", "排列方式", Type = nameof(LayoutType))]
+    public partial ShortcutLayout Layout { get; set; } = ShortcutLayout.Vertical;
 
     internal static bool IsWebUrl(string target) =>
         Uri.TryCreate(target.Trim(), UriKind.Absolute, out var uri) &&
