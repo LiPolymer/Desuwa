@@ -2,7 +2,7 @@
     <PropertyGroup>
         <PackageType>Template</PackageType>
         <PackageId>Desuwa.Templates</PackageId>
-        <Version>1.0.0-alpha.1</Version>
+        <Version>1.1.0-alpha.1</Version>
         <Title>Desuwa Plugin Templates</Title>
         <Authors>Desuwa</Authors>
         <Description>Project templates for creating external Desuwa wallpaper plugins.</Description>

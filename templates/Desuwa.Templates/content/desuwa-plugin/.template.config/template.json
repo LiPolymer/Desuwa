@@ -79,8 +79,8 @@
       "datatype": "string",
       "displayName": "Desuwa.Framework Version",
       "description": "NuGet package version of Desuwa.Framework to reference.",
-      "defaultValue": "1.0.0-alpha.1",
-      "replaces": "1.0.0-alpha.1"
+      "defaultValue": "1.1.0-alpha.1",
+      "replaces": "1.1.0-alpha.1"
     },
     "WithElement": {
       "type": "parameter",

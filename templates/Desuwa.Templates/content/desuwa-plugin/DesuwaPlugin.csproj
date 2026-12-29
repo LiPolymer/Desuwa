@@ -8,7 +8,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Desuwa.Framework" Version="1.0.0-alpha.1" />
+        <PackageReference Include="Desuwa.Framework" Version="1.1.0-alpha.1" />
     </ItemGroup>
 
     <ItemGroup>

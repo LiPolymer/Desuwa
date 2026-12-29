@@ -7,7 +7,7 @@ namespace Desuwa.Framework.Plugins;
 /// </summary>
 public static class PluginApiVersion {
     /// <summary>Current plugin framework API version exposed by this host build.</summary>
-    public static Version Current { get; } = new(1, 0, 0);
+    public static Version Current { get; } = new(1, 1, 0);
 
     /// <summary>Oldest plugin framework API version still supported by this host build.</summary>
     public static Version MinimumSupported { get; } = new(1, 0, 0);

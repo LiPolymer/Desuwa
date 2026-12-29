@@ -6,5 +6,5 @@
   "description": "TemplateDescription",
   "readme": "README.md",
   "entryAssembly": "DesuwaPlugin.dll",
-  "minApiVersion": "1.0.0"
+  "minApiVersion": "1.1.0"
 }

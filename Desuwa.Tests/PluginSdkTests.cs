@@ -1,5 +1,6 @@
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Runtime;
 
 namespace Desuwa.Tests;
 
@@ -10,6 +11,21 @@ public sealed partial class SdkTestElement : Element {
 }
 
 public sealed class PluginSdkTests {
+    [Theory]
+    [InlineData(0, 1, 70, true, 70, false)]
+    [InlineData(1, 8, 35, false, 35, true)]
+    [InlineData(1, 1, 100, false, 100, false)]
+    [InlineData(1, 128, 50, false, null, false)]
+    [InlineData(255, 255, 255, null, null, false)]
+    [InlineData(0, 1, 255, true, null, false)]
+    public void SupplyIsIndependentOfChargeAndLevel(byte line, byte flags, byte percent,
+        bool? onBattery, int? level, bool charging) {
+        var power = SystemPower.FromStatus(line, flags, percent);
+        Assert.Equal(onBattery, power.IsOnBattery);
+        Assert.Equal(level, power.BatteryPercent);
+        Assert.Equal(charging, power.IsCharging);
+    }
+
     sealed class GoodPlugin(string id, Action<PluginEnvironment>? onRegister = null) : IPlugin {
         public string Id => id;
         public void Register(PluginBuilder builder) {
