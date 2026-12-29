@@ -49,7 +49,7 @@ internal sealed class PatchExecutor(SceneDocument scene, PluginRegistry registry
 
     static ModelField Field(ModelRegistration entry, string key) =>
         entry.GetFields().FirstOrDefault(f => f.Id == key && !f.Transient)
-            ?? throw new ArgumentException($"Unknown field {entry.Id}.{key}. Check catalog.describe.");
+            ?? throw new ArgumentException($"Unknown field {entry.Id}.{key}. Check catalog_describe.");
 
     static void Set(ModelRegistration entry, ModelNode model, string key, JsonNode? value) {
         var field = Field(entry, key);

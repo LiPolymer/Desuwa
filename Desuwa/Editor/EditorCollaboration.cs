@@ -70,7 +70,7 @@ internal sealed class EditorCollaboration : IDisposable {
         _tools.PeerStatus.Text = _paused ? "已暂停，助手无法读取或修改场景。" : active ?
             $"助手 {_code} · {(_write ? "可编辑，共用撤销历史" : "只读")}。关闭编辑器时断开。" :
             _code != null ? $"请与助手核对配对码 {_code}。只读也能查看场景数据、路径和画布截图。仅授权信任的助手。" :
-            _ready ? "复制下方地址到 MCP 客户端，选择 Streamable HTTP，让助手调用 editor.attach。" :
+            _ready ? "复制下方地址到 MCP 客户端，选择 Streamable HTTP，让助手调用 editor_attach。" :
             _listener != null ? "正在启动本机服务…" : "默认关闭。允许请求后，仍需在这里核对配对码并授权。";
     }
 
@@ -111,7 +111,7 @@ internal sealed class EditorCollaboration : IDisposable {
             Renew();
             Update();
         }
-        if (_scene == null) return new { pending = true, code = _code, next = "Confirm this code with the user in Desuwa, then repeat editor.attach in this session." };
+        if (_scene == null) return new { pending = true, code = _code, next = "Confirm this code with the user in Desuwa, then repeat editor_attach in this session." };
         _scene.Sync();
         return new { permission = _write ? "edit" : "read", _scene.Revision, scene = _session.Document.Id };
     }
@@ -155,7 +155,7 @@ internal sealed class EditorCollaboration : IDisposable {
         Task<CallToolResult> Use(McpServer server, CancellationToken ct, Func<LiveScene, object> action, bool write = false) =>
             Call(server, ct, _ => {
                 if (_paused || !_tools.IsVisible) throw new InvalidOperationException("Editor paused or inactive.");
-                var scene = _scene ?? throw new UnauthorizedAccessException("Call editor.attach and obtain permission first.");
+                var scene = _scene ?? throw new UnauthorizedAccessException("Call editor_attach and obtain permission first.");
                 if (write && !_write) throw new UnauthorizedAccessException("Read-only connection.");
                 if (write && Busy(scene)) throw new InvalidOperationException("Editor busy. Wait for input to finish.");
                 scene.Sync();
@@ -164,30 +164,30 @@ internal sealed class EditorCollaboration : IDisposable {
         void Read(string name, string description, Func<LiveScene, object> action) =>
             Add(name, description, (McpServer server, CancellationToken ct) => Use(server, ct, action));
 
-        Add("editor.attach", "Request access. Show the returned pairing code to the user and repeat in this session after approval.",
+        Add("editor_attach", "Request access. Show the returned pairing code to the user and repeat in this session after approval.",
             (McpServer server, CancellationToken ct) => Call(server, ct, id => {
                 if (_paused || !_tools.IsVisible) throw new InvalidOperationException("Editor paused or inactive.");
                 return Attach(id);
             }));
-        Add("editor.detach", "Revoke this session's editor access.", (McpServer server, CancellationToken ct) => Call(server, ct, _ => {
+        Add("editor_detach", "Revoke this session's editor access.", (McpServer server, CancellationToken ct) => Call(server, ct, _ => {
             Revoke("助手已断开。");
             return new { detached = true };
         }));
-        Read("editor.context", "Read revision, permission, busy state, displays and selection.", scene => {
+        Read("editor_context", "Read revision, permission, busy state, displays and selection.", scene => {
             var surface = _workspace.ActiveLayer.Surface;
             return new { scene.Revision, scene = _session.Document.Id, busy = Busy(scene), canEdit = _write,
                 displays = _workspace.Layers.Count, selection = Selection(), surface.Bounds.Width, surface.Bounds.Height };
         });
-        Read("editor.selection", "Read selected elements without changing focus.", scene => new { scene.Revision, selection = Selection() });
-        Add("editor.changes", "Changes since revision by author and affected records. Refresh tree if expired.",
+        Read("editor_selection", "Read selected elements without changing focus.", scene => new { scene.Revision, selection = Selection() });
+        Add("editor_changes", "Changes since revision by author and affected records. Refresh tree if expired.",
             (McpServer s, CancellationToken ct, long revision) => Use(s, ct, scene => scene.Changes(revision)));
-        Add("editor.capture", "Capture the live wallpaper only. Coordinates in DIP, pixel scale supplied.",
+        Add("editor_capture", "Capture the live wallpaper only. Coordinates in DIP, pixel scale supplied.",
             (McpServer s, CancellationToken ct, int maxEdge = 1600) => Use(s, ct, scene => Measure(scene, maxEdge)));
-        Add("editor.highlight", "Briefly outline an element without selecting it.",
+        Add("editor_highlight", "Briefly outline an element without selecting it.",
             (McpServer s, CancellationToken ct, string target) => Use(s, ct, scene => Show(scene, target, false)));
-        Add("editor.reveal", "Scroll the hierarchy to an element and outline it without changing selection. Use on request.",
+        Add("editor_reveal", "Scroll the hierarchy to an element and outline it without changing selection. Use on request.",
             (McpServer s, CancellationToken ct, string target) => Use(s, ct, scene => Show(scene, target, true)));
-        Add("script.describe", AuthoringScript.DescribeHelp,
+        Add("script_describe", AuthoringScript.DescribeHelp,
             (McpServer s, CancellationToken ct, string? type = null, bool typescript = false) =>
                 Use(s, ct, _ => AuthoringScript.Describe(_session.Registry, type, typescript)));
         async Task<object> Script(LiveScene scene, string code, long? revision, CancellationToken ct) {
@@ -201,26 +201,26 @@ internal sealed class EditorCollaboration : IDisposable {
             if (revision != null) Activity(scene, "运行创作脚本");
             return result;
         }
-        Add("script.evaluate", AuthoringScript.EvaluateHelp,
+        Add("script_evaluate", AuthoringScript.EvaluateHelp,
             (McpServer s, CancellationToken ct, string code) => Use(s, ct, scene => Script(scene, code, null, ct)));
-        Add("script.execute", AuthoringScript.ExecuteHelp,
+        Add("script_execute", AuthoringScript.ExecuteHelp,
             (McpServer s, CancellationToken ct, long revision, string code) =>
                 Use(s, ct, scene => Script(scene, code, revision, ct), write: true));
-        Add("catalog.search", "Search the editor's loaded plugins and prefabs.",
+        Add("catalog_search", "Search the editor's loaded plugins and prefabs.",
             (McpServer s, CancellationToken ct, string query = "") => Use(s, ct, _ => Catalog.Search(_session.Registry, query)));
-        Add("catalog.describe", "Describe a registered type ID and native encoded fields.",
+        Add("catalog_describe", "Describe a registered type ID and native encoded fields.",
             (McpServer s, CancellationToken ct, string type) => Use(s, ct, _ => Catalog.Describe(_session.Registry[type])));
-        Read("scene.tree", "Read ordered element hierarchy, stable IDs and variables.", scene => scene.Tree(""));
-        Add("scene.search", "Find elements by name or type.",
+        Read("scene_tree", "Read ordered element hierarchy, stable IDs and variables.", scene => scene.Tree(""));
+        Add("scene_search", "Find elements by name or type.",
             (McpServer s, CancellationToken ct, string query) => Use(s, ct, scene => scene.Tree(query)));
-        Add("scene.inspect", "Native scene JSON or one element with placement and child IDs. Defaults in catalog.describe.",
+        Add("scene_inspect", "Native scene JSON or one element with placement and child IDs. Defaults in catalog_describe.",
             (McpServer s, CancellationToken ct, string? target = null) => Use(s, ct, scene => scene.Inspect(target)));
-        Read("scene.measure", "Transformed bounds in DIP on the active display.", scene => Measure(scene, null));
-        Read("scene.validate", "Check references, parameters and modifier compatibility.", scene => {
+        Read("scene_measure", "Transformed bounds in DIP on the active display.", scene => Measure(scene, null));
+        Read("scene_validate", "Check references, parameters and modifier compatibility.", scene => {
             scene.Validate(_session.Document);
             return new { scene.Revision, valid = true };
         });
-        Add("scene.patch", "One live undo step. Use your read revision. On conflict inspect and discuss, never blindly retry. " + PatchExecutor.Help,
+        Add("scene_patch", "One live undo step. Use your read revision. On conflict inspect and discuss, never blindly retry. " + PatchExecutor.Help,
             (McpServer s, CancellationToken ct, long revision, JsonObject[] operations) => Use(s, ct, scene => {
                 var result = scene.Patch(revision, operations);
                 Activity(scene, $"{operations.Length} 项操作 · {operations[0]["op"]}");
@@ -232,8 +232,8 @@ internal sealed class EditorCollaboration : IDisposable {
                 Activity(scene, redo ? "重做" : "撤销");
                 return result;
             }, write: true));
-        Replay("scene.undo", false);
-        Replay("scene.redo", true);
+        Replay("scene_undo", false);
+        Replay("scene_redo", true);
         return tools;
     }
 

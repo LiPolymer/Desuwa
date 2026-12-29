@@ -30,7 +30,7 @@ internal static class EditorHttp {
         builder.Services.AddRouting();
         builder.Services.AddMcpServer(options => {
             options.ServerInfo = new Implementation { Name = "Desuwa.Editor", Version = "0.2.0" };
-            options.ServerInstructions = "Call editor.attach first. Confirm the pairing code with the user before accessing the live wallpaper.";
+            options.ServerInstructions = "Call editor_attach first. Confirm the pairing code with the user before accessing the live wallpaper.";
         }).WithHttpTransport(options => {
             options.Stateless = false;
             options.MaxIdleSessionCount = 16;

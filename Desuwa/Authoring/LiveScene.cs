@@ -49,7 +49,7 @@ internal sealed class LiveScene : IDisposable {
     }
 
     Snapshot At(long revision) => _snapshots.FirstOrDefault(s => s.Revision == revision) ??
-        throw new InvalidOperationException($"Unknown or expired revision {revision}. Refresh scene.tree (current {Revision}).");
+        throw new InvalidOperationException($"Unknown or expired revision {revision}. Refresh scene_tree (current {Revision}).");
 
     internal object Changes(long since) {
         var initial = At(since);

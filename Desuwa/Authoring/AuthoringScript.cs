@@ -38,7 +38,7 @@ internal sealed record ScriptOutput(JsonObject[] Operations, JsonNode? Result) {
 
 internal static class AuthoringScript {
     internal const int MaxOperations = 1024;
-    internal const string ExecuteHelp = "Run a synchronous JavaScript function body on the specified revision; one atomic undo. Use script.describe for API. Return only useful JSON (handles return IDs). No host access.";
+    internal const string ExecuteHelp = "Run a synchronous JavaScript function body on the specified revision; one atomic undo. Use script_describe for API. Return only useful JSON (handles return IDs). No host access.";
     internal const string EvaluateHelp = "Read-only JavaScript function body on a snapshot. Example: return scene.elements('clock').map(e=>[e.id,e.name,e.bounds]);";
     internal const string DescribeHelp = "Get JavaScript API help, a registered type's schema (type), or TypeScript declarations (typescript=true). Core IDs accept short names.";
     static readonly SemaphoreSlim Slot = new(1, 1);
@@ -98,7 +98,7 @@ internal static class AuthoringScript {
             scene.create(type,{name?,...fields}) or parent.create; e.children, e.modifiers, e.name, e.type, e.id, e.enabled, e.fields, e.get(key), e.placement.
             e.set(key,value) or e.set(fields), e.rename(name), e.enable(bool), e.place(fields), e.modifier(type,fields?), e.layout(type,fields?), e.owned(key), e.move(index), e.remove().
             e.drive(field,[driver(type,fields?,stacks?),driver.variable(v)]); scene.variable(name,kind,value), v.setValue(value), e.expose(field,name,group?).
-            Core type shorthand 'clock' = 'desuwa.core:clock'. Use catalog.search and script.describe(type) for native encoded values. scene.patch(op) appends a raw operation without updating the JS view.
+            Core type shorthand 'clock' = 'desuwa.core:clock'. Use catalog_search and script_describe(type) for native encoded values. scene.patch(op) appends a raw operation without updating the JS view.
             Live canvas.width/height, canvas.contains(e.bounds) are DIP measurements BEFORE edits; canvas and bounds are null offline. Missing fields use plugin defaults at commit.
             1024 operations, 200000 statements, 2 seconds. No CLR, file, network or dynamic code. Example: for(let i=0;i<6;i++) scene.create('clock',{name:`Clock ${i}`,format:'HH:mm'}).place({left:i*180,top:40,width:170,height:80}); return scene.elements('clock').length;
             """;

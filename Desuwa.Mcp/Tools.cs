@@ -13,38 +13,38 @@ internal sealed class Tools(Workspace workspace) {
         void Add(string name, string description, Delegate handler) =>
             options.ToolCollection!.Add(McpServerTool.Create(handler, new() { Name = name, Description = description }));
 
-        Add("catalog.search", "Discover registered element, modifier, arrangement, driver and owned model type IDs plus prefab IDs.",
+        Add("catalog_search", "Discover registered element, modifier, arrangement, driver and owned model type IDs plus prefab IDs.",
             (string query = "") => Read(() => Catalog.Search(workspace.Registry, query)));
-        Add("catalog.describe", "Get encoded defaults, bounds, choices, driver slots and placement fields for a registered type ID.",
+        Add("catalog_describe", "Get encoded defaults, bounds, choices, driver slots and placement fields for a registered type ID.",
             (string type) => Read(() => Catalog.Describe(workspace.Registry[type])));
-        Add("script.describe", AuthoringScript.DescribeHelp,
+        Add("script_describe", AuthoringScript.DescribeHelp,
             (string? type = null, bool typescript = false) => Read(() => AuthoringScript.Describe(workspace.Registry, type, typescript)));
-        Add("script.evaluate", AuthoringScript.EvaluateHelp,
+        Add("script_evaluate", AuthoringScript.EvaluateHelp,
             (string code, CancellationToken ct) => Run(() => workspace.ScriptAsync(code, null, ct), ct));
-        Add("script.execute", AuthoringScript.ExecuteHelp,
+        Add("script_execute", AuthoringScript.ExecuteHelp,
             (long revision, string code, CancellationToken ct) => Run(() => workspace.ScriptAsync(code, revision, ct), ct));
-        Add("assets.list", "List workspace managed file references and candidate media files in inbox/.",
+        Add("assets_list", "List workspace managed file references and candidate media files in inbox/.",
             () => Read(workspace.ListAssets));
-        Add("assets.import", "Import one media file by leaf name from workspace/inbox. Returns the encoded managed reference.",
+        Add("assets_import", "Import one media file by leaf name from workspace/inbox. Returns the encoded managed reference.",
             (string file, CancellationToken token) => Run(() => workspace.Import(file, token), token));
-        Add("scene.open", "Replace the draft from a saved name or a template: Blank, GradientClock, FluidDashboard, TidalLight. Discards unsaved changes only if discard=true.",
+        Add("scene_open", "Replace the draft from a saved name or a template: Blank, GradientClock, FluidDashboard, TidalLight. Discards unsaved changes only if discard=true.",
             (string? name = null, string template = "Blank", bool discard = false) => Read(() => workspace.Open(name, template, discard)));
-        Add("scene.inspect", "Read the current revision and native scene JSON with stable IDs. Use catalog.describe for values omitted from state.",
+        Add("scene_inspect", "Read the current revision and native scene JSON with stable IDs. Use catalog_describe for values omitted from state.",
             () => Read(workspace.Inspect));
-        Add("scene.patch", "Atomic ordered batch on a private draft. revision must match scene.inspect. " + PatchExecutor.Help,
+        Add("scene_patch", "Atomic ordered batch on a private draft. revision must match scene_inspect. " + PatchExecutor.Help,
             (long revision, JsonObject[] operations) => Read(() => workspace.Patch(revision, operations)));
-        Add("scene.validate", "Check schema, references, exposed parameters and modifier compatibility.", () => Read(workspace.Validate));
-        Add("scene.undo", "Undo one patch.", (long revision) => Read(() => workspace.Replay(revision, false)));
-        Add("scene.redo", "Redo one patch.", (long revision) => Read(() => workspace.Replay(revision, true)));
-        Add("scene.render", "Render the draft at the requested DIP size (1:1 pixels), returning PNG plus transformed host bounds. Optional crop [x,y,w,h].",
+        Add("scene_validate", "Check schema, references, exposed parameters and modifier compatibility.", () => Read(workspace.Validate));
+        Add("scene_undo", "Undo one patch.", (long revision) => Read(() => workspace.Replay(revision, false)));
+        Add("scene_redo", "Redo one patch.", (long revision) => Read(() => workspace.Replay(revision, true)));
+        Add("scene_render", "Render the draft at the requested DIP size (1:1 pixels), returning PNG plus transformed host bounds. Optional crop [x,y,w,h].",
             (CancellationToken token, int width = 1280, int height = 720, int[]? crop = null) =>
                 Run(() => workspace.Render(width, height, true, crop, token), token));
-        Add("scene.measure", "Measure element host bounding boxes relative to the scene, in DIP.",
+        Add("scene_measure", "Measure element host bounding boxes relative to the scene, in DIP.",
             (CancellationToken token, int width = 1280, int height = 720) =>
                 Run(() => workspace.Render(width, height, false, null, token), token));
-        Add("scene.save", "Write a named .json draft in the workspace. Existing names require overwrite=true.",
+        Add("scene_save", "Write a named .json draft in the workspace. Existing names require overwrite=true.",
             (long revision, string name, bool overwrite = false) => Read(() => workspace.Save(revision, name, overwrite)));
-        Add("scene.export", "Export current draft with managed dependencies to <name>.desu.zip. Does not overwrite.",
+        Add("scene_export", "Export current draft with managed dependencies to <name>.desu.zip. Does not overwrite.",
             (long revision, string name, CancellationToken token) => Run(() => workspace.Export(revision, name, token), token));
     }
 
