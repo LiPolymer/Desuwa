@@ -73,6 +73,30 @@
                 <Grid x:Name="PropertyHeader" Grid.Row="1" Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto">
                     <TextBlock x:Name="PropertyTitle" Margin="12,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                     <Border Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag" IsVisible="{Binding #SceneGrip.IsVisible}" />
+                    <Button x:Name="CollaborationButton" IsVisible="False" HorizontalAlignment="Right" Margin="54,0,4,0"
+                            Classes="tool" Width="32" Height="32" MinWidth="0" Padding="0"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center" AutomationProperties.Name="MCP 协作">
+                        <icons:FluentIcon Icon="Connector" FontSize="16" />
+                        <Button.Flyout>
+                            <Flyout>
+                                <StackPanel Width="268" Spacing="10">
+                                    <TextBlock Text="本机 MCP 协作" FontWeight="SemiBold" FontSize="15" />
+                                    <TextBlock x:Name="PeerStatus" TextWrapping="Wrap" />
+                                    <SelectableTextBlock x:Name="PeerEndpoint" FontFamily="Consolas" FontSize="13"
+                                                         IsVisible="False" ToolTip.Tip="选中并复制到 MCP 客户端" />
+                                    <TextBlock x:Name="PeerActivity" TextWrapping="Wrap" FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <Button x:Name="ListenButton" Content="允许请求连接" HorizontalAlignment="Stretch" />
+                                    <Grid x:Name="PermissionButtons" ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="False">
+                                        <Button x:Name="ReadButton" Content="只读" HorizontalAlignment="Stretch" />
+                                        <Button x:Name="WriteButton" Grid.Column="1" Content="允许编辑" HorizontalAlignment="Stretch" />
+                                    </Grid>
+                                    <Button x:Name="PauseButton" Content="暂停协作" HorizontalAlignment="Stretch" IsVisible="False" />
+                                    <Button x:Name="DisconnectButton" Content="关闭协作" HorizontalAlignment="Stretch" IsVisible="False" />
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
                     <Button x:Name="UndoButton" Grid.Column="1" Classes="tool" Width="32" Height="32"
                             AutomationProperties.Name="撤销" ToolTip.Tip="撤销 (Ctrl+Z)">
                         <icons:FluentIcon Icon="ArrowUndo" FontSize="16" />
