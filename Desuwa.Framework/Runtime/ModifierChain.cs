@@ -96,6 +96,7 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
         DriverEngine? _scope;
         IDisposable? _binding;
         readonly List<(ExposedParameter Parameter, string Slot)> _targets = [];
+        internal bool Resolved => _definition != null;
         internal IReadOnlyList<Modifier> Members => _definition?.Modifiers ?? [];
 
         internal void Changed() {
@@ -174,6 +175,14 @@ internal sealed class ModifierChain(ElementHost host, Control view) : IDisposabl
                 member.Owner = null;
             }
             _definition = null;
+        }
+    }
+
+    internal Dictionary<Modifier, ModifierMount?>.KeyCollection TrackedModifiers => _mounts.Keys;
+    internal IEnumerable<PrefabModifier> UnresolvedPrefabs {
+        get {
+            foreach (var (instance, expansion) in _links)
+                if (instance.IsEnabled && !expansion.Resolved) yield return instance;
         }
     }
 

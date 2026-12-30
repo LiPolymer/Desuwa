@@ -36,6 +36,7 @@ public sealed partial class TypographyModifier : Modifier {
 
     internal static void Register(PluginBuilder builder) {
         builder.Modifier<TypographyModifier, TypographyRuntime>()
+            .AuthoringHelp("仅用于支持文字样式的元素。null 继承原样式，fontSize 单位 DIP。示例：{fontWeight:'light',foreground:{kind:'solid',color:'#FFFFF2E3'}}。")
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.TextFont, FontSize = 16 })
             .Requires<ITextElement>("仅适用于支持文本样式的组件。")
             .Inspector("字体与排版", static ui => {

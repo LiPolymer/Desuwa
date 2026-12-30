@@ -24,6 +24,15 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
         GeneratedModelSchemas.Apply(typeof(T), entry);
     }
 
+    /// <summary>Describe how to configure this model using its serialized field names.</summary>
+    public TBuilder AuthoringHelp(string text) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        if (Entry.Published || Entry.AuthoringHelp != null)
+            throw new InvalidOperationException($"Cannot redefine authoring help for '{Entry.Id}'.");
+        Entry.AuthoringHelp = text.Trim();
+        return (TBuilder)this;
+    }
+
     /// <summary>
     /// Registers a pre-bound <see cref="ModelField{TValue}"/> (created via <see cref="ModelField.Bind{TModel, TValue}"/>).
     /// </summary>

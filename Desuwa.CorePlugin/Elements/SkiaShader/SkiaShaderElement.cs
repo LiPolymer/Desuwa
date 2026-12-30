@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.RegularExpressions;
 using Avalonia.Media;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
@@ -17,7 +18,33 @@ public enum ShaderPreset {
 }
 
 [Element("skia-shader", "着色器底纹", "视觉")]
-public sealed partial class SkiaShaderElement : Element {
+public sealed partial class SkiaShaderElement : Element, IRuntimeDiagnosticProvider {
+    [GeneratedRegex(@"^error:[ \t]*(?:(\d+):[ \t]*(?:(\d+):[ \t]*)?)?([^\r\n]+)", RegexOptions.Multiline)]
+    private static partial Regex CompilerError();
+
+    IEnumerable<RuntimeDiagnostic> IRuntimeDiagnosticProvider.GetDiagnostics() {
+        if (Preset != ShaderPreset.Custom || CompileError is not { } error) yield break;
+        var matches = CompilerError().Matches(error);
+        if (matches.Count == 0) {
+            yield return new("error", error.Split('\n', 2)[0].TrimEnd(), "sksl", CustomSkslField.Id);
+            yield break;
+        }
+        foreach (Match match in matches) {
+            int? line = int.TryParse(match.Groups[1].ValueSpan, out var row) && row > 0 ? row : null;
+            int? column = int.TryParse(match.Groups[2].ValueSpan, out var col) && col > 0 ? col : null;
+            // Skia normally prints the source line and a caret range below the header.
+            if (line != null && column == null) {
+                int first = error.IndexOf('\n', match.Index + match.Length);
+                int second = first < 0 ? -1 : error.IndexOf('\n', first + 1);
+                if (second >= 0) {
+                    var marker = error.AsSpan(second + 1);
+                    var trimmed = marker.TrimStart(" \t");
+                    if (trimmed.StartsWith("^")) column = marker.Length - trimmed.Length + 1;
+                }
+            }
+            yield return new("error", match.Groups[3].Value, "sksl", CustomSkslField.Id, line, column);
+        }
+    }
     internal const double MinSpeed = 0.0;
     internal const double MaxSpeed = 5.0;
     internal const double MinScale = 0.2;

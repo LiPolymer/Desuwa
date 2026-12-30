@@ -53,6 +53,31 @@ return { group, count: group.children.length };
 
 脚本不提供 CLR、文件、网络、动态求值或异步 API。单次最多 65,536 个代码字符、1,024 项操作；解释器限制 200,000 条语句、2 秒、32 MiB 分配和 128 层递归。这是进程内解释器的资源限制，不是操作系统沙箱。只执行可信代码；插件仍由宿主加载并执行。
 
+## 按需查询与局部修改
+
+`script_describe` 和 `catalog_describe` 使用相同的类型查询参数。传 `type` 时默认返回单个完整对象；传 `types` 时默认返回紧凑文本，支持 1 到 32 个类型，按请求顺序去重。`detail` 可以显式选择 `compact` 或 `full`。批量 `full` 返回数组，包含可选字段的枚举值、布局约束、子模型形态和插件提供的 `help`。
+
+```json
+{"types":["clock","typography","brush","free","skia-shader"],"detail":"compact"}
+```
+
+`.create()`、`.modifier()`、`.set()` 及 `scene_patch` 的 `fields` 和 `setField` 均接受嵌套对象。固定子模型和同类型插槽按字段合并，保留未指定字段与已有驱动。可空插槽传 `null` 清空，类型不唯一时用 `$type` 指定注册 ID。数组会替换整个集合并创建新条目；只需修改单个已识别条目时，用 `scene_inspect` 获取它的 GUID 后通过 `scene_patch` 修改。`setOwned` 仍接受原生序列化记录。
+
+```js
+const clock = scene.create('clock', {format:'HH:mm'});
+clock.modifier('typography', {fontSize:88, fontWeight:'light',
+  foreground:{kind:'solid', color:'#FFFFF2E3'}});
+clock.modifier('background', {brush:{kind:'linear',
+  stops:[{offset:0,color:'#101A39'}, {offset:1,color:'#EC9194'}]}});
+return clock;
+```
+
+长文本使用 `lake.replaceText('customSksl', {find:'wave-.5', replace:'wave-.45'})`，或 `scene_patch` 中的一项 `{"op":"replaceText","target":"…","field":"customSksl","find":"wave-.5","replace":"wave-.45"}`。按大小写与换行精确匹配，不解释正则或替换符。空查找串、零次命中、多次命中（含重叠）或目标字段冲突都会拒绝整批操作。
+
+`scene_validate` 用于文档检查。`editor_diagnostics` 读取挂载后的实际问题，可传 `target` 为元素 GUID 或完整名称，同名元素全部返回。省略可查询全场。返回 `revision`、`ready` 和 `diagnostics`，每条含 `targetId`、`type`、`severity`、`source`、`message`，可带 `field`、从 1 开始的 `line` 和 `column` 以及预置 `instancePath`。实时模式查询当前显示器，独立模式使用隔离预览，可指定 `width` 和 `height`。未挂载的内容不参与诊断，`ready=false` 表示可能仍在等待画面。修复后再次查询可确认错误是否消失。
+
+插件作者可以在模型注册链上用 `.AuthoringHelp("…")` 补充编码、单位和示例。在元素、视图、布局、修饰器或修饰器运行时实现 `IRuntimeDiagnosticProvider.GetDiagnostics()` 可以提供当前问题。只读取现有状态，避免额外加载、泄漏文件路径或返回整段源码。
+
 ## 独立草稿：启动
 
 在仓库根目录用 .NET 10 SDK 构建。

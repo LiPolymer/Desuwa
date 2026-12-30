@@ -75,7 +75,62 @@ public sealed class AuthoringScriptTests : IDisposable {
         Assert.Empty(Root.Children);
     }
 
+    [Fact]
+    public async Task NestedBrushFieldsMergeAndGradientStopsRoundTripAsOrdinaryObjects() {
+        var result = await Run("""
+            const clock = scene.create('clock');
+            const font = clock.modifier('typography',{fontWeight:'light',foreground:{kind:'solid', color:'#FFFFF2E3'}});
+            font.set({foreground:{opacity:0.7}});
+            const shape = scene.create('shape',{fill:{kind:'linear',start:{x:0,y:0},end:{x:1,y:1},
+              stops:[{offset:0,color:'#101A39'},{offset:1,color:'#EC9194'}]}});
+            return [font.owned('foreground').get('color'),shape.get('fill').stops.length];
+            """);
+        Assert.Equal("#FFFFF2E3", result.GetProperty("result")[0].GetString());
+        Assert.Equal(2, result.GetProperty("result")[1].GetInt32());
+        var shape = Assert.IsType<Desuwa.CorePlugin.Elements.Shape.ShapeElement>(Root.Children[1]);
+        var stops = shape.FillModel.Stops.Items;
+        Assert.NotNull(stops[0].Id);
+        Assert.NotEqual(stops[0].Id, stops[1].Id);
+        var query = await Run("""
+            const fg = scene.elements('clock')[0].modifiers[0].get('foreground');
+            const fill = scene.elements('shape')[0].owned('fill');
+            return [fg.kind,fg.opacity,fill.get('stops')[1].offset,fill.get('end').x];
+            """, false);
+        Assert.Equal("[\"solid\",0.7,1,1]", query.GetProperty("result").GetRawText());
+        var revision = _live.Revision;
+        await Assert.ThrowsAnyAsync<Exception>(() => Run("""
+            scene.elements('clock')[0].rename('should roll back');
+            scene.elements('shape')[0].set({fill:{stops:[{offset:0.8},{offset:0.2}]}});
+            """));
+        Assert.NotEqual("should roll back", Root.Children[0].Name);
+        Assert.Equal(revision, _live.Revision);
+        Assert.Same(stops, shape.FillModel.Stops.Items);
+        await Run("scene.elements('shape')[0].owned('fill').set({stops:[{offset:0},{offset:.25},{offset:1}]});");
+        Assert.Equal(3, shape.FillModel.Stops.Items.Count);
+        _workspace.Replay(false);
+        Assert.Same(stops[0], shape.FillModel.Stops.Items[0]);
+    }
+
+    [Fact]
+    public async Task ReplaceTextIsLiteralAndPreservesMultilineUnicodeAndHistory() {
+        await Run("scene.create('skia-shader',{preset:'custom',customSksl:'// 夜色\\r\\nwave-.5; // waveX5'});");
+        var change = await Run("""
+            const shader = scene.elements()[0];
+            shader.replaceText('customSksl',{find:'wave-.5',replace:'wave-.45 /* $& */'});
+            return shader.get('customSksl');
+            """);
+        var query = await Run("return scene.elements()[0].get('customSksl');", false);
+        Assert.Equal("// 夜色\r\nwave-.45 /* $& */; // waveX5", query.GetProperty("result").GetString());
+        Assert.Equal(change.GetProperty("result").GetString(), query.GetProperty("result").GetString());
+        _workspace.Replay(false);
+        var shader = Assert.IsType<Desuwa.CorePlugin.Elements.SkiaShader.SkiaShaderElement>(Root.Children[0]);
+        Assert.Equal("// 夜色\r\nwave-.5; // waveX5", shader.CustomSksl);
+    }
+
     [Theory]
+    [InlineData("scene.create('skia-shader',{customSksl:'aaa'}).replaceText('customSksl',{find:'aa',replace:'x'});", true)]
+    [InlineData("scene.create('clock').replaceText('format',{find:'',replace:'x'});", true)]
+    [InlineData("scene.create('clock',{format:'HH:mm'}).replaceText('format',{find:'xx',replace:'y'});", true)]
     [InlineData("scene.create('clock'); throw new Error('no');", true)]
     [InlineData("scene.create('clock').set('bogus', 42);", true)]
     [InlineData("scene.root.rename('changed');", false)]

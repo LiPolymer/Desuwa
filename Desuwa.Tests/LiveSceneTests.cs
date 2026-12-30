@@ -65,6 +65,29 @@ public sealed class LiveSceneTests {
     }
 
     [Fact]
+    public void ExactReplacementRejectsHumanEditsEvenWhenMatchRemainsUnique() {
+        var registry = TestRegistry.CreateCore();
+        var shader = new Desuwa.CorePlugin.Elements.SkiaShader.SkiaShaderElement { CustomSksl = "wave-.5" };
+        var doc = TestRegistry.CreateDocument(registry, root => root.Children.Add(shader));
+        using var session = SceneSession.CreateIsolated(doc, registry, ScenePurpose.Editor);
+        using var workspace = new EditorWorkspace(registry, session.History);
+        using var live = new LiveScene(session, workspace, Guid.NewGuid());
+        var initial = live.Revision;
+        JsonObject Edit(string find) => new() { ["op"] = "replaceText", ["target"] = shader.Id.ToString(),
+            ["field"] = "customSksl", ["find"] = find, ["replace"] = "wave-.45" };
+        shader.CustomSksl = "// updated by hand\nwave-.5";
+        Assert.Contains("Conflict", Assert.Throws<ArgumentException>(() => live.Patch(initial, [Edit("wave-.5")])).Message);
+        Assert.Contains("No exact match", Assert.Throws<ArgumentException>(() => live.Patch(live.Revision, [Edit("WAVE-.5")])).Message);
+        Assert.Contains("Ambiguous", Assert.Throws<ArgumentException>(() => live.Patch(live.Revision, [Edit("a")])).Message);
+        Assert.Equal("// updated by hand\nwave-.5", shader.CustomSksl);
+        var revision = live.Revision;
+        doc.Root.Name = "unrelated";
+        live.Patch(revision, [Edit("wave-.5")]);
+        Assert.Equal("// updated by hand\nwave-.45", shader.CustomSksl);
+        Assert.Equal("unrelated", doc.Root.Name);
+    }
+
+    [Fact]
     public void FailedEditPreservesRedoAndLiveReferences() {
         var registry = TestRegistry.CreateCore();
         var doc = TestRegistry.CreateDocument(registry);

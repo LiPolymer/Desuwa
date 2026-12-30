@@ -12,7 +12,7 @@ public sealed class DriverStateContext {
     readonly bool _clone;
     readonly Dictionary<Guid, Guid>? _idMap;
     HashSet<Guid>? _ids;
-    const int MaxOwnedDepth = 16;
+    internal const int MaxOwnedDepth = 16;
     int _ownedDepth;
     int _nodes;
     int _depth;

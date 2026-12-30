@@ -181,6 +181,9 @@ internal sealed class EditorCollaboration : IDisposable {
         Read("editor_selection", "Read selected elements without changing focus.", scene => new { scene.Revision, selection = Selection() });
         Add("editor_changes", "Changes since revision by author and affected records. Refresh tree if expired.",
             (McpServer s, CancellationToken ct, long revision) => Use(s, ct, scene => scene.Changes(revision)));
+        Add("editor_diagnostics", SceneFrame.DiagnosticsHelp,
+            (McpServer s, CancellationToken ct, string? target = null) =>
+                Use(s, ct, scene => SceneFrame.Diagnostics(_workspace.ActiveLayer.Surface, scene.Revision, target)));
         Add("editor_capture", "Capture the live wallpaper only. Coordinates in DIP, pixel scale supplied.",
             (McpServer s, CancellationToken ct, int maxEdge = 1600) => Use(s, ct, scene => Measure(scene, maxEdge)));
         Add("editor_highlight", "Briefly outline an element without selecting it.",
@@ -188,8 +191,8 @@ internal sealed class EditorCollaboration : IDisposable {
         Add("editor_reveal", "Scroll the hierarchy to an element and outline it without changing selection. Use on request.",
             (McpServer s, CancellationToken ct, string target) => Use(s, ct, scene => Show(scene, target, true)));
         Add("script_describe", AuthoringScript.DescribeHelp,
-            (McpServer s, CancellationToken ct, string? type = null, bool typescript = false) =>
-                Use(s, ct, _ => AuthoringScript.Describe(_session.Registry, type, typescript)));
+            (McpServer s, CancellationToken ct, string? type = null, bool typescript = false, string[]? types = null, string? detail = null) =>
+                Use(s, ct, _ => AuthoringScript.Describe(_session.Registry, type, typescript, types, detail)));
         async Task<object> Script(LiveScene scene, string code, long? revision, CancellationToken ct) {
             void Authorize() {
                 lifetime.ThrowIfCancellationRequested();
@@ -208,8 +211,9 @@ internal sealed class EditorCollaboration : IDisposable {
                 Use(s, ct, scene => Script(scene, code, revision, ct), write: true));
         Add("catalog_search", "Search the editor's loaded plugins and prefabs.",
             (McpServer s, CancellationToken ct, string query = "") => Use(s, ct, _ => Catalog.Search(_session.Registry, query)));
-        Add("catalog_describe", "Describe a registered type ID and native encoded fields.",
-            (McpServer s, CancellationToken ct, string type) => Use(s, ct, _ => Catalog.Describe(_session.Registry[type])));
+        Add("catalog_describe", Catalog.DescribeHelp,
+            (McpServer s, CancellationToken ct, string? type = null, string[]? types = null, string? detail = null) =>
+                Use(s, ct, _ => Catalog.Describe(_session.Registry, type, types, detail)));
         Read("scene_tree", "Read ordered element hierarchy, stable IDs and variables.", scene => scene.Tree(""));
         Add("scene_search", "Find elements by name or type.",
             (McpServer s, CancellationToken ct, string query) => Use(s, ct, scene => scene.Tree(query)));

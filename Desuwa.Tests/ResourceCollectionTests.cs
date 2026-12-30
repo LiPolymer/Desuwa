@@ -139,6 +139,12 @@ public sealed class ResourceCollectionTests : IDisposable {
         Assert.True(media.Shuffle);
         var slides = Assert.IsType<ResourceCollection.Snapshot>(media.Source);
         Assert.Equal(image, slides.Items[1]);
+
+        media.SetMetadata(0, 0, 0, "private media error");
+        var issue = Assert.Single(Desuwa.Framework.Runtime.SceneDiagnostics.Collect(surface, instance.Id.ToString()));
+        Assert.Equal(media.Id, issue.TargetId);
+        Assert.Equal(instance.Id, Assert.Single(issue.InstancePath!));
+        Assert.Empty(Desuwa.Framework.Runtime.SceneDiagnostics.Collect(surface, copy.Root.Id.ToString()));
     }
 
     [Fact]

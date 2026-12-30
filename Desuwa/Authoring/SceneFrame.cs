@@ -10,6 +10,12 @@ using Desuwa.Graphics;
 namespace Desuwa.Services;
 
 internal static class SceneFrame {
+    internal const string DiagnosticsHelp = "Current runtime issues, including SkSL compilation and media errors. Filter by element GUID or exact name, or omit target for all. Locations are 1-based when available. ready=false can indicate pending media.";
+
+    internal static object Diagnostics(SceneSurface surface, long revision, string? target) => new {
+        revision, ready = SceneCoverService.Ready(surface), diagnostics = SceneDiagnostics.Collect(surface, target)
+    };
+
     internal static object Measure(SceneSurface surface) => surface.Hosts.Select(host => {
         var rect = new Rect(host.Bounds.Size).TransformToAABB(host.TransformToVisual(surface) ?? Matrix.Identity);
         return new { host.Context.Element.Id, host.Context.Element.Name, rect.X, rect.Y, rect.Width, rect.Height };

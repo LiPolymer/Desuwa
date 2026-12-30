@@ -362,6 +362,7 @@ public sealed partial class BrushModel : OwnedModel {
         BrushStopModel.Register(builder);
 
         builder.Model<BrushModel>()
+            .AuthoringHelp("颜色用 #RRGGBB 或 #AARRGGBB。linear 的 start/end 和 radial 的 center/origin 用归一化 {x,y}。stops 整体替换，2–64 个色标按 offset 升序，如 [{offset:0,color:'#101A39'},{offset:1,color:'#EC9194'}]。")
             .ValueEditor("画刷", static (model, owner, services, context) => {
                 var editor = new BrushEditor {
                     Model = model,

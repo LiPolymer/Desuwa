@@ -64,6 +64,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider) : IPlugin {
         MotionModifiers.Register(builder);
         HoverModifiers.Register(builder);
         builder.Element<ContainerElement>()
+            .AuthoringHelp("默认自由布局。用 parent.create 创建子元素，child.place 设置其在父容器内的位置。铺满父容器用 {hPin:'stretch',vPin:'stretch'}。")
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.Board, FontSize = 16 })
             .View(static (model, context) => new ContainerView(model, context))
             .Inspector("容器设置", static ui => {
@@ -100,6 +101,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider) : IPlugin {
             });
         builder.Service(ServiceScope.Application, () => new ClockService(timeProvider ?? TimeProvider.System));
         builder.Element<ClockElement, ClockView>()
+            .AuthoringHelp("format 使用 .NET 日期时间格式，如 HH:mm 或 MM' 月 'dd' 日 'dddd。timeZoneId 默认本地时区。用 typography 修饰器设置字体和前景画刷。")
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.Clock, FontSize = 16 })
             .Inspector("时钟设置", static ui => {
                 ui.Field(ClockElement.FormatField);
@@ -209,6 +211,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider) : IPlugin {
                 ui.Field(SystemStatsElement.HorizontalField);
             });
         builder.Element<ShapeElement, ShapeView>()
+            .AuthoringHelp("填充用 fill 画刷；描边同时设置 stroke 和 strokeThickness。自定义路径用 {kind:'customPath',pathData:'M0 0 L100 0 L50 80 Z',pathStretch:'uniform'}。")
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.Shapes, FontSize = 16 })
             .Creator(static _ => ValueTask.FromResult<ShapeElement?>(ShapeElement.CreateDefault()))
             .Gizmo<ShapeGizmo>()
@@ -255,6 +258,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider) : IPlugin {
                 });
             });
         builder.Element<TypographyElement, TypographyView>()
+            .AuthoringHelp("text 为文字内容，letterSpacing 为字距。用 typography 修饰器控制字体，fill 和 stroke 分别设置填充和描边画刷。")
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.DrawText, FontSize = 16 })
             .Creator(static _ => ValueTask.FromResult<TypographyElement?>(TypographyElement.CreateDefault()))
             .Inspector("艺术字设置", static ui => {
@@ -357,6 +361,9 @@ public sealed class CorePlugin(TimeProvider? timeProvider) : IPlugin {
                 ui.Field(AudioVisualizerElement.HideWhenSilentField);
             });
         builder.Element<SkiaShaderElement, SkiaShaderView>()
+            .AuthoringHelp("preset='custom' 时用 customSksl 写 SkSL。按需声明下列 uniform，fragCoord 从左上起，返回预乘 Alpha。" +
+                "pointerReactive=true 时 iMouse 跟随鼠标，speed 控制 iTime。用 editor_diagnostics 查看编译错误。\n" +
+                SkiaShaderInspectorHelpers.UniformCheatSheet + " { return half4(half3(fragCoord.x/iResolution.x), 1); }")
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.ImageSparkle, FontSize = 16 })
             .Inspector("着色器底纹设置", static ui => {
                 ui.CustomMulti(SkiaShaderInspectorHelpers.CreatePresetSelector);

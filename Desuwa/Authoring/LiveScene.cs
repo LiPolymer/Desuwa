@@ -138,7 +138,8 @@ internal sealed class LiveScene : IDisposable {
             view = new { surface.Bounds.Width, surface.Bounds.Height, elements = SceneFrame.Measure(surface),
                 selection = _workspace.Selection.Select(e => e.Id).ToArray() };
         }
-        var output = await AuthoringScript.RunAsync(new(snapshot.Revision, snapshot.Scene, view), code, revision != null, token);
+        var input = new ScriptInput(snapshot.Revision, snapshot.Scene, AuthoringScript.Relations(_session.Registry), view);
+        var output = await AuthoringScript.RunAsync(input, code, revision != null, token);
         Check();
         var patch = output.Operations.Length == 0 ? null : Patch(snapshot.Revision, output.Operations, script: true);
         return output.Report(snapshot.Revision, patch);

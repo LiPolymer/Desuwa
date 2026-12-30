@@ -37,10 +37,15 @@ internal static class AuthoringPlugins {
         return loader.Registry;
     }
 
-    internal static string[] OwnedKeys(ModelRegistration entry) => entry.Children.Select(c => c.Key).ToArray();
+    internal static IEnumerable<OwnedRegistration> ChildTypes(PluginRegistry registry, ChildRegistration child) =>
+        registry.Registrations.OfType<OwnedRegistration>().Where(r => child.ModelType.IsAssignableFrom(r.ModelType));
 
-    internal static OwnedModel Child(ModelRegistration entry, IDrivable parent, string key) =>
-        entry.Children.Single(c => c.Key == key).Get(parent).Single();
+    internal static OwnedModel Child(ModelRegistration entry, IDrivable parent, string key) {
+        var relation = entry.Children.FirstOrDefault(c => c.Key == key);
+        if (relation == null || relation.Kind == ChildKind.List)
+            throw new ArgumentException($"Expected a fixed child or occupied slot at {entry.Id}.{key}.");
+        return relation.Get(parent).SingleOrDefault() ?? throw new ArgumentException($"Empty slot {entry.Id}.{key}.");
+    }
 
     internal static void WriteChild(PluginRegistry registry, ModelRegistration entry, IDrivable parent,
         string key, JsonNode? value) =>

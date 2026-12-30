@@ -21,14 +21,15 @@ internal static class SkiaShaderInspectorHelpers {
         (ShaderPreset.Custom, "自定义 SkSL")
     ];
 
-    const string UniformCheatSheet =
+    internal const string UniformCheatSheet =
         "uniform float2 iResolution;   // 画布尺寸 (px)\n" +
         "uniform float  iTime;         // 累计相位 (s)\n" +
         "uniform float2 iMouse;        // 归一化指针 (0..1)\n" +
         "uniform float  iScale;        // 缩放 (0.2..5.0)\n" +
         "uniform float  iIntensity;    // 强度 (0.0..1.0)\n" +
         "uniform float  iComplexity;   // 复杂度 (0.0..1.0)\n" +
-        "uniform half4  iColor1..4;    // 配色 1..4\n" +
+        "uniform half4 iColor1; uniform half4 iColor2;\n" +
+        "uniform half4 iColor3; uniform half4 iColor4;\n" +
         "half4 main(float2 fragCoord)";
 
     internal static Control CreatePresetSelector(IReadOnlyList<SkiaShaderElement> targets, InspectorContext context) {

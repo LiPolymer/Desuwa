@@ -1,7 +1,8 @@
 // The engine receives JSON, never a reference to a host model or service.
-(function (documentJson, viewJson, writable, limit, run) {
+(function (documentJson, viewJson, childrenJson, writable, limit, run) {
     'use strict';
     const document = JSON.parse(documentJson), view = JSON.parse(viewJson);
+    const relations = JSON.parse(childrenJson);
     const operations = [], byId = new Map(), metrics = new Map();
     for (const box of view?.elements ?? []) metrics.set(box.id, box);
     let sequence = 0;
@@ -15,6 +16,32 @@
         if (!writable) throw new Error('Read-only script. Use script.execute to edit.');
         if (operations.length >= limit) throw new Error(`Exceeded ${limit} operations`);
         operations.push(copy(op));
+    }
+    // Only unwrap registered child records. Ordinary object-valued fields (vectors,
+    // resource references, plugin codecs) must retain their native JSON shape.
+    function unpack(record) {
+        const state = record.state ??= {};
+        const keys = relations[record.type];
+        if (!keys) return state;
+        for (const key of Object.keys(keys)) {
+            const value = state[key];
+            if (value == null) continue;
+            function child(item) {
+                const fields = unpack(item);
+                if (keys[key].length > 1) fields.$type = item.type;
+                return fields;
+            }
+            state[key] = Array.isArray(value) ? value.map(child) : child(value);
+        }
+        return state;
+    }
+    function merge(state, type, key, value) {
+        const old = state[key];
+        const types = relations[type]?.[key];
+        if (types && old && value && !Array.isArray(value) && typeof value === 'object' &&
+            (!value.$type || value.$type === (old.$type ?? types[0]))) {
+            for (const [name, field] of Object.entries(value)) merge(old, old.$type ?? types[0], name, field);
+        } else state[key] = value;
     }
     function node(record, siblings) {
         const target = record.id;
@@ -30,19 +57,26 @@
                     for (const [k, v] of Object.entries(key)) this.set(k, v);
                 } else {
                     emit({op:'setField', target, field:key, value});
-                    state[key] = copy(value);
+                    merge(state, record.type, key, copy(value));
                 }
                 return this;
             },
             owned(key) {
-                // A new handle has no serialized defaults yet. The native patch
-                // resolves and validates the fixed child against the registration.
-                const id = target + '/' + key;
-                if (byId.has(id)) return byId.get(id);
-                const child = state[key];
-                if (Array.isArray(child) || child != null && typeof child !== 'object')
-                    throw new Error(`Not a fixed child: ${key}`);
-                return node({...child, id});
+                const types = relations[record.type]?.[key];
+                if (!types || Array.isArray(state[key])) throw new Error(`Not a single child: ${key}`);
+                const child = state[key] ??= {};
+                return node({type:child.$type ? qualify(child.$type) : types[0], state:child, id:target + '/' + key});
+            },
+            replaceText(field, {find, replace}) {
+                const text = state[field];
+                if (typeof text !== 'string' || typeof find !== 'string' || !find || typeof replace !== 'string')
+                    throw new Error('Expected text, non-empty find and string replace');
+                const start = text.indexOf(find);
+                if (start < 0) throw new Error(`No exact match in ${field}`);
+                if (text.indexOf(find, start + 1) >= 0) throw new Error(`Ambiguous match in ${field}`);
+                emit({op:'replaceText', target, field, find, replace});
+                state[field] = text.slice(0,start) + replace + text.slice(start + find.length);
+                return this;
             },
             drive(field, drivers) { emit({op:'setDriverStack', target, field, drivers}); return this; },
             expose(field, name, group = '') { emit({op:'expose', target, field, name, group}); return this; },
@@ -66,12 +100,13 @@
         siblings?.push(handle);
         return handle;
     }
-    function element(record, siblings, placement = {}) {
+    function element(record, siblings, placement = {}, native = false) {
+        if (native) unpack(record);
         const handle = node(record, siblings), target = record.id;
         const children = [], modifiers = [];
         const placements = new Map((record.arrangement?.placements ?? []).map(p => [p.childId, p.state]));
-        for (const item of record.modifiers ?? []) node(item, modifiers);
-        for (const child of record.children ?? []) element(child, children, placements.get(child.id));
+        for (const item of record.modifiers ?? []) { unpack(item); node(item, modifiers); }
+        for (const child of record.children ?? []) element(child, children, placements.get(child.id), true);
         const bounds = metrics.get(target);
         Object.defineProperties(handle, {
             children: {get: () => children.slice()}, modifiers: {get: () => modifiers.slice()},
@@ -105,7 +140,7 @@
         return v;
     }
     for (const v of document.variables ?? []) variable(v);
-    const root = element(document.root);
+    const root = element(document.root, null, {}, true);
     const scene = {
         root, create: root.create,
         get: id => id === 'root' ? root : byId.get(id),

@@ -15,10 +15,12 @@ internal sealed class Tools(Workspace workspace) {
 
         Add("catalog_search", "Discover registered element, modifier, arrangement, driver and owned model type IDs plus prefab IDs.",
             (string query = "") => Read(() => Catalog.Search(workspace.Registry, query)));
-        Add("catalog_describe", "Get encoded defaults, bounds, choices, driver slots and placement fields for a registered type ID.",
-            (string type) => Read(() => Catalog.Describe(workspace.Registry[type])));
+        Add("catalog_describe", Catalog.DescribeHelp,
+            (string? type = null, string[]? types = null, string? detail = null) =>
+                Read(() => Catalog.Describe(workspace.Registry, type, types, detail)));
         Add("script_describe", AuthoringScript.DescribeHelp,
-            (string? type = null, bool typescript = false) => Read(() => AuthoringScript.Describe(workspace.Registry, type, typescript)));
+            (string? type = null, bool typescript = false, string[]? types = null, string? detail = null) =>
+                Read(() => AuthoringScript.Describe(workspace.Registry, type, typescript, types, detail)));
         Add("script_evaluate", AuthoringScript.EvaluateHelp,
             (string code, CancellationToken ct) => Run(() => workspace.ScriptAsync(code, null, ct), ct));
         Add("script_execute", AuthoringScript.ExecuteHelp,
@@ -36,6 +38,9 @@ internal sealed class Tools(Workspace workspace) {
         Add("scene_validate", "Check schema, references, exposed parameters and modifier compatibility.", () => Read(workspace.Validate));
         Add("scene_undo", "Undo one patch.", (long revision) => Read(() => workspace.Replay(revision, false)));
         Add("scene_redo", "Redo one patch.", (long revision) => Read(() => workspace.Replay(revision, true)));
+        Add("editor_diagnostics", SceneFrame.DiagnosticsHelp + " Uses an isolated preview of the draft.",
+            (CancellationToken token, string? target = null, int width = 1280, int height = 720) =>
+                Run(() => workspace.Render(width, height, false, null, token, diagnostics: true, target: target), token));
         Add("scene_render", "Render the draft at the requested DIP size (1:1 pixels), returning PNG plus transformed host bounds. Optional crop [x,y,w,h].",
             (CancellationToken token, int width = 1280, int height = 720, int[]? crop = null) =>
                 Run(() => workspace.Render(width, height, true, crop, token), token));

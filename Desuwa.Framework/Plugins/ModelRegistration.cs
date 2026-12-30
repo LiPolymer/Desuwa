@@ -20,6 +20,8 @@ public abstract class ModelRegistration {
     public string PluginId { get; internal set; } = string.Empty;
     public Type ModelType { get; }
     public string? InspectorTitle { get; internal set; }
+    /// <summary>Optional usage notes for authors, including units, conventions and examples.</summary>
+    public string? AuthoringHelp { get; internal set; }
     internal bool Published { get; private set; }
     internal IReadOnlyList<ChildRegistration> Children => _children is { } children ? children : [];
     internal bool HasAutoInspector => this is not DriverRegistration && _fields is { } fields && fields.Any(f => f.ShowInInspector);

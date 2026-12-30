@@ -20,12 +20,15 @@ public sealed class OwnedBuilder<T> : ModelBuilder<T, OwnedBuilder<T>> where T :
     internal OwnedRegistration Registration => (OwnedRegistration)Entry;
 }
 
-internal sealed record ChildRegistration(string Key, Func<IDrivable, DriverStateContext, JsonNode?> Write,
-    Action<IDrivable, DriverStateContext, JsonNode?> Read, Func<IDrivable, IEnumerable<OwnedModel>> Get);
+internal enum ChildKind { Fixed, Slot, List }
+
+internal sealed record ChildRegistration(string Key, Type ModelType, ChildKind Kind,
+    Func<IDrivable, DriverStateContext, JsonNode?> Write, Action<IDrivable, DriverStateContext, JsonNode?> Read,
+    Func<IDrivable, IEnumerable<OwnedModel>> Get, Action<IDrivable, IEnumerable<OwnedModel>>? Replace = null);
 
 internal static class OwnedChildFactory {
     internal static ChildRegistration CreateFixed<T, TChild>(string key, Func<T, TChild> get)
-        where T : class where TChild : OwnedModel => new(key,
+        where T : class where TChild : OwnedModel => new(key, typeof(TChild), ChildKind.Fixed,
         (model, context) => context.WriteChild(model, get((T)model)),
         (model, context, node) => {
             var child = get((T)model);
@@ -34,13 +37,14 @@ internal static class OwnedChildFactory {
         }, model => [get((T)model)]);
 
     internal static ChildRegistration CreateSlot<T, TChild>(string key, Func<T, OwnedSlot<TChild>> get)
-        where T : class where TChild : OwnedModel => new(key,
+        where T : class where TChild : OwnedModel => new(key, typeof(TChild), ChildKind.Slot,
         (model, context) => get((T)model).Value is { } child ? context.WriteChild(model, child) : null,
         (model, context, node) => get((T)model).Value = node == null ? null : context.ReadChild<TChild>(node),
-        model => get((T)model).Value is { } child ? [child] : []);
+        model => get((T)model).Value is { } child ? [child] : [],
+        (model, children) => get((T)model).Value = (TChild?)children.SingleOrDefault());
 
     internal static ChildRegistration CreateList<T, TChild>(string key, Func<T, OwnedList<TChild>> get)
-        where T : class where TChild : OwnedModel => new(key, (model, context) => {
+        where T : class where TChild : OwnedModel => new(key, typeof(TChild), ChildKind.List, (model, context) => {
             var array = new JsonArray();
             foreach (var child in get((T)model).Items) array.Add(context.WriteChild(model, child));
             return array;
@@ -49,7 +53,8 @@ internal static class OwnedChildFactory {
             var items = ImmutableList.CreateBuilder<TChild>();
             foreach (var item in array) items.Add(context.ReadChild<TChild>(item));
             get((T)model).Items = items.ToImmutable();
-        }, model => get((T)model).Items);
+        }, model => get((T)model).Items,
+        (model, children) => get((T)model).Items = children.Cast<TChild>().ToImmutableList());
 }
 
 public abstract partial class ModelBuilder<T, TBuilder> {

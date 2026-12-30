@@ -87,7 +87,7 @@ internal sealed partial class Workspace {
 
     internal async Task<object> ScriptAsync(string code, long? revision, CancellationToken token) {
         if (revision is { } expected) Check(expected);
-        var input = new ScriptInput(_revision, Current);
+        var input = new ScriptInput(_revision, Current, AuthoringScript.Relations(Registry));
         var output = await AuthoringScript.RunAsync(input, code, revision != null, token);
         token.ThrowIfCancellationRequested();
         var patch = output.Operations.Length == 0 ? null : Patch(input.Revision, output.Operations, script: true);

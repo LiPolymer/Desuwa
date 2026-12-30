@@ -14,7 +14,18 @@ using System.ComponentModel;
 
 namespace Desuwa.CorePlugin.Elements.Media;
 
-public sealed partial class MediaView : Control, IElementView<MediaElement>, IFrameReadiness {
+public sealed partial class MediaView : Control, IElementView<MediaElement>, IFrameReadiness, IRuntimeDiagnosticProvider {
+    IEnumerable<RuntimeDiagnostic> IRuntimeDiagnosticProvider.GetDiagnostics() {
+        // FFmpeg errors may contain local paths or remote credentials.
+        var error = _element?.StatusError;
+        if (!HasError && string.IsNullOrWhiteSpace(error)) yield break;
+        var message = error switch {
+            "找不到视频文件。" or "视频播放需要文件来源。" or "无法读取图片" => error,
+            _ when IsVideo => "无法播放该视频。",
+            _ => "无法读取媒体来源。"
+        };
+        yield return new("error", message, "media", MediaElement.SourceField.Id);
+    }
     static readonly Size DefaultSize = new(480, 270);
     static readonly IBrush PlaceholderFill = new SolidColorBrush(Color.FromArgb(90, 28, 30, 38));
     static readonly Pen PlaceholderBorder = new(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 1);
