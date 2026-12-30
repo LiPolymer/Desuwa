@@ -9,7 +9,6 @@ using Avalonia;
 using Avalonia.Media.Imaging;
 using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Runtime;
-using Desuwa.Graphics;
 using Microsoft.Extensions.Logging;
 
 namespace Desuwa.Services;
@@ -89,10 +88,8 @@ internal sealed class SceneCoverService(SceneLibrary library) {
         var size = surface.Bounds.Size;
         if (!surface.IsLoaded || size.Width <= 0 || size.Height <= 0 || !Ready(surface))
             throw new InvalidOperationException("壁纸画面尚未就绪，请稍后再截取。");
-        double scale = Scale(size.Width, size.Height);
-        using var bitmap = new RenderTargetBitmap(Pixels(size.Width, size.Height, scale), new Vector(96 * scale, 96 * scale));
-        GpuFrame.RenderSnapshot(bitmap, surface);
-        return Encode(bitmap);
+        var target = Pixels(size.Width, size.Height, Scale(size.Width, size.Height));
+        return SceneFrame.Capture(surface, target.Width, target.Height, sourceRect: new Rect(size));
     }
 
     internal static bool Ready(SceneSurface surface) {

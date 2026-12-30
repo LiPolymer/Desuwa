@@ -7,6 +7,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="Desuwa.Tests" />
         <ProjectReference Include="..\Desuwa.Framework\Desuwa.Framework.csproj" />
         <ProjectReference Include="..\Desuwa.Media\Desuwa.Media.csproj" />
         <ProjectReference Include="..\Desuwa.SourceGenerators\Desuwa.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

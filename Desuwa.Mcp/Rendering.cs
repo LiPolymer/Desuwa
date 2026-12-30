@@ -1,5 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Desuwa.Framework.Runtime;
 using Desuwa.Framework.Scene;
 using Desuwa.Services;
 
@@ -18,7 +23,16 @@ internal sealed partial class Workspace {
         using var services = new ScopedAssetServices(null, _assets, _prefabs);
         using var session = new SceneSession(_serializer.Deserialize(Current), Registry, ScenePurpose.Preview, services);
         using var surface = session.CreateSurface("MCP");
-        var window = new Window { Width = width, Height = height, Content = surface, WindowDecorations = WindowDecorations.None };
+        // LCD subpixel text loses glyph coverage on a transparent surface.
+        TextOptions.SetTextRenderingMode(surface, TextRenderingMode.Antialias);
+        var window = new Window {
+            Width = width,
+            Height = height,
+            Content = surface,
+            WindowDecorations = WindowDecorations.None,
+            Background = Brushes.Transparent,
+            TransparencyLevelHint = [WindowTransparencyLevel.Transparent]
+        };
         try {
             window.Show();
             for (int i = 0; ; i++) {
@@ -28,10 +42,38 @@ internal sealed partial class Workspace {
                 if (i >= 124) throw new TimeoutException("Scene did not produce a ready frame within five seconds.");
             }
             var info = new { revision = _revision, width, height, crop, elements = SceneFrame.Measure(surface) };
-            return new Frame(info, image ? SceneFrame.Capture(surface, width, height, crop) : null);
+            return new Frame(info, image ? Capture(window, surface, width, height, crop) : null);
         } finally {
             window.Content = null;
             window.Close();
         }
+    }
+
+    static byte[] Capture(Window window, SceneSurface surface, int width, int height, int[]? crop) {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        // Capture from the headless Skia compositor so compositor-only effects
+        // (ExperimentalAcrylicBorder, BackdropEffect) render identically to a live window.
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        using var frame = window.CaptureRenderedFrame();
+        if (frame == null)
+            return SceneFrame.Capture(surface, width, height, crop);
+        using var output = new MemoryStream();
+        if (crop == null && frame.PixelSize.Width == width && frame.PixelSize.Height == height) {
+            frame.Save(output, PngBitmapEncoderOptions.Default);
+            return output.ToArray();
+        }
+        var dstSize = crop == null ? new PixelSize(width, height) : new PixelSize(crop[2], crop[3]);
+        double sx = frame.PixelSize.Width / (double)width;
+        double sy = frame.PixelSize.Height / (double)height;
+        var src = crop == null
+            ? new Rect(0, 0, frame.PixelSize.Width, frame.PixelSize.Height)
+            : new Rect(crop[0] * sx, crop[1] * sy, crop[2] * sx, crop[3] * sy);
+        using var target = new RenderTargetBitmap(dstSize, new Vector(96, 96));
+        using (var drawing = target.CreateDrawingContext())
+        using (drawing.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
+            drawing.DrawImage(frame, src, new Rect(0, 0, dstSize.Width, dstSize.Height));
+        target.Save(output, PngBitmapEncoderOptions.Default);
+        return output.ToArray();
     }
 }

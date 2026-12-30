@@ -2,6 +2,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Rendering.SceneGraph;
+using Avalonia.Skia;
+using Desuwa.Graphics;
+using SkiaSharp;
 
 namespace Desuwa.CorePlugin.Paint;
 
@@ -117,10 +121,74 @@ public class BrushSurface : Decorator {
         ApplyAcrylic(_acrylic, spec);
     }
 
-    internal static ExperimentalAcrylicBorder CreateAcrylicLayer(CornerRadius cornerRadius = default) => new() {
+    internal static ExperimentalAcrylicBorder CreateAcrylicLayer(CornerRadius cornerRadius = default) => new AcrylicLayer {
         IsHitTestVisible = false, ZIndex = int.MinValue, ClipToBounds = true,
         CornerRadius = cornerRadius, BackdropEffect = new BlurEffect { Radius = 12 }
     };
+
+    // Avalonia's ExperimentalAcrylicBorder syncs its material and BackdropEffect directly to
+    // the compositor without overriding Render(DrawingContext), so RenderTargetBitmap.Render
+    // (ImmediateRenderer) skips it completely. Replicate backdrop blur + material passes only
+    // during GpuFrame.RenderSnapshot while leaving live compositor rendering untouched.
+    sealed class AcrylicLayer : ExperimentalAcrylicBorder {
+        public override void Render(DrawingContext context) {
+            if (!GpuFrame.IsCapturing || Bounds.Width <= 0 || Bounds.Height <= 0 || Material is not { } material)
+                return;
+            var immutable = (ImmutableExperimentalAcrylicMaterial)material.ToImmutable();
+            float sigma = BackdropEffect is BlurEffect { Radius: > 0 } blur ? (float)(blur.Radius / 3.0) : 0f;
+            context.Custom(new AcrylicSnapshotOperation(new Rect(Bounds.Size), CornerRadius, immutable, sigma));
+        }
+    }
+
+    sealed class AcrylicSnapshotOperation(
+        Rect bounds,
+        CornerRadius radius,
+        ImmutableExperimentalAcrylicMaterial material,
+        float sigma) : ICustomDrawOperation {
+        public Rect Bounds => bounds;
+        public bool HitTest(Point p) => false;
+        public bool Equals(ICustomDrawOperation? other) => false;
+
+        public void Render(ImmediateDrawingContext context) {
+            if (context.TryGetFeature(typeof(ISkiaSharpApiLeaseFeature)) is not ISkiaSharpApiLeaseFeature skia)
+                return;
+            using var lease = skia.Lease();
+            var canvas = lease.SkCanvas;
+            var rect = bounds.ToSKRect();
+            float maxRadius = MathF.Min(rect.Width, rect.Height) * 0.5f;
+            float Clamp(double r) => Math.Clamp((float)r, 0f, maxRadius);
+            using var rrect = new SKRoundRect();
+            rrect.SetRectRadii(rect, [
+                new SKPoint(Clamp(radius.TopLeft), Clamp(radius.TopLeft)),
+                new SKPoint(Clamp(radius.TopRight), Clamp(radius.TopRight)),
+                new SKPoint(Clamp(radius.BottomRight), Clamp(radius.BottomRight)),
+                new SKPoint(Clamp(radius.BottomLeft), Clamp(radius.BottomLeft))
+            ]);
+
+            canvas.Save();
+            canvas.ClipRoundRect(rrect, SKClipOperation.Intersect, antialias: true);
+            using var blur = sigma > 0 ? SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Clamp) : null;
+            if (blur != null)
+                canvas.SaveLayer(new SKCanvasSaveLayerRec { Bounds = rect, Backdrop = blur });
+
+            var mc = material.MaterialColor;
+            if (mc.A > 0) {
+                using var paint = new SKPaint { IsAntialias = true, Color = new SKColor(mc.R, mc.G, mc.B, mc.A) };
+                canvas.DrawRoundRect(rrect, paint);
+            }
+            var tc = material.TintColor;
+            if (tc.A > 0) {
+                using var paint = new SKPaint { IsAntialias = true, Color = new SKColor(tc.R, tc.G, tc.B, tc.A) };
+                canvas.DrawRoundRect(rrect, paint);
+            }
+
+            if (blur != null)
+                canvas.Restore();
+            canvas.Restore();
+        }
+
+        public void Dispose() { }
+    }
 
     internal static void ApplyAcrylic(ExperimentalAcrylicBorder border, AcrylicSpec spec) {
         var material = border.Material ??= new ExperimentalAcrylicMaterial { BackgroundSource = AcrylicBackgroundSource.None };

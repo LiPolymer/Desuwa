@@ -120,11 +120,28 @@ public sealed class GpuFrame : IDisposable {
 
     [ThreadStatic] static Dictionary<Bitmap, Bitmap>? _capture;
 
+    public static bool IsCapturing => _capture != null;
+
     public static void RenderSnapshot(RenderTargetBitmap target, Visual visual) {
         var previous = _capture;
         var copies = _capture = new();
         try {
-            target.Render(visual);
+            if (target.Dpi == new Vector(96, 96)) {
+                target.Render(visual);
+                return;
+            }
+            // Work around Avalonia #22834: on non-96 DPI RenderTargetBitmaps, DrawingContextImpl
+            // re-applies _postTransform after RestoreCanvas (e.g. Border.BoxShadow), double-scaling
+            // descendants. Render at 96 DPI (1:1 DIP) where _postTransform is absent, then blit.
+            var size = target.Size;
+            var fullSize = new PixelSize(
+                Math.Max(1, (int)Math.Ceiling(size.Width)),
+                Math.Max(1, (int)Math.Ceiling(size.Height)));
+            using var full = new RenderTargetBitmap(fullSize, new Vector(96, 96));
+            full.Render(visual);
+            using var drawing = target.CreateDrawingContext();
+            using (drawing.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
+                drawing.DrawImage(full, new Rect(0, 0, size.Width, size.Height), new Rect(0, 0, size.Width, size.Height));
         } finally {
             _capture = previous;
             foreach (var copy in copies.Values) copy.Dispose();
