@@ -1,10 +1,15 @@
+using System;
 using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Ponder;
 using Desuwa.Framework.Prefabs;
+using FluentAvalonia.UI.Controls;
+using FluentIcons.Avalonia.Fluent;
+using FluentIcons.Common;
 
 namespace Desuwa.Editor;
 
@@ -17,12 +22,33 @@ public partial class InspectorHeader : UserControl {
         element.Parent == null ? "场景" : registry.CatalogFor(element)?.Name ??
             (element is PrefabElement ? "预置" : registry[element].Id);
 
-    internal void ShowElement(Element element, PluginRegistry registry) {
+    internal void ShowElement(Element element, PluginRegistry registry, Action<PonderDefinition>? onOpenPonder = null) {
         DataContext = element;
         _committedName = element.Name;
         bool isRoot = element.Parent == null;
         LockButton.IsVisible = !isRoot;
         EnableButton.IsVisible = !isRoot;
+        var ponders = element is PrefabElement ? [] : registry[element].Ponders;
+        if (onOpenPonder != null && ponders.Count > 0) {
+            var menu = new FAMenuFlyout();
+            for (int i = 0; i < ponders.Count; i++) {
+                var ponder = ponders[i];
+                var item = new FAMenuFlyoutItem {
+                    Text = ponders.Count == 1 ? "寻思" : $"寻思：{ponder.Title}",
+                    IconSource = new FluentIconSource { Icon = Icon.Lightbulb }
+                };
+                item.Click += (_, _) => {
+                    menu.Hide();
+                    onOpenPonder(ponder);
+                };
+                menu.Items.Add(item);
+            }
+            MoreButton.Flyout = menu;
+            MoreButton.IsVisible = true;
+        } else {
+            MoreButton.Flyout = null;
+            MoreButton.IsVisible = false;
+        }
         var path = new Stack<string>();
         path.Push(DisplayName(element, registry));
         for (var parent = element.Parent as Element; parent != null; parent = parent.Parent as Element)

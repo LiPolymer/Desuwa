@@ -1,0 +1,232 @@
+using Avalonia;
+using Avalonia.Media;
+using Desuwa.CorePlugin;
+using Desuwa.CorePlugin.Elements.Container;
+using Desuwa.CorePlugin.Modifiers.Appearance;
+using Desuwa.CorePlugin.Modifiers.Hover;
+using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Ponder;
+using Desuwa.Ponder;
+
+namespace Desuwa.Tests;
+
+public sealed class PonderTests {
+    static PluginRegistry CreateCoreRegistry() {
+        var loader = new PluginLoader();
+        loader.Load(new DesuwaFrameworkPlugin());
+        loader.Load(new CorePlugin.CorePlugin(TimeProvider.System));
+        return loader.Registry;
+    }
+
+    [Fact]
+    public void CorePlugin_RegistersShadowAndHoverTransformPonders() {
+        var registry = CreateCoreRegistry();
+
+        var shadowPonders = registry[typeof(ShadowModifier)].Ponders;
+        var hoverPonders = registry[typeof(HoverTransformModifier)].Ponders;
+
+        Assert.Single(shadowPonders);
+        Assert.Single(hoverPonders);
+
+        var shadowScene = shadowPonders[0].Build();
+        Assert.Equal("阴影", shadowScene.Title);
+        Assert.IsType<ShadowModifier>(shadowScene.InitialInspectTarget);
+        Assert.Equal(4, shadowScene.Sections.Count);
+        Assert.Contains(typeof(HoverTransformModifier), shadowScene.RelatedModels);
+
+        var hoverScene = hoverPonders[0].Build();
+        Assert.Equal("悬浮微动与 3D 倾角", hoverScene.Title);
+        Assert.IsType<HoverTransformModifier>(hoverScene.InitialInspectTarget);
+        Assert.Equal(4, hoverScene.Sections.Count);
+        Assert.Contains(typeof(ShadowModifier), hoverScene.RelatedModels);
+    }
+
+    [Fact]
+    public void PonderBuilder_ValidatesStageAndSections() {
+        var missingStage = new PonderDefinition("no-stage", "Missing Stage", static p =>
+            p.Section("One", static s => s.Idle(1)));
+        Assert.Throws<InvalidOperationException>(() => missingStage.Build());
+
+        var missingSection = new PonderDefinition("no-sec", "Missing Section", static p =>
+            p.Stage(new ContainerElement()));
+        Assert.Throws<InvalidOperationException>(() => missingSection.Build());
+    }
+
+    [Fact]
+    public void PonderRunner_AnimatesFieldsFocusTipAndPointerDeterministically() {
+        var definition = new PonderDefinition("anim-test", "动画测试", static ponder => {
+            var root = new ContainerElement { Name = "Root" };
+            var shadow = new ShadowModifier { BlurRadius = 0, OffsetY = 0, Color = Color.FromArgb(0, 0, 0, 0) };
+            root.Modifiers.Add(shadow);
+
+            ponder.Stage(root, new Size(400, 300))
+                .Inspect(shadow)
+                .Section("S1", s => {
+                    s.FocusElement(root)
+                        .FocusField(shadow, ShadowModifier.BlurRadiusField)
+                        .ShowTip("标题", "正文")
+                        .Parallel(p => {
+                            p.Animate(shadow, ShadowModifier.BlurRadiusField, 0, 20, 1.0, PonderEasing.Linear);
+                            p.Animate(shadow, ShadowModifier.ColorField,
+                                Color.FromArgb(0, 0, 0, 0),
+                                Color.FromArgb(200, 100, 50, 20),
+                                1.0,
+                                PonderEasing.Linear);
+                        })
+                        .MovePointer(new Point(0.8, 0.2), 0.5, PonderEasing.Linear)
+                        .LeavePointer()
+                        .HideTip()
+                        .ClearFocus();
+                });
+        });
+
+        var runner = new PonderRunner(definition);
+        var shadow = Assert.IsType<ShadowModifier>(runner.InspectTarget);
+        Assert.Equal(runner.Scene.Root, runner.FocusedElement);
+        Assert.Equal(ShadowModifier.BlurRadiusField.Id, runner.FocusedField?.FieldId);
+        Assert.Equal("标题", runner.Tip?.Title);
+
+        runner.Tick(TimeSpan.FromSeconds(0.5));
+        Assert.InRange(shadow.BlurRadius, 9.9, 10.1);
+        Assert.InRange(shadow.Color.A, 99, 101);
+        Assert.InRange(shadow.Color.R, 49, 51);
+
+        runner.Tick(TimeSpan.FromSeconds(0.5));
+        Assert.Equal(20, shadow.BlurRadius, 3);
+        Assert.Equal(200, shadow.Color.A);
+
+        // MovePointer half-way from default (0.5, 0.5) toward (0.8, 0.2)
+        runner.Tick(TimeSpan.FromSeconds(0.25));
+        Assert.NotNull(runner.Pointer);
+        Assert.InRange(runner.Pointer!.Value.X, 0.64, 0.66);
+        Assert.InRange(runner.Pointer!.Value.Y, 0.34, 0.36);
+
+        // Finish MovePointer + LeavePointer + HideTip + ClearFocus
+        runner.Tick(TimeSpan.FromSeconds(0.3));
+        Assert.Equal(PonderPlaybackState.Completed, runner.State);
+        Assert.Null(runner.Pointer);
+        Assert.Null(runner.Tip);
+        Assert.Null(runner.FocusedElement);
+        Assert.Null(runner.FocusedField);
+    }
+
+    [Fact]
+    public void PonderRunner_AllowInteraction_HoldAndForcedRestoreOnResume() {
+        var definition = new PonderDefinition("interact-test", "交互测试", static ponder => {
+            var root = new ContainerElement();
+            var shadow = new ShadowModifier { BlurRadius = 10, OffsetY = 4 };
+            root.Modifiers.Add(shadow);
+
+            ponder.Stage(root)
+                .Inspect(shadow)
+                .Section("1. Setup", s => {
+                    s.Set(shadow, ShadowModifier.BlurRadiusField, 24)
+                        .AllowInteraction(3.0, "试试调整模糊半径", PonderInteractionScope.StageAndInspector);
+                })
+                .Section("2. Continue", s => {
+                    s.Idle(1.0);
+                });
+        });
+
+        var runner = new PonderRunner(definition);
+        Assert.Equal(PonderPlaybackState.Interacting, runner.State);
+        var shadowDuringInteract = Assert.IsType<ShadowModifier>(runner.InspectTarget);
+        Assert.Equal(24, shadowDuringInteract.BlurRadius);
+        Assert.Equal("试试调整模糊半径", runner.Interaction?.Hint);
+        Assert.False(runner.Interaction!.IsHeld);
+
+        // User edits sandbox property during AllowInteraction.
+        shadowDuringInteract.BlurRadius = 99;
+        runner.Tick(TimeSpan.FromSeconds(1.0));
+        Assert.Equal(PonderPlaybackState.Interacting, runner.State);
+        Assert.InRange(runner.Interaction!.RemainingSeconds, 1.99, 2.01);
+
+        // Active pointer drag pauses countdown without switching state to InteractionHeld.
+        runner.IsUserInteracting = true;
+        runner.Tick(TimeSpan.FromSeconds(2.5));
+        Assert.Equal(PonderPlaybackState.Interacting, runner.State);
+        Assert.InRange(runner.Interaction!.RemainingSeconds, 1.99, 2.01);
+        runner.IsUserInteracting = false;
+
+        // Hold freezes countdown.
+        runner.HoldInteraction();
+        Assert.Equal(PonderPlaybackState.InteractionHeld, runner.State);
+        Assert.True(runner.Interaction!.IsHeld);
+        runner.Tick(TimeSpan.FromSeconds(5.0));
+        Assert.Equal(PonderPlaybackState.InteractionHeld, runner.State);
+        Assert.InRange(runner.Interaction!.RemainingSeconds, 1.99, 2.01);
+
+        // Resume MUST rebuild sandbox and restore scripted value (24, not user's 99).
+        int rebuildCount = 0;
+        runner.SceneRebuilt += _ => rebuildCount++;
+        runner.ResumeInteraction();
+
+        Assert.Equal(1, rebuildCount);
+        Assert.Equal(PonderPlaybackState.Playing, runner.State);
+        Assert.Null(runner.Interaction);
+        Assert.Equal(1, runner.SectionIndex);
+        var restoredShadow = Assert.IsType<ShadowModifier>(runner.InspectTarget);
+        Assert.Equal(24, restoredShadow.BlurRadius);
+    }
+
+    [Fact]
+    public void PonderRunner_AllowInteraction_AutoRestoresWhenCountdownExpires() {
+        var definition = new PonderDefinition("countdown-restore", "倒计时还原", static ponder => {
+            var root = new ContainerElement();
+            var shadow = new ShadowModifier { BlurRadius = 5 };
+            root.Modifiers.Add(shadow);
+
+            ponder.Stage(root)
+                .Inspect(shadow)
+                .Section("S1", s => {
+                    s.Animate(shadow, ShadowModifier.BlurRadiusField, 5, 30, 1.0, PonderEasing.Linear)
+                        .AllowInteraction(2.0, "调整试试");
+                });
+        });
+
+        var runner = new PonderRunner(definition);
+        runner.Tick(TimeSpan.FromSeconds(1.0));
+        Assert.Equal(PonderPlaybackState.Interacting, runner.State);
+        var shadow = Assert.IsType<ShadowModifier>(runner.InspectTarget);
+        Assert.Equal(30, shadow.BlurRadius);
+
+        // Mutate during interaction and let countdown expire.
+        shadow.BlurRadius = 123;
+        runner.Tick(TimeSpan.FromSeconds(2.5));
+
+        Assert.Equal(PonderPlaybackState.Completed, runner.State);
+        Assert.Null(runner.Interaction);
+        var restored = Assert.IsType<ShadowModifier>(runner.InspectTarget);
+        Assert.Equal(30, restored.BlurRadius);
+    }
+
+    [Fact]
+    public void PonderRunner_SeekToSectionAndReplay_FastForwardCleanly() {
+        var definition = new PonderDefinition("seek-test", "跳段测试", static ponder => {
+            var root = new ContainerElement();
+            var shadow = new ShadowModifier { BlurRadius = 0, OffsetY = 0 };
+            root.Modifiers.Add(shadow);
+
+            ponder.Stage(root)
+                .Inspect(shadow)
+                .Section("S1", s => s.Animate(shadow, ShadowModifier.BlurRadiusField, 0, 20, 1.0))
+                .Section("S2", s => s.Animate(shadow, ShadowModifier.OffsetYField, 0, 14, 1.0));
+        });
+
+        var runner = new PonderRunner(definition);
+        runner.SeekToSection(1);
+        Assert.Equal(1, runner.SectionIndex);
+        var shadowAtS2 = Assert.IsType<ShadowModifier>(runner.InspectTarget);
+        Assert.Equal(20, shadowAtS2.BlurRadius);
+        Assert.Equal(0, shadowAtS2.OffsetY);
+
+        runner.Tick(TimeSpan.FromSeconds(1.0));
+        Assert.Equal(14, shadowAtS2.OffsetY);
+
+        runner.Replay();
+        Assert.Equal(0, runner.SectionIndex);
+        var shadowAtStart = Assert.IsType<ShadowModifier>(runner.InspectTarget);
+        Assert.Equal(0, shadowAtStart.BlurRadius);
+        Assert.Equal(0, shadowAtStart.OffsetY);
+    }
+}

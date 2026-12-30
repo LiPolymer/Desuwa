@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Desuwa.Framework.Driving;
+using Desuwa.Framework.Ponder;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -11,6 +12,7 @@ public abstract class ModelRegistration {
     List<ChildRegistration>? _children;
     List<DriverSlot>? _driverSlots;
     Dictionary<string, DriverSlot>? _driverSlotMap;
+    List<PonderDefinition>? _ponders;
 
     private protected ModelRegistration(string id, Type modelType) => (Id, ModelType) = (id, modelType);
 
@@ -68,6 +70,15 @@ public abstract class ModelRegistration {
 
     public IReadOnlyList<DriverSlot> GetDriverSlots() => _driverSlots is { } slots ? slots : [];
     internal IReadOnlyDictionary<string, DriverSlot>? GetDriverSlotMap() => _driverSlotMap;
+    public IReadOnlyList<PonderDefinition> Ponders => _ponders is { } ponders ? ponders : [];
+
+    internal void AddPonder(PonderDefinition ponder) {
+        if (Published)
+            throw new InvalidOperationException($"Cannot add a ponder to published registration '{Id}'.");
+        if (_ponders?.Any(p => string.Equals(p.Id, ponder.Id, StringComparison.Ordinal)) == true)
+            throw new InvalidOperationException($"Duplicate ponder '{ponder.Id}' on '{Id}'.");
+        (_ponders ??= []).Add(ponder);
+    }
 
     internal virtual void Prepare() { }
     internal virtual void Publish() => Published = true;

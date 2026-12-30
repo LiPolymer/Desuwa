@@ -1,9 +1,18 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Arrangements.Free;
+using Desuwa.CorePlugin.Elements.Clock;
+using Desuwa.CorePlugin.Elements.Container;
+using Desuwa.CorePlugin.Elements.Pattern;
+using Desuwa.CorePlugin.Elements.Shape;
+using Desuwa.CorePlugin.Modifiers.Hover;
+using Desuwa.CorePlugin.Modifiers.Typography;
+using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Ponder;
 using Desuwa.Framework.Runtime;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
@@ -63,6 +72,104 @@ public sealed partial class ShadowModifier : Modifier {
                     Opacity = 0.75,
                     TextWrapping = TextWrapping.Wrap
                 });
+            })
+            .Ponder("阴影", static ponder => {
+                var root = new ContainerElement { Name = "舞台", Overflow = ContainerOverflow.Clip };
+                var free = (FreeArrangement)root.Arrangement;
+
+                // 底层网格与几何色块：用于直观对照普通阴影与盒阴影对亚克力模糊的影响（中性灰在浅/深色主题下都清晰）
+                var grid = new PatternElement {
+                    Name = "网格底纹",
+                    Kind = PatternKind.Grid,
+                    Pitch = 32,
+                    WeightPercent = 5,
+                    Color = Color.FromArgb(54, 128, 128, 128)
+                };
+                root.Children.Add(grid);
+                free.GetPlacement(grid).SetFill();
+
+                var backdropShape = new ShapeElement {
+                    Name = "参考图形",
+                    Kind = ShapeKind.Ellipse,
+                    Fill = new SolidSpec(Color.FromArgb(185, 68, 128, 196)),
+                    StrokeThickness = 0
+                };
+                root.Children.Add(backdropShape);
+                var shapePlace = free.GetPlacement(backdropShape);
+                shapePlace.HorizontalPin = HorizontalPin.Center;
+                shapePlace.VerticalPin = VerticalPin.Center;
+                shapePlace.OffsetX = 96;
+                shapePlace.OffsetY = -58;
+                shapePlace.Width = 148;
+                shapePlace.Height = 148;
+
+                var card = new ClockElement { Name = "亚克力时钟卡片", Format = "HH:mm" };
+                // ModifierChain 从外到内包装（index 0 为最外层）：阴影 → 边框 → 亚克力背景 → 内边距 → 字体
+                var shadow = new ShadowModifier {
+                    Color = Color.FromArgb(200, 0, 0, 0),
+                    BlurRadius = 0,
+                    OffsetX = 0,
+                    OffsetY = 0,
+                    BoxShadow = false,
+                    CornerRadius = 14,
+                    IsEnabled = false
+                };
+                card.Modifiers.Add(shadow);
+                card.Modifiers.Add(new BorderModifier {
+                    Brush = new SolidSpec(Color.FromArgb(64, 255, 255, 255)),
+                    Thickness = 1,
+                    CornerRadius = 14
+                });
+                card.Modifiers.Add(new BackgroundModifier {
+                    Brush = new AcrylicSpec(Color.FromRgb(36, 42, 52), 0.36, 0.66, Color.FromRgb(44, 50, 60)),
+                    CornerRadius = 14
+                });
+                card.Modifiers.Add(new PaddingModifier { Left = 44, Right = 44, Top = 26, Bottom = 26 });
+                card.Modifiers.Add(new TypographyModifier {
+                    FontSize = 48,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = new SolidSpec(Colors.White)
+                });
+                root.Children.Add(card);
+                var cardPlace = free.GetPlacement(card);
+                cardPlace.HorizontalPin = HorizontalPin.Center;
+                cardPlace.VerticalPin = VerticalPin.Center;
+                cardPlace.OffsetY = -36;
+
+                ponder.Stage(root, size: new Size(640, 440))
+                    .Inspect(shadow)
+                    .Related<HoverTransformModifier>()
+                    .Section("1. 认识场景", s => {
+                        s.FocusElement(card)
+                            .ShowTip("演示场景结构", "底层是网格与参考图形，前景卡片叠加了「阴影 → 边框 → 亚克力背景 → 内边距 → 字体」。左侧场景树与右侧修饰器堆栈均可随时点开查看。")
+                            .Idle(3.8);
+                    })
+                    .Section("2. 模糊与偏移", s => {
+                        s.Do(() => shadow.IsEnabled = true)
+                            .FocusField(shadow, BlurRadiusField)
+                            .ShowTip("模糊半径与偏移", "启用默认阴影并拉大模糊半径与垂直偏移；注意普通投影会开启离屏层，导致卡片内的亚克力模糊失效。")
+                            .Idle(1.2)
+                            .Animate(shadow, BlurRadiusField, 0, 32, 2.0, PonderEasing.CubicOut)
+                            .Idle(1.0)
+                            .FocusField(shadow, OffsetYField)
+                            .Animate(shadow, OffsetYField, 0, 14, 1.5, PonderEasing.CubicOut)
+                            .Idle(2.2);
+                    })
+                    .Section("3. 盒阴影", s => {
+                        s.FocusField(shadow, BoxShadowField)
+                            .ShowTip("开启盒阴影", "勾选「盒阴影」后，投影直接沿圆角矩形绘制，不再打断内层亚克力对底层网格与图形的毛玻璃模糊。")
+                            .Idle(1.3)
+                            .Set(shadow, BoxShadowField, true)
+                            .Idle(1.8)
+                            .FocusField(shadow, CornerRadiusField)
+                            .Animate(shadow, CornerRadiusField, 2, 14, 1.8, PonderEasing.CubicInOut)
+                            .Idle(2.4);
+                    })
+                    .Section("4. 动手调整", s => {
+                        s.ClearFocus()
+                            .HideTip()
+                            .AllowInteraction(6.0, "反复切换「盒阴影」或拖动模糊与偏移对比效果", PonderInteractionScope.StageAndInspector);
+                    });
             });
     }
 }

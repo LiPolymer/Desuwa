@@ -248,11 +248,11 @@ public sealed class SceneSurface : Decorator, IDisposable {
     }
 
     Visual? HitTestPointer(Point position) {
-        if (Session.Purpose != ScenePurpose.Preview)
+        if (IsHitTestVisible)
             return this.InputHitTest(position) as Visual;
 
-        // InputHitTest prunes the non-interactive preview surface. Start at its child
-        // so normal hit ordering, clips and disabled layers still apply inside the scene.
+        // InputHitTest prunes any non-interactive surface (preview or locked ponder stage).
+        // Start at its child so normal hit ordering, clips and disabled layers still apply inside the scene.
         return this.TranslatePoint(position, _root) is { } local ? _root.InputHitTest(local) as Visual : null;
     }
 

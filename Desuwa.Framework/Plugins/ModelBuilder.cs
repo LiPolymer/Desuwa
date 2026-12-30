@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Desuwa.Framework.Arrangements;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
+using Desuwa.Framework.Ponder;
 
 namespace Desuwa.Framework.Plugins;
 
@@ -181,6 +182,16 @@ public abstract partial class ModelBuilder<T, TBuilder> where T : class where TB
                 throw new InvalidOperationException("A single inspector requires one target.");
             return InspectorMount.Create<T, TControl>((T)targets[0], context);
         }), multi: false);
+        return (TBuilder)this;
+    }
+
+    /// <summary>Registers an interactive ponder storyboard attached to this model.</summary>
+    public TBuilder Ponder(string title, Action<PonderBuilder> build) =>
+        Ponder($"ponder-{Entry.Ponders.Count}", title, build);
+
+    /// <summary>Registers an interactive ponder storyboard with an explicit stable id.</summary>
+    public TBuilder Ponder(string id, string title, Action<PonderBuilder> build) {
+        Entry.AddPonder(new PonderDefinition(id, title, build));
         return (TBuilder)this;
     }
 }

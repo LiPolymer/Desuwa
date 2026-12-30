@@ -20,7 +20,7 @@ public partial class ModifierStack {
     async Task<FAContentDialogResult> ShowDialogAsync(FAContentDialog dialog) {
         _activeDialog = dialog;
         try {
-            return await dialog.ShowAsync(Window);
+            return await dialog.ShowAsync(Window.HostWindow);
         } finally {
             _activeDialog = null;
         }
@@ -38,7 +38,7 @@ public partial class ModifierStack {
             if (!_disposed) await action();
         } catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or InvalidDataException
             or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
-            if (!_disposed && Window.IsVisible)
+            if (!_disposed && Window.HostWindow.IsVisible)
                 await ShowDialogAsync(new FAContentDialog { Title = "修饰器预置操作失败", Content = ex.Message, CloseButtonText = "确定" });
         } finally {
             _prefabBusy = false;
@@ -47,7 +47,7 @@ public partial class ModifierStack {
 
     internal Task CopyAndSwitchAsync(PrefabModifier instance) => RunPrefabActionAsync(async () => {
         var id = instance.PrefabId;
-        if (await PrefabActions.CopyPluginPrefabAsync(Scoped!, id, Window, switchInstance: true, show: ShowDialogAsync) is { } copy &&
+        if (await PrefabActions.CopyPluginPrefabAsync(Scoped!, id, Window.HostWindow, switchInstance: true, show: ShowDialogAsync) is { } copy &&
             !_disposed && instance.Owner == Element && instance.PrefabId == id)
             Workspace.EditStructure(() => instance.PrefabId = copy);
     });
@@ -115,7 +115,7 @@ public partial class ModifierStack {
     }
 
     internal Task EditPrefabAsync(PrefabModifier instance) => RunPrefabActionAsync(() =>
-        ModifierPrefabEditor.EditAsync(Window, Scoped!, instance.PrefabId, Workspace, instance));
+        ModifierPrefabEditor.EditAsync(Window.HostWindow, Scoped!, instance.PrefabId, Workspace, instance));
 
     internal Task SavePrefabAsync(Modifier[] members) => RunPrefabActionAsync(async () => {
         GuardPublishedParameters(members);
@@ -125,8 +125,8 @@ public partial class ModifierStack {
         using var observer = new SceneObserver(Surface.Document, () => changed = true);
         observer.Arm();
         var source = Element;
-        bool Current() => !changed && members[0].Owner == source && Window.IsVisible;
-        if (!await ModifierPrefabEditor.CreateAsync(Window, Scoped!, document, Workspace, members, Actions, Current))
+        bool Current() => !changed && members[0].Owner == source && Window.HostWindow.IsVisible;
+        if (!await ModifierPrefabEditor.CreateAsync(Window.HostWindow, Scoped!, document, Workspace, members, Actions, Current))
             return;
         if (!Current())
             throw new InvalidOperationException("已保存预置，但场景在保存期间发生了变化，未替换原修饰器。");

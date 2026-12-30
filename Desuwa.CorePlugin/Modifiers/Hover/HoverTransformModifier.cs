@@ -4,8 +4,16 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Desuwa.CorePlugin.Arrangements.Free;
+using Desuwa.CorePlugin.Elements.Clock;
+using Desuwa.CorePlugin.Elements.Container;
+using Desuwa.CorePlugin.Elements.Pattern;
+using Desuwa.CorePlugin.Modifiers.Appearance;
+using Desuwa.CorePlugin.Modifiers.Typography;
+using Desuwa.CorePlugin.Paint;
 using Desuwa.Framework.Modifiers;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Ponder;
 using Desuwa.Framework.Runtime;
 using FluentIcons.Avalonia.Fluent;
 using FluentGlyph = FluentIcons.Common.Icon;
@@ -82,6 +90,102 @@ public sealed partial class HoverTransformModifier : Modifier {
                     };
                     return reset;
                 });
+            })
+            .Ponder("悬浮微动与 3D 倾角", static ponder => {
+                var root = new ContainerElement { Name = "舞台", Overflow = ContainerOverflow.Clip };
+                var free = (FreeArrangement)root.Arrangement;
+
+                var dots = new PatternElement {
+                    Name = "点阵参考面",
+                    Kind = PatternKind.Dots,
+                    Pitch = 28,
+                    WeightPercent = 8,
+                    Color = Color.FromArgb(56, 128, 128, 128)
+                };
+                root.Children.Add(dots);
+                free.GetPlacement(dots).SetFill();
+
+                var card = new ClockElement { Name = "悬浮时钟卡片", Format = "HH:mm" };
+                // ModifierChain 从外到内包装（index 0 为最外层）：悬浮微动 → 阴影 → 边框 → 背景 → 内边距 → 字体
+                var hover = new HoverTransformModifier {
+                    Scale = 1.04,
+                    LiftY = -4,
+                    TiltAngle = 6,
+                    Smoothness = 12
+                };
+                card.Modifiers.Add(hover);
+                card.Modifiers.Add(new ShadowModifier {
+                    Color = Color.FromArgb(170, 0, 0, 0),
+                    BlurRadius = 26,
+                    OffsetY = 12,
+                    BoxShadow = true,
+                    CornerRadius = 14
+                });
+                card.Modifiers.Add(new BorderModifier {
+                    Brush = new SolidSpec(Color.FromArgb(54, 255, 255, 255)),
+                    Thickness = 1,
+                    CornerRadius = 14
+                });
+                card.Modifiers.Add(new BackgroundModifier {
+                    Brush = new SolidSpec(Color.FromRgb(44, 46, 52)),
+                    CornerRadius = 14
+                });
+                card.Modifiers.Add(new PaddingModifier { Left = 48, Right = 48, Top = 28, Bottom = 28 });
+                card.Modifiers.Add(new TypographyModifier {
+                    FontSize = 48,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = new SolidSpec(Colors.White)
+                });
+                root.Children.Add(card);
+                var cardPlace = free.GetPlacement(card);
+                cardPlace.HorizontalPin = HorizontalPin.Center;
+                cardPlace.VerticalPin = VerticalPin.Center;
+                cardPlace.OffsetY = -36;
+
+                ponder.Stage(root, size: new Size(640, 440))
+                    .Inspect(hover)
+                    .Related<ShadowModifier>()
+                    .Section("1. 指针微动", s => {
+                        s.ShowTip("指针悬浮响应", "指针进入卡片时，同时触发缩放、上浮位移与随鼠标位置变化的 3D 透视倾角。")
+                            .Idle(1.1)
+                            .MovePointer(new Point(0.16, 0.42), 0.5)
+                            .MovePointer(new Point(0.50, 0.42), 0.9)
+                            .Idle(0.7)
+                            .MovePointer(new Point(0.38, 0.32), 1.1)
+                            .MovePointer(new Point(0.62, 0.52), 1.3)
+                            .MovePointer(new Point(0.84, 0.42), 0.8)
+                            .LeavePointer()
+                            .Idle(1.2);
+                    })
+                    .Section("2. 缩放与上浮", s => {
+                        s.MovePointer(new Point(0.50, 0.42), 0.5)
+                            .FocusField(hover, ScaleField)
+                            .ShowTip("缩放与上浮位移", "分别调大缩放比例和负向 Y 轴位移，可以强化卡片被指针托起的感觉。")
+                            .Idle(1.0)
+                            .Animate(hover, ScaleField, 1.04, 1.12, 1.8, PonderEasing.CubicOut)
+                            .Idle(1.0)
+                            .FocusField(hover, LiftYField)
+                            .Animate(hover, LiftYField, -4, -14, 1.6, PonderEasing.CubicOut)
+                            .Idle(1.8);
+                    })
+                    .Section("3. 倾角与阻尼", s => {
+                        s.FocusField(hover, TiltAngleField)
+                            .ShowTip("3D 倾角与平滑度", "提高 3D 倾角增强透视翻转幅度；降低平滑度会让回弹跟随更柔和缓慢。")
+                            .Idle(1.1)
+                            .Animate(hover, TiltAngleField, 6, 18, 1.6, PonderEasing.CubicOut)
+                            .MovePointer(new Point(0.38, 0.32), 1.1)
+                            .MovePointer(new Point(0.62, 0.52), 1.3)
+                            .FocusField(hover, SmoothnessField)
+                            .Set(hover, SmoothnessField, 4)
+                            .MovePointer(new Point(0.38, 0.50), 1.3)
+                            .LeavePointer()
+                            .Idle(1.6);
+                    })
+                    .Section("4. 动手体验", s => {
+                        s.ClearFocus()
+                            .HideTip()
+                            .AllowInteraction(6.0, "将鼠标划过卡片感受倾角，或调整右侧参数试手感", PonderInteractionScope.StageAndInspector);
+                    });
             });
     }
 }

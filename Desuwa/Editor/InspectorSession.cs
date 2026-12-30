@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Desuwa.Framework.Scene;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
@@ -25,7 +26,7 @@ internal sealed class InspectorSession : IDisposable {
 
     readonly EditorWorkspace _workspace;
     readonly PluginRegistry _registry;
-    readonly EditorToolWindow _window;
+    readonly IInspectorHost _window;
     readonly IExperienceSettings? _experience;
     readonly IPrefabResolver? _prefabResolver;
     readonly PrefabActions? _prefabActions;
@@ -49,7 +50,7 @@ internal sealed class InspectorSession : IDisposable {
     InspectorTab? _activeTab;
     bool _syncingNav;
 
-    internal InspectorSession(EditorWorkspace workspace, PluginRegistry registry, EditorToolWindow window,
+    internal InspectorSession(EditorWorkspace workspace, PluginRegistry registry, IInspectorHost window,
         IPrefabResolver? prefabResolver = null, PrefabActions? prefabActions = null) {
         _workspace = workspace;
         _registry = registry;
@@ -76,6 +77,64 @@ internal sealed class InspectorSession : IDisposable {
     }
 
     internal bool HandleModifierKey(Avalonia.Input.KeyEventArgs e) => _modifiers?.HandleSelectionKey(e) == true;
+
+    internal void FocusTarget(IDrivable target) {
+        Element? owner = target switch {
+            Element el => el,
+            Desuwa.Framework.Modifiers.Modifier mod => mod.Owner as Element,
+            OwnedModel owned => FindOwningElement(owned),
+            _ => null
+        };
+        if (owner == null) return;
+        _workspace.Select(owner, extend: false);
+
+        var targetMod = target as Desuwa.Framework.Modifiers.Modifier
+            ?? (target is OwnedModel om ? FindOwningModifier(om) : null);
+        var tab = targetMod != null ? InspectorTab.Modifiers : InspectorTab.Component;
+        if (_tabItems[tab].IsVisible && !_workspace.EditingModifierPrefab)
+            _window.InspectorNav.SelectedItem = _tabItems[tab];
+
+        if (targetMod != null && _modifiers != null) {
+            foreach (ModifierCard card in _modifiers.Cards.Children) {
+                bool match = ReferenceEquals(card.Model, targetMod);
+                card.SetExpanded(match);
+            }
+        }
+    }
+
+    internal Control? FindFieldHost(IDrivable model, string fieldId) =>
+        _window.Sections.GetVisualDescendants()
+            .OfType<Control>()
+            .FirstOrDefault(c => FieldHost.TargetOf(c) is { } target &&
+                ReferenceEquals(target.Model, model) &&
+                string.Equals(target.FieldId, fieldId, StringComparison.Ordinal));
+
+    internal void RefreshModifierCards() {
+        if (_modifiers == null) return;
+        foreach (ModifierCard card in _modifiers.Cards.Children)
+            card.SyncEnabled();
+    }
+
+    static Element? FindOwningElement(OwnedModel owned) {
+        ModelNode? current = owned.Owner;
+        while (current != null) {
+            if (current is Element el) return el;
+            if (current is Desuwa.Framework.Modifiers.Modifier mod) return mod.Owner as Element;
+            if (current is OwnedModel parent) current = parent.Owner;
+            else break;
+        }
+        return null;
+    }
+
+    static Desuwa.Framework.Modifiers.Modifier? FindOwningModifier(OwnedModel owned) {
+        ModelNode? current = owned.Owner;
+        while (current != null) {
+            if (current is Desuwa.Framework.Modifiers.Modifier mod) return mod;
+            if (current is OwnedModel parent) current = parent.Owner;
+            else break;
+        }
+        return null;
+    }
 
     internal void Locate(ParameterSource source) {
         if (_selection.Count != 1) return;
@@ -119,7 +178,8 @@ internal sealed class InspectorSession : IDisposable {
         }
         if (_selection.Count == 1) {
             var header = new InspectorHeader();
-            header.ShowElement(_selection[0], _registry);
+            header.ShowElement(_selection[0], _registry,
+                ponder => _window.OpenPonder(ponder, _registry, _workspace.ActiveLayer.Surface.Services));
             header.GotFocus += (_, _) => _workspace.Focus(null);
             _geometryBar = new ElementGeometryBar(_workspace, _selection[0], _experience);
             _window.InspectorHeaderHost.Child = new StackPanel { Spacing = 8, Children = { header, _geometryBar } };
@@ -214,7 +274,7 @@ internal sealed class InspectorSession : IDisposable {
         }
 
         if (!multi && first is PrefabElement prefabElement) {
-            _prefabSection ??= new PrefabInspectorSection(prefabElement, _workspace, _workspace.ActiveLayer.Surface, _prefabResolver, _prefabActions, _window);
+            _prefabSection ??= new PrefabInspectorSection(prefabElement, _workspace, _workspace.ActiveLayer.Surface, _prefabResolver, _prefabActions, _window.HostWindow);
             Show(InspectorTab.Component, _prefabSection);
             var catalog = _registry.CatalogFor(first);
             SetComponentIcon(catalog, Icon.Cube);

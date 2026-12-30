@@ -26,7 +26,7 @@ public partial class ModifierStack : UserControl, IDisposable {
     readonly DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
     bool _initialized;
     bool _disposed;
-    internal EditorToolWindow Window { get; } = null!;
+    internal IInspectorHost Window { get; } = null!;
     internal SceneSurface Surface { get; } = null!;
     internal ScopedAssetServices? Scoped { get; }
     internal PrefabActions? Actions { get; }
@@ -45,7 +45,7 @@ public partial class ModifierStack : UserControl, IDisposable {
     public ModifierStack() => InitializeComponent();
 
     internal ModifierStack(EditorWorkspace workspace, PluginRegistry registry, IReadOnlyList<Element> selection,
-        EditorToolWindow window, PrefabActions? actions) : this() {
+        IInspectorHost window, PrefabActions? actions) : this() {
         Workspace = workspace;
         Registry = registry;
         Selection = selection;

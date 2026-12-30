@@ -1,0 +1,191 @@
+<editing:FloatingToolWindow xmlns="https://github.com/avaloniaui"
+        xmlns:editing="using:Desuwa.Framework.Editing"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FluentAvalonia.UI.Controls"
+        xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+        xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
+        x:Class="Desuwa.Ponder.PonderWindow"
+        Title="Desuwa · 寻思" Width="1280" Height="700" MinWidth="960" MinHeight="520" CanResize="True"
+        ShowActivated="True">
+    <Grid RowDefinitions="*,Auto" Margin="14,0,14,14" RowSpacing="12">
+        <!-- 三栏工作区：左真实场景树 | 中实时舞台 | 右主窗同款属性与修饰器堆栈 -->
+        <Grid x:Name="WorkspaceGrid" ColumnDefinitions="224,12,*,12,412">
+            <!-- 左栏：主编辑器原版 HierarchyTree -->
+            <Border x:Name="TreeBorder" Grid.Column="0" CornerRadius="8" ClipToBounds="True"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Grid RowDefinitions="Auto,*">
+                    <Border Padding="14,10" BorderThickness="0,0,0,1"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <TextBlock Text="场景树" FontSize="14" FontWeight="SemiBold" />
+                    </Border>
+                    <Decorator x:Name="TreeHost" Grid.Row="1" Margin="6,6,4,6" />
+                </Grid>
+            </Border>
+
+            <!-- 中栏：实时舞台（全幅铺满、中性 Fluent 底色、无渐变） -->
+            <Border x:Name="StageBorder" Grid.Column="2" CornerRadius="8" ClipToBounds="True"
+                    Background="{DynamicResource SolidBackgroundFillColorBaseAltBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Grid>
+                    <Viewbox x:Name="StageViewbox" Stretch="Uniform">
+                        <Border x:Name="StageSurfaceHost" ClipToBounds="True" />
+                    </Viewbox>
+
+                    <!-- EditorWorkspace 所需的占位覆盖层（保持隐藏以免干扰舞台演示） -->
+                    <Canvas x:Name="EditorOverlay" IsVisible="False" IsHitTestVisible="False" />
+
+                    <!-- 寻思叠加层：元素聚焦框 + 虚拟光标 -->
+                    <Canvas x:Name="StageOverlay" IsHitTestVisible="False">
+                        <Border x:Name="ElementFocusBox" IsVisible="False" CornerRadius="14"
+                                BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                                BorderThickness="2" Background="Transparent" />
+                        <Grid x:Name="VirtualCursor" IsVisible="False" Width="32" Height="32">
+                            <Ellipse Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="1.5" Opacity="0.45" />
+                            <Ellipse Width="10" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     Fill="{DynamicResource AccentFillColorDefaultBrush}" Opacity="0.35" />
+                            <Path Data="M15 14 L17 28 L20.5 24 L26 23.5 Z" Fill="White" Stroke="#181818" StrokeThickness="1.2" />
+                        </Grid>
+                    </Canvas>
+
+                    <!-- WinUI 3 样式 TeachingTip -->
+                    <Border x:Name="TipCard" IsVisible="False" IsHitTestVisible="False"
+                            MaxWidth="460" Margin="20" Padding="16,13" CornerRadius="8"
+                            HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                            Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}"
+                            BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1"
+                            BoxShadow="0 8 24 0 #66000000">
+                        <StackPanel Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <icons:FluentIcon Icon="Lightbulb" FontSize="15" VerticalAlignment="Center"
+                                                  Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                <TextBlock x:Name="TipTitle" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <TextBlock x:Name="TipBody" FontSize="12.5" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- WinUI 3 样式 InfoBar（仅 AllowInteraction 时出现） -->
+                    <Border x:Name="InteractionBar" IsVisible="False"
+                            MaxWidth="560" Margin="16" CornerRadius="6" ClipToBounds="True"
+                            HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
+                            Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}"
+                            BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1"
+                            BoxShadow="0 8 24 0 #66000000">
+                        <StackPanel>
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="14,10">
+                                <icons:FluentIcon Icon="Info" FontSize="16" VerticalAlignment="Center"
+                                                  Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock x:Name="InteractionHint" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="InteractionCountdown" FontSize="11.5"
+                                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Button x:Name="HoldButton" Content="多玩会儿" MinHeight="28" Padding="10,4" FontSize="12"
+                                            Click="OnHoldClick" />
+                                    <Button x:Name="ResumeInteractionButton" Classes="accent" Content="继续"
+                                            MinHeight="28" Padding="10,4" FontSize="12" Click="OnResumeInteractionClick" />
+                                </StackPanel>
+                            </Grid>
+                            <ProgressBar x:Name="InteractionProgress" Minimum="0" Maximum="1" Value="1"
+                                         Height="3" MinHeight="3" CornerRadius="0" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- 右栏：主编辑器原版 FANavigationView + InspectorHeader + ModifierStack / Inspector -->
+            <Border x:Name="InspectorBorder" Grid.Column="4" CornerRadius="8" ClipToBounds="True"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Grid RowDefinitions="Auto,*">
+                    <Border Padding="14,10" BorderThickness="0,0,0,1"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <TextBlock Text="属性" FontSize="14" FontWeight="SemiBold" />
+                    </Border>
+                    <Grid Grid.Row="1">
+                        <TextBlock x:Name="EmptyHint" Text="选择组件以查看属性" TextWrapping="Wrap"
+                                   Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <ui:FANavigationView x:Name="InspectorNav" IsVisible="False"
+                                             PaneDisplayMode="LeftCompact" CompactPaneLength="48"
+                                             IsPaneOpen="False" IsPaneToggleButtonVisible="False"
+                                             IsBackButtonVisible="False" IsSettingsVisible="False"
+                                             AlwaysShowHeader="False" Background="Transparent">
+                            <ui:FANavigationView.MenuItems>
+                                <ui:FANavigationViewItem x:Name="PlacementTab" Content="位置与尺寸" IconSource="{icx:FluentIconSource Icon=ArrowMove}" IsVisible="False" />
+                                <ui:FANavigationViewItemSeparator x:Name="PlacementSeparator" IsVisible="False" />
+                                <ui:FANavigationViewItem x:Name="ComponentTab" Content="组件设置" IsVisible="False" />
+                                <ui:FANavigationViewItem x:Name="LayoutTab" Content="容器布局" IconSource="{icx:FluentIconSource Icon=LayoutCellFour}" IsVisible="False" />
+                                <ui:FANavigationViewItem x:Name="ModifiersTab" Content="修饰器" IconSource="{icx:FluentIconSource Icon=Layer}" IsVisible="False" />
+                                <ui:FANavigationViewItem x:Name="DeveloperTab" Content="元素检查" IconSource="{icx:FluentIconSource Icon=Code}" IsVisible="False" />
+                            </ui:FANavigationView.MenuItems>
+                            <Grid RowDefinitions="Auto,*">
+                                <Border x:Name="InspectorHeaderHost" Padding="12,8,14,10"
+                                        BorderThickness="0,0,0,1"
+                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" />
+                                <ScrollViewer Grid.Row="1" x:Name="SectionScroll" HorizontalScrollBarVisibility="Disabled">
+                                    <Grid x:Name="SectionsContainer" Margin="12,12,14,16">
+                                        <Grid x:Name="Sections" />
+                                        <Canvas x:Name="FieldOverlay" IsHitTestVisible="False">
+                                            <Border x:Name="FieldFocusBox" IsVisible="False" CornerRadius="4"
+                                                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                                                    BorderThickness="1.5"
+                                                    Background="#1460CDFF" />
+                                        </Canvas>
+                                    </Grid>
+                                </ScrollViewer>
+                            </Grid>
+                        </ui:FANavigationView>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- 底部：分段进度条 + 单行播控与相关寻思（右侧避让 ResizeGrip） -->
+        <StackPanel Grid.Row="1" Spacing="10">
+            <Grid x:Name="SegmentTrack" ColumnSpacing="10" />
+
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="0,0,22,0">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Button x:Name="PrevButton" Width="32" Height="32" Padding="0"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            ToolTip.Tip="上一节" Click="OnPrevClick">
+                        <icons:FluentIcon Icon="Previous" FontSize="14" />
+                    </Button>
+                    <Button x:Name="PlayPauseButton" Height="32" Padding="12,0" Click="OnPlayPauseClick">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <icons:FluentIcon x:Name="PlayPauseIcon" Icon="Pause" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PlayPauseText" Text="暂停" VerticalAlignment="Center" FontSize="13" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="NextButton" Width="32" Height="32" Padding="0"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            ToolTip.Tip="下一节" Click="OnNextClick">
+                        <icons:FluentIcon Icon="Next" FontSize="14" />
+                    </Button>
+                    <Button x:Name="ReplayButton" Width="32" Height="32" Padding="0"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            ToolTip.Tip="重播" Click="OnReplayClick">
+                        <icons:FluentIcon Icon="ArrowCounterclockwise" FontSize="14" />
+                    </Button>
+                    <Button x:Name="SpeedButton" Height="32" MinWidth="46" Padding="8,0"
+                            Content="1×" FontSize="12"
+                            ToolTip.Tip="播放倍速" Click="OnSpeedClick" />
+                    <TextBlock x:Name="TimecodeText" Margin="8,0,0,0" VerticalAlignment="Center"
+                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+
+                <StackPanel x:Name="RelatedContainer" Grid.Column="2" IsVisible="False"
+                            Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="相关寻思" FontSize="12" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <WrapPanel x:Name="RelatedLinks" Orientation="Horizontal" VerticalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </Grid>
+</editing:FloatingToolWindow>

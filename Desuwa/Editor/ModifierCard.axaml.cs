@@ -31,7 +31,7 @@ public partial class ModifierCard : UserControl, IDisposable {
         _section = new InspectorSection(stack.Workspace, stack.Selection, inspector, [model], null, this);
         _section.AttachHeaderButton(TitleRow);
         if (model is PrefabModifier instance)
-            _prefab = new PrefabInspectorSection(instance, stack.Workspace, stack.Surface, stack.Scoped, stack.Actions, stack.Window, stack);
+            _prefab = new PrefabInspectorSection(instance, stack.Workspace, stack.Surface, stack.Scoped, stack.Actions, stack.Window.HostWindow, stack);
         Body.Child = (Control?)_prefab ?? _section.View ?? new TextBlock { Text = "无可编辑参数", Opacity = 0.75, FontSize = 12 };
         Body.IsVisible = expanded && (inspector != null || _prefab != null);
         Heading.Child = InspectorSection.Disclosure("", Body, entry.Catalog?.IconFactory?.Invoke());
@@ -101,6 +101,24 @@ public partial class ModifierCard : UserControl, IDisposable {
 
     FAMenuFlyout CreateMenu() {
         var menu = new FAMenuFlyout();
+        if (Model is not PrefabModifier) {
+            var ponders = _stack.Registry[Model].Ponders;
+            if (ponders.Count > 0) {
+                for (int i = 0; i < ponders.Count; i++) {
+                    var ponder = ponders[i];
+                    var item = new FAMenuFlyoutItem {
+                        Text = ponders.Count == 1 ? "寻思" : $"寻思：{ponder.Title}",
+                        IconSource = new FluentIconSource { Icon = Icon.Lightbulb }
+                    };
+                    item.Click += (_, _) => {
+                        menu.Hide();
+                        _stack.Window.OpenPonder(ponder, _stack.Registry, _stack.Surface.Services);
+                    };
+                    menu.Items.Add(item);
+                }
+                menu.Items.Add(new FAMenuFlyoutSeparator());
+            }
+        }
         FAMenuFlyoutItem Add(string title, Action<int> action) {
             var item = new FAMenuFlyoutItem { Text = title };
             item.Click += (_, _) => {
@@ -148,6 +166,17 @@ public partial class ModifierCard : UserControl, IDisposable {
     }
 
     void OnGripPressed(object? sender, PointerPressedEventArgs e) => _stack.BeginDrag(this, e);
+
+    internal void SetExpanded(bool expanded) {
+        if (Body.IsVisible == expanded) return;
+        if ((_section.View != null || _prefab != null) && Heading.Child is InspectorDisclosure heading)
+            heading.Expand();
+    }
+
+    internal void SyncEnabled() {
+        if (EnableSwitch.IsChecked != Model.IsEnabled)
+            Refresh();
+    }
 
     internal void Locate(Desuwa.Framework.Scene.ParameterSource source) {
         if (!Body.IsVisible && (_section.View != null || _prefab != null) && Heading.Child is InspectorDisclosure heading)

@@ -15,11 +15,29 @@ using Avalonia.VisualTree;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Plugins;
+using Desuwa.Framework.Ponder;
 using Desuwa.Framework.Prefabs;
+using Desuwa.Ponder;
+using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.Editor;
 
-public partial class EditorToolWindow : FloatingToolWindow {
+public partial class EditorToolWindow : FloatingToolWindow, IInspectorHost {
+    Window IInspectorHost.HostWindow => this;
+    FANavigationView IInspectorHost.InspectorNav => InspectorNav;
+    FANavigationViewItem IInspectorHost.PlacementTab => PlacementTab;
+    FANavigationViewItemSeparator IInspectorHost.PlacementSeparator => PlacementSeparator;
+    FANavigationViewItem IInspectorHost.ComponentTab => ComponentTab;
+    FANavigationViewItem IInspectorHost.LayoutTab => LayoutTab;
+    FANavigationViewItem IInspectorHost.ModifiersTab => ModifiersTab;
+    FANavigationViewItem IInspectorHost.DeveloperTab => DeveloperTab;
+    Border IInspectorHost.InspectorHeaderHost => InspectorHeaderHost;
+    ScrollViewer IInspectorHost.SectionScroll => SectionScroll;
+    Grid IInspectorHost.Sections => Sections;
+    void IInspectorHost.SetInspectorCount(int count) => SetInspectorCount(count);
+    void IInspectorHost.EndInput() => EndInput();
+    void IInspectorHost.OpenPonder(PonderDefinition definition, PluginRegistry registry, IServiceProvider services) =>
+        OpenPonder(definition, registry, services);
     double ExpandedMinWidth => ModifierPanel.IsVisible ? 370 : 560;
     double ExpandedMinHeight => ModifierPanel.IsVisible ? 350 : 260;
     const double CollapsedWidth = 360;
@@ -39,6 +57,7 @@ public partial class EditorToolWindow : FloatingToolWindow {
     internal bool HierarchyBusy => _tree.Busy || _creation != null || PickingBanner.IsVisible;
     internal void RevealElement(Desuwa.Framework.Elements.Element element) => _tree.RevealElement(element);
     readonly List<(Window Child, Window Owner)> _hiddenChildren = [];
+    readonly PonderHost _ponderHost;
     HierarchyCommands _commands = null!;
     CancellationTokenSource? _creation;
 
@@ -54,7 +73,14 @@ public partial class EditorToolWindow : FloatingToolWindow {
         CollapsedSaveStatusText.Text = text;
     }
 
-    public EditorToolWindow() => InitializeComponent();
+    public EditorToolWindow() {
+        InitializeComponent();
+        _ponderHost = new PonderHost(this);
+        Closed += (_, _) => _ponderHost.Dispose();
+    }
+
+    internal void OpenPonder(PonderDefinition definition, PluginRegistry registry, IServiceProvider services) =>
+        _ponderHost.Open(definition, registry, services);
 
     internal void Initialize(Window main, HierarchyCommands commands, int targetDisplayCount,
         string? prefabBreadcrumb = null, Action<bool>? onDimBackgroundChanged = null) {
