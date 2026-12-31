@@ -12,6 +12,7 @@ namespace Desuwa.Ponder;
 /// </summary>
 internal sealed class PonderHost(Window owner) : IDisposable {
     PonderWindow? _window;
+    internal ViewModels.GalleryViewModel? Gallery { get; set; }
 
     public void Open(PonderDefinition definition, PluginRegistry registry, IServiceProvider services) {
         ArgumentNullException.ThrowIfNull(definition);
@@ -19,7 +20,7 @@ internal sealed class PonderHost(Window owner) : IDisposable {
         ArgumentNullException.ThrowIfNull(services);
 
         if (_window == null) {
-            var window = new PonderWindow();
+            var window = new PonderWindow { Gallery = Gallery };
             var theme = window.Bind(Window.RequestedThemeVariantProperty, owner.GetObservable(Window.ActualThemeVariantProperty));
             window.Topmost = owner.Topmost;
             window.Closed += (_, _) => {

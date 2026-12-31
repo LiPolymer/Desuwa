@@ -7,11 +7,14 @@
         x:Class="Desuwa.Ponder.PonderWindow"
         Title="Desuwa · 寻思" Width="1280" Height="700" MinWidth="960" MinHeight="520" CanResize="True"
         ShowActivated="True">
+    <editing:FloatingToolWindow.HeaderActions>
+        <ToggleButton x:Name="TreeToggle" Content="场景树" ToolTip.Tip="显示或隐藏场景树" />
+    </editing:FloatingToolWindow.HeaderActions>
     <Grid RowDefinitions="*,Auto" Margin="14,0,14,14" RowSpacing="12">
         <!-- 三栏工作区：左真实场景树 | 中实时舞台 | 右主窗同款属性与修饰器堆栈 -->
-        <Grid x:Name="WorkspaceGrid" ColumnDefinitions="224,12,*,12,412">
+        <Grid x:Name="WorkspaceGrid" ColumnDefinitions="0,0,*,12,412">
             <!-- 左栏：主编辑器原版 HierarchyTree -->
-            <Border x:Name="TreeBorder" Grid.Column="0" CornerRadius="8" ClipToBounds="True"
+            <Border x:Name="TreeBorder" Grid.Column="0" IsVisible="False" CornerRadius="8" ClipToBounds="True"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <Grid RowDefinitions="Auto,*">
@@ -131,6 +134,8 @@
                                     <Grid x:Name="SectionsContainer" Margin="12,12,14,16">
                                         <Grid x:Name="Sections" />
                                         <Canvas x:Name="FieldOverlay" IsHitTestVisible="False">
+                                            <Border x:Name="ShadeAbove" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Opacity="0.38" />
+                                            <Border x:Name="ShadeBelow" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Opacity="0.38" />
                                             <Border x:Name="FieldFocusBox" IsVisible="False" CornerRadius="4"
                                                     BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
                                                     BorderThickness="1.5"
@@ -147,6 +152,10 @@
 
         <!-- 底部：分段进度条 + 单行播控与相关寻思（右侧避让 ResizeGrip） -->
         <StackPanel Grid.Row="1" Spacing="10">
+            <Grid x:Name="CompletionBar" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock x:Name="CompletionText" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button x:Name="CreateWallpaper" Grid.Column="1" Content="用这个示例创建壁纸" Classes="accent" Click="OnCreateWallpaper" />
+            </Grid>
             <Grid x:Name="SegmentTrack" ColumnSpacing="10" />
 
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="0,0,22,0">

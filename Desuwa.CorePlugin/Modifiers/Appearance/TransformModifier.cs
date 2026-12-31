@@ -67,6 +67,8 @@ public sealed partial class TransformModifier : Modifier {
         builder.Modifier<TransformModifier, TransformRuntime>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.SelectObjectSkew, FontSize = 16 })
             .Gizmo<TransformGizmo>(GizmoActivation.Focused)
+            .AuthoringHelp("rotationXY 是二维向量，X、Y 分量分别绕水平轴和竖直轴翻转，rotation 绕屏幕法线旋转，单位为度。perspective 为 0–1，0 为正交投影。共用归一化中心 origin，先投影，再缩放、翻转、平面旋转和偏移。")
+            .Ponder("三轴旋转与透视", TransformLesson.Build)
             .Inspector("变换", static ui => {
                 ui.Field(RotationField, "旋转 Z（°）");
                 ui.Field(RotationXYField, "旋转 XY（°）");

@@ -37,8 +37,6 @@ internal sealed class PonderRunner {
     double _stepElapsed;
     bool _stepStarted;
     Point _pointerOrigin = new(0.5, 0.5);
-    bool[]? _parallelInstantApplied;
-    Point? _parallelPointerOrigin;
 
     PonderPlaybackState _state = PonderPlaybackState.Playing;
     double _interactionRemaining;
@@ -110,7 +108,7 @@ internal sealed class PonderRunner {
     }
 
     public void HoldInteraction() {
-        if (_state != PonderPlaybackState.Interacting || _activeInteraction == null)
+        if (_state != PonderPlaybackState.Interacting || _activeInteraction is not { Completed: null })
             return;
         _state = PonderPlaybackState.InteractionHeld;
         Interaction = new PonderInteractionState(
@@ -155,6 +153,19 @@ internal sealed class PonderRunner {
         if (_state == PonderPlaybackState.Interacting && _activeInteraction != null) {
             if (IsUserInteracting)
                 return;
+            if (_activeInteraction.Completed is { } completed) {
+                if (!completed()) return;
+                if (_sectionIndex + 1 < _scene.Sections.Count || _stepIndex + 1 < _scene.Sections[_sectionIndex].Steps.Count) {
+                    ResumeInteraction();
+                } else {
+                    _activeInteraction = null;
+                    Interaction = null;
+                    _state = PonderPlaybackState.Completed;
+                    InteractionChanged?.Invoke(null);
+                    EmitProgress();
+                }
+                return;
+            }
             _interactionRemaining = Math.Max(0, _interactionRemaining - dt);
             _stepElapsed = Math.Min(_interactionTotal, _interactionTotal - _interactionRemaining);
             if (_interactionRemaining <= 0) {
@@ -265,8 +276,6 @@ internal sealed class PonderRunner {
         _pointerOrigin = new Point(0.5, 0.5);
         _stepElapsed = 0;
         _stepStarted = false;
-        _parallelInstantApplied = null;
-        _parallelPointerOrigin = null;
 
         // Fast-forward every step before (targetSection, targetStep) to establish deterministic scripted state.
         for (int s = 0; s < _scene.Sections.Count && s <= targetSection; s++) {
@@ -327,7 +336,6 @@ internal sealed class PonderRunner {
             _stepIndex = 0;
             _stepElapsed = 0;
             _stepStarted = false;
-            _parallelInstantApplied = null;
         }
     }
 
@@ -335,8 +343,6 @@ internal sealed class PonderRunner {
         _stepIndex++;
         _stepElapsed = 0;
         _stepStarted = false;
-        _parallelInstantApplied = null;
-        _parallelPointerOrigin = null;
     }
 
     void EnterInteraction(AllowInteractionStep step) {
@@ -357,6 +363,19 @@ internal sealed class PonderRunner {
     }
 
     void FastForwardStep(PonderStep step) {
+        if (step is AllowInteractionStep) {
+            Pointer = null;
+            return;
+        }
+        if (step.Duration <= 0) {
+            ExecuteInstantStep(step, notify: false);
+            return;
+        }
+        BeginTimedStep(step, notify: false);
+        ApplyTimedStep(step, step.Duration, notify: false);
+    }
+
+    void ExecuteInstantStep(PonderStep step, bool notify = true) {
         switch (step) {
             case SetFieldStep s:
                 s.Field.WriteObject(s.Target, s.Value);
@@ -369,114 +388,53 @@ internal sealed class PonderRunner {
                 break;
             case ParallelStep p:
                 foreach (var track in p.Tracks)
-                    FastForwardStep(track);
+                    ExecuteInstantStep(track, notify);
                 break;
             case InspectTargetStep ins:
                 InspectTarget = ins.Target;
                 InspectTitle = ins.Title;
+                if (notify) InspectTargetChanged?.Invoke(InspectTarget, InspectTitle);
                 break;
             case FocusElementStep fe:
                 FocusedElement = fe.Element;
+                if (notify) ElementFocusChanged?.Invoke(FocusedElement);
                 break;
             case FocusFieldStep ff:
                 FocusedField = ff.Target != null && ff.FieldId != null
                     ? new PonderFieldFocusState(ff.Target, ff.FieldId)
                     : null;
+                if (notify) FieldFocusChanged?.Invoke(FocusedField);
                 break;
             case ShowTipStep tip:
                 Tip = new PonderTipState(tip.Title, tip.Body, tip.Anchor, tip.Placement);
+                if (notify) TipChanged?.Invoke(Tip);
                 break;
             case HideTipStep:
                 Tip = null;
+                if (notify) TipChanged?.Invoke(null);
                 break;
             case MovePointerStep mp:
                 Pointer = mp.TargetNormalized;
+                if (notify) PointerChanged?.Invoke(Pointer);
                 break;
             case LeavePointerStep:
                 Pointer = null;
-                break;
-            case IdleStep:
-            case AllowInteractionStep:
+                if (notify) PointerChanged?.Invoke(null);
                 break;
         }
     }
 
-    void ExecuteInstantStep(PonderStep step) {
-        switch (step) {
-            case SetFieldStep s:
-                s.Field.WriteObject(s.Target, s.Value);
-                break;
-            case AnimateFieldStep a:
-                a.Apply(1);
-                break;
-            case ActionStep act:
-                act.Action();
-                break;
-            case ParallelStep p:
-                foreach (var track in p.Tracks)
-                    ExecuteInstantStep(track);
-                break;
-            case InspectTargetStep ins:
-                InspectTarget = ins.Target;
-                InspectTitle = ins.Title;
-                InspectTargetChanged?.Invoke(InspectTarget, InspectTitle);
-                break;
-            case FocusElementStep fe:
-                FocusedElement = fe.Element;
-                ElementFocusChanged?.Invoke(FocusedElement);
-                break;
-            case FocusFieldStep ff:
-                FocusedField = ff.Target != null && ff.FieldId != null
-                    ? new PonderFieldFocusState(ff.Target, ff.FieldId)
-                    : null;
-                FieldFocusChanged?.Invoke(FocusedField);
-                break;
-            case ShowTipStep tip:
-                Tip = new PonderTipState(tip.Title, tip.Body, tip.Anchor, tip.Placement);
-                TipChanged?.Invoke(Tip);
-                break;
-            case HideTipStep:
-                Tip = null;
-                TipChanged?.Invoke(null);
-                break;
-            case MovePointerStep mp:
-                Pointer = mp.TargetNormalized;
-                PointerChanged?.Invoke(Pointer);
-                break;
-            case LeavePointerStep:
-                Pointer = null;
-                PointerChanged?.Invoke(null);
-                break;
-        }
+    void BeginTimedStep(PonderStep step, bool notify = true) {
+        _pointerOrigin = Pointer ?? new Point(0.5, 0.5);
+        if (step is ParallelStep group) {
+            foreach (var track in group.Tracks) {
+                if (track.Duration <= 0) ExecuteInstantStep(track, notify);
+                else ApplyTimedStep(track, 0, notify);
+            }
+        } else ApplyTimedStep(step, 0, notify);
     }
 
-    void BeginTimedStep(PonderStep step) {
-        switch (step) {
-            case AnimateFieldStep a:
-                a.Apply(0);
-                break;
-            case MovePointerStep:
-                _pointerOrigin = Pointer ?? new Point(0.5, 0.5);
-                Pointer = _pointerOrigin;
-                PointerChanged?.Invoke(Pointer);
-                break;
-            case ParallelStep p:
-                _parallelInstantApplied = new bool[p.Tracks.Count];
-                _parallelPointerOrigin = Pointer ?? new Point(0.5, 0.5);
-                for (int i = 0; i < p.Tracks.Count; i++) {
-                    var track = p.Tracks[i];
-                    if (track.Duration <= 0) {
-                        ExecuteInstantStep(track);
-                        _parallelInstantApplied[i] = true;
-                    } else if (track is AnimateFieldStep a) {
-                        a.Apply(0);
-                    }
-                }
-                break;
-        }
-    }
-
-    void ApplyTimedStep(PonderStep step, double elapsed) {
+    void ApplyTimedStep(PonderStep step, double elapsed, bool notify = true) {
         switch (step) {
             case AnimateFieldStep a: {
                 double linear = a.Duration > 0 ? Math.Clamp(elapsed / a.Duration, 0, 1) : 1;
@@ -487,30 +445,13 @@ internal sealed class PonderRunner {
                 double linear = mp.Duration > 0 ? Math.Clamp(elapsed / mp.Duration, 0, 1) : 1;
                 double eased = PonderEasingMath.Evaluate(mp.Easing, linear);
                 Pointer = PonderInterpolator.Lerp(_pointerOrigin, mp.TargetNormalized, eased);
-                PointerChanged?.Invoke(Pointer);
+                if (notify) PointerChanged?.Invoke(Pointer);
                 break;
             }
-            case ParallelStep p: {
-                for (int i = 0; i < p.Tracks.Count; i++) {
-                    var track = p.Tracks[i];
-                    if (_parallelInstantApplied != null && _parallelInstantApplied[i])
-                        continue;
-                    if (track.Duration <= 0) {
-                        ExecuteInstantStep(track);
-                        if (_parallelInstantApplied != null)
-                            _parallelInstantApplied[i] = true;
-                    } else if (track is AnimateFieldStep a) {
-                        double linear = Math.Clamp(elapsed / a.Duration, 0, 1);
-                        a.Apply(PonderEasingMath.Evaluate(a.Easing, linear));
-                    } else if (track is MovePointerStep mp) {
-                        double linear = Math.Clamp(elapsed / mp.Duration, 0, 1);
-                        double eased = PonderEasingMath.Evaluate(mp.Easing, linear);
-                        Pointer = PonderInterpolator.Lerp(_parallelPointerOrigin ?? new Point(0.5, 0.5), mp.TargetNormalized, eased);
-                        PointerChanged?.Invoke(Pointer);
-                    }
-                }
+            case ParallelStep p:
+                foreach (var track in p.Tracks)
+                    if (track.Duration > 0) ApplyTimedStep(track, elapsed, notify);
                 break;
-            }
         }
     }
 }

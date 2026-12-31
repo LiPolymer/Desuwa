@@ -45,7 +45,9 @@ public sealed class PonderScript {
         return this;
     }
 
-    /// <summary>Runs a custom synchronous action on the sandbox scene (for example adding or toggling a modifier).</summary>
+    /// <summary>Mutates this build's lesson models synchronously. Replays, seeks and resuming after
+    /// interaction reconstruct the scene and run earlier actions again. Keep actions deterministic
+    /// and local to the lesson; do not perform external I/O or mutate shared state.</summary>
     public PonderScript Do(Action action) {
         ArgumentNullException.ThrowIfNull(action);
         _steps.Add(new ActionStep(action));
@@ -66,9 +68,16 @@ public sealed class PonderScript {
         ArgumentNullException.ThrowIfNull(build);
         var child = new PonderScript();
         build(child);
-        var tracks = child.BuildSteps();
-        if (tracks.Count > 0)
-            _steps.Add(new ParallelStep(tracks));
+        // Parallel children all start at t=0, including nested groups. Flatten once
+        // so playback and seeking use exactly the same declaration order.
+        var tracks = new List<PonderStep>(child._steps.Count);
+        foreach (var step in child._steps) {
+            if (step is AllowInteractionStep)
+                throw new InvalidOperationException("An interaction must be a sequential step, outside Parallel().");
+            if (step is ParallelStep nested) tracks.AddRange(nested.Tracks);
+            else tracks.Add(step);
+        }
+        if (tracks.Count > 0) _steps.Add(new ParallelStep(tracks));
         return this;
     }
 
@@ -161,6 +170,18 @@ public sealed class PonderScript {
         return this;
     }
 
+    /// <summary>Waits without a timeout for a pure test of the lesson state. Checked on idle ticks
+    /// after the user releases the pointer. The learner can always skip. A successful final
+    /// exercise retains the learner's changes; subsequent scripted steps rebuild the example.</summary>
+    public PonderScript AllowInteractionUntil(Func<bool> completed, string hint,
+        PonderInteractionScope scope = PonderInteractionScope.StageAndInspector) {
+        ArgumentNullException.ThrowIfNull(completed);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hint);
+        if (scope == PonderInteractionScope.None) throw new ArgumentOutOfRangeException(nameof(scope));
+        _steps.Add(new AllowInteractionStep(0, hint, scope, completed));
+        return this;
+    }
+
     internal IReadOnlyList<PonderStep> BuildSteps() => _steps.ToArray();
 }
 
@@ -185,7 +206,7 @@ internal sealed record ShowTipStep(string Title, string Body, Element? Anchor, P
 internal sealed record HideTipStep() : PonderStep(0);
 internal sealed record MovePointerStep(Point TargetNormalized, double Duration, PonderEasing Easing) : PonderStep(Duration);
 internal sealed record LeavePointerStep() : PonderStep(0);
-internal sealed record AllowInteractionStep(double Duration, string Hint, PonderInteractionScope Scope) : PonderStep(Duration);
+internal sealed record AllowInteractionStep(double Duration, string Hint, PonderInteractionScope Scope, Func<bool>? Completed = null) : PonderStep(Duration);
 
 internal static class PonderInterpolator {
     public static TValue Lerp<TValue>(TValue from, TValue to, double t) {

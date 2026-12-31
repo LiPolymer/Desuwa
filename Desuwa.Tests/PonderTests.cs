@@ -201,6 +201,61 @@ public sealed class PonderTests {
     }
 
     [Fact]
+    public void NestedParallelPlaybackAndSeekAgreeIncludingInstantStepsAndPointer() {
+        var runner = new PonderRunner(new PonderDefinition("nested", "并行", p => {
+            var root = new ContainerElement { Name = "A" };
+            var shadow = new ShadowModifier();
+            root.Modifiers.Add(shadow);
+            p.Stage(root).Inspect(shadow)
+                .Section("first", s => s.Parallel(a => a.Idle(2).Parallel(b => b
+                    .Animate(shadow, ShadowModifier.BlurRadiusField, 0, 40, 1, PonderEasing.Linear)
+                    .Do(() => root.Name += "B")
+                    .Set(shadow, ShadowModifier.BlurRadiusField, 5)
+                    .MovePointer(new Point(1, 0), 1, PonderEasing.Linear)
+                    .ShowTip("标题", "说明"))))
+                .Section("second", s => s.Idle(1));
+        }));
+        runner.Tick(TimeSpan.FromSeconds(.5));
+        Assert.Equal(20, ((ShadowModifier)runner.InspectTarget!).BlurRadius);
+        Assert.Equal(new Point(.75, .25), runner.Pointer);
+        runner.Tick(TimeSpan.FromSeconds(1.5));
+        void AssertEnd() {
+            Assert.Equal("AB", runner.Scene.Root.Name);
+            Assert.Equal(40, ((ShadowModifier)runner.InspectTarget!).BlurRadius);
+            Assert.Equal(new Point(1, 0), runner.Pointer);
+            Assert.Equal("标题", runner.Tip?.Title);
+        }
+        AssertEnd();
+        runner.SeekToSection(1);
+        AssertEnd();
+        Assert.Throws<InvalidOperationException>(() => new PonderScript().Parallel(a =>
+            a.Parallel(b => b.AllowInteraction(2, "试试"))));
+    }
+
+    [Fact]
+    public void GoalWaitsForReleaseThenKeepsLearnersFinalPoseAndAllowsSkip() {
+        var registry = CreateCoreRegistry();
+        var runner = new PonderRunner(Assert.Single(registry[typeof(TransformModifier)].Ponders));
+        runner.SeekToSection(3);
+        var model = Assert.IsType<TransformModifier>(runner.InspectTarget);
+        runner.Tick(TimeSpan.FromMinutes(5));
+        Assert.Equal(PonderPlaybackState.Interacting, runner.State);
+        runner.IsUserInteracting = true;
+        model.RotationXY = new Vector(-10, 45);
+        runner.Tick(TimeSpan.FromSeconds(1));
+        Assert.Equal(PonderPlaybackState.Interacting, runner.State);
+        runner.IsUserInteracting = false;
+        runner.Tick(TimeSpan.FromSeconds(.1));
+        Assert.Equal(PonderPlaybackState.Completed, runner.State);
+        Assert.Same(model, runner.InspectTarget);
+        Assert.Equal(new Vector(-10, 45), model.RotationXY);
+        runner.SeekToSection(3);
+        runner.ResumeInteraction();
+        Assert.Equal(PonderPlaybackState.Completed, runner.State);
+        Assert.Equal(new Vector(0, 25), ((TransformModifier)runner.InspectTarget!).RotationXY);
+    }
+
+    [Fact]
     public void PonderRunner_SeekToSectionAndReplay_FastForwardCleanly() {
         var definition = new PonderDefinition("seek-test", "跳段测试", static ponder => {
             var root = new ContainerElement();

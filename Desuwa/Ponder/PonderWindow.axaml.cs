@@ -9,6 +9,8 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Desuwa.Editor;
+using Desuwa.Framework.Assets;
+using Desuwa.Framework.Prefabs;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
@@ -41,6 +43,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
     PonderFieldFocusState? _focusedField;
     PonderInteractionScope _activeInteractionScope;
     int _speedIndex;
+    internal ViewModels.GalleryViewModel? Gallery { get; init; }
 
     Window IInspectorHost.HostWindow => this;
     FANavigationView IInspectorHost.InspectorNav => InspectorNav;
@@ -66,10 +69,25 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
     }
 
     void IInspectorHost.OpenPonder(PonderDefinition definition, PluginRegistry registry, IServiceProvider services) =>
-        Load(definition, registry, services);
+        Load(definition, registry, _sharedServices!);
+
+    // Pass only resource lookup contracts across the lesson boundary. In particular,
+    // don't expose the editor's workspace, asset management or scene services.
+    sealed class LessonResources(IServiceProvider source) : IServiceProvider {
+        public object? GetService(Type type) => type == typeof(IFileResolver) || type == typeof(IPrefabResolver)
+            ? source.GetService(type) : null;
+    }
 
     public PonderWindow() {
         InitializeComponent();
+        TreeToggle.IsCheckedChanged += (_, _) => {
+            bool show = TreeToggle.IsChecked == true;
+            TreeBorder.IsVisible = show;
+            WorkspaceGrid.ColumnDefinitions[0].Width = new GridLength(show ? 224 : 0);
+            WorkspaceGrid.ColumnDefinitions[1].Width = new GridLength(show ? 12 : 0);
+        };
+        ShadeAbove.Bind(IsVisibleProperty, FieldFocusBox.GetObservable(IsVisibleProperty));
+        ShadeBelow.Bind(IsVisibleProperty, FieldFocusBox.GetObservable(IsVisibleProperty));
         _timer.Tick += OnTick;
         StageBorder.PointerMoved += OnStagePointerMoved;
         StageBorder.PointerExited += OnStagePointerExited;
@@ -135,7 +153,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
             return;
 
         var doc = new SceneDocument(scene.Root);
-        _sandboxSession = new SceneSession(doc, _registry, ScenePurpose.Runtime, _sharedServices);
+        _sandboxSession = SceneSession.CreateIsolated(doc, _registry, ScenePurpose.Preview, new LessonResources(_sharedServices));
         _sandboxSurface = _sandboxSession.CreateSurface("Ponder");
         _sandboxSurface.Width = scene.StageSize.Width;
         _sandboxSurface.Height = scene.StageSize.Height;
@@ -254,20 +272,26 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
 
         TipCard.IsVisible = false;
         InteractionHint.Text = state.Hint;
-        InteractionCountdown.Text = state.IsHeld ? "已暂停倒计时" : $"{state.RemainingSeconds:0.0}s";
+        bool goal = state.TotalSeconds == 0;
+        InteractionCountdown.Text = goal ? "完成目标后自动继续" : state.IsHeld ? "已暂停倒计时" : $"{state.RemainingSeconds:0.0}s";
+        InteractionProgress.IsVisible = !goal;
+        ResumeInteractionButton.Content = goal ? "跳过" : "继续";
         InteractionProgress.Value = state.TotalSeconds > 0 ? Math.Clamp(state.RemainingSeconds / state.TotalSeconds, 0, 1) : 0;
-        HoldButton.IsVisible = !state.IsHeld;
+        HoldButton.IsVisible = !goal && !state.IsHeld;
         InteractionBar.IsVisible = true;
-        ApplyInteractionScope(state.Scope);
+        if (_activeInteractionScope != state.Scope) ApplyInteractionScope(state.Scope);
     }
 
     void ApplyInteractionScope(PonderInteractionScope scope) {
-        _activeInteractionScope = scope;
         bool stageUnlocked = scope.HasFlag(PonderInteractionScope.StageOnly);
         bool inspectorUnlocked = scope.HasFlag(PonderInteractionScope.InspectorOnly);
 
-        if (_sandboxSurface != null)
-            _sandboxSurface.IsHitTestVisible = stageUnlocked;
+        // Forward hover through PreviewPointer only. Raw clicks must never reach
+        // shortcut handlers or other interactive wallpaper controls.
+        if (!stageUnlocked && _activeInteractionScope.HasFlag(PonderInteractionScope.StageOnly))
+            _sandboxSurface?.PreviewPointer(null);
+        _activeInteractionScope = scope;
+        TreeHost.IsHitTestVisible = inspectorUnlocked;
         Sections.IsHitTestVisible = inspectorUnlocked;
         InspectorHeaderHost.IsHitTestVisible = inspectorUnlocked;
 
@@ -281,6 +305,12 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
     }
 
     void OnProgressChanged(PonderProgressSnapshot progress) {
+        CompletionBar.IsVisible = progress.State == PonderPlaybackState.Completed;
+        if (CompletionBar.IsVisible) {
+            CreateWallpaper.IsVisible = Gallery != null;
+            CreateWallpaper.IsEnabled = true;
+            CompletionText.Text = "寻思完成。可以重播，或继续探索相关内容。";
+        }
         for (int i = 0; i < _segments.Count; i++) {
             var (bar, label) = _segments[i];
             if (i < progress.SectionIndex) {
@@ -306,7 +336,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
             : isPlaying ? FluentGlyph.Pause : FluentGlyph.Play;
         PlayPauseText.Text = progress.State == PonderPlaybackState.Completed
             ? "重播"
-            : isPlaying ? "暂停" : "继续";
+            : isPlaying ? "暂停" : _runner?.Interaction?.TotalSeconds == 0 ? "跳过" : "继续";
 
         PrevButton.IsEnabled = progress.SectionIndex > 0;
         NextButton.IsEnabled = progress.SectionIndex + 1 < _segments.Count;
@@ -408,6 +438,17 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         ElementFocusBox.IsVisible = true;
     }
 
+    void OnCreateWallpaper(object? sender, RoutedEventArgs e) {
+        if (Gallery == null || _sandboxSurface == null || _runner?.State != PonderPlaybackState.Completed) return;
+        try {
+            var name = Gallery.CreateFromLesson(_runner.Definition.Title, _sandboxSurface);
+            CreateWallpaper.IsEnabled = false;
+            CompletionText.Text = $"「{name}」已添加到壁纸库，当前桌面保持不变。";
+        } catch (Exception ex) {
+            CompletionText.Text = $"创建失败：{ex.Message}";
+        }
+    }
+
     void UpdateFieldFocusOverlay() {
         if (_focusedField == null || _inspector == null) {
             FieldFocusBox.IsVisible = false;
@@ -429,6 +470,10 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         Canvas.SetTop(FieldFocusBox, tl.Y - pad);
         FieldFocusBox.Width = Math.Max(0, br.X - tl.X + pad * 2);
         FieldFocusBox.Height = Math.Max(0, br.Y - tl.Y + pad * 2);
+        ShadeAbove.Width = ShadeBelow.Width = FieldOverlay.Bounds.Width;
+        ShadeAbove.Height = Math.Max(0, tl.Y - pad);
+        Canvas.SetTop(ShadeBelow, br.Y + pad);
+        ShadeBelow.Height = Math.Max(0, FieldOverlay.Bounds.Height - br.Y - pad);
         FieldFocusBox.IsVisible = true;
     }
 
