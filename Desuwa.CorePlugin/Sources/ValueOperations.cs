@@ -30,6 +30,18 @@ public sealed partial class ScaleDriver : Driver {
     public partial double Factor { get; set; } = 1;
 }
 
+[Driver("vector2-rotate", "旋转向量", "处理")]
+public sealed partial class VectorRotateDriver : Driver {
+    static readonly PropertyType<double> AngleType = Properties.Angle.WithRange(-180, 180, clamp: false)
+        .WithStep(5, largeStep: 15, dragStep: .5).WithFormat("0.##");
+
+    [ModelProperty("角度（正值顺时针）", Type = nameof(AngleType), Drivable = true)]
+    public partial double Angle { get; set; } = 90;
+}
+
+[Driver("vector2-swap-xy", "交换 X / Y", "处理")]
+public sealed class VectorSwapXYDriver : Driver { }
+
 public abstract partial class LiteralDriver<T>(T initial) : OperandDriver {
     [ObservableProperty] public partial T Value { get; set; } = initial;
 }
@@ -72,6 +84,16 @@ internal static class ValueOperations {
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.NumberSymbol, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
             .Summary(static d => $"×{FromNumber(d.Factor)}")
             .Runtime(static (_, _) => new Scale());
+        builder.Driver<VectorRotateDriver>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.ArrowRotateClockwise, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
+            .AuthoringHelp("将输入向量绕原点旋转，angle 为可驱动的角度（度）。屏幕坐标中正值顺时针，+90° 将 (x, y) 变为 (-y, x)。")
+            .Summary(static d => $"{FromNumber(d.Angle)}°")
+            .Runtime(static (_, _) => new Rotate());
+        builder.Driver<VectorSwapXYDriver>()
+            .Icon(static () => new FluentIcon { Icon = FluentGlyph.ArrowSwap, FontSize = 14 }).Input(Kind.Vector2).Output(Kind.Vector2).Activity(OnChange)
+            .AuthoringHelp("只交换两个分量，(x, y) 变为 (y, x)，保留各自的符号。可用于变换的 rotationXY，让水平输入控制绕 Y 轴旋转，垂直输入控制绕 X 轴旋转。")
+            .Summary(static _ => "(X, Y) → (Y, X)")
+            .Runtime(static (_, _) => new SwapXY());
         Register<double, NumberDriver>(builder, Kind.Number, "number", Properties.Number, 0);
         Register<Vector, VectorDriver>(builder, Kind.Vector2, "vector2", Properties.Vector2, default);
         Register<bool, BoolDriver>(builder, Kind.Bool, "bool", Properties.Boolean, false);
@@ -141,6 +163,30 @@ internal static class ValueOperations {
             if (double.IsFinite(result.X) && double.IsFinite(result.Y)) return FromVector(result);
             context.Warn("计算结果溢出，已跳过");
             return context.Input;
+        }
+
+        public void Dispose() { }
+    }
+
+    sealed class Rotate : IDriverRuntime {
+        public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
+            needsMore = false;
+            var v = context.Input.AsVector();
+            var (sin, cos) = double.SinCosPi((context.Parameter(VectorRotateDriver.AngleField) % 360) / 180);
+            var result = new Vector(v.X * cos - v.Y * sin, v.X * sin + v.Y * cos);
+            if (double.IsFinite(result.X) && double.IsFinite(result.Y)) return FromVector(result);
+            context.Warn("计算结果溢出，已跳过");
+            return context.Input;
+        }
+
+        public void Dispose() { }
+    }
+
+    sealed class SwapXY : IDriverRuntime {
+        public DriverValue Sample(in DriverSampleContext context, out bool needsMore) {
+            needsMore = false;
+            var v = context.Input.AsVector();
+            return FromVector(new(v.Y, v.X));
         }
 
         public void Dispose() { }
