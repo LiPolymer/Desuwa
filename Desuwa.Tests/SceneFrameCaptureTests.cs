@@ -50,7 +50,7 @@ public sealed class SceneFrameCaptureTests {
         return loader.Registry;
     }
 
-    static void LayoutSurface(SceneSurface surface, double width, double height) {
+    internal static void InstallScrollTemplate(SceneSurface surface) {
         surface.Styles.Add(new Style(x => x.OfType<ScrollViewer>()) {
             Setters = {
                 new Setter(TemplatedControl.TemplateProperty, new FuncControlTemplate<ScrollViewer>((owner, scope) => {
@@ -64,6 +64,10 @@ public sealed class SceneFrameCaptureTests {
                 }))
             }
         });
+    }
+
+    static void LayoutSurface(SceneSurface surface, double width, double height) {
+        InstallScrollTemplate(surface);
         var size = new Size(width, height);
         surface.Measure(size);
         surface.Arrange(new Rect(size));
