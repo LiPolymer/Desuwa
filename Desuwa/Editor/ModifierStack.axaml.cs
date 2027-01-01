@@ -27,6 +27,7 @@ public partial class ModifierStack : UserControl, IDisposable {
     bool _initialized;
     bool _disposed;
     internal IInspectorHost Window { get; } = null!;
+    internal PonderShortcut Ponder { get; } = null!;
     internal SceneSurface Surface { get; } = null!;
     internal ScopedAssetServices? Scoped { get; }
     internal PrefabActions? Actions { get; }
@@ -45,7 +46,8 @@ public partial class ModifierStack : UserControl, IDisposable {
     public ModifierStack() => InitializeComponent();
 
     internal ModifierStack(EditorWorkspace workspace, PluginRegistry registry, IReadOnlyList<Element> selection,
-        IInspectorHost window, PrefabActions? actions) : this() {
+        IInspectorHost window, PonderShortcut ponder, PrefabActions? actions) : this() {
+        Ponder = ponder;
         Workspace = workspace;
         Registry = registry;
         Selection = selection;
@@ -279,36 +281,25 @@ public partial class ModifierStack : UserControl, IDisposable {
     }
 
     void UpdateDrop() {
-        DropOverlay.Children.Clear();
         _hasDrop = false;
         if (_dragged == null || !new Rect(_scroll.Bounds.Size).Contains(_cursor) || _scroll.TranslatePoint(_cursor, Cards) is not { } point ||
-            point.X < 0 || point.X > Cards.Bounds.Width || point.Y < -8 || point.Y > Cards.Bounds.Height + 8)
+            point.X < 0 || point.X > Cards.Bounds.Width || point.Y < -8 || point.Y > Cards.Bounds.Height + 8) {
+            DropOverlay.Clear();
             return;
+        }
         var cards = Cards.Children;
         int boundary = 0;
         while (boundary < cards.Count && point.Y > cards[boundary].Bounds.Center.Y)
             boundary++;
         _destination = boundary;
-        if (_selected.Count == 0 && boundary - cards.IndexOf(_dragged) is 0 or 1)
+        if (_selected.Count == 0 && boundary - cards.IndexOf(_dragged) is 0 or 1) {
+            DropOverlay.Clear();
             return;
+        }
         double lineY = boundary == 0 ? cards[0].Bounds.Top - 4
             : boundary == cards.Count ? cards[^1].Bounds.Bottom + 4
             : (cards[boundary - 1].Bounds.Bottom + cards[boundary].Bounds.Top) / 2;
-        double barWidth = Math.Max(24, Cards.Bounds.Width - 3);
-        var bar = new Border {
-            Width = barWidth,
-            Height = 2,
-            CornerRadius = new CornerRadius(1)
-        };
-        bar.Bind(Border.BackgroundProperty, bar.GetResourceObservable("AccentFillColorDefaultBrush"));
-        Canvas.SetLeft(bar, 3);
-        Canvas.SetTop(bar, lineY - 1);
-        var dot = new Avalonia.Controls.Shapes.Ellipse { Width = 6, Height = 6 };
-        dot.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, dot.GetResourceObservable("AccentFillColorDefaultBrush"));
-        Canvas.SetLeft(dot, 0);
-        Canvas.SetTop(dot, lineY - 3);
-        DropOverlay.Children.Add(bar);
-        DropOverlay.Children.Add(dot);
+        DropOverlay.Insert(0, lineY, Cards.Bounds.Width);
         _hasDrop = true;
     }
 
@@ -352,7 +343,7 @@ public partial class ModifierStack : UserControl, IDisposable {
         _dragged = null;
         _dragging = false;
         _hasDrop = false;
-        DropOverlay.Children.Clear();
+        DropOverlay.Clear();
         if (pointer?.Captured == this)
             pointer.Capture(null);
     }

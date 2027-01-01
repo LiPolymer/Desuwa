@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Controls;
+using Desuwa.Framework.Plugins;
 using Avalonia.Media;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Elements;
@@ -19,7 +21,12 @@ public sealed class PonderBuilder {
     IDrivable? _initialInspectTarget;
     string? _initialInspectTitle;
 
-    internal PonderBuilder(string id, string title) => (_id, _title) = (id, title);
+    readonly PluginRegistry? _registry;
+    internal PonderBuilder(string id, string title, PluginRegistry? registry) => (_id, _title, _registry) = (id, title, registry);
+
+    /// <summary>Creates a fresh model with the lesson's registered schema, including driver stacks.</summary>
+    public T Create<T>() where T : class, IDrivable =>
+        (_registry ?? throw new InvalidOperationException("This lesson is not registered.")).Create<T>();
 
     /// <summary>Sets the isolated sandbox root element rendered in the ponder stage.</summary>
     public PonderBuilder Stage(Element root, Size? size = null, Color? background = null) {
@@ -46,6 +53,22 @@ public sealed class PonderBuilder {
             _related.Add(typeof(TModel));
         return this;
     }
+
+    /// <summary>Use the real inspector editor for an owned model or the driver workbench of a field.</summary>
+    public PonderFixture Tool(string title, IDrivable target, ModelField? field = null, Size? size = null) =>
+        new(title, size ?? new Size(360, 440), target ?? throw new ArgumentNullException(nameof(target)), field?.Id, null);
+
+    /// <summary>Open a tool defined inside another panel, e.g. a gradient endpoint's driver stack.</summary>
+    public PonderFixture Tool(string title, PonderFixture parent, IDrivable target, string fieldId, Size? size = null) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(fieldId);
+        return new(title, size ?? new Size(438, 656), target ?? throw new ArgumentNullException(nameof(target)), fieldId, null) {
+            Parent = parent ?? throw new ArgumentNullException(nameof(parent))
+        };
+    }
+
+    /// <summary>Mount a fresh plugin panel per show. Dispose or cancel subscriptions with the fixture lifetime.</summary>
+    public PonderFixture Fixture(string title, Func<PonderFixtureContext, Control> create, Size? size = null) =>
+        new(title, size ?? new Size(320, 240), null, null, create ?? throw new ArgumentNullException(nameof(create)));
 
     /// <summary>Adds a named chapter to the storyboard timeline.</summary>
     public PonderBuilder Section(string title, Action<PonderScript> build) {

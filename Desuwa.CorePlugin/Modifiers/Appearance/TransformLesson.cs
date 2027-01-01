@@ -37,13 +37,23 @@ internal static class TransformLesson {
         placement.VerticalPin = VerticalPin.Center;
         placement.OffsetY = -34;
 
+        var hingeTop = PonderAnchor.Element(card, 0, 0);
+        var hingeBottom = PonderAnchor.Element(card, 0, 1);
+        var hinge = PonderGuide.Draw(c => {
+            if (c.Resolve(hingeTop) is not { } a || c.Resolve(hingeBottom) is not { } b) return;
+            c.Line(a, b);
+            c.Point(a);
+            c.Point(b);
+            c.Label(a - new Vector(0, 20), $"门轴 · {transform.RotationXY.Y:0}°");
+        });
+
         ponder.Stage(root, new Size(640, 440)).Inspect(transform).Related<HoverTransformModifier>()
             .Section("1. 三根轴", s => s
-                .FocusField(transform, RotationField)
+                .ShowGizmos(transform).FocusField(transform, RotationField)
                 .ShowTip("Z 轴 · 平面旋转", "像转动表盘一样旋转，卡片的宽高不变。画布上的圆形手柄控制这根轴。")
                 .Animate(transform, RotationField, 0d, -16d, 1).Idle(1.2)
                 .Animate(transform, RotationField, -16d, 0d, .6)
-                .FocusField(transform, RotationXYField)
+                .HideGizmos().FocusField(transform, RotationXYField)
                 .ShowTip("X 轴 · 上下翻", "沿水平轴翻动，卡片看起来变矮。")
                 .Animate(transform, RotationXYField, default, new Vector(60, 0), 1).Idle(1)
                 .Animate(transform, RotationXYField, new Vector(60, 0), default, .6)
@@ -58,7 +68,7 @@ internal static class TransformLesson {
                 .Animate(transform, RotationXYField, new Vector(0, 48), default, .7)
                 .FocusField(transform, OriginField)
                 .ShowTip("把中心移到左边缘", "将中心 X 设成 0%，再转动 Y 轴。左边缘始终留在原地，就像门的铰链。")
-                .Set(transform, OriginField, new Vector(0, .5)).Idle(1.2)
+                .Set(transform, OriginField, new Vector(0, .5)).Show(hinge).Idle(1.2)
                 .FocusField(transform, RotationXYField)
                 .Animate(transform, RotationXYField, default, new Vector(0, 65), 1.6, PonderEasing.CubicInOut).Idle(1)
                 .Animate(transform, RotationXYField, new Vector(0, 65), new Vector(0, 25), 1).Idle(.6))

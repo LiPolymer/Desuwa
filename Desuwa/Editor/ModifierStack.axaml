@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              x:Class="Desuwa.Editor.ModifierStack">
     <StackPanel Spacing="10">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
@@ -43,7 +44,7 @@
         <TextBlock x:Name="EmptyHint" Text="暂无修饰器" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
         <Grid>
             <StackPanel x:Name="Cards" Spacing="8" />
-            <Canvas x:Name="DropOverlay" IsHitTestVisible="False" />
+            <editing:TargetIndicator x:Name="DropOverlay" />
         </Grid>
     </StackPanel>
 </UserControl>

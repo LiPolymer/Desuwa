@@ -208,57 +208,42 @@ public partial class EditorToolWindow : FloatingToolWindow, IInspectorHost {
         Search.Focus();
     }
 
-    void SetCollapsed(bool collapsed) {
-        if (_collapsed == collapsed)
-            return;
-
-        double oldWidth = Width;
-        if (collapsed) {
+    void SetCollapsed(bool compact) {
+        if (_collapsed == compact) return;
+        if (compact) {
             _expandedWidth = Math.Max(ExpandedMinWidth, Width);
             _expandedHeight = Math.Max(ExpandedMinHeight, Height);
             EndInput();
             AddButton.Flyout?.Hide();
             CancelCreation();
             HideOwnedWindows();
-
-            _collapsed = true;
-            ExpandedRoot.IsVisible = false;
-            CollapsedBar.IsVisible = true;
-            CanResize = false;
-            MinWidth = CollapsedWidth;
-            MinHeight = CollapsedHeight;
-            Width = CollapsedWidth;
-            Height = CollapsedHeight;
-        } else {
-            _collapsed = false;
-            CollapsedBar.IsVisible = false;
-            ExpandedRoot.IsVisible = true;
-            MinWidth = ExpandedMinWidth;
-            MinHeight = ExpandedMinHeight;
-            Width = _expandedWidth;
-            Height = _expandedHeight;
-            CanResize = true;
         }
 
-        // Keep the top-right collapse/expand button anchored under the pointer.
-        double scale = RenderScaling > 0 ? RenderScaling : 1;
-        int dx = (int)Math.Round((oldWidth - Width) * scale);
-        int nextX = Position.X + dx;
-        int nextY = Position.Y;
+        _collapsed = compact;
+        ExpandedRoot.IsVisible = !compact;
+        CollapsedBar.IsVisible = compact;
+        CanResize = !compact;
+        double scale = RenderScaling;
+        int right = Position.X + (int)Math.Round(Width * scale);
+        MinWidth = compact ? CollapsedWidth : ExpandedMinWidth;
+        MinHeight = compact ? CollapsedHeight : ExpandedMinHeight;
+        Width = compact ? CollapsedWidth : _expandedWidth;
+        Height = compact ? CollapsedHeight : _expandedHeight;
+        int width = (int)Math.Round(Width * scale);
+        int height = (int)Math.Round(Height * scale);
+        int x = right - width;
+        int y = Position.Y;
         if (Screens.ScreenFromWindow(this) is { } screen) {
             var area = screen.WorkingArea;
-            int wPx = (int)Math.Round(Width * scale);
-            int hPx = (int)Math.Round(Height * scale);
-            nextX = Math.Clamp(nextX, area.X, Math.Max(area.X, area.Right - wPx));
-            nextY = Math.Clamp(nextY, area.Y, Math.Max(area.Y, area.Bottom - hPx));
+            x = Math.Clamp(x, area.X, Math.Max(area.X, area.Right - width));
+            y = Math.Clamp(y, area.Y, Math.Max(area.Y, area.Bottom - height));
         }
-        Position = new PixelPoint(nextX, nextY);
-        if (!collapsed)
-            RestoreOwnedWindows();
+        Position = new PixelPoint(x, y);
+        if (!compact && IsVisible) RestoreOwnedWindows();
     }
 
     void HideOwnedWindows() {
-        ClearHiddenChildren();
+        if (_hiddenChildren.Count != 0) return;
         void Collect(Window parent) {
             foreach (var child in parent.OwnedWindows.ToArray()) {
                 if (!child.IsVisible)

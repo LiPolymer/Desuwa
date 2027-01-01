@@ -18,12 +18,17 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
     internal ElementHost Host => host;
     internal GizmoContext? Context => _context;
 
-    internal bool Matches(InspectorSection section, IExperienceSettings? experience = null) =>
+    // A placement registration belongs to the child it manipulates, even though
+    // the parent arrangement supplies the implementation.
+    internal bool BelongsTo(object? model) => ReferenceEquals(target, model) ||
+        ReferenceEquals(model, host.Context.Element) && ReferenceEquals(target, host.Context.Element.Parent?.Arrangement);
+
+    internal bool Matches(object focus, IExperienceSettings? experience = null) =>
         registration.Activation == GizmoActivation.Focused &&
         registration.Requirement.IsSatisfiedBy(experience) &&
-        section.MatchesGizmo(target);
+        (focus is InspectorSection section ? section.MatchesGizmo(target) : ReferenceEquals(focus, target));
 
-    internal void Refresh(InspectorSection? section, bool selected, bool hovered, IExperienceSettings? experience = null) {
+    internal void Refresh(object? focus, bool selected, bool hovered, IExperienceSettings? experience = null) {
         if (!registration.Requirement.IsSatisfiedBy(experience)) {
             Dispose();
             return;
@@ -31,8 +36,8 @@ internal sealed class GizmoSlot(EditorLayer layer, ElementHost host, object targ
         bool active = registration.Activation switch {
             GizmoActivation.Always => true,
             GizmoActivation.Hovered => hovered,
-            GizmoActivation.Selected => selected && section == null,
-            GizmoActivation.Focused => selected && section != null && Matches(section, experience),
+            GizmoActivation.Selected => selected && focus == null,
+            GizmoActivation.Focused => selected && focus != null && Matches(focus, experience),
             _ => false
         };
         if (!active || !host.IsEffectivelyVisible || host.Context.Element.IsEffectivelyLocked()) {

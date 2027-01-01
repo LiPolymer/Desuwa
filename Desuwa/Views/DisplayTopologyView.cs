@@ -13,6 +13,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Desuwa.Framework.Editing;
 using Desuwa.Services;
 
 namespace Desuwa.Views;
@@ -438,10 +439,15 @@ public sealed class DisplayTopologyView : UserControl {
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
         };
 
-        static void Fade(Visual visual, int ms) {
-            visual.Transitions = [new DoubleTransition {
-                Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(ms)
-            }];
+        static void Fade(Visual visual, MotionDuration duration) {
+            void Update() => visual.Transitions = Motion.Enabled ? [new DoubleTransition {
+                Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds((int)duration)
+            }] : null;
+            visual.AttachedToVisualTree += (_, _) => {
+                Motion.PreferenceChanged += Update;
+                Update();
+            };
+            visual.DetachedFromVisualTree += (_, _) => Motion.PreferenceChanged -= Update;
         }
 
         internal Tile(SelectionPreview? preview, Action<DisplayTopologyItem> onClick) {
@@ -460,11 +466,11 @@ public sealed class DisplayTopologyView : UserControl {
             if (preview != null) {
                 _target = CoverImage();
                 _target.Opacity = 0;
-                Fade(_target, 170);
-                Fade(_current, 170);
+                Fade(_target, MotionDuration.Normal);
+                Fade(_current, MotionDuration.Normal);
                 surface.Children.Add(_target);
             }
-            Fade(_shade, 90);
+            Fade(_shade, MotionDuration.Instant);
             surface.Children.Add(_shade);
 
             var identity = new Border {
@@ -479,7 +485,7 @@ public sealed class DisplayTopologyView : UserControl {
             icon.Bind(ForegroundProperty, icon.GetResourceObservable("TextOnAccentFillColorPrimaryBrush"));
             _tick = new Border { CornerRadius = new CornerRadius(4), Child = icon };
             _tick.Bind(Border.BackgroundProperty, _tick.GetResourceObservable("AccentFillColorDefaultBrush"));
-            Fade(_tick, 120);
+            Fade(_tick, MotionDuration.Fast);
             _check = new Border {
                 Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Center,
                 Background = Glass, CornerRadius = new CornerRadius(4),
@@ -512,7 +518,7 @@ public sealed class DisplayTopologyView : UserControl {
                 Margin = new Thickness(4), Child = surface
             };
             _ring.Bind(Border.BorderBrushProperty, _ring.GetResourceObservable("AccentFillColorDefaultBrush"));
-            Fade(_ring, 120);
+            Fade(_ring, MotionDuration.Fast);
             Content = new Panel { Children = { frame, _ring } };
             Click += (_, _) => onClick(Item);
             PointerEntered += (_, _) => UpdateShade();

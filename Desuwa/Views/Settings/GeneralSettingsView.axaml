@@ -26,6 +26,17 @@
             </ui:FASettingsExpander.Footer>
         </ui:FASettingsExpander>
 
+        <ui:FASettingsExpander Header="界面动效" IconSource="{icx:FluentIconSource Icon=Play}"
+                               Description="为工具窗和寻思添加过渡效果。系统关闭动画时自动停用，不影响壁纸播放。">
+            <ui:FASettingsExpander.Footer>
+                <ToggleSwitch AutomationProperties.Name="界面动效" OnContent="开" OffContent="关"
+                              IsChecked="{Binding Experience.InterfaceAnimations, Mode=TwoWay}" />
+            </ui:FASettingsExpander.Footer>
+        </ui:FASettingsExpander>
+        <TextBlock Text="{Binding Experience.SaveError}" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                   IsVisible="{Binding Experience.SaveError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
         <TextBlock Classes="section" Text="启动与行为" />
         <ui:FASettingsExpander Header="开机自动启动" IconSource="{icx:FluentIconSource Icon=Rocket}" IsVisible="{Binding SupportsStartup}"
                                Description="登录 Windows 时静默启动并驻留系统托盘。">

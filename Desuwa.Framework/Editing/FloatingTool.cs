@@ -1,10 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 
 namespace Desuwa.Framework.Editing;
 
 public static class FloatingTool {
     public static void ShowBeside(this Window tool, Window owner, bool fallbackBottomLeft = false) {
+        var previous = owner.FocusManager?.GetFocusedElement() as Control;
         var theme = tool.Bind(Window.RequestedThemeVariantProperty, owner.GetObservable(Window.ActualThemeVariantProperty));
         tool.Topmost = owner.Topmost;
         var screen = owner.Screens.ScreenFromWindow(owner);
@@ -13,9 +15,11 @@ public static class FloatingTool {
         else
             tool.WindowStartupLocation = WindowStartupLocation.CenterOwner;
         tool.Show(owner);
+        // Following uses the user's resting position, independent of a transient slide.
+        PixelPoint RevealOffset() => tool is FloatingToolWindow floating ? floating.RevealOffset : default;
         if (screen != null && tool.SizeToContent == SizeToContent.Height) {
             var actual = tool.ClientSize.Height > 0 ? tool.ClientSize : tool.Bounds.Size;
-            tool.Position = Clamp(tool.Position, PixelSize.FromSize(actual, screen.Scaling), screen.WorkingArea);
+            tool.Position = Clamp(tool.Position - RevealOffset(), PixelSize.FromSize(actual, screen.Scaling), screen.WorkingArea) + RevealOffset();
         }
 
         var offset = Offset(tool.Position);
@@ -27,11 +31,18 @@ public static class FloatingTool {
             owner.PositionChanged -= Follow;
             tool.PositionChanged -= RememberOffset;
             theme.Dispose();
+            // Wait for native activation. Never replace focus picked in another control or window.
+            if (previous != null)
+                Dispatcher.UIThread.Post(() => {
+                    if (owner.IsActive && owner.FocusManager?.GetFocusedElement() == null &&
+                        previous.IsEffectivelyVisible && TopLevel.GetTopLevel(previous) == owner)
+                        previous.Focus();
+                }, DispatcherPriority.Input);
         };
 
         Point Offset(PixelPoint position) {
             var scale = owner.Screens.ScreenFromWindow(owner)?.Scaling ?? owner.RenderScaling;
-            var delta = position - owner.Position;
+            var delta = position - RevealOffset() - owner.Position;
             return new Point(delta.X / scale, delta.Y / scale);
         }
 
@@ -58,6 +69,7 @@ public static class FloatingTool {
                 if (display.Bounds.Contains(bounds) || !SpansScreens(owner.Screens, bounds))
                     target = Clamp(target, size, display.WorkingArea);
             }
+            target += RevealOffset();
             if (target == tool.Position)
                 return;
             following = true;

@@ -55,7 +55,8 @@ public partial class ModifierCard : UserControl, IDisposable {
     internal void SetSelection(bool selecting, bool selected) {
         Selected.IsVisible = selecting;
         MoreButton.IsVisible = !selecting;
-        Selected.IsChecked = Highlight.IsVisible = selected;
+        Selected.IsChecked = selected;
+        Highlight.Select(selected);
     }
 
     internal void Refresh() {
@@ -104,18 +105,9 @@ public partial class ModifierCard : UserControl, IDisposable {
         if (Model is not PrefabModifier) {
             var ponders = _stack.Registry[Model].Ponders;
             if (ponders.Count > 0) {
-                for (int i = 0; i < ponders.Count; i++) {
-                    var ponder = ponders[i];
-                    var item = new FAMenuFlyoutItem {
-                        Text = ponders.Count == 1 ? "寻思" : $"寻思：{ponder.Title}",
-                        IconSource = new FluentIconSource { Icon = Icon.Lightbulb }
-                    };
-                    item.Click += (_, _) => {
-                        menu.Hide();
-                        _stack.Window.OpenPonder(ponder, _stack.Registry, _stack.Surface.Services);
-                    };
-                    menu.Items.Add(item);
-                }
+                var disclosure = (InspectorDisclosure)Heading.Child!;
+                _stack.Ponder.Bind(disclosure, disclosure.TitleContent, ponders, menu,
+                    lesson => _stack.Window.OpenPonder(lesson, _stack.Registry, _stack.Surface.Services));
                 menu.Items.Add(new FAMenuFlyoutSeparator());
             }
         }

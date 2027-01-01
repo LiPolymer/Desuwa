@@ -37,6 +37,16 @@ internal sealed class PonderRunner {
     double _stepElapsed;
     bool _stepStarted;
     Point _pointerOrigin = new(0.5, 0.5);
+    readonly Dictionary<PonderFixture, PonderDock> _fixtures = [];
+    readonly List<PonderGuide> _guides = [];
+    internal IReadOnlyDictionary<PonderFixture, PonderDock> Fixtures => _fixtures;
+    internal IReadOnlyList<PonderGuide> Guides => _guides;
+    internal NativeHandlesStep? Handles { get; private set; }
+    internal PonderAnchor? FocusAnchor { get; private set; }
+    internal PonderAnchor? PointerAnchor { get; private set; }
+    internal PonderAnchor? PointerFrom { get; private set; }
+    internal double PointerFraction { get; private set; }
+    internal int StageVersion { get; private set; }
 
     PonderPlaybackState _state = PonderPlaybackState.Playing;
     double _interactionRemaining;
@@ -70,6 +80,8 @@ internal sealed class PonderRunner {
     public event Action<Point?>? PointerChanged;
     public event Action<PonderInteractionState?>? InteractionChanged;
     public event Action<PonderProgressSnapshot>? ProgressChanged;
+    internal event Action? GoalReached;
+    internal bool IsSeeking { get; private set; }
 
     public void TogglePause() {
         switch (_state) {
@@ -142,7 +154,9 @@ internal sealed class PonderRunner {
 
     public void SeekToSection(int sectionIndex) {
         int clamped = Math.Clamp(sectionIndex, 0, Math.Max(0, _scene.Sections.Count - 1));
-        RebuildAndAdvanceTo(clamped, 0, startPlaying: true);
+        IsSeeking = true;
+        try { RebuildAndAdvanceTo(clamped, 0, startPlaying: true); }
+        finally { IsSeeking = false; }
     }
 
     public void Tick(TimeSpan delta) {
@@ -164,6 +178,7 @@ internal sealed class PonderRunner {
                     InteractionChanged?.Invoke(null);
                     EmitProgress();
                 }
+                GoalReached?.Invoke();
                 return;
             }
             _interactionRemaining = Math.Max(0, _interactionRemaining - dt);
@@ -256,6 +271,13 @@ internal sealed class PonderRunner {
 
     void RebuildAndAdvanceTo(int targetSection, int targetStep, bool startPlaying) {
         _scene = _definition.Build();
+        _fixtures.Clear();
+        _guides.Clear();
+        Handles = null;
+        FocusAnchor = PointerAnchor = PointerFrom = null;
+        PointerFraction = 0;
+        IsUserInteracting = false;
+        StageVersion++;
         _sectionStartTimes.Clear();
         double acc = 0;
         for (int i = 0; i < _scene.Sections.Count; i++) {
@@ -353,7 +375,8 @@ internal sealed class PonderRunner {
         _stepStarted = true;
         _state = PonderPlaybackState.Interacting;
         // Clear simulated pointer so real user mouse takes over cleanly.
-        if (Pointer != null) {
+        if (Pointer != null || PointerAnchor != null) {
+            PointerAnchor = PointerFrom = null;
             Pointer = null;
             PointerChanged?.Invoke(null);
         }
@@ -364,6 +387,7 @@ internal sealed class PonderRunner {
 
     void FastForwardStep(PonderStep step) {
         if (step is AllowInteractionStep) {
+            PointerAnchor = PointerFrom = null;
             Pointer = null;
             return;
         }
@@ -413,11 +437,38 @@ internal sealed class PonderRunner {
                 Tip = null;
                 if (notify) TipChanged?.Invoke(null);
                 break;
+            case NativeHandlesStep native:
+                Handles = native.Target == null ? null : native;
+                StageVersion++;
+                break;
+            case GuideStep guide:
+                if (!guide.Visible) _guides.Remove(guide.Guide);
+                else if (!_guides.Contains(guide.Guide)) _guides.Add(guide.Guide);
+                StageVersion++;
+                break;
+            case FixtureStep fixture:
+                if (fixture.Dock is { } dock) _fixtures[fixture.Fixture] = dock;
+                else _fixtures.Remove(fixture.Fixture);
+                StageVersion++;
+                break;
+            case AnchorFocusStep focus:
+                FocusAnchor = focus.Anchor;
+                StageVersion++;
+                break;
+            case AnchorPointerStep anchored:
+                Pointer = null;
+                PointerFrom = null;
+                PointerAnchor = anchored.Anchor;
+                PointerFraction = 1;
+                if (notify) PointerChanged?.Invoke(null);
+                break;
             case MovePointerStep mp:
+                PointerAnchor = PointerFrom = null;
                 Pointer = mp.TargetNormalized;
                 if (notify) PointerChanged?.Invoke(Pointer);
                 break;
             case LeavePointerStep:
+                PointerAnchor = PointerFrom = null;
                 Pointer = null;
                 if (notify) PointerChanged?.Invoke(null);
                 break;
@@ -441,7 +492,18 @@ internal sealed class PonderRunner {
                 a.Apply(PonderEasingMath.Evaluate(a.Easing, linear));
                 break;
             }
+            case AnchorPointerStep anchored: {
+                if (elapsed == 0) {
+                    PointerFrom = PointerAnchor ?? PonderAnchor.Stage(_pointerOrigin.X, _pointerOrigin.Y);
+                    PointerAnchor = anchored.Anchor;
+                    Pointer = null;
+                    if (notify) PointerChanged?.Invoke(null);
+                }
+                PointerFraction = PonderEasingMath.Evaluate(anchored.Easing, elapsed / anchored.Duration);
+                break;
+            }
             case MovePointerStep mp: {
+                PointerAnchor = PointerFrom = null;
                 double linear = mp.Duration > 0 ? Math.Clamp(elapsed / mp.Duration, 0, 1) : 1;
                 double eased = PonderEasingMath.Evaluate(mp.Easing, linear);
                 Pointer = PonderInterpolator.Lerp(_pointerOrigin, mp.TargetNormalized, eased);

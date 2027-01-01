@@ -20,7 +20,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
 
-internal sealed partial class DriverSlotButton : Button, IDisposable {
+internal sealed partial class DriverSlotButton : Button, IDisposable, IEmbeddedToolSource {
     protected override Type StyleKeyOverride => typeof(Button);
 
     readonly EditorWorkspace _workspace;
@@ -90,7 +90,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             _flyoutClosedTick = Environment.TickCount64;
         };
         Click += (_, _) => {
-            if (_slots.Count == 1 && HasLayers(_slots[0])) OpenStack(_slots[0]);
+            if (_slots.Count == 1 && (HasLayers(_slots[0]) || Embedded)) OpenStack(_slots[0]);
             else if (_flyout.IsOpen) {
                 _flyout.Hide();
             } else if (Environment.TickCount64 - _flyoutClosedTick < 250) {
@@ -419,7 +419,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
                     count == 0 ? FluentGlyph.MathFormula : FluentGlyph.Layer,
                     slot.Label,
                     () => {
-                        if (HasLayers(slot)) OpenStack(slot);
+                        if (HasLayers(slot) || Embedded) OpenStack(slot);
                         else ShowPicker(slot);
                     },
                     trailing: trailing,
@@ -633,7 +633,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable {
             return;
         _disposed = true;
         _readout?.Dispose();
-        _stack?.Close();
+        CloseStack();
         _flyout.Hide();
         if (_variables is INotifyCollectionChanged observable) observable.CollectionChanged -= OnVariablesChanged;
         if (_experience != null) _experience.PropertyChanged -= OnExperienceChanged;

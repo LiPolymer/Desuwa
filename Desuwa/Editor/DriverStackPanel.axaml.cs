@@ -15,18 +15,54 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Editor;
 
-public partial class DriverStackWindow : FloatingToolWindow {
-    internal Func<bool>? EscapeHandler { get; set; }
+public partial class DriverStackPanel : UserControl, IToolAnchorProvider, IDisposable {
+    internal Action? Unmount { get; set; }
 
-    public DriverStackWindow() => InitializeComponent();
+    public DriverStackPanel() => InitializeComponent();
+
+    public Control? FindAnchor(string key) => key switch {
+        "layers" => Viewport,
+        "add" => Add,
+        "output" => OutputHost,
+        "inspector" => InspectorScroll,
+        _ => null
+    };
+
+    public void Dispose() {
+        var release = Unmount;
+        Unmount = null;
+        release?.Invoke();
+    }
+}
+
+public class DriverStackWindow : FloatingToolWindow {
+    internal DriverStackPanel Panel { get; } = new();
+    internal Func<bool>? EscapeHandler { get; set; }
 
     protected override void OnEscape() {
         if (EscapeHandler?.Invoke() != true) base.OnEscape();
     }
+
+    public DriverStackWindow() {
+        Heading = "驱动器";
+        Width = 438;
+        Height = 656;
+        MinWidth = 380;
+        MinHeight = 480;
+        var detail = Panel.Header.Child;
+        Panel.Header.Child = null;
+        Panel.Header.IsVisible = false;
+        HeaderDetail = detail;
+        Body = Panel;
+        Closed += (_, _) => Panel.Dispose();
+    }
 }
 
 internal sealed partial class DriverSlotButton {
-    DriverStackWindow? _stack;
+    DriverStackPanel? _stack;
+    DriverStackWindow? _desktop;
+    DriverSlot? _openingSlot;
+    bool Embedded => (_stack != null && _desktop == null) || TopLevel.GetTopLevel(this) is IEmbeddedToolHost;
     DriverSlot? _stackSlot;
     readonly List<(Guid Id, TextBlock Output, string? BranchKey, ModelField? Units)> _outputs = [];
     Border? _baseSwatch;
@@ -79,27 +115,60 @@ internal sealed partial class DriverSlotButton {
         }
     }
 
+    public bool MatchesTool(IDrivable model, string? fieldId) =>
+        !_disposed && ReferenceEquals(_model, model) && _slots.Any(slot => slot.Id == fieldId);
+
+    public IDisposable MountTool(Action<Control> present, string? fieldId = null) {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var slot = fieldId != null ? _slots.Single(s => s.Id == fieldId) : _openingSlot ?? _slots.Single();
+        _flyout.Hide();
+        CloseStack();
+        return MountStack(new DriverStackPanel(), slot, null, present);
+    }
+
+    void CloseStack() {
+        if (_desktop != null) _desktop.Close();
+        else _stack?.Dispose();
+    }
+
+    void FocusLayer(DriverSlot slot, Guid? focus) {
+        _focus = default;
+        SelectOnly(focus ?? _model.Drivers.Get(slot.Id).FirstOrDefault()?.Id ?? Guid.Empty);
+        if (focus.HasValue) _expanded.Add(focus.Value);
+    }
+
     void OpenStack(DriverSlot slot, Guid? focus = null) {
         _flyout.Hide();
-        void FocusLayer() {
-            _focus = default;
-            SelectOnly(focus ?? _model.Drivers.Get(slot.Id).FirstOrDefault()?.Id ?? Guid.Empty);
-            if (focus.HasValue) _expanded.Add(focus.Value);
+        if (_disposed) return;
+        var top = TopLevel.GetTopLevel(this);
+        if (top is IEmbeddedToolHost host) {
+            _openingSlot = slot;
+            try {
+                if (!host.TryOpenTool(this)) return;
+            } finally {
+                _openingSlot = null;
+            }
         }
         if (_stack != null && _stackSlot == slot) {
             if (focus.HasValue) {
-                FocusLayer();
+                FocusLayer(slot, focus);
                 RefreshStack();
             }
-            _stack.Activate();
+            _desktop?.Activate();
             return;
         }
-        if (TopLevel.GetTopLevel(this) is not Window owner)
-            return;
-        _stack?.Close();
-        var window = _stack = new DriverStackWindow();
+        if (top is IEmbeddedToolHost || top is not Window owner) return;
+        CloseStack();
+        var desktop = _desktop = new DriverStackWindow { EscapeHandler = HandleEscape };
+        desktop.Activated += (_, _) => desktop.Panel.Paste.IsEnabled = CanPaste(Destination);
+        MountStack(desktop.Panel, slot, focus, _ =>
+            desktop.ShowBeside(owner is VariablesWindow && owner.Owner is Window tools ? tools : owner));
+    }
+
+    DriverStackPanel MountStack(DriverStackPanel window, DriverSlot slot, Guid? focus, Action<Control> present) {
+        _stack = window;
         _stackSlot = slot;
-        FocusLayer();
+        FocusLayer(slot, focus);
         window.TargetKind.Content = Pill(DriverMath.KindLabel(slot.Kind));
         window.Trace.IsVisible = slot.Kind is DriverValueKind.Number or DriverValueKind.Vector2 && slot.ReadBase != null;
         if (slot.Kind == DriverValueKind.Vector2) {
@@ -127,23 +196,24 @@ internal sealed partial class DriverSlotButton {
         window.Add.Click += (_, _) => ShowStackPicker(Destination);
         window.Paste.Click += (_, _) => Paste(Destination);
         window.KeyDown += OnTreeKey;
-        window.EscapeHandler = HandleEscape;
-        ListenForViewportDrop(window.Viewport, window.ViewportDropFrame);
-        window.Activated += (_, _) => window.Paste.IsEnabled = CanPaste(Destination);
+        ListenForTargetDrop(window.Viewport, () => _focus);
         window.Pause.IsCheckedChanged += (_, _) => _surface.SetDriverBypass(_model, slot.Id, window.Pause.IsChecked == true);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         timer.Tick += (_, _) => SampleStack(window, slot);
-        window.Closed += (_, _) => {
+        window.Unmount = () => {
             timer.Stop();
+            _cancelDrag?.Invoke();
+            _desktop = null;
+            _stack = null;
+            _stackSlot = null;
             UnmountInspector();
             if (window.Pause.IsChecked == true)
                 _surface.SetDriverBypass(_model, slot.Id, false);
             _outputs.Clear();
             _baseSwatch = _resultSwatch = null;
             _baseColorText = _resultColorText = null;
-            _stack = null;
-            _stackSlot = null;
             _locations.Clear();
+            _previousPreviews.Clear();
             _summaries.Clear();
             _overridden.Clear();
             _expanded.Clear();
@@ -157,9 +227,15 @@ internal sealed partial class DriverSlotButton {
             _issueBranches.Clear();
             SelectOnly(Guid.Empty);
         };
-        RefreshStack();
-        window.ShowBeside(owner is VariablesWindow && owner.Owner is Window tools ? tools : owner);
-        timer.Start();
+        try {
+            RefreshStack();
+            timer.Start();
+            present(window);
+            return window;
+        } catch {
+            window.Dispose();
+            throw;
+        }
     }
 
     Branch Destination => _selectedBranch ?? (_selection.Count == 1 && _locations.TryGetValue(_anchor, out var loc) &&
@@ -186,10 +262,9 @@ internal sealed partial class DriverSlotButton {
         window.Target.Text = TypeMismatch(slot)
             ? $"{slot.Label} · 类型不匹配" : slot.Label;
         window.Layers.Children.Clear();
-        window.DropOverlay.Children.Clear();
+        window.DropOverlay.Clear();
         window.DragStatus.IsVisible = false;
-        window.ViewportDropFrame.Classes.Remove("varDropValid");
-        window.ViewportDropFrame.Classes.Remove("varDropInvalid");
+        window.VariableTarget.Clear();
         window.Footer.Children.Clear();
         if (_customDriver != null && (_selection.Count != 1 || !_selection.Contains(_customDriver.Id) ||
             At(_customDriver.Id) != _customDriver)) UnmountInspector();
@@ -236,7 +311,7 @@ internal sealed partial class DriverSlotButton {
         return slot.Clamp ? current.Clamp(slot.Min, slot.Max) : current;
     }
 
-    void SampleStack(DriverStackWindow window, DriverSlot slot) {
+    void SampleStack(DriverStackPanel window, DriverSlot slot) {
         foreach (var (id, output, branchKey, units) in _outputs) {
             string Format(DriverValue value) => units == null ? Display(slot, value) : value.Kind switch {
                 DriverValueKind.Number => (value.AsNumber() * units.DisplayScale).ToString("0.###"),

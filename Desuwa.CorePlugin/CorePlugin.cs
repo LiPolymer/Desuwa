@@ -215,6 +215,7 @@ public sealed class CorePlugin(TimeProvider? timeProvider) : IPlugin {
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.Shapes, FontSize = 16 })
             .Creator(static _ => ValueTask.FromResult<ShapeElement?>(ShapeElement.CreateDefault()))
             .Gizmo<ShapeGizmo>()
+            .Ponder("从纯色到交互渐变", GradientLesson.Build)
             .Inspector("图形设置", static ui => {
                 ui.Field(ShapeElement.KindField);
                 ui.Custom(ShapeInspectorHelpers.CreateGizmoHint);

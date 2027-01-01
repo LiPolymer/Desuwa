@@ -96,10 +96,7 @@ internal sealed class EditorSession : IDisposable {
         if (scenes != null && sceneId != null && !_workspace.EditingPrefab) {
             _tools.MetadataButton.IsVisible = true;
             _tools.MetadataButton.IsCheckedChanged += (_, _) => {
-                if (_tools.MetadataButton.IsChecked != true) {
-                    _metadata?.Close();
-                    return;
-                }
+                if (!NeedsTool(_tools.MetadataButton.IsChecked, _metadata)) return;
                 _metadata = new WallpaperMetadataWindow();
                 _metadata.Closed += (_, _) => {
                     _metadata = null;
@@ -148,11 +145,15 @@ internal sealed class EditorSession : IDisposable {
         return null;
     }
 
+    static bool NeedsTool(bool? requested, FloatingToolWindow? current) {
+        if (current == null) return requested == true;
+        if (requested == true) current.CancelDismiss();
+        else current.DismissAnimated();
+        return false;
+    }
+
     void ToggleAssets(object? sender, RoutedEventArgs e) {
-        if (_tools.AssetsButton.IsChecked != true) {
-            _assets?.Close();
-            return;
-        }
+        if (!NeedsTool(_tools.AssetsButton.IsChecked, _assets)) return;
         _assets = new EditorAssetsWindow { Workspace = _workspace };
         _assets.Closed += (_, _) => {
             _assets = null;
@@ -162,10 +163,7 @@ internal sealed class EditorSession : IDisposable {
     }
 
     void ToggleVariables(object? sender, RoutedEventArgs e) {
-        if (_tools.VariablesButton.IsChecked != true) {
-            _variables?.Close();
-            return;
-        }
+        if (!NeedsTool(_tools.VariablesButton.IsChecked, _variables)) return;
         _variables = new VariablesWindow();
         _variables.Closed += (_, _) => {
             _variables = null;
@@ -175,10 +173,7 @@ internal sealed class EditorSession : IDisposable {
     }
 
     void ToggleParameters(object? sender, RoutedEventArgs e) {
-        if (_tools.ParametersButton.IsChecked != true) {
-            _parameters?.Close();
-            return;
-        }
+        if (!NeedsTool(_tools.ParametersButton.IsChecked, _parameters)) return;
         _parameters = new ParametersWindow();
         _parameters.PickingStateChanged += _tools.SetPicking;
         _parameters.Closed += (_, _) => {

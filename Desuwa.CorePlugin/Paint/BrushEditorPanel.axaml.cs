@@ -14,7 +14,7 @@ using Kind = Desuwa.CorePlugin.Paint.BrushEditor.Kind;
 
 namespace Desuwa.CorePlugin.Paint;
 
-public partial class BrushEditorWindow : FloatingToolWindow {
+public partial class BrushEditorPanel : UserControl, IToolAnchorProvider, IDisposable {
     static readonly Stretch[] Stretches = [Stretch.None, Stretch.Fill, Stretch.Uniform, Stretch.UniformToFill];
     static readonly AlignmentX[] Horizontal = [AlignmentX.Left, AlignmentX.Center, AlignmentX.Right];
     static readonly AlignmentY[] Vertical = [AlignmentY.Top, AlignmentY.Center, AlignmentY.Bottom];
@@ -28,21 +28,29 @@ public partial class BrushEditorWindow : FloatingToolWindow {
     BrushStopModel? _boundStop;
     IDisposable? _stopColor, _stopOffset;
     bool _refreshing;
-    bool CanEdit => !_refreshing && IsVisible && _editor.Context?.Lifetime.IsCancellationRequested != true;
+    bool _disposed;
+    bool CanEdit => !_disposed && !_refreshing && IsVisible && _editor.Context?.Lifetime.IsCancellationRequested != true;
     BrushSpec? Editing => CanEdit ? _editor.Value : null;
 
-    public BrushEditorWindow() => InitializeComponent();
+    public BrushEditorPanel() => InitializeComponent();
 
-    internal void ShowFor(BrushEditor editor, Window owner) {
+    internal TextBlock? ModeName { get; init; }
+
+    public Control? FindAnchor(string key) => key switch {
+        "stops" when StopFields.IsVisible => _stops,
+        "color" when ColorFields.IsVisible => Picker,
+        "opacity" when OpacityField.IsVisible => Alpha,
+        "start" when _kind == Kind.Linear => FirstField,
+        "end" when _kind == Kind.Linear => SecondField,
+        _ => null
+    };
+
+    internal void Attach(BrushEditor editor, bool embedded) {
         _editor = editor;
         if (editor.Context?.SelectedHosts.FirstOrDefault() is { } host && editor.ResolveTarget?.Invoke(host) is { } target) {
             _slot = target is BrushSurface surface ? surface.Resolver : editor.ResolveSlot?.Invoke(target);
             if (_slot != null) _slot.ImageSourceChanged += RefreshPreview;
         }
-        Closed += (_, _) => {
-            if (_slot != null) _slot.ImageSourceChanged -= RefreshPreview;
-            ReleaseDrivers();
-        };
         _stops = new BrushEditorStops(editor);
         StopTrack.Child = _stops;
         PreviewFrame.Background = BrushEditor.Checker;
@@ -51,10 +59,17 @@ public partial class BrushEditorWindow : FloatingToolWindow {
         AddHandler(KeyDownEvent, OnGestureKey, RoutingStrategies.Tunnel);
         ConfigureColors();
         ConfigureGradient();
-        ConfigureImage();
+        ConfigureImage(embedded);
         Refresh();
+    }
 
-        this.ShowBeside(owner);
+    public void Dispose() {
+        if (_disposed) return;
+        _disposed = true;
+        if (_slot != null) _slot.ImageSourceChanged -= RefreshPreview;
+        Preview.ImageFailedChanged -= RefreshPreviewHint;
+        ReleaseDrivers();
+        _editor?.ReleasePanel(this);
     }
 
     void ConfigureColors() {
@@ -152,8 +167,10 @@ public partial class BrushEditorWindow : FloatingToolWindow {
         }, -10, 10);
     }
 
-    void ConfigureImage() {
-        if (_editor.Context is { } context)
+    void ConfigureImage(bool embedded) {
+        if (embedded)
+            ImagePicker.IsEnabled = false;
+        else if (_editor.Context is { } context)
             ImagePicker.Bind(context.Services, MediaFiles.ImageSlot, context.Lifetime);
         else if (_editor.ParameterServices is { } services)
             ImagePicker.Bind(services, MediaFiles.ImageSlot, CancellationToken.None);
@@ -283,7 +300,7 @@ public partial class BrushEditorWindow : FloatingToolWindow {
             _modes.SetOptions(BrushEditor.Modes);
         }
         _modes.SelectedIndex = (int)kind;
-        ModeName.Text = kind == Kind.None ? "无填充" : BrushEditor.Modes[(int)kind].Label;
+        if (ModeName != null) ModeName.Text = kind == Kind.None ? "无填充" : BrushEditor.Modes[(int)kind].Label;
         Fields.Offset = default;
         PreviewFrame.Height = kind switch {
             Kind.Image => 132,

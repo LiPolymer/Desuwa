@@ -10,6 +10,11 @@ namespace Desuwa.Services;
 internal sealed partial class ExperienceSettings(AppSettings settings, string? path = null) : ObservableObject, IExperienceSettings {
     [ObservableProperty] public partial string? SaveError { get; private set; }
 
+    public bool InterfaceAnimations {
+        get => settings.InterfaceAnimations;
+        set => Change(settings.InterfaceAnimations, value, v => settings.InterfaceAnimations = v);
+    }
+
     public bool PowerMode {
         get => settings.PowerMode;
         set => Change(settings.PowerMode, value, v => settings.PowerMode = v);

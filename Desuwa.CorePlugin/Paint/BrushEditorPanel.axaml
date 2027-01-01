@@ -1,11 +1,10 @@
-<editing:FloatingToolWindow xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
         xmlns:paint="using:Desuwa.CorePlugin.Paint"
         xmlns:editing="using:Desuwa.Framework.Editing"
-        x:Class="Desuwa.CorePlugin.Paint.BrushEditorWindow"
-        Heading="画刷" Width="380" MaxHeight="620" SizeToContent="Height" CanResize="False">
-    <Window.Styles>
+        x:Class="Desuwa.CorePlugin.Paint.BrushEditorPanel">
+    <UserControl.Styles>
         <Style Selector="Border.gradientIcon">
             <Setter Property="Width" Value="16" />
             <Setter Property="Height" Value="16" />
@@ -63,10 +62,7 @@
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
-    </Window.Styles>
-    <editing:FloatingToolWindow.HeaderDetail>
-        <TextBlock x:Name="ModeName" Classes="caption" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-    </editing:FloatingToolWindow.HeaderDetail>
+    </UserControl.Styles>
     <Grid RowDefinitions="Auto,*">
         <Decorator x:Name="ModeHost" Margin="16,2,16,12" />
         <ScrollViewer x:Name="Fields" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
@@ -184,4 +180,4 @@
             </StackPanel>
         </ScrollViewer>
     </Grid>
-</editing:FloatingToolWindow>
+</UserControl>

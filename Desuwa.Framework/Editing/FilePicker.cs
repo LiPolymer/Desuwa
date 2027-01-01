@@ -26,7 +26,7 @@ public sealed class FilePicker : UserControl {
     static readonly StreamGeometry WarningGlyph = StreamGeometry.Parse("M8.87 2.52a1 1 0 0 0-1.74 0L1.64 12.5A1 1 0 0 0 2.5 14h11a1 1 0 0 0 .87-1.5L8.87 2.52ZM8 5.5a.75.75 0 0 1 .75.75v3a.75.75 0 0 1-1.5 0v-3A.75.75 0 0 1 8 5.5Zm0 6.5a.85.85 0 1 1 0-1.7.85.85 0 0 1 0 1.7Z");
     static readonly StreamGeometry ChevronDownGlyph = StreamGeometry.Parse("M3.22 5.72a.75.75 0 0 1 1.06 0L8 9.44l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.78a.75.75 0 0 1 0-1.06Z");
 
-    readonly Border _shell;
+    readonly TargetIndicator _drop = new();
     readonly Border _thumbFrame;
     readonly Image _thumbnail = new() { Stretch = Stretch.UniformToFill, IsVisible = false };
     readonly PathIcon _glyph = new() {
@@ -141,7 +141,7 @@ public sealed class FilePicker : UserControl {
         AutomationProperties.SetName(_menuButton, "更多素材操作");
         Grid.SetColumn(_menuButton, 2);
 
-        _shell = new Border {
+        var shell = new Border {
             MinHeight = 40,
             CornerRadius = new CornerRadius(4),
             BorderThickness = new Thickness(1),
@@ -151,14 +151,15 @@ public sealed class FilePicker : UserControl {
                 Children = { _pickButton, divider, _menuButton }
             }
         };
-        SetDragHighlight(false);
+        shell.Bind(Border.BackgroundProperty, shell.GetResourceObservable("ControlFillColorDefaultBrush"));
+        shell.Bind(Border.BorderBrushProperty, shell.GetResourceObservable("ControlStrokeColorDefaultBrush"));
 
         AutomationProperties.SetLiveSetting(_notice, AutomationLiveSetting.Polite);
         Grid.SetColumn(_cancel, 1);
         Content = new StackPanel {
             Spacing = 4,
             Children = {
-                new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Children = { _shell, _cancel } },
+                new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6, Children = { shell, _drop, _cancel } },
                 _notice
             }
         };
@@ -216,15 +217,8 @@ public sealed class FilePicker : UserControl {
     }
 
     void SetDragHighlight(bool active) {
-        if (active) {
-            _shell.Bind(Border.BackgroundProperty, _shell.GetResourceObservable("SubtleFillColorSecondaryBrush"));
-            _shell.Bind(Border.BorderBrushProperty, _shell.GetResourceObservable("AccentFillColorDefaultBrush"));
-            _shell.BorderThickness = new Thickness(1.5);
-        } else {
-            _shell.Bind(Border.BackgroundProperty, _shell.GetResourceObservable("ControlFillColorDefaultBrush"));
-            _shell.Bind(Border.BorderBrushProperty, _shell.GetResourceObservable("ControlStrokeColorDefaultBrush"));
-            _shell.BorderThickness = new Thickness(1);
-        }
+        if (active) _drop.Receive();
+        else _drop.Clear();
     }
 
     void SetGlyph(bool missing) {

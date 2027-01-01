@@ -269,6 +269,7 @@ public sealed class PluginRegistry {
         _environments[builder.PluginId] = builder.Environment;
         foreach (var entry in entries) {
             entry.PluginId = builder.PluginId;
+            foreach (var lesson in entry.Ponders) lesson.Registry = this;
             entry.Publish();
             _byId.Add(entry.Id, entry);
             _byType.Add(entry.ModelType, entry);

@@ -150,6 +150,7 @@ public partial class App : Application {
             var library = new SceneLibrary(AppSettings.DefaultDirectory, Plugins.Registry);
 
             var main = new MainWindow();
+            InterfaceMotion.Bind(main, settings.Experience);
             _mainWindow = main;
             var assets = new AssetServices(new AssetLibrary(AppSettings.DefaultDirectory, Plugins.Registry), Plugins.Registry);
             appServices = Plugins.Registry.CreateServiceScope(ServiceScope.Application, assets);

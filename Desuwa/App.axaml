@@ -266,17 +266,6 @@
             <Setter Property="Background" Value="Transparent" />
         </Style>
 
-        <Style Selector="Border.varDropValid">
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-            <Setter Property="BorderThickness" Value="1.5" />
-            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-        </Style>
-        <Style Selector="Border.varDropInvalid">
-            <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorCautionBrush}" />
-            <Setter Property="BorderThickness" Value="1.5" />
-            <Setter Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
-        </Style>
-
         <Style Selector="ToggleSwitch.compact">
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="Padding" Value="0" />

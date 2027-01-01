@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Elements;
 using Desuwa.Framework.Modifiers;
@@ -35,6 +36,11 @@ internal sealed class EditorLayer : IDisposable {
     readonly List<ElementHost> _selected = [];
     readonly List<ElementHost> _manipulable = [];
     ElementHost? _hover;
+    bool _filtered;
+    bool _showOutline;
+    IDrivable? _target;
+    Element? _owner;
+    internal bool AllowSelection { get; private set; } = true;
 
     internal Canvas Overlay { get; }
     internal SceneSurface Surface => _surface;
@@ -44,6 +50,7 @@ internal sealed class EditorLayer : IDisposable {
     internal IReadOnlyList<ElementHost> ManipulableHosts => _manipulable;
     internal ElementHost? HoveredHost => _hover;
     internal bool GeometryPending => _geometry.Pending;
+    internal void InvalidateGeometry() => _geometry.Invalidate();
 
     internal EditorLayer(EditorWorkspace workspace, PluginRegistry registry, SceneSurface surface, Canvas overlay,
         Visual? coordinateRoot = null) {
@@ -195,6 +202,19 @@ internal sealed class EditorLayer : IDisposable {
             Rebuild();
     }
 
+    internal void FilterGizmos(IDrivable? target, bool outline, bool allowSelection) {
+        _filtered = true;
+        _target = target;
+        _owner = InspectorSession.TargetOwner(target);
+        _showOutline = outline;
+        AllowSelection = allowSelection;
+        _hover = null;
+        UpdateSelection();
+    }
+
+    bool InScope(ElementHost host) => !_filtered ||
+        _workspace.SelectionCount == 1 && host.Context.Element == _owner && _workspace.Selection[0] == _owner;
+
     internal void UpdateSelection() {
         // Property slots form a short-lived suffix and share normal routing and disposal.
         for (int i = _slots.Count - 1; i >= _registeredCount; i--) {
@@ -214,14 +234,17 @@ internal sealed class EditorLayer : IDisposable {
             _selected.Add(host);
             if (host.IsEffectivelyVisible && !element.IsEffectivelyLocked())
                 _manipulable.Add(host);
-            if (_workspace.Property?.Create(this, host) is { } slot)
+            if (_workspace.Property is { } property && (!_filtered || InScope(host) && property.Matches(_target)) &&
+                property.Create(this, host) is { } slot)
                 _slots.Add(slot);
         }
+        if (_filtered)
+            _outline.IsVisible = _showOutline && _selected.Count == 1 && InScope(_selected[0]);
         RefreshGizmos();
     }
 
     internal void Hover(Element? element) {
-        var host = element == null ? null : _hosts[element];
+        var host = element == null || _filtered && element != _owner ? null : _hosts[element];
         if (_hover == host)
             return;
         _hover = host;
@@ -229,12 +252,14 @@ internal sealed class EditorLayer : IDisposable {
     }
 
     internal void RefreshGizmos() {
-        var section = _workspace.FocusedSection;
+        // A pinned target retains logical focus while a property editor takes
+        // and releases keyboard focus. Ordinary workspaces follow the inspector.
+        object? focus = _filtered ? _target : _workspace.FocusedSection;
         bool hasFocusedGizmo = false;
         bool propertyActive = _slots.Count > _registeredCount;
-        if (!propertyActive && section != null) {
+        if (!propertyActive && focus != null) {
             foreach (var slot in _slots) {
-                if (_selected.Contains(slot.Host) && slot.Matches(section, _experience)) {
+                if (_selected.Contains(slot.Host) && slot.Matches(focus, _experience)) {
                     hasFocusedGizmo = true;
                     break;
                 }
@@ -244,10 +269,10 @@ internal sealed class EditorLayer : IDisposable {
         _outline.Replaced.Clear();
         for (int i = 0; i < _slots.Count; i++) {
             var slot = _slots[i];
-            if (propertyActive && i < _registeredCount)
+            if (i < _registeredCount && (propertyActive || _filtered && (!InScope(slot.Host) || !slot.BelongsTo(_target))))
                 slot.Dispose();
             else
-                slot.Refresh(hasFocusedGizmo ? section : null, _selected.Contains(slot.Host), _hover == slot.Host, _experience);
+                slot.Refresh(hasFocusedGizmo ? focus : null, _selected.Contains(slot.Host), _hover == slot.Host, _experience);
             if (slot.Context is { } context) {
                 _mounted.Add(slot);
                 if (context.ReplacesSelectionOutline && _selected.Contains(slot.Host))
@@ -261,7 +286,16 @@ internal sealed class EditorLayer : IDisposable {
     internal Element? Hit(Point point) {
         // Hit host bounds, not the glyphs inside a widget. Empty space in an unclipped
         // Canvas may have zero size while its children are still visible.
-        return Hit(_surface, null, point)?.Context.Element;
+        if (_coordinateRoot != _surface) {
+            if (!Transform(_surface).TryInvert(out var inverse)) return null;
+            point = point.Transform(inverse);
+        }
+        var element = Hit(_surface, null, point)?.Context.Element;
+        if (!AllowSelection) {
+            while (element != null && element != _owner)
+                element = element.Parent as Element;
+        }
+        return element;
     }
 
     static ElementHost? Hit(Visual visual, Visual? parent, Point point) {
@@ -348,7 +382,7 @@ internal sealed class EditorLayer : IDisposable {
     }
 
     void OnWheel(object? sender, PointerWheelEventArgs e) {
-        if (_workspace.IsDragging)
+        if (_filtered || _workspace.IsDragging)
             return;
         var point = e.GetPosition(Overlay);
         var delta = e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Delta.X == 0
@@ -370,13 +404,13 @@ internal sealed class EditorLayer : IDisposable {
 
     void OnPressed(object? sender, PointerPressedEventArgs e) => _workspace.Press(this, e);
     void OnMoved(object? sender, PointerEventArgs e) {
-        _surface.PreviewPointer(e.GetPosition(Overlay));
+        if (!_filtered) _surface.PreviewPointer(e.GetPosition(Overlay));
         _workspace.Move(this, e);
     }
     void OnReleased(object? sender, PointerReleasedEventArgs e) => _workspace.Release(this, e);
     void OnCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _workspace.LostCapture(e.Pointer);
     void OnExited(object? sender, PointerEventArgs e) {
-        _surface.PreviewPointer(null);
+        if (!_filtered) _surface.PreviewPointer(null);
         if (!_workspace.IsDragging)
             Hover(null);
     }
@@ -385,8 +419,9 @@ internal sealed class EditorLayer : IDisposable {
         _geometry.Clear();
         foreach (var slot in _mounted)
             _geometry.Watch(slot.Context!.Target);
-        foreach (var host in _selected)
-            _geometry.Watch(host);
+        if (_outline.IsVisible)
+            foreach (var host in _selected)
+                _geometry.Watch(host);
         if (_hover != null)
             _geometry.Watch(_hover);
     }

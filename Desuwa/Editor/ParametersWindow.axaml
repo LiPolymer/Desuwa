@@ -71,12 +71,6 @@
             <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
             <Setter Property="FontWeight" Value="Medium" />
         </Style>
-        <Style Selector="ListBoxItem.emptyGroupDrop">
-            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-            <Setter Property="BorderThickness" Value="1.5" />
-            <Setter Property="CornerRadius" Value="5" />
-        </Style>
         <Style Selector="GridSplitter:pointerover /template/ Border#Divider">
             <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
         </Style>
@@ -192,7 +186,7 @@
             </ListBox>
             <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
                        Margin="20" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            <Border x:Name="Insertion" Height="2" VerticalAlignment="Top" IsVisible="False" IsHitTestVisible="False" Background="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+            <editing:TargetIndicator x:Name="Insertion" />
             <Grid x:Name="EditorPane" RowDefinitions="160,6,*">
                 <Border x:Name="PreviewHost" Margin="4,0,4,2" />
                 <GridSplitter x:Name="PreviewSplitter" Grid.Row="1" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"

@@ -19,9 +19,11 @@
     </UserControl.Styles>
     <StackPanel Spacing="6">
         <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
-            <TextBlock x:Name="PathLabel" TextTrimming="CharacterEllipsis" FontSize="12"
-                       VerticalAlignment="Center"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Grid x:Name="PathTitle" ColumnDefinitions="*" Background="Transparent">
+                <TextBlock x:Name="PathLabel" TextTrimming="CharacterEllipsis" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Grid>
             <Button Grid.Column="1" x:Name="LockButton" Classes="headerIcon"
                     Classes.active="{Binding IsLocked}"
                     Width="24" Height="24" Padding="0"

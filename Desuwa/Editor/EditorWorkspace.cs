@@ -30,6 +30,15 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
     internal sealed class PropertyGizmo(EditorWorkspace workspace, InspectorSection owner, object target,
         GizmoRegistration registration, Func<ElementHost, Control?> resolve) : IDisposable {
         internal InspectorSection Owner => owner;
+        internal bool Matches(IDrivable? model) {
+            if (InspectorSession.SectionTarget(model) is not { } section || !owner.MatchesGizmo(section))
+                return false;
+            if (model is not OwnedModel)
+                return true;
+            // A custom property editor can identify the exact owned value (e.g. fill vs stroke).
+            var source = target is Control control ? FieldHost.TargetOf(control)?.Model : target as IDrivable;
+            return source == null || ReferenceEquals(source, model);
+        }
         internal GizmoSlot? Create(EditorLayer layer, ElementHost host) =>
             resolve(host) is { } visual && (visual == host || host.IsVisualAncestorOf(visual))
                 ? new GizmoSlot(layer, host, target, registration, visual) : null;
@@ -230,11 +239,11 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
         var point = e.GetPosition(layer.Overlay);
         var handle = layer.FindHandle(e.Source as Visual);
         var target = handle?.Host.Context.Element ?? ModifierHost ?? Resolve(layer.Hit(point),
-            e.KeyModifiers.HasFlag(KeyModifiers.Control), e.ClickCount == 2);
-        bool extend = !EditingModifierPrefab && handle == null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            !layer.AllowSelection || e.KeyModifiers.HasFlag(KeyModifiers.Control), e.ClickCount == 2);
+        bool extend = layer.AllowSelection && !EditingModifierPrefab && handle == null && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (handle == null) {
             layer.Hover(target);
-            if (extend || target == null || !_selection.Contains(target))
+            if (layer.AllowSelection && (extend || target == null || !_selection.Contains(target)))
                 Select(target, extend);
         }
         e.Handled = true;
@@ -256,7 +265,7 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
     internal void Move(EditorLayer layer, PointerEventArgs e) {
         var point = e.GetPosition(layer.Overlay);
         if (_gesture == null)
-            layer.Hover(Resolve(layer.Hit(point), e.KeyModifiers.HasFlag(KeyModifiers.Control), false));
+            layer.Hover(Resolve(layer.Hit(point), !layer.AllowSelection || e.KeyModifiers.HasFlag(KeyModifiers.Control), false));
         else if (_active == layer && e.Pointer == _pointer) {
             if (!_boundaryShown && Point.Distance(point, _pressPoint) >= 3) {
                 _boundaryShown = true;

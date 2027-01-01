@@ -50,9 +50,17 @@ internal sealed partial class DriverSlotButton {
         } else {
             var slot = selected ?? _slots[0];
             var bound = HasLayers(slot);
-            AddCommand(menu, "添加驱动器…", () => { ShowPicker(slot); _flyout.ShowAt(this); });
+            AddCommand(menu, "添加驱动器…", () => {
+                if (Embedded) {
+                    OpenStack(slot);
+                    if (_stackSlot == slot) ShowStackPicker(default);
+                } else {
+                    ShowPicker(slot);
+                    _flyout.ShowAt(this);
+                }
+            });
             AddCommand(menu, "打开驱动器堆栈", () => OpenStack(slot));
-            if (_model is SceneVariable || _section?.CanPublish(_model, slot.Id) == true)
+            if (!Embedded && (_model is SceneVariable || _section?.CanPublish(_model, slot.Id) == true))
                 AddCommand(menu, "公开参数或定位", () => _workspace.ShowParameters(_model, slot.Id));
             menu.Items.Add(new FAMenuFlyoutSeparator());
             AddCommand(menu, "复制堆栈", () => _clipboard = DriverTree.Copy(_model.Drivers.Get(slot.Id), _surface.Registry), bound);
@@ -64,12 +72,12 @@ internal sealed partial class DriverSlotButton {
             if (_section?.ParameterVariables == null && _model is not SceneVariable && slot.ReadBase != null)
                 AddCommand(menu, bound ? "提取为变量…" : "新建变量并绑定…", () => {
                     OpenStack(slot);
-                    if (_stack != null) BeginExtract(_stack.Footer, slot);
+                    if (_stackSlot == slot) BeginExtract(_stack!.Footer, slot);
                 }, CanExtract(slot));
             var paused = _stackSlot == slot && _stack?.Pause.IsChecked == true;
             AddCommand(menu, paused ? "恢复驱动预览" : "旁路预览", () => {
                 OpenStack(slot);
-                if (_stack != null) _stack.Pause.IsChecked = !paused;
+                if (_stackSlot == slot) _stack!.Pause.IsChecked = !paused;
             }, bound);
             menu.Items.Add(new FAMenuFlyoutSeparator());
             AddCommand(menu, "清空驱动器", () => _model.Drivers.For(slot.Id).Operations = [], bound);
@@ -89,7 +97,7 @@ internal sealed partial class DriverSlotButton {
         var single = _selection.Count == 1;
         if (single) {
             AddCommand(menu, "重命名", () => Rename(id));
-            if (_section?.ParameterVariables == null && (d.GetFields().Count > 0 || d.OwnedChildren.Count > 0))
+            if (!Embedded && _section?.ParameterVariables == null && (d.GetFields().Count > 0 || d.OwnedChildren.Count > 0))
                 AddCommand(menu, "公开驱动器参数…", () => _workspace.ShowParameters(d));
             AddCommand(menu, "更换操作…", () => ShowStackPicker(loc.Parent, loc.Index));
             AddCommand(menu, "在上方插入…", () => ShowStackPicker(loc.Parent, loc.Index, true), Room(loc.Parent, Layers(loc.Parent).Count + 1));

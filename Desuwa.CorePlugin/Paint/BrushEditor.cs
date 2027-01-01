@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Desuwa.CorePlugin.Controls;
+using Desuwa.Framework.Driving;
 using Desuwa.Framework.Editing;
 using Desuwa.Framework.Runtime;
 using FluentIcons.Avalonia.Fluent;
@@ -15,7 +16,7 @@ using FluentIcons.Common;
 
 namespace Desuwa.CorePlugin.Paint;
 
-public sealed class BrushEditor : UserControl {
+public sealed class BrushEditor : UserControl, IEmbeddedToolSource {
     public static readonly StyledProperty<BrushSpec?> ValueProperty = AvaloniaProperty.Register<BrushEditor, BrushSpec?>(
         nameof(Value), defaultBindingMode: BindingMode.TwoWay);
 
@@ -43,6 +44,7 @@ public sealed class BrushEditor : UserControl {
         Text = Modes[(int)Kind.None].Label, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
     };
     BrushEditorWindow? _window;
+    BrushEditorPanel? _panel;
     IDisposable? _gizmo;
     CancellationTokenRegistration _lifetime;
     int _selectedStop;
@@ -83,7 +85,7 @@ public sealed class BrushEditor : UserControl {
         get;
         set {
             if (field == value) return;
-            _window?.Close();
+            CloseTool();
             if (field != null) {
                 field.Stops.PropertyChanged -= OnStopsChanged;
                 field.Drivers.Changed -= UpdateSummary;
@@ -103,7 +105,7 @@ public sealed class BrushEditor : UserControl {
     void OnStopsChanged(object? sender, PropertyChangedEventArgs e) {
         if (!ObserveStops()) return;
         UpdateSummary();
-        _window?.RefreshDrivers();
+        _panel?.RefreshDrivers();
     }
 
     bool ObserveStops() {
@@ -141,7 +143,7 @@ public sealed class BrushEditor : UserControl {
         get;
         set {
             if (field == value) return;
-            _window?.Close();
+            CloseTool();
             field = value;
             _swatch.Services = value?.Services;
             UpdateSummary();
@@ -152,7 +154,7 @@ public sealed class BrushEditor : UserControl {
         get;
         set {
             if (field == value) return;
-            _window?.Close();
+            CloseTool();
             field = value;
         }
     }
@@ -174,7 +176,7 @@ public sealed class BrushEditor : UserControl {
             _preferredStop = gradient.Stops[index].Key;
             if (_selectedStop == index) return;
             _selectedStop = index;
-            _window?.Refresh();
+            _panel?.Refresh();
             SelectedStopChanged?.Invoke();
         }
     }
@@ -200,41 +202,77 @@ public sealed class BrushEditor : UserControl {
         _swatch.Value = Value;
         _caption.Text = Modes[(int)CurrentKind].Label;
         if (change.OldValue?.GetType() != Value?.GetType()) UpdateSummary();
-        _window?.Refresh();
+        _panel?.Refresh();
         UpdateGizmo();
         if (_selectedStop != previous)
             SelectedStopChanged?.Invoke();
     }
 
     void Open() {
+        if (Context?.Lifetime.IsCancellationRequested == true) return;
+        var top = TopLevel.GetTopLevel(this);
+        if (top is IEmbeddedToolHost host) {
+            host.TryOpenTool(this);
+            return;
+        }
         if (_window != null) {
             _window.Activate();
             return;
         }
-        if (TopLevel.GetTopLevel(this) is not Window owner || Context?.Lifetime.IsCancellationRequested == true)
-            return;
+        if (top is not Window owner) return;
         owner.OwnedWindows.OfType<BrushEditorWindow>().FirstOrDefault()?.Close();
         var window = new BrushEditorWindow();
         _window = window;
-        window.Closed += (_, _) => {
-            _window = null;
-            _lifetime.Dispose();
-            _gizmo?.Dispose();
-            _gizmo = null;
-        };
-        window.ShowFor(this, owner);
-        if (Context is { } context && _window == window) {
-            UpdateGizmo();
-            _lifetime = context.Lifetime.Register(() => {
-                if (Dispatcher.UIThread.CheckAccess()) window.Close();
-                else Dispatcher.UIThread.Post(() => { if (_window == window) window.Close(); });
-            });
+        Mount(panel => {
+            window.Body = panel;
+            window.Closed += (_, _) => panel.Dispose();
+            window.ShowBeside(owner);
+        }, window);
+    }
+
+    public bool MatchesTool(IDrivable model, string? fieldId) => ReferenceEquals(Model, model) && fieldId == null;
+
+    public IDisposable MountTool(Action<Control> present, string? fieldId = null) => Mount(present, null);
+
+    IDisposable Mount(Action<BrushEditorPanel> present, BrushEditorWindow? window) {
+        if (_panel != null) throw new InvalidOperationException("画刷编辑器已打开。");
+        var panel = new BrushEditorPanel { ModeName = window?.ModeName };
+        _panel = panel;
+        try {
+            panel.Attach(this, embedded: window == null);
+            present(panel);
+            if (Context is { } context && _panel == panel) {
+                UpdateGizmo();
+                _lifetime = context.Lifetime.Register(() => {
+                    void CloseCurrent() { if (_panel == panel) CloseTool(); }
+                    if (Dispatcher.UIThread.CheckAccess()) CloseCurrent();
+                    else Dispatcher.UIThread.Post(CloseCurrent);
+                });
+            }
+            return panel;
+        } catch {
+            panel.Dispose();
+            throw;
         }
+    }
+
+    void CloseTool() {
+        if (_window != null) _window.Close();
+        else _panel?.Dispose();
+    }
+
+    internal void ReleasePanel(BrushEditorPanel panel) {
+        if (_panel != panel) return;
+        _panel = null;
+        _window = null;
+        _lifetime.Dispose();
+        _gizmo?.Dispose();
+        _gizmo = null;
     }
 
     // Opening a solid swatch should not take placement controls off the canvas.
     void UpdateGizmo() {
-        if (_window is null || Context is not { } context || context.Lifetime.IsCancellationRequested)
+        if (_panel is null || Context is not { } context || context.Lifetime.IsCancellationRequested)
             return;
         if (ResolveTarget is { } resolve && (Value is GradientSpec or ImageSpec { Source: not null } ||
             Value is ImageSpec && Model?.Drivers.Get("source").Count > 0))

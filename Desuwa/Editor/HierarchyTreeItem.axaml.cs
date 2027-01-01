@@ -181,12 +181,9 @@ public partial class HierarchyTreeItem : TreeViewItem {
     internal void BringHeaderIntoView() => Row.BringIntoView();
     internal void SetDragging(bool dragging) => Display.Opacity = dragging ? 0.4 : 1;
     internal void MarkDrop(DropMode mode) {
-        DropFrame.IsVisible = mode == DropMode.Into;
-        DropLine.IsVisible = mode is DropMode.Before or DropMode.After;
-        if (mode == DropMode.Before)
-            DropLine.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
-        else if (mode == DropMode.After)
-            DropLine.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
+        if (mode == DropMode.None) DropIndicator.Clear();
+        else if (mode == DropMode.Into) DropIndicator.Receive();
+        else DropIndicator.Insert(0, mode == DropMode.Before ? 0 : Row.Bounds.Height, Row.Bounds.Width);
     }
 }
 

@@ -9,8 +9,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Media;
 using Avalonia.Threading;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Scene;
 using Desuwa.Services;
 using ModelContextProtocol.Protocol;
@@ -22,7 +22,7 @@ internal sealed class EditorCollaboration : IDisposable {
     readonly SceneSession _session;
     readonly EditorWorkspace _workspace;
     readonly EditorToolWindow _tools;
-    readonly List<(Canvas Overlay, Border Marker)> _markers = [];
+    readonly List<(Canvas Overlay, TargetIndicator Marker)> _markers = [];
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     readonly DispatcherTimer _expiry = new();
     CancellationTokenSource? _listener;
@@ -276,11 +276,11 @@ internal sealed class EditorCollaboration : IDisposable {
         foreach (var layer in _workspace.Layers) {
             if (layer.Surface.FindHost(element.Id) is not { } host) continue;
             var rect = new Rect(host.Bounds.Size).TransformToAABB(layer.Transform(host));
-            var marker = new Border { Width = rect.Width, Height = rect.Height, BorderThickness = new Thickness(2),
-                BorderBrush = Brushes.DeepSkyBlue, IsHitTestVisible = false };
+            var marker = new TargetIndicator { Width = rect.Width, Height = rect.Height };
             Canvas.SetLeft(marker, rect.X);
             Canvas.SetTop(marker, rect.Y);
             layer.Overlay.Children.Add(marker);
+            marker.Highlight(new Rect(rect.Size));
             _markers.Add((layer.Overlay, marker));
         }
         _timer.Start();

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:editing="using:Desuwa.Framework.Editing"
              xmlns:icons="using:FluentIcons.Avalonia.Fluent"
              x:Class="Desuwa.Editor.ModifierCard">
     <Grid>
@@ -28,7 +29,6 @@
                         Padding="10" />
             </StackPanel>
         </Border>
-        <Border x:Name="Highlight" CornerRadius="6" BorderThickness="2" IsVisible="False" IsHitTestVisible="False"
-                BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" />
+        <editing:TargetIndicator x:Name="Highlight" />
     </Grid>
 </UserControl>

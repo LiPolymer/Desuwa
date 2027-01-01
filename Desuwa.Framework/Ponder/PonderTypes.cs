@@ -20,7 +20,13 @@ public enum PonderInteractionScope {
     None = 0,
     StageOnly = 1,
     InspectorOnly = 2,
-    StageAndInspector = StageOnly | InspectorOnly
+    StageAndInspector = StageOnly | InspectorOnly,
+    /// <summary>Allow native editor handles enabled by ShowGizmos.</summary>
+    Gizmos = 4,
+    /// <summary>Allow input to embedded tools, including their controls.</summary>
+    Fixtures = 8,
+    /// <summary>Allow gestures on interactive teaching guides.</summary>
+    Guides = 16
 }
 
 /// <summary>Preferred placement of a ponder callout relative to the stage or its anchor element.</summary>
@@ -35,6 +41,7 @@ public enum PonderTipPlacement {
 /// <summary>Registered ponder scenario attached to a <see cref="ModelRegistration"/>.</summary>
 public sealed class PonderDefinition {
     readonly Action<PonderBuilder> _configure;
+    internal PluginRegistry? Registry { get; set; }
 
     internal PonderDefinition(string id, string title, Action<PonderBuilder> configure) {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -50,7 +57,7 @@ public sealed class PonderDefinition {
 
     /// <summary>Builds a fresh, isolated sandbox <see cref="PonderScene"/> ready for deterministic playback.</summary>
     public PonderScene Build() {
-        var builder = new PonderBuilder(Id, Title);
+        var builder = new PonderBuilder(Id, Title, Registry);
         _configure(builder);
         return builder.Build();
     }

@@ -37,6 +37,19 @@ public sealed class ExperienceSettingsTests : IDisposable {
     }
 
     [Fact]
+    public void DisablingInterfaceAnimationsPreservesWallpaperPlaybackSettings() {
+        File.WriteAllText(FilePath, "{\"TargetFps\":30,\"AutoEnableWallpaper\":true}");
+        var settings = AppSettings.Load(FilePath);
+        var experience = new ExperienceSettings(settings, FilePath);
+        Assert.True(experience.InterfaceAnimations);
+        experience.InterfaceAnimations = false;
+        var saved = AppSettings.Load(FilePath);
+        Assert.False(saved.InterfaceAnimations);
+        Assert.Equal(30, saved.TargetFps);
+        Assert.True(saved.AutoEnableWallpaper);
+    }
+
+    [Fact]
     public void WriteFailureRestoresEffectiveMode() {
         var settings = new AppSettings { PowerMode = true };
         var experience = new ExperienceSettings(settings, _dir.FullName);

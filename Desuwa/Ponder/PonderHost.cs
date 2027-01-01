@@ -1,6 +1,7 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using Desuwa.Framework.Editing;
 using Desuwa.Framework.Plugins;
 using Desuwa.Framework.Ponder;
 
@@ -12,6 +13,9 @@ namespace Desuwa.Ponder;
 /// </summary>
 internal sealed class PonderHost(Window owner) : IDisposable {
     PonderWindow? _window;
+    readonly MotionTrack _attention = new(owner, amount => {
+        if (owner is FloatingToolWindow { Body: { } body }) body.Opacity = 1 - amount * .24;
+    });
     internal ViewModels.GalleryViewModel? Gallery { get; set; }
 
     public void Open(PonderDefinition definition, PluginRegistry registry, IServiceProvider services) {
@@ -23,10 +27,15 @@ internal sealed class PonderHost(Window owner) : IDisposable {
             var window = new PonderWindow { Gallery = Gallery };
             var theme = window.Bind(Window.RequestedThemeVariantProperty, owner.GetObservable(Window.ActualThemeVariantProperty));
             window.Topmost = owner.Topmost;
+            // Non-modal: return contrast as soon as the user goes back to editing.
+            window.Activated += (_, _) => _attention.To(1, MotionDuration.Fast, MotionEase.WindowEnter);
+            window.Deactivated += (_, _) => _attention.To(0, MotionDuration.Instant, MotionEase.Emphasized);
             window.Closed += (_, _) => {
                 theme.Dispose();
-                if (_window == window)
+                if (_window == window) {
                     _window = null;
+                    _attention.To(0, MotionDuration.Instant, MotionEase.Emphasized);
+                }
             };
             _window = window;
             window.Load(definition, registry, services);
@@ -67,5 +76,6 @@ internal sealed class PonderHost(Window owner) : IDisposable {
         var window = _window;
         _window = null;
         window?.Close();
+        _attention.Snap(0);
     }
 }

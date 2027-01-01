@@ -19,6 +19,7 @@ public sealed class AppSettings {
     public bool PowerMode { get; set; }
     public bool DevMode { get; set; }
     public int ThemeIndex { get; set; }
+    public bool InterfaceAnimations { get; set; } = true;
     public bool UseMica { get; set; } = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
     public DesktopMode DesktopMode { get; set; } = DesktopMode.Wallpaper;
     public WallpaperPausePolicy PausePolicy { get; set; } = WallpaperPausePolicy.Fullscreen;

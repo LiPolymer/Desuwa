@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Desuwa.Editor;
 using Desuwa.Framework.Assets;
 using Desuwa.Framework.Prefabs;
@@ -23,7 +24,7 @@ using FluentGlyph = FluentIcons.Common.Icon;
 
 namespace Desuwa.Ponder;
 
-public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
+public partial class PonderWindow : FloatingToolWindow, IInspectorHost, IEmbeddedToolHost {
     static readonly double[] SpeedPresets = [1.0, 0.75, 0.5];
 
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
@@ -38,6 +39,23 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
     EditorWorkspace? _workspace;
     HierarchyTree? _tree;
     InspectorSession? _inspector;
+    PonderFixtures? _fixtures;
+    PonderHandles? _handles;
+    int _stageVersion = -1;
+    double _seconds;
+
+    bool IEmbeddedToolHost.TryOpenTool(IEmbeddedToolSource source) {
+        if (_fixtures?.TryOpen(source) != true) return false;
+        RefreshClock();
+        return true;
+    }
+
+    protected override void OnEscape() {
+        if (_handles?.IsDragging == true) _handles.Cancel();
+        else if (GuideLayer.IsDragging) GuideLayer.Cancel();
+        else if (_fixtures?.HasManual == true) _fixtures.Pop();
+        else base.OnEscape();
+    }
 
     Element? _focusedElement;
     PonderFieldFocusState? _focusedField;
@@ -80,6 +98,12 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
 
     public PonderWindow() {
         InitializeComponent();
+        TipCard.RenderTransform = _tipRise;
+        InteractionBar.RenderTransform = _hintRise;
+        SuccessRing.RenderTransform = _ringScale;
+        PropertyChanged += (_, e) => {
+            if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty) RefreshClock();
+        };
         TreeToggle.IsCheckedChanged += (_, _) => {
             bool show = TreeToggle.IsChecked == true;
             TreeBorder.IsVisible = show;
@@ -94,8 +118,16 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         WorkspaceGrid.AddHandler(PointerPressedEvent, OnWorkspacePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         WorkspaceGrid.AddHandler(PointerReleasedEvent, OnWorkspacePointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         WorkspaceGrid.AddHandler(PointerCaptureLostEvent, OnWorkspacePointerCaptureLost, RoutingStrategies.Tunnel, handledEventsToo: true);
+        StageBorder.SizeChanged += (_, _) => ArrangeTools();
+        Deactivated += (_, _) => {
+            _handles?.Cancel();
+            GuideLayer.Cancel();
+        };
+        InteractionBar.SizeChanged += (_, _) => ArrangeTools();
+        TipCard.SizeChanged += (_, _) => ArrangeTools();
         StageBorder.LayoutUpdated += (_, _) => {
             UpdateElementFocusOverlay();
+            UpdateAnchors();
             if (_runner?.Pointer is { } p)
                 UpdateVirtualCursorPosition(p);
         };
@@ -108,6 +140,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(sharedServices);
 
+        if (_runner == null) Motion.PreferenceChanged += OnMotionPreferenceChanged;
         DetachRunner();
         _registry = registry;
         _sharedServices = sharedServices;
@@ -122,6 +155,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         _runner.PointerChanged += OnPointerChanged;
         _runner.InteractionChanged += OnInteractionChanged;
         _runner.ProgressChanged += OnProgressChanged;
+        _runner.GoalReached += OnGoalReached;
 
         OnSceneRebuilt(_runner.Scene);
         OnInspectTargetChanged(_runner.InspectTarget, _runner.InspectTitle);
@@ -132,8 +166,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         OnInteractionChanged(_runner.Interaction);
         OnProgressChanged(_runner.GetProgress());
 
-        _clock.Restart();
-        _timer.Start();
+        RefreshClock();
     }
 
     void OnTick(object? sender, EventArgs e) {
@@ -143,12 +176,27 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
             return;
         if (elapsed.TotalSeconds > 0.1)
             elapsed = TimeSpan.FromSeconds(0.1);
-        double factor = _runner.State == PonderPlaybackState.Playing ? SpeedPresets[_speedIndex] : 1.0;
-        _runner.Tick(TimeSpan.FromSeconds(elapsed.TotalSeconds * factor));
+        var runner = _runner;
+        var state = runner.State;
+        if (state == PonderPlaybackState.Paused) return;
+        double scaled = elapsed.TotalSeconds * SpeedPresets[_speedIndex];
+        _visualSeconds += scaled;
+        // Goals and held exercises can spend an arbitrary time on a single lesson frame.
+        bool advancing = state == PonderPlaybackState.Playing ||
+            state == PonderPlaybackState.Interacting && !runner.IsUserInteracting && runner.Interaction?.TotalSeconds > 0;
+        if (_handles?.IsDragging != true && !GuideLayer.IsDragging) {
+            runner.Tick(state == PonderPlaybackState.Playing ? TimeSpan.FromSeconds(scaled) : elapsed);
+            if (advancing || state != runner.State) return; // ProgressChanged presented this frame.
+        }
+        UpdatePresentation();
+        RefreshClock();
     }
 
     void OnSceneRebuilt(PonderScene scene) {
         DisposeSandbox();
+        ResetMotion();
+        _clock.Reset();
+        if (_timer.IsEnabled) _clock.Start();
         if (_registry == null || _sharedServices == null)
             return;
 
@@ -167,7 +215,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
 
         // Mount the exact same EditorWorkspace + HierarchyTree + InspectorSession used by EditorToolWindow.
         _workspace = new EditorWorkspace(_registry, history: null);
-        _workspace.Add(_sandboxSurface, EditorOverlay, _sandboxSurface);
+        _workspace.Add(_sandboxSurface, EditorOverlay, EditorOverlay);
 
         var commands = new HierarchyCommands(_sandboxSession, _workspace, static () => { }, prefabs: null, () => this);
         _tree = new HierarchyTree();
@@ -176,6 +224,8 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         _workspace.SelectionChanged += OnWorkspaceSelectionChanged;
 
         _inspector = new InspectorSession(_workspace, _registry, this);
+        _handles = new PonderHandles(_workspace, _workspace.ActiveLayer, _inspector);
+        _fixtures = new PonderFixtures(FixtureLayer, Sections, _sandboxSurface.Services);
 
         BuildSegments(scene.Sections);
         BuildRelatedLinks(scene.RelatedModels);
@@ -214,7 +264,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
                 UpdateFieldFocusOverlay();
             }, DispatcherPriority.Loaded);
         } else {
-            FieldFocusBox.IsVisible = false;
+            FieldFocusBox.Clear();
         }
     }
 
@@ -223,6 +273,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
             TipCard.IsVisible = false;
             return;
         }
+        _tipStart = StartTime;
         TipTitle.Text = tip.Title;
         TipBody.Text = tip.Body;
         TipCard.VerticalAlignment = tip.Placement == PonderTipPlacement.Top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
@@ -271,6 +322,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         }
 
         TipCard.IsVisible = false;
+        if (!InteractionBar.IsVisible) _interactionStart = StartTime;
         InteractionHint.Text = state.Hint;
         bool goal = state.TotalSeconds == 0;
         InteractionCountdown.Text = goal ? "完成目标后自动继续" : state.IsHeld ? "已暂停倒计时" : $"{state.RemainingSeconds:0.0}s";
@@ -291,20 +343,41 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         if (!stageUnlocked && _activeInteractionScope.HasFlag(PonderInteractionScope.StageOnly))
             _sandboxSurface?.PreviewPointer(null);
         _activeInteractionScope = scope;
+        _stageVersion = -1;
+        if (!inspectorUnlocked && (TreeHost.IsKeyboardFocusWithin || Sections.IsKeyboardFocusWithin || InspectorHeaderHost.IsKeyboardFocusWithin))
+            FocusManager?.Focus(null);
+        KeyboardNavigation.SetTabNavigation(Sections, inspectorUnlocked ? KeyboardNavigationMode.Continue : KeyboardNavigationMode.None);
+        KeyboardNavigation.SetTabNavigation(InspectorHeaderHost, inspectorUnlocked ? KeyboardNavigationMode.Continue : KeyboardNavigationMode.None);
+        KeyboardNavigation.SetTabNavigation(TreeHost, inspectorUnlocked ? KeyboardNavigationMode.Continue : KeyboardNavigationMode.None);
         TreeHost.IsHitTestVisible = inspectorUnlocked;
         Sections.IsHitTestVisible = inspectorUnlocked;
         InspectorHeaderHost.IsHitTestVisible = inspectorUnlocked;
 
-        var accent = this.FindResource("AccentFillColorDefaultBrush") as IBrush;
-        var cardStroke = this.FindResource("CardStrokeColorDefaultBrush") as IBrush;
+        UpdateScopeIndicators();
+    }
 
-        StageBorder.BorderBrush = stageUnlocked ? accent ?? cardStroke : cardStroke;
-        StageBorder.BorderThickness = stageUnlocked ? new Thickness(2) : new Thickness(1);
-        InspectorBorder.BorderBrush = inspectorUnlocked ? accent ?? cardStroke : cardStroke;
-        InspectorBorder.BorderThickness = inspectorUnlocked ? new Thickness(2) : new Thickness(1);
+    void UpdateScopeIndicators() {
+        const PonderInteractionScope stage = PonderInteractionScope.StageOnly | PonderInteractionScope.Gizmos |
+            PonderInteractionScope.Fixtures | PonderInteractionScope.Guides;
+        StageScope.Scope((_activeInteractionScope & stage) != 0, _visualSeconds, SnapMotion);
+        InspectorScope.Scope((_activeInteractionScope & PonderInteractionScope.InspectorOnly) != 0, _visualSeconds, SnapMotion);
     }
 
     void OnProgressChanged(PonderProgressSnapshot progress) {
+        _seconds = progress.ElapsedSeconds;
+        if (progress.SectionIndex != _activeSection) {
+            if (_activeSection >= 0 && _activeSection < _segments.Count)
+                _segments[_activeSection].Label.RenderTransform = null;
+            _activeSection = progress.SectionIndex;
+            _sectionStart = StartTime;
+            if (_activeSection < _segments.Count) _segments[_activeSection].Label.RenderTransform = _labelRise;
+        }
+        if (_runner != null && _stageVersion != _runner.StageVersion) {
+            _stageVersion = _runner.StageVersion;
+            SyncStage();
+        }
+        UpdatePresentation();
+        RefreshClock();
         CompletionBar.IsVisible = progress.State == PonderPlaybackState.Completed;
         if (CompletionBar.IsVisible) {
             CreateWallpaper.IsVisible = Gallery != null;
@@ -320,7 +393,6 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
             } else if (i == progress.SectionIndex) {
                 bar.Value = progress.State == PonderPlaybackState.Completed ? 1 : progress.SectionProgress;
                 label.FontWeight = FontWeight.SemiBold;
-                label.Opacity = 1;
             } else {
                 bar.Value = 0;
                 label.FontWeight = FontWeight.Normal;
@@ -414,28 +486,91 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         RelatedContainer.IsVisible = count > 0;
     }
 
+    void SyncStage() {
+        if (_runner == null || _inspector == null || _fixtures == null || _handles == null) return;
+        var scope = _activeInteractionScope;
+        foreach (var fixture in _runner.Fixtures.Keys)
+            if (fixture.Target != null) _inspector.FocusTarget(fixture.Target);
+        ArrangeTools();
+        _fixtures.Sync(_runner.Fixtures, scope.HasFlag(PonderInteractionScope.Fixtures),
+            scope.HasFlag(PonderInteractionScope.InspectorOnly) || scope.HasFlag(PonderInteractionScope.Fixtures));
+        var handles = _runner.Handles;
+        _handles.Configure(handles?.Target, handles?.Outline == true,
+            scope.HasFlag(PonderInteractionScope.Gizmos), handles?.AllowSelection == true);
+    }
+
+    void ArrangeTools() {
+        double left = 0, right = 0;
+        if (_runner == null) return;
+        foreach (var (fixture, dock) in _runner.Fixtures) {
+            if (dock is PonderDock.Left or PonderDock.TopLeft or PonderDock.BottomLeft)
+                left = Math.Max(left, fixture.Size.Width + 20);
+            else if (dock != PonderDock.Center) right = Math.Max(right, fixture.Size.Width + 20);
+        }
+        double width = StageBorder.Bounds.Width;
+        double limit = width * (left > 0 && right > 0 ? .33 : .51);
+        left = Math.Min(limit, left);
+        right = Math.Min(limit, right);
+        StageViewbox.Margin = new Thickness(left, 0, right, 0);
+        double bottom = InteractionBar.IsVisible ? InteractionBar.Bounds.Height + 24 :
+            TipCard.IsVisible && TipCard.VerticalAlignment == VerticalAlignment.Bottom ? TipCard.Bounds.Height + 28 : 0;
+        FixtureLayer.Margin = new Thickness(0, 0, 0, bottom);
+        FixtureLayer.HorizontalAlignment = left > 0 && right == 0 ? HorizontalAlignment.Left :
+            right > 0 && left == 0 ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        FixtureLayer.Width = left > 0 && right == 0 ? left : right > 0 && left == 0 ? right : double.NaN;
+    }
+
+    void UpdateGuides() {
+        if (_runner == null) return;
+        GuideLayer.Update(_runner.Guides, Resolve, _seconds, _activeInteractionScope.HasFlag(PonderInteractionScope.Guides));
+    }
+
+    Point? Resolve(PonderAnchor anchor) {
+        Point? Position(Control? visual, Point p) => visual is { IsEffectivelyVisible: true, Bounds.Width: > 0, Bounds.Height: > 0 }
+            ? visual.TranslatePoint(new Point(p.X * visual.Bounds.Width, p.Y * visual.Bounds.Height), StageOverlay) : null;
+        return anchor switch {
+            PonderAnchor.GuidePoint g => GuideLayer.Anchor(g.GuideTarget, g.Key),
+            PonderAnchor.StagePoint p => Position(_sandboxSurface, p.Position),
+            PonderAnchor.ElementPoint p => Position(_sandboxSurface?.FindHost(p.Target.Id)?.View, p.Position),
+            PonderAnchor.ToolPoint p => Position(_fixtures?.Anchor(p.Fixture, p.Key), p.Position),
+            _ => null
+        };
+    }
+
+    void UpdateAnchors() {
+        if (_runner == null) return;
+        if (_runner.FocusAnchor is { } anchor && Resolve(anchor) is { } center) {
+            var box = new Rect(center.X - 14, center.Y - 14, 28, 28);
+            if (anchor is PonderAnchor.ToolPoint p && _fixtures?.Anchor(p.Fixture, p.Key) is { } control &&
+                control.TransformToVisual(StageOverlay) is { } transform)
+                box = new Rect(control.Bounds.Size).TransformToAABB(transform).Inflate(3);
+            AnchorFocus.Spotlight(anchor, box, _visualSeconds, SnapMotion);
+        } else {
+            AnchorFocus.Clear();
+        }
+        if (_runner.PointerAnchor is not { } target) return;
+        if (Resolve(target) is not { } point) {
+            VirtualCursor.IsVisible = false;
+            return;
+        }
+        if (_runner.PointerFraction < 1 && _runner.PointerFrom is { } from && Resolve(from) is { } origin)
+            point = PonderInterpolator.Lerp(origin, point, _runner.PointerFraction);
+        Canvas.SetLeft(VirtualCursor, point.X - 15);
+        Canvas.SetTop(VirtualCursor, point.Y - 14);
+        VirtualCursor.IsVisible = true;
+    }
+
     void UpdateElementFocusOverlay() {
-        if (_focusedElement == null || _sandboxSurface == null) {
-            ElementFocusBox.IsVisible = false;
-            return;
+        if (_focusedElement != null && _sandboxSurface?.FindHost(_focusedElement.Id) is { } host &&
+            host.Bounds.Width > 0 && host.Bounds.Height > 0) {
+            var visual = host.View ?? host;
+            if (visual.TransformToVisual(StageOverlay) is { } transform) {
+                var box = new Rect(visual.Bounds.Size).TransformToAABB(transform).Inflate(5);
+                ElementFocusBox.Spotlight(_focusedElement, box, _visualSeconds, SnapMotion);
+                return;
+            }
         }
-        var host = _sandboxSurface.FindHost(_focusedElement.Id);
-        if (host == null || host.Bounds.Width <= 0 || host.Bounds.Height <= 0) {
-            ElementFocusBox.IsVisible = false;
-            return;
-        }
-        var topLeft = host.TranslatePoint(new Point(0, 0), StageOverlay);
-        var bottomRight = host.TranslatePoint(new Point(host.Bounds.Width, host.Bounds.Height), StageOverlay);
-        if (topLeft is not { } tl || bottomRight is not { } br) {
-            ElementFocusBox.IsVisible = false;
-            return;
-        }
-        const double pad = 5;
-        Canvas.SetLeft(ElementFocusBox, tl.X - pad);
-        Canvas.SetTop(ElementFocusBox, tl.Y - pad);
-        ElementFocusBox.Width = Math.Max(0, br.X - tl.X + pad * 2);
-        ElementFocusBox.Height = Math.Max(0, br.Y - tl.Y + pad * 2);
-        ElementFocusBox.IsVisible = true;
+        ElementFocusBox.Clear();
     }
 
     void OnCreateWallpaper(object? sender, RoutedEventArgs e) {
@@ -451,37 +586,33 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
 
     void UpdateFieldFocusOverlay() {
         if (_focusedField == null || _inspector == null) {
-            FieldFocusBox.IsVisible = false;
+            FieldFocusBox.Clear();
             return;
         }
         var ctrl = _inspector.FindFieldHost(_focusedField.Target, _focusedField.FieldId);
         if (ctrl == null || !ctrl.IsEffectivelyVisible || ctrl.Bounds.Width <= 0 || ctrl.Bounds.Height <= 0) {
-            FieldFocusBox.IsVisible = false;
+            FieldFocusBox.Clear();
             return;
         }
         var topLeft = ctrl.TranslatePoint(new Point(0, 0), FieldOverlay);
         var bottomRight = ctrl.TranslatePoint(new Point(ctrl.Bounds.Width, ctrl.Bounds.Height), FieldOverlay);
         if (topLeft is not { } tl || bottomRight is not { } br) {
-            FieldFocusBox.IsVisible = false;
+            FieldFocusBox.Clear();
             return;
         }
-        const double pad = 4;
-        Canvas.SetLeft(FieldFocusBox, tl.X - pad);
-        Canvas.SetTop(FieldFocusBox, tl.Y - pad);
-        FieldFocusBox.Width = Math.Max(0, br.X - tl.X + pad * 2);
-        FieldFocusBox.Height = Math.Max(0, br.Y - tl.Y + pad * 2);
+        var box = FieldFocusBox.Spotlight(_focusedField, new Rect(tl, br).Inflate(4), _visualSeconds, SnapMotion);
         ShadeAbove.Width = ShadeBelow.Width = FieldOverlay.Bounds.Width;
-        ShadeAbove.Height = Math.Max(0, tl.Y - pad);
-        Canvas.SetTop(ShadeBelow, br.Y + pad);
-        ShadeBelow.Height = Math.Max(0, FieldOverlay.Bounds.Height - br.Y - pad);
-        FieldFocusBox.IsVisible = true;
+        ShadeAbove.Height = Math.Max(0, box.Top);
+        Canvas.SetTop(ShadeBelow, box.Bottom);
+        ShadeBelow.Height = Math.Max(0, FieldOverlay.Bounds.Height - box.Bottom);
     }
 
     void OnStagePointerMoved(object? sender, PointerEventArgs e) {
         if (!_activeInteractionScope.HasFlag(PonderInteractionScope.StageOnly) || _sandboxSurface == null)
             return;
         var pt = e.GetPosition(_sandboxSurface);
-        _sandboxSurface.PreviewPointer(pt);
+        _sandboxSurface.PreviewPointer(_handles?.IsDragging == true || GuideLayer.IsDragging ||
+            e.Source is Visual v && FixtureLayer.IsVisualAncestorOf(v) || !new Rect(_sandboxSurface.Bounds.Size).Contains(pt) ? null : pt);
     }
 
     void OnStagePointerExited(object? sender, PointerEventArgs e) {
@@ -536,16 +667,27 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
         _runner.PointerChanged -= OnPointerChanged;
         _runner.InteractionChanged -= OnInteractionChanged;
         _runner.ProgressChanged -= OnProgressChanged;
+        _runner.GoalReached -= OnGoalReached;
         _runner = null;
     }
 
     void DisposeSandbox() {
         _focusedElement = null;
         _focusedField = null;
-        ElementFocusBox.IsVisible = false;
-        FieldFocusBox.IsVisible = false;
+        ElementFocusBox.Clear();
+        FieldFocusBox.Clear();
+        StageScope.Clear();
+        InspectorScope.Clear();
         VirtualCursor.IsVisible = false;
 
+        _stageVersion = -1;
+        _activeInteractionScope = PonderInteractionScope.None;
+        AnchorFocus.Clear();
+        GuideLayer.Clear();
+        _handles?.Dispose();
+        _handles = null;
+        _fixtures?.Dispose();
+        _fixtures = null;
         _inspector?.Dispose();
         _inspector = null;
         if (_workspace != null)
@@ -565,6 +707,7 @@ public partial class PonderWindow : FloatingToolWindow, IInspectorHost {
     }
 
     void Cleanup() {
+        Motion.PreferenceChanged -= OnMotionPreferenceChanged;
         _timer.Stop();
         _clock.Stop();
         DetachRunner();

@@ -119,6 +119,7 @@ public sealed class PonderScript {
     public PonderScript ClearFocus() {
         _steps.Add(new FocusElementStep(null));
         _steps.Add(new FocusFieldStep(null, null));
+        _steps.Add(new AnchorFocusStep(null));
         return this;
     }
 
@@ -133,6 +134,53 @@ public sealed class PonderScript {
     /// <summary>Hides the current callout bubble.</summary>
     public PonderScript HideTip() {
         _steps.Add(new HideTipStep());
+        return this;
+    }
+
+    /// <summary>Show native handles without forwarding clicks to the wallpaper. Enable input separately via Gizmos.</summary>
+    public PonderScript ShowGizmos(IDrivable target, bool outline = false, bool allowSelection = false) {
+        ArgumentNullException.ThrowIfNull(target);
+        _steps.Add(new NativeHandlesStep(target, outline, allowSelection));
+        return this;
+    }
+
+    public PonderScript HideGizmos() {
+        _steps.Add(new NativeHandlesStep(null, false, false));
+        return this;
+    }
+
+    public PonderScript Show(PonderFixture fixture, PonderDock dock = PonderDock.Right) {
+        ArgumentNullException.ThrowIfNull(fixture);
+        _steps.Add(new FixtureStep(fixture, dock));
+        return this;
+    }
+
+    public PonderScript Hide(PonderFixture fixture) {
+        ArgumentNullException.ThrowIfNull(fixture);
+        _steps.Add(new FixtureStep(fixture, null));
+        return this;
+    }
+
+    public PonderScript Show(PonderGuide guide) => Guide(guide, true);
+    public PonderScript Hide(PonderGuide guide) => Guide(guide, false);
+
+    PonderScript Guide(PonderGuide guide, bool visible) {
+        ArgumentNullException.ThrowIfNull(guide);
+        _steps.Add(new GuideStep(guide, visible));
+        return this;
+    }
+
+    /// <summary>Focus a control by stable key, or a point of interest on an element or guide.</summary>
+    public PonderScript Focus(PonderAnchor? anchor) {
+        _steps.Add(new AnchorFocusStep(anchor));
+        return this;
+    }
+
+    /// <summary>Follow a moving target in the rendered stage, including tools and guide handles.</summary>
+    public PonderScript MovePointer(PonderAnchor anchor, double duration = .45, PonderEasing easing = PonderEasing.CubicInOut) {
+        ArgumentNullException.ThrowIfNull(anchor);
+        if (!double.IsFinite(duration) || duration < 0) throw new ArgumentOutOfRangeException(nameof(duration));
+        _steps.Add(new AnchorPointerStep(anchor, duration, easing));
         return this;
     }
 
@@ -206,6 +254,11 @@ internal sealed record ShowTipStep(string Title, string Body, Element? Anchor, P
 internal sealed record HideTipStep() : PonderStep(0);
 internal sealed record MovePointerStep(Point TargetNormalized, double Duration, PonderEasing Easing) : PonderStep(Duration);
 internal sealed record LeavePointerStep() : PonderStep(0);
+internal sealed record NativeHandlesStep(IDrivable? Target, bool Outline, bool AllowSelection) : PonderStep(0);
+internal sealed record FixtureStep(PonderFixture Fixture, PonderDock? Dock) : PonderStep(0);
+internal sealed record GuideStep(PonderGuide Guide, bool Visible) : PonderStep(0);
+internal sealed record AnchorFocusStep(PonderAnchor? Anchor) : PonderStep(0);
+internal sealed record AnchorPointerStep(PonderAnchor Anchor, double Duration, PonderEasing Easing) : PonderStep(Duration);
 internal sealed record AllowInteractionStep(double Duration, string Hint, PonderInteractionScope Scope, Func<bool>? Completed = null) : PonderStep(Duration);
 
 internal static class PonderInterpolator {

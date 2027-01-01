@@ -31,7 +31,7 @@ internal sealed partial class DriverSlotButton {
         section?.Dispose();
     }
 
-    void RenderParameters(DriverStackWindow window, DriverSlot slot, Driver driver) {
+    void RenderParameters(DriverStackPanel window, DriverSlot slot, Driver driver) {
         var panel = window.Inspector.Children;
         if (_surface.Registry[driver.SourceId].GetInspector(false) is not { } registration) {
             if (driver.GetFields().Count != 0) panel.Add(Parameters(slot, driver));
@@ -142,7 +142,7 @@ internal sealed partial class DriverSlotButton {
             Width = 28, Height = 32, MinWidth = 0, MinHeight = 0
         };
         drive.Classes.Add("driverSlot");
-        if (_section?.ParameterVariables == null) drive.ContextFlyout = ParameterMenu(driver, parameter);
+        if (!Embedded && _section?.ParameterVariables == null) drive.ContextFlyout = ParameterMenu(driver, parameter);
         drive.Classes.Set("active", bound && !missing);
         drive.Classes.Set("missing", missing);
         drive.IsEnabled = bound || Nesting(address) < DriverTree.MaxDepth;
@@ -155,7 +155,7 @@ internal sealed partial class DriverSlotButton {
             if (bound) SelectBranch(address);
             else ShowStackPicker(address);
         };
-        ListenForBranchDrop(drive, address, drive);
+        ListenForBranchDrop(drive, address);
         return drive;
     }
 }

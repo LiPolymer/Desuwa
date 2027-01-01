@@ -1,5 +1,6 @@
 <editing:FloatingToolWindow xmlns="https://github.com/avaloniaui"
         xmlns:editing="using:Desuwa.Framework.Editing"
+        xmlns:ponder="using:Desuwa.Ponder"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="using:FluentAvalonia.UI.Controls"
         xmlns:icons="using:FluentIcons.Avalonia.Fluent"
@@ -31,18 +32,22 @@
                     Background="{DynamicResource SolidBackgroundFillColorBaseAltBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <Grid>
-                    <Viewbox x:Name="StageViewbox" Stretch="Uniform">
+                    <Viewbox x:Name="StageViewbox" Stretch="Uniform" IsHitTestVisible="False">
                         <Border x:Name="StageSurfaceHost" ClipToBounds="True" />
                     </Viewbox>
 
-                    <!-- EditorWorkspace 所需的占位覆盖层（保持隐藏以免干扰舞台演示） -->
+                    <!-- A stable hit surface even when a theme has no stage background brush. -->
+                    <Border Background="Transparent" />
+
+                    <!-- Keep overlay coordinates in display DIP, independent of the stage's Viewbox. -->
                     <Canvas x:Name="EditorOverlay" IsVisible="False" IsHitTestVisible="False" />
+                    <Grid x:Name="FixtureLayer" />
+                    <ponder:PonderGuideLayer x:Name="GuideLayer" />
 
                     <!-- 寻思叠加层：元素聚焦框 + 虚拟光标 -->
+                    <editing:TargetIndicator x:Name="AnchorFocus" />
+                    <editing:TargetIndicator x:Name="ElementFocusBox" />
                     <Canvas x:Name="StageOverlay" IsHitTestVisible="False">
-                        <Border x:Name="ElementFocusBox" IsVisible="False" CornerRadius="14"
-                                BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
-                                BorderThickness="2" Background="Transparent" />
                         <Grid x:Name="VirtualCursor" IsVisible="False" Width="32" Height="32">
                             <Ellipse Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"
                                      Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="1.5" Opacity="0.45" />
@@ -79,8 +84,11 @@
                             BoxShadow="0 8 24 0 #66000000">
                         <StackPanel>
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="14,10">
-                                <icons:FluentIcon Icon="Info" FontSize="16" VerticalAlignment="Center"
-                                                  Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                <Grid Width="22" Height="22" VerticalAlignment="Center">
+                                    <Ellipse x:Name="GoalHalo" Fill="{DynamicResource AccentFillColorDefaultBrush}" Opacity="0" />
+                                    <icons:FluentIcon Icon="Info" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                                      Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                </Grid>
                                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                     <TextBlock x:Name="InteractionHint" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock x:Name="InteractionCountdown" FontSize="11.5"
@@ -97,6 +105,13 @@
                                          Height="3" MinHeight="3" CornerRadius="0" />
                         </StackPanel>
                     </Border>
+                    <Grid x:Name="GoalSuccess" Width="54" Height="54" IsVisible="False" IsHitTestVisible="False"
+                          HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Ellipse x:Name="SuccessRing" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="2" />
+                        <Ellipse Width="30" Height="30" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                        <icons:FluentIcon Icon="Checkmark" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                    </Grid>
                 </Grid>
             </Border>
 
@@ -136,11 +151,8 @@
                                         <Canvas x:Name="FieldOverlay" IsHitTestVisible="False">
                                             <Border x:Name="ShadeAbove" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Opacity="0.38" />
                                             <Border x:Name="ShadeBelow" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Opacity="0.38" />
-                                            <Border x:Name="FieldFocusBox" IsVisible="False" CornerRadius="4"
-                                                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
-                                                    BorderThickness="1.5"
-                                                    Background="#1460CDFF" />
                                         </Canvas>
+                                        <editing:TargetIndicator x:Name="FieldFocusBox" />
                                     </Grid>
                                 </ScrollViewer>
                             </Grid>
@@ -148,6 +160,8 @@
                     </Grid>
                 </Grid>
             </Border>
+            <editing:TargetIndicator x:Name="StageScope" Grid.Column="2" />
+            <editing:TargetIndicator x:Name="InspectorScope" Grid.Column="4" />
         </Grid>
 
         <!-- 底部：分段进度条 + 单行播控与相关寻思（右侧避让 ResizeGrip） -->

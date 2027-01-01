@@ -2,6 +2,10 @@ using Avalonia;
 using Avalonia.Media;
 using Desuwa.CorePlugin;
 using Desuwa.CorePlugin.Elements.Container;
+using Desuwa.CorePlugin.Elements.Shape;
+using Desuwa.CorePlugin.Paint;
+using Desuwa.CorePlugin.Sources;
+using Desuwa.Framework.Scene;
 using Desuwa.CorePlugin.Modifiers.Appearance;
 using Desuwa.CorePlugin.Modifiers.Hover;
 using Desuwa.Framework.Plugins;
@@ -39,6 +43,72 @@ public sealed class PonderTests {
         Assert.IsType<HoverTransformModifier>(hoverScene.InitialInspectTarget);
         Assert.Equal(4, hoverScene.Sections.Count);
         Assert.Contains(typeof(ShadowModifier), hoverScene.RelatedModels);
+    }
+
+    [Fact]
+    public void GradientLessonSeeksDirectlyToRealToolsAndRetainsOnlyDocumentContent() {
+        var registry = CreateCoreRegistry();
+        var runner = new PonderRunner(Assert.Single(registry[typeof(ShapeElement)].Ponders));
+        ShapeElement Tile() => Assert.IsType<ShapeElement>(runner.InspectTarget);
+        Assert.Same(Tile(), runner.Handles!.Target);
+        runner.Tick(TimeSpan.FromSeconds(5));
+        Assert.Equal(PonderInteractionScope.Fixtures, runner.Interaction!.Scope);
+        Assert.Same(Tile().FillModel, Assert.Single(runner.Fixtures).Key.Target);
+        runner.ResumeInteraction();
+        Assert.Same(Tile().FillModel, runner.Handles!.Target);
+        runner.Tick(TimeSpan.FromSeconds(3));
+        Assert.Equal(PonderInteractionScope.Gizmos, runner.Interaction!.Scope);
+        Tile().FillModel.End = new Vector(.85, .2);
+        runner.Tick(TimeSpan.FromSeconds(.1));
+        Assert.Empty(runner.Fixtures);
+        Assert.Single(runner.Guides);
+        runner.Tick(TimeSpan.FromSeconds(.5));
+        Assert.IsType<PonderAnchor.GuidePoint>(runner.PointerAnchor);
+        runner.SeekToSection(3);
+        var stack = Assert.Single(runner.Fixtures).Key;
+        Assert.Same(Tile().FillModel, stack.Parent!.Target);
+        Assert.Equal("end", stack.FieldId);
+        Assert.Empty(runner.Guides);
+        Assert.Null(runner.Handles);
+        runner.SeekToSection(4);
+        var chosen = Tile();
+        var serializer = new SceneSerializer(registry);
+        chosen.FillModel.Stops.Items[0].Color = Colors.Gold;
+        runner.Tick(TimeSpan.FromSeconds(.1));
+        Assert.Equal(PonderPlaybackState.Completed, runner.State);
+        var data = serializer.Serialize(new SceneDocument(runner.Scene.Root));
+        runner.Replay();
+        Assert.Empty(runner.Fixtures);
+        Assert.IsType<SolidSpec>(Tile().Fill);
+        var copy = Assert.IsType<ShapeElement>(Assert.Single(Assert.IsType<ContainerElement>(serializer.Deserialize(data).Root).Children));
+        Assert.Equal(Colors.Gold, copy.FillModel.Stops.Items[0].Color);
+        Assert.Collection(copy.FillModel.Drivers.Get("end"),
+            d => Assert.IsType<PointerDriver>(d), d => Assert.IsType<ScaleDriver>(d),
+            d => Assert.IsType<VectorDriver>(d), d => Assert.IsType<SmoothDriver<Vector>>(d));
+    }
+
+    [Fact]
+    public void SeekingRebuildsAnchorsWithoutMountingSkippedControls() {
+        var runner = new PonderRunner(new PonderDefinition("control", "控件", p => {
+            var tool = p.Fixture("控件", _ => throw new InvalidOperationException("Do not mount in the runner"));
+            var point = PonderAnchor.Tool(tool, "anchor");
+            p.Stage(new ContainerElement()).Section("show", s => s.Show(tool).Focus(point).MovePointer(point, 1).Idle(1))
+                .Section("move", s => s.Show(tool, PonderDock.Left).Idle(1))
+                .Section("hide", s => s.Hide(tool).ClearFocus().LeavePointer().Idle(1));
+        }));
+        var before = Assert.Single(runner.Fixtures).Key;
+        runner.Tick(TimeSpan.FromSeconds(.5));
+        Assert.Equal(.5, runner.PointerFraction, 4);
+        runner.SeekToSection(1);
+        var current = Assert.Single(runner.Fixtures);
+        Assert.NotSame(before, current.Key);
+        Assert.Equal(PonderDock.Left, current.Value);
+        Assert.Same(current.Key, Assert.IsType<PonderAnchor.ToolPoint>(runner.FocusAnchor).Fixture);
+        Assert.Equal(1, runner.PointerFraction);
+        runner.SeekToSection(2);
+        Assert.Null(runner.FocusAnchor);
+        Assert.Null(runner.PointerAnchor);
+        Assert.Empty(runner.Fixtures);
     }
 
     [Fact]
@@ -236,6 +306,8 @@ public sealed class PonderTests {
     public void GoalWaitsForReleaseThenKeepsLearnersFinalPoseAndAllowsSkip() {
         var registry = CreateCoreRegistry();
         var runner = new PonderRunner(Assert.Single(registry[typeof(TransformModifier)].Ponders));
+        int successes = 0;
+        runner.GoalReached += () => successes++;
         runner.SeekToSection(3);
         var model = Assert.IsType<TransformModifier>(runner.InspectTarget);
         runner.Tick(TimeSpan.FromMinutes(5));
@@ -243,16 +315,19 @@ public sealed class PonderTests {
         runner.IsUserInteracting = true;
         model.RotationXY = new Vector(-10, 45);
         runner.Tick(TimeSpan.FromSeconds(1));
+        Assert.Equal(0, successes);
         Assert.Equal(PonderPlaybackState.Interacting, runner.State);
         runner.IsUserInteracting = false;
         runner.Tick(TimeSpan.FromSeconds(.1));
         Assert.Equal(PonderPlaybackState.Completed, runner.State);
         Assert.Same(model, runner.InspectTarget);
         Assert.Equal(new Vector(-10, 45), model.RotationXY);
+        Assert.Equal(1, successes);
         runner.SeekToSection(3);
         runner.ResumeInteraction();
         Assert.Equal(PonderPlaybackState.Completed, runner.State);
         Assert.Equal(new Vector(0, 25), ((TransformModifier)runner.InspectTarget!).RotationXY);
+        Assert.Equal(1, successes);
     }
 
     [Fact]

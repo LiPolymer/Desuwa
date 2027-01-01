@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
+using Desuwa.Framework.Editing;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Desuwa.Framework.Driving;
 using Desuwa.Framework.Scene;
 
@@ -73,25 +76,18 @@ internal sealed partial class DriverSlotButton {
     void OnDragChanged(SceneDocument document, SceneVariable? variable) {
         if (document.Variables != _variables)
             return;
+        if (variable == null) _stack?.VariableTarget.Clear();
         _highlight = variable != null && _slots.Any(s => Compatible(s, variable));
         UpdateAppearance();
     }
 
-    void ListenForBranchDrop(Control control, Branch branch, Control? highlightTarget = null) =>
-        ListenForTargetDrop(control, () => branch, highlightTarget ?? control);
+    void ListenForBranchDrop(Control control, Branch branch) => ListenForTargetDrop(control, () => branch);
 
-    void ListenForViewportDrop(Control control, Border frame) =>
-        ListenForTargetDrop(control, () => _focus, frame);
-
-    void ListenForTargetDrop(Control control, Func<Branch> resolveBranch, Control highlightTarget) {
+    void ListenForTargetDrop(Control control, Func<Branch> resolveBranch) {
         DragDrop.SetAllowDrop(control, true);
-        void ClearHighlight() {
-            highlightTarget.Classes.Remove("varDropValid");
-            highlightTarget.Classes.Remove("varDropInvalid");
-            highlightTarget.Classes.Remove("dropTarget");
-        }
         void Handle(object? sender, DragEventArgs e) {
-            if (_stackSlot is not { } slot || VariableDrag.Read(e.DataTransfer, _variables) is not { } variable) return;
+            if (_stack is not { } window || _stackSlot is not { } slot ||
+                VariableDrag.Read(e.DataTransfer, _variables) is not { } variable) return;
             var branch = resolveBranch();
             e.Handled = true;
             var target = EndKind(slot, branch);
@@ -102,19 +98,21 @@ internal sealed partial class DriverSlotButton {
                 Room(branch, Layers(branch).Count + count) && NodeCount + count <= DriverTree.MaxNodes;
             e.DragEffects &= allowed ? DragDropEffects.Copy : DragDropEffects.None;
             if (e.RoutedEvent == DragDrop.DropEvent) {
-                ClearHighlight();
+                window.VariableTarget.Clear();
                 if (e.DragEffects != DragDropEffects.None)
                     BindVariable(slot, variable, false, branch);
                 return;
             }
-            if (highlightTarget is Button) {
-                highlightTarget.Classes.Set("dropTarget", allowed);
-            } else {
-                highlightTarget.Classes.Set("varDropValid", allowed);
-                highlightTarget.Classes.Set("varDropInvalid", !allowed);
-            }
+            if (control.TranslatePoint(default, window) is not { } origin) return;
+            var box = new Rect(origin, control.Bounds.Size);
+            var viewport = control == window.Viewport || window.Viewport.IsVisualAncestorOf(control)
+                ? window.Viewport : window.InspectorScroll;
+            if (viewport.TranslatePoint(default, window) is { } top)
+                box = box.Intersect(new Rect(top, viewport.Bounds.Size));
+            if (box.Width <= 0 || box.Height <= 0) window.VariableTarget.Clear();
+            else window.VariableTarget.Receive(box, allowed ? DropVerdict.Allowed : DropVerdict.Rejected);
         }
-        void Leave(object? sender, DragEventArgs e) => ClearHighlight();
+        void Leave(object? sender, DragEventArgs e) => _stack?.VariableTarget.Clear();
         control.AddHandler(DragDrop.DragEnterEvent, Handle);
         control.AddHandler(DragDrop.DragOverEvent, Handle);
         control.AddHandler(DragDrop.DragLeaveEvent, Leave);

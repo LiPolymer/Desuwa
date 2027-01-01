@@ -855,18 +855,10 @@ public partial class ParametersWindow : FloatingToolWindow {
     IPointer? _pointer;
     ParameterDefinition? _dragged;
     ListBoxItem? _draggedItem;
-    ListBoxItem? _dropGroupItem;
     Point _dragOrigin;
     Point _lastDragPoint;
     bool _dragStarted;
     DispatcherTimer? _autoScroll;
-
-    void ClearDropHighlight() {
-        if (_dropGroupItem != null) {
-            _dropGroupItem.Classes.Remove("emptyGroupDrop");
-            _dropGroupItem = null;
-        }
-    }
 
     static ImmutableList<ParameterDefinition> Insert(ImmutableList<ParameterDefinition> list, ParameterDefinition item, Destination destination) {
         int index = destination.Anchor is { } anchor ? list.IndexOf(anchor) + (destination.After ? 1 : 0) : list.FindLastIndex(d => d.Group == destination.Group) + 1;
@@ -887,25 +879,22 @@ public partial class ParametersWindow : FloatingToolWindow {
     ListBoxItem? Hit(Point point) => (Rows.InputHitTest(point) as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true);
 
     Destination? Mark(Point point) {
-        Insertion.IsVisible = false;
-        ClearDropHighlight();
-        if (Hit(point) is not { DataContext: ParameterRow row } item || item.TranslatePoint(default, Rows) is not { } origin) return null;
+        if (Hit(point) is not { DataContext: ParameterRow row } item || item.TranslatePoint(default, Rows) is not { } origin) {
+            Insertion.Clear();
+            return null;
+        }
         if (row.IsGroup) {
             var anchor = _definitions.Find(d => d.Group == row.Group);
             if (anchor == null) {
-                item.Classes.Add("emptyGroupDrop");
-                _dropGroupItem = item;
+                Insertion.Receive(new Rect(origin, item.Bounds.Size));
             } else {
-                double groupY = origin.Y + item.Bounds.Height;
-                Insertion.Margin = new Thickness(0, Math.Max(0, groupY - 1), 0, 0);
-                Insertion.IsVisible = true;
+                Insertion.Insert(0, origin.Y + item.Bounds.Height, Rows.Bounds.Width);
             }
             return new(row.Group, anchor);
         }
         bool after = point.Y > origin.Y + item.Bounds.Height / 2;
         double y = origin.Y + (after ? item.Bounds.Height : 0);
-        Insertion.Margin = new Thickness(0, Math.Max(0, y - 1), 0, 0);
-        Insertion.IsVisible = true;
+        Insertion.Insert(0, Math.Max(1, y), Rows.Bounds.Width);
         return new(row.Group, row.Definition, after);
     }
 
@@ -980,8 +969,7 @@ public partial class ParametersWindow : FloatingToolWindow {
         base.OnPointerCaptureLost(e);
         if (_pointer != e.Pointer) return;
         StopAutoScroll();
-        Insertion.IsVisible = false;
-        ClearDropHighlight();
+        Insertion.Clear();
         if (_draggedItem != null) {
             _draggedItem.Opacity = 1;
             _draggedItem = null;
