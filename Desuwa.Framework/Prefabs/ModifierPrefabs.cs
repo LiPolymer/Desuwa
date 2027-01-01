@@ -60,6 +60,8 @@ public static class ModifierPrefabs {
                 (!locals.Contains(parameter.Id) || parameter.Target != $"variable:{parameter.Id:D}"))
                 throw new JsonException($"公开参数「{parameter.Name}」没有对应的局部变量。");
         void Check(ContentReferenceHit hit) {
+            if (hit.Reference.Kind == ReferenceKind.Port)
+                throw new JsonException("修饰器预置不能直接引用场景信号，请通过公开参数连接。");
             if (hit.Reference.Kind == ReferenceKind.Variable && hit.Reference.TargetId is { } id && !locals.Contains(id))
                 throw new JsonException($"修饰器预置引用了不存在的局部变量「{id}」。");
         }

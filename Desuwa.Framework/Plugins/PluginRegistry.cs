@@ -61,6 +61,8 @@ public sealed class PluginRegistry {
     public SettingsPageRegistration? FindSettingsPage(string id) => _settingsPagesById.GetValueOrDefault(id);
     public PluginEnvironment? FindEnvironment(string pluginId) => _environments.GetValueOrDefault(pluginId);
     public IReadOnlyDictionary<string, DriverRegistration> Drivers => _drivers;
+    readonly Dictionary<string, SignalRegistration> _signals = new(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, SignalRegistration> Signals => _signals;
     public DriverRegistration? FindDriver(string id) => _drivers.GetValueOrDefault(id);
 
     /// <summary>
@@ -238,6 +240,13 @@ public sealed class PluginRegistry {
                 throw new InvalidOperationException($"Model type '{entry.ModelType}' is already registered.");
         }
 
+        foreach (var signal in builder.Signals) {
+            if (_signals.ContainsKey(signal.Id) || !ids.Add(signal.Id))
+                throw new InvalidOperationException($"Duplicate signal '{signal.Id}'.");
+            foreach (var output in signal.Outputs)
+                if (!_drivers.ContainsKey(output.DriverId) && !entries.OfType<DriverRegistration>().Any(d => d.Id == output.DriverId))
+                    throw new InvalidOperationException($"Unregistered signal source '{output.DriverId}'.");
+        }
         foreach (var prefab in builder.Prefabs) {
             if (!ids.Add(prefab.Info.PluginKey!) || _prefabs.ContainsKey(prefab.Info.Id))
                 throw new InvalidOperationException($"Duplicate prefab '{prefab.Info.PluginKey}'.");
@@ -266,6 +275,7 @@ public sealed class PluginRegistry {
         }
 
         builder.Published = true;
+        foreach (var signal in builder.Signals) _signals.Add(signal.Id, signal);
         _environments[builder.PluginId] = builder.Environment;
         foreach (var entry in entries) {
             entry.PluginId = builder.PluginId;

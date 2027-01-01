@@ -44,10 +44,10 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         var externalNodes = new List<(JsonObject Node, string Path)>();
         var issues = new List<string>();
         await FreezeCollectionsAsync(rootNode, issues, token).ConfigureAwait(false);
-        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues);
+        CollectExportReferences(sceneRoot, rootNode, plugins, managedIds, externalNodes, issues);
 
         var bundle = scenes.Bundles.GetBundle(presetId);
-        var collectedPrefabs = await CollectPrefabsAsync(sceneRoot, bundle, prefabs, plugins, managedIds, externalNodes, issues, token).ConfigureAwait(false);
+        var collectedPrefabs = await CollectPrefabsAsync(rootNode, bundle, prefabs, plugins, managedIds, externalNodes, issues, token).ConfigureAwait(false);
         AssetEntry? ResolveAsset(AssetId id) =>
             bundle?.Assets.FindIncludingRemoved(id)?.Entry ?? assets.FindIncludingRemoved(id)?.Entry;
         string? ResolveAssetPath(AssetId id) =>
@@ -94,10 +94,10 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         var externalNodes = new List<(JsonObject Node, string Path)>();
         var issues = new List<string>();
         await FreezeCollectionsAsync(rootNode, issues, token).ConfigureAwait(false);
-        CollectExportReferences(sceneRoot, rootNode["variables"], plugins, managedIds, externalNodes, issues);
+        CollectExportReferences(sceneRoot, rootNode, plugins, managedIds, externalNodes, issues);
 
         var bundle = scenes.Bundles.GetBundle(presetId);
-        var collectedPrefabs = await CollectPrefabsAsync(sceneRoot, bundle, prefabs, plugins, managedIds, externalNodes, issues, token).ConfigureAwait(false);
+        var collectedPrefabs = await CollectPrefabsAsync(rootNode, bundle, prefabs, plugins, managedIds, externalNodes, issues, token).ConfigureAwait(false);
 
         if (issues.Count != 0 && !options.AllowIncomplete)
             throw new IOException(FormatIssues("无法导出完整壁纸包：", issues));
@@ -183,7 +183,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         var manifest = new PackageManifest(
             WallpaperPackage.FormatId,
             WallpaperPackage.CurrentFormatVersion,
-            SceneSerializer.CurrentVersion,
+            rootNode["schemaVersion"]!.GetValue<int>(),
             preset.Name,
             DateTimeOffset.UtcNow,
             AppVersion,
@@ -444,7 +444,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             throw new InvalidDataException("不是有效的 Desuwa 壁纸包。");
         if (manifest.FormatVersion != WallpaperPackage.CurrentFormatVersion)
             throw new InvalidDataException($"不支持的壁纸包格式版本：v{manifest.FormatVersion}。");
-        if (manifest.SceneSchemaVersion != SceneSerializer.CurrentVersion)
+        if (manifest.SceneSchemaVersion is < SceneSerializer.MinimumVersion or > SceneSerializer.CurrentVersion)
             throw new InvalidDataException($"不支持的场景格式版本：v{manifest.SceneSchemaVersion}。");
         if (string.IsNullOrWhiteSpace(manifest.Name) || manifest.Plugins == null || manifest.Assets == null)
             throw new InvalidDataException("壁纸包清单缺少必要字段。");
@@ -474,7 +474,7 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
     static void ValidateSceneVersion(JsonObject sceneNode) {
         int version = sceneNode["schemaVersion"]?.GetValue<int>()
             ?? throw new InvalidDataException("场景缺少版本号。");
-        if (version != SceneSerializer.CurrentVersion)
+        if (version is < SceneSerializer.MinimumVersion or > SceneSerializer.CurrentVersion)
             throw new InvalidDataException($"不支持的场景格式版本：v{version}。");
     }
 
@@ -487,37 +487,9 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         var declared = manifest.Assets.Select(a => a.Id).ToHashSet();
         var missingAllowed = manifest.MissingAssets?.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
         var missing = new List<string>();
-        Check(root);
-        Scan(sceneNode["variables"]);
+        VisitContent(root, sceneNode, Scan);
         if (missing.Count != 0)
             throw new InvalidDataException(FormatIssues("壁纸包场景引用无效：", missing));
-
-        void Check(JsonObject element) {
-            CheckRecord(element);
-            if (element["modifiers"] is JsonArray modifiers)
-                foreach (var mod in modifiers.OfType<JsonObject>())
-                    CheckRecord(mod);
-            if (element["children"] is JsonArray children)
-                foreach (var child in children.OfType<JsonObject>())
-                    Check(child);
-            if (element["arrangement"] is JsonObject arrangement)
-                CheckLayout(arrangement);
-            if (element["inactiveArrangements"] is JsonArray inactive)
-                foreach (var layout in inactive.OfType<JsonObject>())
-                    CheckLayout(layout);
-
-            void CheckLayout(JsonObject layout) {
-                CheckRecord(layout);
-                if (layout["placements"] is JsonArray placements)
-                    foreach (var p in placements.OfType<JsonObject>())
-                        CheckRecord(p);
-            }
-        }
-
-        void CheckRecord(JsonObject record) {
-            Scan(record["state"]);
-            Scan(record["drivers"]);
-        }
 
         void Scan(JsonNode? node) {
             if (node is JsonArray array) {
@@ -549,10 +521,24 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         }
     }
 
-    static void CollectExportReferences(JsonObject root, JsonNode? variables, HashSet<string> plugins, HashSet<AssetId> managed,
-        List<(JsonObject Node, string Path)> external, List<string> issues) {
+    static void VisitContent(JsonObject root, JsonObject document, Action<JsonNode?> scan, HashSet<string>? plugins = null) {
         VisitElement(root);
-        Scan(variables);
+        scan(document["variables"]);
+        if (document["blockBoard"] is JsonObject board) {
+            if (board["detached"] is JsonArray blocks) {
+                foreach (var block in blocks.OfType<JsonObject>()) {
+                    if (block["element"] is JsonObject element) VisitElement(element);
+                    if (block["modifier"] is JsonObject modifier) VisitRecord(modifier);
+                    if (block["placements"] is not JsonArray saved) continue;
+                    foreach (var entry in saved.OfType<JsonObject>()) {
+                        if (entry["type"] is JsonValue type) plugins?.Add(type.GetValue<string>());
+                        if (entry["placement"] is JsonObject placement) ScanRecord(placement);
+                    }
+                }
+            }
+            if (board["nodes"] is JsonArray nodes)
+                foreach (var node in nodes.OfType<JsonObject>()) scan(node["variables"]);
+        }
 
         void VisitElement(JsonObject element) {
             VisitRecord(element);
@@ -577,16 +563,21 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
         }
 
         void ScanRecord(JsonObject record) {
-            Scan(record["state"]);
-            Scan(record["drivers"]);
+            scan(record["state"]);
+            scan(record["drivers"]);
         }
 
         void VisitRecord(JsonObject record) {
             var type = record["type"]?.GetValue<string>();
             if (!string.IsNullOrWhiteSpace(type))
-                plugins.Add(type);
+                plugins?.Add(type);
             ScanRecord(record);
         }
+    }
+
+    static void CollectExportReferences(JsonObject root, JsonObject document, HashSet<string> plugins, HashSet<AssetId> managed,
+        List<(JsonObject Node, string Path)> external, List<string> issues) {
+        VisitContent(root, document, Scan, plugins);
 
         void Scan(JsonNode? node) {
             if (node is JsonArray array) {
@@ -733,8 +724,8 @@ internal sealed class WallpaperPackageService(SceneLibrary scenes, AssetLibrary 
             ValidateSceneVersion(content);
             await FreezeCollectionsAsync(content, issues, token).ConfigureAwait(false);
             var contentRoot = PrefabContentRoot(content, meta.Kind);
-            CollectExportReferences(contentRoot, content["variables"], plugins, managedIds, externalNodes, issues);
-            EnqueuePrefabIds(contentRoot, seen, queue);
+            CollectExportReferences(contentRoot, content, plugins, managedIds, externalNodes, issues);
+            EnqueuePrefabIds(content, seen, queue);
             result.Add((id, meta, pRoot));
         }
         return result;

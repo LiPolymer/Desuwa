@@ -22,7 +22,8 @@ public static class SceneActivity {
     public static PresentationActivity Get(Element root) => Get(root, null, null);
 
     public static PresentationActivity Get(SceneDocument document, PluginRegistry registry) {
-        var vars = document.Variables.Count == 0 ? null : document.Variables.ToDictionary(static v => v.Id);
+        var vars = document.Variables.Count == 0 && document.Board.Nodes.IsEmpty ? null :
+            document.Variables.Concat(document.Board.Outputs).ToDictionary(static v => v.Id);
         return Get(document.Root, registry, vars);
     }
 

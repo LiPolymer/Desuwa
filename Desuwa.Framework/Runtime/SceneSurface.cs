@@ -118,6 +118,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
         Drivers = new DriverEngine(this);
         _root = new ElementHost(this, Document.Root, null);
         Child = _root;
+        Drivers.HostsChanged();
     }
 
     internal void Remount() {
@@ -128,6 +129,7 @@ public sealed class SceneSurface : Decorator, IDisposable {
         Drivers = new DriverEngine(this);
         _root = new ElementHost(this, Document.Root, null);
         Child = _root;
+        Drivers.HostsChanged();
         NotifyPointerPreviewRequirementChanged();
     }
 

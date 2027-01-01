@@ -21,6 +21,7 @@ public sealed class CloneContext(PluginRegistry registry) {
 
     public PluginRegistry Registry => registry;
     public IReadOnlyDictionary<Guid, Guid> IdMap => _idMap;
+    internal Dictionary<Guid, Guid> CloneIds => _idMap;
     public Func<Guid, Guid?>? ExternalIdRemap { get; init; }
     public Func<FileReference?, FileReference?>? FileRemap { get; init; }
     public SceneDocument? TargetDocument { get; init; }
@@ -58,6 +59,7 @@ public sealed class CloneContext(PluginRegistry registry) {
         foreach (var variable in copy.Variables)
             RemapReferences(variable);
         RemapReferences(copy.Root);
+        copy.Board = RemapBoard(copy.Board);
         // Preserve dormant and unresolved declarations: they remain repairable in the editor.
         copy.Parameters = copy.Parameters.ConvertAll(p => p with {
             Id = ResolveId(p.Id) ?? p.Id,
@@ -77,20 +79,77 @@ public sealed class CloneContext(PluginRegistry registry) {
         ArgumentNullException.ThrowIfNull(sourceDocument);
         ArgumentNullException.ThrowIfNull(root);
 
-        var variables = ContentGraph.VariableClosure([root], sourceDocument, registry);
-        var clonedVars = new List<SceneVariable>(variables.Length);
-        foreach (var v in variables) {
-            var clone = CloneVariable(v);
-            if (renameVariable != null)
-                clone.Name = renameVariable(v);
-            clonedVars.Add(clone);
-        }
+        // Same-scene copies keep existing signal links. A different document needs
+        // the complete upstream graph with its own local identities.
+        var target = TargetDocument ?? sourceDocument;
+        var (variables, board) = target == sourceDocument
+            ? (ContentGraph.VariableClosure([root], sourceDocument, registry), BlockBoard.Empty)
+            : BlockSelection.Collect(sourceDocument, root, registry);
+        var clone = CloneContent(sourceDocument, root, variables, board, renameVariable);
+        target.Board = target == sourceDocument ? CopyLayout(target.Board) : MergeBoard(target.Board, clone.Board);
+        return (clone.Element, clone.Variables);
+    }
 
-        var clonedRoot = CloneElement(root, sourceDocument);
-        foreach (var v in clonedVars)
-            RemapReferences(v);
-        RemapReferences(clonedRoot);
-        return (clonedRoot, clonedVars);
+    internal (Element Element, List<SceneVariable> Variables, BlockBoard Board) CloneContent(
+        SceneDocument source, Element root, IReadOnlyList<SceneVariable> variables, BlockBoard board,
+        Func<SceneVariable, string>? renameVariable, HashSet<Guid>? externalRoots = null) {
+        var locals = new List<SceneVariable>(variables.Count);
+        foreach (var variable in variables) {
+            var copy = CloneVariable(variable);
+            if (renameVariable != null) copy.Name = renameVariable(variable);
+            locals.Add(copy);
+        }
+        var element = CloneElement(root, source);
+        var signals = _serializer.CloneBoardInto(source, board, TargetDocument ?? source, _idMap);
+        var skip = externalRoots is { Count: > 0 } ? externalRoots.Select(id => _idMap[id]).ToHashSet() : null;
+        foreach (var variable in locals) RemapReferences(variable, skip);
+        RemapReferences(element, skip);
+        return (element, locals, RemapBoard(signals, skip));
+    }
+
+    internal DetachedBlock CloneDetached(SceneDocument document, DetachedBlock source) {
+        var board = _serializer.CloneBoardInto(document, new() { Detached = [source] }, document, _idMap);
+        return RemapBoard(board).Detached[0];
+    }
+
+    internal static BlockBoard MergeBoard(BlockBoard target, BlockBoard added) => added.IsEmpty ? target : target with {
+        Nodes = target.Nodes.AddRange(added.Nodes),
+        Detached = target.Detached.AddRange(added.Detached),
+        Layout = target.Layout.AddRange(added.Layout)
+    };
+
+    internal BlockBoard CopyLayout(BlockBoard board) {
+        if (board.Layout.IsEmpty) return board;
+        var layout = board.Layout.ToBuilder();
+        foreach (var (key, position) in board.Layout)
+            if (_idMap.ContainsKey(key.Owner)) layout[RemapBlockId(key)] = position;
+        return layout.Count == board.Layout.Count ? board : board with { Layout = layout.ToImmutable() };
+    }
+
+    BlockId RemapBlockId(BlockId key) {
+        var path = key.Path;
+        // Placement addresses start with @<layout GUID>, possibly followed by owned fields.
+        if (path.Length >= 37 && path[0] == '@' && Guid.TryParseExact(path.AsSpan(1, 36), "D", out var layout) &&
+            ResolveId(layout) is { } mapped) path = $"@{mapped:D}{path[37..]}";
+        return new(ResolveId(key.Owner) ?? key.Owner, path);
+    }
+
+    BlockBoard RemapBoard(BlockBoard board, HashSet<Guid>? skip = null) {
+        if (board.IsEmpty) return board;
+        foreach (var output in board.Outputs) RemapReferences(output, skip);
+        foreach (var block in board.Detached) {
+            RemapReferences(block.Model, skip);
+            foreach (var placement in block.Placements) RemapReferences(placement.Value, skip);
+        }
+        return board with {
+            Nodes = board.Nodes.ConvertAll(node => node.HostId is { } host && ResolveId(host) is { } mapped
+                ? node with { HostId = mapped } : node),
+            Detached = board.Detached.ConvertAll(block => block with {
+                ParentId = ResolveId(block.ParentId) ?? block.ParentId,
+                Placements = [.. block.Placements.Select(p => p with { LayoutId = ResolveId(p.LayoutId) ?? p.LayoutId })]
+            }),
+            Layout = board.Layout.ToImmutableDictionary(p => RemapBlockId(p.Key), p => p.Value)
+        };
     }
 
     internal (Modifier[] Modifiers, SceneVariable[] Variables) CloneModifierContent(

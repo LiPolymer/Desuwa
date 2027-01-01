@@ -69,7 +69,7 @@ internal sealed class SceneDependencies {
         using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 256, AllowDuplicateProperties = false });
         var data = json.RootElement;
         int version = data.GetProperty("schemaVersion").GetInt32();
-        if (version != SceneSerializer.CurrentVersion || data.GetProperty("id").GetGuid() == Guid.Empty)
+        if (version is < SceneSerializer.MinimumVersion or > SceneSerializer.CurrentVersion || data.GetProperty("id").GetGuid() == Guid.Empty)
             throw new JsonException("无法识别场景版本或标识。");
         var root = data.GetProperty("root");
         if (root.GetProperty("children").ValueKind != JsonValueKind.Array)
@@ -77,9 +77,27 @@ internal sealed class SceneDependencies {
         var result = new SceneDependencies();
         int externalCount = 0;
         ReadElement(root);
+        var rootId = root.GetProperty("id").GetGuid();
+        var rootName = root.GetProperty("name").GetString() ?? "";
         if (data.TryGetProperty("variables", out var variables))
-            foreach (var variable in variables.EnumerateArray())
-                ScanRecord(variable, new Site(root.GetProperty("id").GetGuid(), root.GetProperty("name").GetString() ?? "", "变量"));
+            Scan(variables, new Site(rootId, rootName, "变量"));
+        if (data.TryGetProperty("blockBoard", out var board)) {
+            foreach (var block in board.GetProperty("detached").EnumerateArray()) {
+                var id = rootId;
+                var name = rootName;
+                if (block.TryGetProperty("element", out var element)) {
+                    ReadElement(element);
+                    id = element.GetProperty("id").GetGuid();
+                    name = element.GetProperty("name").GetString() ?? "";
+                } else ReadRecord(block.GetProperty("modifier"), id, name);
+                foreach (var saved in block.GetProperty("placements").EnumerateArray()) {
+                    var type = saved.GetProperty("type").GetString() ?? throw new JsonException();
+                    ScanRecord(saved.GetProperty("placement"), new Site(id, name, Label(registry.Find(type), type)));
+                }
+            }
+            foreach (var node in board.GetProperty("nodes").EnumerateArray())
+                Scan(node.GetProperty("variables"), new Site(rootId, rootName, node.GetProperty("name").GetString() ?? "输出"));
+        }
         if (externalCount != 0) {
             result.ReadSlots(registry, live ?? new SceneSerializer(registry).Deserialize(bytes), includeManaged: false);
             if (result.External.Count != externalCount)

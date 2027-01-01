@@ -21,7 +21,8 @@ public sealed partial class SceneSerializer {
             throw new ArgumentException("The sources must belong to the document.", nameof(sources));
 
         var selected = sources.ToHashSet(ReferenceEqualityComparer.Instance);
-        var reader = new Reader(registry, cloneInto: document);
+        var cloner = new CloneContext(registry);
+        var reader = new Reader(registry, cloneInto: document, idMap: cloner.CloneIds);
         var context = new DriverStateContext(registry);
         var children = parent.Children;
         var prepared = new List<SiblingCopy>(selected.Count);
@@ -41,6 +42,13 @@ public sealed partial class SceneSerializer {
             }
             prepared.Add(new SiblingCopy(index, copy, placements));
         }
+
+        // Only structural IDs are local to the copy. Signal and variable links stay shared.
+        foreach (var item in prepared) {
+            cloner.RemapReferences(item.Element);
+            foreach (var (_, placement) in item.Placements) cloner.RemapReferences(placement);
+        }
+        document.Board = cloner.CopyLayout(document.Board);
 
         // Prepare the whole selection before editing. Presenters resolve placement
         // synchronously during insertion, so seed every layout before notification.

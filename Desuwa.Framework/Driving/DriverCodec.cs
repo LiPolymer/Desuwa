@@ -8,7 +8,7 @@ using static Desuwa.Framework.Scene.SceneJson;
 namespace Desuwa.Framework.Driving;
 
 public static class DriverCodec {
-    internal static void WriteVariables(JsonObject root, IReadOnlyList<SceneVariable> variables, PluginRegistry registry, DriverStateContext context) {
+    internal static void WriteVariables(JsonObject root, IReadOnlyList<SceneVariable> variables, PluginRegistry registry, DriverStateContext context, bool bound = false) {
         DriverGraph.ValidateAcyclic(variables);
         if (variables.Count == 0) {
             root.Remove("variables");
@@ -36,14 +36,14 @@ public static class DriverCodec {
                 obj["exposed"] = true;
             context.BeginOwner(variable.Id);
             context.WriteDrivers(obj, variable);
-            ValidateVariable(variable, registry);
+            ValidateVariable(variable, registry, bound);
             array.Add(obj);
         }
         root["variables"] = array;
     }
 
     internal static void ReadVariables(JsonObject root, IList<SceneVariable> target, HashSet<Guid> ids, PluginRegistry registry,
-        Dictionary<Guid, Guid>? idMap = null) {
+        Dictionary<Guid, Guid>? idMap = null, bool bound = false) {
         if (!root.Remove("variables", out var node) || node == null)
             return;
         if (node is not JsonArray array)
@@ -78,20 +78,20 @@ public static class DriverCodec {
                 throw new JsonException($"Invalid display scale for '{name}'.");
             if (variable.Min > variable.Max)
                 throw new JsonException($"Variable '{name}' has min > max.");
-            ValidateVariable(variable, registry);
+            ValidateVariable(variable, registry, bound);
             target.Add(variable);
         }
         DriverGraph.ValidateAcyclic(target);
     }
 
-    static void ValidateVariable(SceneVariable variable, PluginRegistry registry) {
+    static void ValidateVariable(SceneVariable variable, PluginRegistry registry, bool bound) {
         if (variable.Value.Constraint is { } type && !type.MayAccept(variable.Value.AsResource()))
             throw new JsonException($"Variable '{variable.Name}' expects {type.Id}.");
         foreach (var (key, _) in variable.Drivers)
             if (key != SceneVariable.ValueTarget)
                 throw new JsonException($"Variable '{variable.Name}' has invalid driver target '{key}'.");
         foreach (var driver in DriverTree.Walk(variable.Drivers)) {
-            if (registry.FindDriver(driver.SourceId)?.Scope == DriverSourceScope.Host)
+            if (!bound && registry.FindDriver(driver.SourceId)?.Scope == DriverSourceScope.Host)
                 throw new JsonException($"Global variable '{variable.Name}' cannot bind host-scoped source '{driver.SourceId}'.");
         }
     }
@@ -108,7 +108,7 @@ public static class DriverCodec {
         return new DriverStateContext(registry, clone: true, idMap: idMap).ReadOperation(record);
     }
 
-    static double FiniteDouble(JsonObject obj, string key) {
+    internal static double FiniteDouble(JsonObject obj, string key) {
         var value = Take<double>(obj, key);
         if (!double.IsFinite(value))
             throw new JsonException($"Expected finite number for '{key}'.");

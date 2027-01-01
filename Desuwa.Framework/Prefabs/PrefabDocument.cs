@@ -101,7 +101,7 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             ["kind"] = KindName(document.Kind),
             ["id"] = document.Id,
             ["name"] = document.Name,
-            ["sceneSchemaVersion"] = SceneSerializer.CurrentVersion,
+            ["sceneSchemaVersion"] = contentNode["schemaVersion"]!.DeepClone(),
             ["content"] = contentNode
         };
         if (!string.IsNullOrWhiteSpace(document.Description))
@@ -116,7 +116,7 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         ModifierPrefabs.Validate(stack, registry);
         var context = new DriverStateContext(registry);
         var data = new JsonObject {
-            ["schemaVersion"] = SceneSerializer.CurrentVersion,
+            ["schemaVersion"] = SceneSerializer.MinimumVersion,
             ["modifiers"] = _sceneSerializer.WriteModifiers(stack.Modifiers, context, stack.Extensions)
         };
         DriverCodec.WriteVariables(data, stack.Variables, registry, context);
@@ -137,6 +137,8 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         if (version != CurrentFormatVersion)
             throw new JsonException($"Unsupported prefab format version '{version}'.");
 
+        if (root["sceneSchemaVersion"]?.GetValue<int>() is < SceneSerializer.MinimumVersion or > SceneSerializer.CurrentVersion)
+            throw new JsonException("Unsupported prefab scene schema.");
         var kind = ParseKind(RequiredString(root, "kind"));
         var id = root["id"] is JsonValue idVal && idVal.TryGetValue<string>(out var idText) && Guid.TryParse(idText, out var parsed) && parsed != Guid.Empty
             ? parsed
@@ -151,7 +153,7 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             throw new JsonException("Prefab is missing content.");
 
         if (kind == PrefabKind.Modifier) {
-            if (SceneJson.Take<int>(contentNode, "schemaVersion") != SceneSerializer.CurrentVersion)
+            if (SceneJson.Take<int>(contentNode, "schemaVersion") is < SceneSerializer.MinimumVersion or > SceneSerializer.CurrentVersion)
                 throw new JsonException("Unsupported modifier prefab schema.");
             var extensions = new System.Runtime.CompilerServices.ConditionalWeakTable<object, JsonObject>();
             var (models, variables) = _sceneSerializer.ReadModifierContent(contentNode, extensions);
@@ -196,8 +198,10 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             ["id"] = Guid.NewGuid(),
             ["root"] = _sceneSerializer.WriteElementSnapshot(sourceDocument, sourceElement)
         };
-        var variables = ContentGraph.VariableClosure([sourceElement], sourceDocument, registry);
-        DriverCodec.WriteVariables(sceneJson, variables, registry, new DriverStateContext(registry));
+        var (variables, board) = BlockSelection.Collect(sourceDocument, sourceElement, registry);
+        var context = new DriverStateContext(registry);
+        DriverCodec.WriteVariables(sceneJson, variables, registry, context);
+        if (!board.IsEmpty) sceneJson["blockBoard"] = _sceneSerializer.WriteBoard(sourceDocument, context, board);
         var extracted = _sceneSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(sceneJson, JsonOptions));
         if (sourceDocument.Parameters.Count > 0) {
             var targets = ParameterCatalog.Candidates(extracted, registry).Select(p => p.Target).ToHashSet(StringComparer.Ordinal);
@@ -216,6 +220,15 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
         IReadOnlyDictionary<Guid, ParameterValue> overrides,
         SceneDocument targetDocument,
         DriverStackCollection? instanceDrivers = null) {
+        var copy = PrepareUnpack(prefab, overrides, targetDocument, instanceDrivers);
+        targetDocument.Board = CloneContext.MergeBoard(targetDocument.Board, copy.Board);
+        return (copy.Element, copy.Variables);
+    }
+
+    internal (Element Element, List<SceneVariable> Variables, BlockBoard Board) PrepareUnpack(
+        ElementPrefabDocument prefab, IReadOnlyDictionary<Guid, ParameterValue> overrides,
+        SceneDocument targetDocument, DriverStackCollection? instanceDrivers) {
+        BlockSelection.ValidateHosts(prefab.Content, registry);
         // Bake into an isolated copy before cloning IDs. External variable references
         // belong to the parent even when extraction retained the same local GUID.
         var content = prefab.Content;
@@ -245,62 +258,10 @@ public sealed class PrefabSerializer(PluginRegistry registry) {
             }
         }
 
-        var addedVariables = new List<SceneVariable>();
-        var idMap = new Dictionary<Guid, Guid>();
         var usedNames = targetDocument.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        // Clone prefab variables with fresh IDs and baked overrides.
-        var varSources = new List<(SceneVariable Clone, SceneVariable Source)>();
-        foreach (var src in content.Variables) {
-            var newId = Guid.NewGuid();
-            idMap[src.Id] = newId;
-            var unique = UniqueVariableName(prefab.Name, src.Name, usedNames);
-
-            var clone = new SceneVariable {
-                Id = newId,
-                Name = unique,
-                Kind = src.Kind,
-                Value = src.Value,
-                Unit = src.Unit,
-                DisplayScale = src.DisplayScale,
-                Min = src.Min,
-                Max = src.Max,
-                Clamp = src.Clamp,
-                IsExposed = src.IsExposed
-            };
-            varSources.Add((clone, src));
-            addedVariables.Add(clone);
-        }
-
-        // Clone variable driver stacks and the root element, recording all old->new IDs in idMap.
-        // Snapshot the root directly instead of re-serializing the whole document so migrated external
-        // drivers that share a GUID with a local variable cannot trip a false variable-cycle error.
-        var driverIds = new HashSet<Guid>();
-        foreach (var (clone, src) in varSources) {
-            if (src.Drivers.Count == 0)
-                continue;
-            var tempCtx = new DriverStateContext(registry);
-            var tempObj = new JsonObject();
-            tempCtx.BeginOwner(clone.Id);
-            tempCtx.WriteDrivers(tempObj, src);
-            if (tempObj.ContainsKey("drivers"))
-                new DriverStateContext(registry, driverIds, idMap: idMap).ReadDrivers(tempObj, clone.Drivers);
-        }
-
-        var rootNode = _sceneSerializer.WriteElementSnapshot(content, content.Root);
-        var element = _sceneSerializer.CloneElementInto(targetDocument, rootNode, idMap);
-
-        // Remap all internal references (VariableDriver, TemplateText {var:<guid>}, resources, nested prefabs),
-        // skipping migrated external driver subtrees whose variable refs belong to the parent document.
         var cloner = new CloneContext(registry) { TargetDocument = targetDocument };
-        foreach (var (oldId, newId) in idMap)
-            cloner.MapId(oldId, newId);
-        HashSet<Guid>? skip = externalRoots.Count == 0 ? null
-            : externalRoots.Where(idMap.ContainsKey).Select(id => idMap[id]).ToHashSet();
-        foreach (var clone in addedVariables)
-            cloner.RemapReferences(clone, skip);
-        cloner.RemapReferences(element, skip);
-        return (element, addedVariables);
+        return cloner.CloneContent(content, content.Root, content.Variables, content.Board,
+            v => UniqueVariableName(prefab.Name, v.Name, usedNames), externalRoots);
     }
 
     internal static string UniqueVariableName(string prefabName, string variableName, HashSet<string> usedNames) {

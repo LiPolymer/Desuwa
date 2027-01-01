@@ -313,6 +313,7 @@ public sealed partial class MediaView : Control, IElementView<MediaElement>, IFr
             }
         }
 
+        if (_source == null && _slides == null && _element is { ShowPlaceholder: false }) return;
         context.DrawRectangle(PlaceholderFill, PlaceholderBorder, new RoundedRect(bounds.Deflate(0.5), 8));
         var label = _source == null ? _slides == null ? "尚未选择媒体" : _slides.Loading ? "正在加载集合…" : "集合中没有可用图片"
             : _image != null

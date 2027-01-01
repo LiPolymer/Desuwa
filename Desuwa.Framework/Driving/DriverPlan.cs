@@ -71,6 +71,7 @@ internal sealed partial class DriverEngine {
         readonly Dictionary<string, StackPlan> _targets = new(StringComparer.Ordinal);
         readonly List<DriverSlot>? _conditionalSlots;
         internal bool HasTargets => _targets.Count != 0;
+        internal string? OutputIssue => _targets.GetValueOrDefault(SceneVariable.ValueTarget)?.Issue;
         readonly DriverEngine _engine;
         readonly IDrivable _owner;
         readonly long _structureVersion;
@@ -211,14 +212,20 @@ internal sealed partial class DriverEngine {
                     _hasDynamicShape |= descriptor?.Bypass != null || descriptor?.Resolve != null;
                     node.Skip = Skip(node);
                     if (node.Skip) continue;
-                    if (d is VariableDriver) {
-                        if (d.VariableId is not { } id || !engine._varById.TryGetValue(id, out var v)) {
-                            node.Error = "变量已缺失";
+                    if (d is VariableDriver wire) {
+                        if (d.VariableId is not { } id || !engine._varById.TryGetValue(id, out var v) ||
+                            wire.PortKind.HasValue != engine._ports.ContainsKey(id)) {
+                            node.Error = wire.PortKind.HasValue ? "信号端口已缺失" : "变量已缺失";
+                            continue;
+                        }
+                        if (wire.PortKind is { } expected && v.Kind != expected) {
+                            node.Error = "端口类型已变化";
                             continue;
                         }
                         node.Output = v.Kind;
                     } else if (descriptor != null) {
-                        if (owner is SceneVariable && descriptor.Scope == DriverSourceScope.Host) {
+                        if (owner is SceneVariable global && descriptor.Scope == DriverSourceScope.Host &&
+                            engine._ports.GetValueOrDefault(global.Id)?.HostId == null) {
                             node.Error = "变量不能使用宿主操作";
                             continue;
                         }
@@ -411,8 +418,9 @@ internal sealed partial class DriverEngine {
                 if (node.Issue == null && !Pending) {
                     if (d is VariableDriver && d.VariableId is { } id) {
                         if (_engine._pendingVars.Contains(id)) Pending = true;
+                        else if (_engine._portIssues.TryGetValue(id, out var fault)) node.Issue = fault;
                         else if (!_engine._demandedVars.Contains(id) || !_engine._varValues.TryGetValue(id, out output))
-                            node.Issue = "变量不可用";
+                            node.Issue = d is VariableDriver { PortKind: not null } ? "信号宿主已休眠或未挂载" : "变量不可用";
                     } else if (node.Source is { } source) {
                         var runtime = _engine.Runtime(d, source, _dt, out var delta);
                         var context = new DriverSampleContext(node, _owner, d, node.Input.ReadsInput ? current : null,

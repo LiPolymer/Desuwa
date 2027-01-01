@@ -22,11 +22,13 @@ public sealed record SceneSummary(
     IReadOnlyList<string> Plugins,
     long FileSizeBytes,
     string FilePath) {
+    public int SignalNodeCount { get; init; }
     public string StructureLine =>
         $"元素 {ElementCount} · 修饰器 {ModifierCount}" +
         (PrefabCount > 0 ? $" · 预置 {PrefabCount}" : "") +
         (DriverSlotCount > 0 ? $" · 驱动槽 {DriverSlotCount}" : "") +
-        (VariableCount > 0 ? $" · 变量 {VariableCount}" : "");
+        (VariableCount > 0 ? $" · 变量 {VariableCount}" : "") +
+        (SignalNodeCount > 0 ? $" · 信号节点 {SignalNodeCount}" : "");
 
     public bool HasPrefabs => PrefabCount > 0;
     public bool HasDrivers => DriverSlotCount > 0;
@@ -66,6 +68,28 @@ public sealed record SceneSummary(
             }
         }
 
+        int signalNodes = 0;
+        if (data.TryGetProperty("blockBoard", out var board)) {
+            if (board.TryGetProperty("detached", out var blocks)) {
+                foreach (var block in blocks.EnumerateArray()) {
+                    if (block.TryGetProperty("element", out var element)) VisitElement(element);
+                    if (block.TryGetProperty("modifier", out var modifier)) VisitModifier(modifier);
+                    if (!block.TryGetProperty("placements", out var saved)) continue;
+                    foreach (var entry in saved.EnumerateArray()) {
+                        if (entry.TryGetProperty("type", out var type) && type.GetString() is { } id) RecordPlugin(id);
+                        if (entry.TryGetProperty("placement", out var placement)) CountDrivers(placement);
+                    }
+                }
+            }
+            if (board.TryGetProperty("nodes", out var nodes)) {
+                foreach (var node in nodes.EnumerateArray()) {
+                    signalNodes++;
+                    if (node.TryGetProperty("variables", out var outputs))
+                        foreach (var output in outputs.EnumerateArray()) CountDrivers(output);
+                }
+            }
+        }
+
         return new SceneSummary(
             elements,
             modifiers,
@@ -74,7 +98,17 @@ public sealed record SceneSummary(
             variables,
             plugins.OrderBy(static p => p, StringComparer.Ordinal).ToArray(),
             bytes.LongLength,
-            path);
+            path) { SignalNodeCount = signalNodes };
+
+        void VisitModifier(JsonElement mod) {
+            modifiers++;
+            if (mod.TryGetProperty("type", out var modType) && modType.GetString() is { } modTypeId) {
+                RecordPlugin(modTypeId);
+                if (modTypeId == DesuwaFrameworkPlugin.PrefabModifierTypeId)
+                    prefabs++;
+            }
+            CountDrivers(mod);
+        }
 
         void VisitElement(JsonElement el) {
             elements++;
@@ -86,15 +120,7 @@ public sealed record SceneSummary(
             CountDrivers(el);
 
             if (el.TryGetProperty("modifiers", out var mods) && mods.ValueKind == JsonValueKind.Array) {
-                foreach (var mod in mods.EnumerateArray()) {
-                    modifiers++;
-                    if (mod.TryGetProperty("type", out var modType) && modType.GetString() is { } modTypeId) {
-                        RecordPlugin(modTypeId);
-                        if (modTypeId == DesuwaFrameworkPlugin.PrefabModifierTypeId)
-                            prefabs++;
-                    }
-                    CountDrivers(mod);
-                }
+                foreach (var mod in mods.EnumerateArray()) VisitModifier(mod);
             }
 
             if (el.TryGetProperty("arrangement", out var arr) && arr.ValueKind == JsonValueKind.Object)

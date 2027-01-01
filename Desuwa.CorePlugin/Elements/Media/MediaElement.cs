@@ -20,6 +20,8 @@ public sealed partial class MediaElement : Element {
 
     [Owned]
     public partial MediaTransition Transition { get; }
+    [ModelProperty("空媒体占位", ShowInInspector = false)]
+    public partial bool ShowPlaceholder { get; set; } = true;
     internal SequenceControls Slides => field ??= new();
     [ModelProperty("interval", "切换间隔（秒）", Min = 1, Max = 86400, Unit = "s", Drivable = true, Visible = nameof(CanSequence))]
     public partial double Interval { get; set; } = 30;

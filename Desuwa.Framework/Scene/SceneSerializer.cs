@@ -17,7 +17,8 @@ public sealed class UnsupportedSceneVersionException(int version, SceneDocument?
 }
 
 public sealed partial class SceneSerializer(PluginRegistry registry) {
-    public const int CurrentVersion = 13;
+    public const int CurrentVersion = 14;
+    public const int MinimumVersion = 13;
     const int MaxDepth = 256;
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = MaxDepth };
 
@@ -32,13 +33,14 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
 
     internal JsonObject WriteDocument(SceneDocument document) {
         var data = Extra(document, document);
-        data["schemaVersion"] = CurrentVersion;
+        data["schemaVersion"] = document.Board.IsEmpty ? 13 : CurrentVersion;
         data["id"] = document.Id;
         var context = new DriverStateContext(registry);
         context.BeginOwner(document.Id);
         DriverCodec.WriteVariables(data, document.Variables, registry, context);
         ParameterCatalog.Write(document.Parameters, data);
         data["root"] = WriteElement(document, document.Root, 0, context);
+        if (!document.Board.IsEmpty) data["blockBoard"] = WriteBoard(document, context);
         return data;
     }
 
@@ -47,10 +49,10 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             MaxDepth = MaxDepth, AllowDuplicateProperties = false
         }));
         int version = Take<int>(data, "schemaVersion");
-        if (version < CurrentVersion)
+        if (version < MinimumVersion)
             throw new UnsupportedSceneVersionException(version, null);
         var reader = new Reader(registry);
-        if (version == CurrentVersion)
+        if (version <= CurrentVersion)
             return reader.Read(data);
 
         // A newer document may still support preview, never a writable downgrade.
@@ -151,7 +153,7 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
         return record;
     }
 
-    sealed class Reader(PluginRegistry registry, SceneDocument? cloneInto = null,
+    sealed partial class Reader(PluginRegistry registry, SceneDocument? cloneInto = null,
         Dictionary<Guid, Guid>? idMap = null, bool clone = false, ConditionalWeakTable<object, JsonObject>? extensions = null) {
         readonly ConditionalWeakTable<object, JsonObject> _extensions = extensions ?? cloneInto?.Extensions ?? new();
         readonly Dictionary<Guid, Guid>? _cloneIds = clone || cloneInto != null || idMap != null ? (idMap ?? []) : null;
@@ -169,6 +171,10 @@ public sealed partial class SceneSerializer(PluginRegistry registry) {
             var document = new SceneDocument(root) { Id = id, Extensions = _extensions, MissingTypes = _missing };
             DriverCodec.ReadVariables(data, document.Variables, _ids, registry, _cloneIds);
             document.Parameters = ParameterCatalog.Read(data, document.Variables);
+            if (data.Remove("blockBoard", out var board)) {
+                document.Board = ReadBoard(Object(board));
+                DriverGraph.ValidateAcyclic(document.Variables.Concat(document.Board.Outputs));
+            }
             Keep(document, data);
             return document;
         }

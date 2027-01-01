@@ -75,7 +75,8 @@ public enum ReferenceKind {
     Asset,
     File,
     Variable,
-    Prefab
+    Prefab,
+    Port
 }
 
 public readonly record struct ContentReference(

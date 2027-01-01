@@ -37,6 +37,12 @@ public sealed partial class SceneSerializer {
         return WriteElement(document, element, 0, context);
     }
 
+    internal BlockBoard CloneBoardInto(SceneDocument source, BlockBoard board, SceneDocument target, Dictionary<Guid, Guid> idMap) {
+        if (board.IsEmpty) return board;
+        var snapshot = WriteBoard(source, new DriverStateContext(registry), board);
+        return new Reader(registry, cloneInto: target, idMap: idMap).ReadBoard(snapshot);
+    }
+
     internal Element CloneElementInto(SceneDocument? targetDocument, JsonObject elementNode, Dictionary<Guid, Guid>? idMap = null) {
         var reader = new Reader(registry, cloneInto: targetDocument, idMap: idMap, clone: true);
         return reader.ReadElement(elementNode);

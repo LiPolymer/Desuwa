@@ -48,6 +48,7 @@ internal sealed class EditorSession : IDisposable {
     readonly EditorPrefabContext? _prefabContext;
     EditorAssetsWindow? _assets;
     VariablesWindow? _variables;
+    BlockWindow? _blocks;
     ParametersWindow? _parameters;
     WallpaperMetadataWindow? _metadata;
     InspectorSession? _inspector;
@@ -170,6 +171,22 @@ internal sealed class EditorSession : IDisposable {
             _tools.VariablesButton.IsChecked = false;
         };
         _variables.ShowFor(_workspace, _tools, _overrides);
+    }
+
+    void ToggleBlocks(object? sender, RoutedEventArgs e) {
+        if (!NeedsTool(_tools.BlocksButton.IsChecked, _blocks)) return;
+        _blocks = new BlockWindow(_session, _workspace, _inspector!);
+        _blocks.Closed += (_, _) => {
+            _blocks = null;
+            _tools.BlocksButton.IsChecked = false;
+        };
+        _blocks.ShowBeside(_tools);
+    }
+
+    void ShowBlocks(IDrivable model, string field) {
+        _tools.BlocksButton.IsChecked = true;
+        _blocks?.Activate();
+        _blocks?.Locate(model, field);
     }
 
     void ToggleParameters(object? sender, RoutedEventArgs e) {
@@ -303,6 +320,9 @@ internal sealed class EditorSession : IDisposable {
         main.Hide();
         _tools.ShowOn(screen);
         _inspector = new InspectorSession(_workspace, _commands.Registry, _tools, _scoped, _prefabs);
+        _workspace.BlocksRequested += ShowBlocks;
+        _tools.BlocksButton.IsCheckedChanged += ToggleBlocks;
+        _tools.BlocksButton.IsVisible = true;
     }
 
     void BindTools(Window main, int displayCount, string? breadcrumb) {
@@ -552,6 +572,9 @@ internal sealed class EditorSession : IDisposable {
         _collaboration?.Dispose();
         _workspace.SelectionChanged -= UpdateSelection;
         _workspace.ParametersRequested -= ShowParameters;
+        _workspace.BlocksRequested -= ShowBlocks;
+        _tools.BlocksButton.IsCheckedChanged -= ToggleBlocks;
+        _blocks?.Close();
         _tools.ParametersButton.IsCheckedChanged -= ToggleParameters;
         _metadata?.Close();
         _parameters?.Close();

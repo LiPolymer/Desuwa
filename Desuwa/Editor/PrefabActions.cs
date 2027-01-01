@@ -168,7 +168,7 @@ internal sealed class PrefabActions {
                 globalRadio,
                 localRadio,
                 new TextBlock {
-                    Text = "内部引用的外层变量（含依赖链）将自动提取为预置局部变量；完成后原容器将自动替换为预置实例。",
+                    Text = "引用的变量、信号及其依赖将复制到预置内。保存后原容器将替换为预置实例。",
                     FontSize = 12,
                     Opacity = 0.75,
                     TextWrapping = TextWrapping.Wrap
@@ -187,6 +187,15 @@ internal sealed class PrefabActions {
             var extracted = serializer.ExtractContainerDocument(_session.Document, container);
             var prefabId = Guid.NewGuid();
             var prefabDoc = new ElementPrefabDocument(prefabId, prefabName, extracted);
+            var instance = new PrefabElement {
+                Name = prefabName,
+                PrefabId = prefabId,
+                IsEnabled = sourceElement.IsEnabled,
+                IsLocked = sourceElement.IsLocked
+            };
+            var document = _session.Document;
+            var originalBoard = document.Board;
+            var updatedBoard = BlockSelection.ForReplacement(document, sourceElement, instance, _session.Registry);
 
             if (saveGlobal) {
                 prefabDoc = await ScopedAssetServices.PromotePrivateAssetsToGlobalAsync(
@@ -199,14 +208,12 @@ internal sealed class PrefabActions {
                 EnsureLocalLibrary().Save(prefabDoc);
             }
 
-            // Replace the original container with a linked PrefabElement, keeping its index and placements.
-            var instance = new PrefabElement {
-                Name = prefabName,
-                PrefabId = prefabId,
-                IsEnabled = sourceElement.IsEnabled,
-                IsLocked = sourceElement.IsLocked
-            };
-            ReplaceInParent(parent, sourceElement, instance);
+            if (_session.Document != document || sourceElement.Parent != parent || document.Board != originalBoard)
+                throw new InvalidOperationException("预置已保存，但场景已改变，未替换原容器。");
+            _workspace.EditStructure(() => {
+                document.Board = updatedBoard;
+                SceneSerializer.ReplaceElement(parent, sourceElement, instance);
+            }, [instance]);
         } catch (Exception ex) {
             await new FAContentDialog {
                 Title = "保存预置失败",
@@ -242,8 +249,13 @@ internal sealed class PrefabActions {
         var serializer = new PrefabSerializer(_session.Registry);
         Element unpacked;
         List<SceneVariable> addedVars;
+        BlockBoard board;
         try {
-            (unpacked, addedVars) = serializer.UnpackInto(prefab, element.Overrides, _session.Document, element.Drivers);
+            (unpacked, addedVars, board) = serializer.PrepareUnpack(prefab, element.Overrides, _session.Document, element.Drivers);
+            var remaining = BlockSelection.ForReplacement(_session.Document, element, unpacked, _session.Registry);
+            if (remaining.Layout.ContainsKey(new(unpacked.Id)))
+                board = board with { Layout = board.Layout.Remove(new(unpacked.Id)) };
+            board = CloneContext.MergeBoard(remaining, board);
         } catch (Exception ex) when (ex is InvalidOperationException or System.Text.Json.JsonException) {
             await new FAContentDialog {
                 Title = "无法解包预置",
@@ -259,13 +271,8 @@ internal sealed class PrefabActions {
         _workspace.EditStructure(() => {
             foreach (var variable in addedVars)
                 _session.Document.Variables.Add(variable);
-            ReplaceCore(parent, element, unpacked);
+            _session.Document.Board = board;
+            SceneSerializer.ReplaceElement(parent, element, unpacked);
         }, [unpacked]);
     }
-
-    void ReplaceInParent(IContainer parent, Element original, Element replacement) =>
-        _workspace.EditStructure(() => ReplaceCore(parent, original, replacement), [replacement]);
-
-    static void ReplaceCore(IContainer parent, Element original, Element replacement) =>
-        SceneSerializer.ReplaceElement(parent, original, replacement);
 }

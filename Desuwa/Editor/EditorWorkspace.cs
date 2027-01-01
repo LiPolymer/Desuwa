@@ -83,6 +83,10 @@ internal sealed class EditorWorkspace(PluginRegistry registry, SceneHistory? his
         : ParameterCatalog.Candidates(ActiveLayer.Surface.Document, registry);
 
     public event Action? SelectionChanged;
+    internal event Action<IDrivable, string>? BlocksRequested;
+    internal bool CanShowBlocks => BlocksRequested != null;
+    internal void ShowBlocks(IDrivable model, string field) => BlocksRequested?.Invoke(model, field);
+
     internal event Action<IDrivable, string?>? ParametersRequested;
     internal void ShowParameters(IDrivable model, string? field = null) => ParametersRequested?.Invoke(model, field);
     public int SelectionCount => _selection.Count;

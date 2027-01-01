@@ -36,6 +36,16 @@ public static class ContentGraph {
         WalkElement(document.Root, null, registry, visit);
         foreach (var variable in document.Variables)
             WalkNode(variable, null, null, null, registry, visit);
+        foreach (var block in document.Board.Detached) {
+            WalkSubtree(block.Model, registry, visit);
+            foreach (var saved in block.Placements) {
+                var layout = registry.Find(saved.LayoutType) as ArrangementRegistration;
+                WalkNode(saved.Value, layout?.Placement, block.Model as Element, null, registry, visit);
+            }
+        }
+        foreach (var node in document.Board.Nodes)
+            foreach (var output in node.Outputs)
+                WalkNode(output, null, null, null, registry, visit);
     }
 
     public static void WalkSubtree(ModelNode root, PluginRegistry registry, Action<ContentNodeVisit> visit,
@@ -132,9 +142,10 @@ public static class ContentGraph {
         if (model is SceneVariable variable && variable.Value.Constraint != null)
             SnapshotReferences.VisitResource(variable.Value, registry, reference =>
                 visit(new(model, entry, node.OwningElement, variable.Name, reference)));
-        if (model is VariableDriver { VariableId: { } varId } && varId != Guid.Empty) {
-            visit(new ContentReferenceHit(model, entry, node.OwningElement, "variable",
-                new ContentReference(ReferenceKind.Variable, TargetId: varId)));
+        if (model is VariableDriver { VariableId: { } varId } source && varId != Guid.Empty) {
+            bool port = source.PortKind != null;
+            visit(new ContentReferenceHit(model, entry, node.OwningElement, port ? "output" : "variable",
+                new ContentReference(port ? ReferenceKind.Port : ReferenceKind.Variable, TargetId: varId)));
         } else if (model is IPrefabInstance prefab) {
             if (prefab.PrefabId != Guid.Empty)
                 visit(new ContentReferenceHit(model, entry, node.OwningElement, "prefab",

@@ -317,6 +317,9 @@ public sealed class CorePlugin(TimeProvider? timeProvider) : IPlugin {
         Sources.SignalOperations.Register(builder);
         AudioDriverSources.Register(builder);
         MediaCoverDriver.Register(builder);
+        MediaSignals.Register(builder);
+        builder.ElementPrefab("music-card", "音乐卡片", MusicCard.Create, "封面、曲名与进度跟随媒体会话，律动信号同时控制封面和进度条。")
+            .Catalog("媒体", static () => new FluentIcon { Icon = FluentGlyph.MusicNote2Play, FontSize = 16 });
         ResourceSequenceDriver.Register(builder);
         builder.Element<AudioVisualizerElement, AudioVisualizerView>()
             .Icon(static () => new FluentIcon { Icon = FluentGlyph.SoundWaveCircle, FontSize = 16 })

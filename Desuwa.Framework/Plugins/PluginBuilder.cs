@@ -37,6 +37,20 @@ public sealed class PluginBuilder {
     internal IReadOnlyDictionary<Type, ServiceRegistration> Services => _services;
 
     internal List<PrefabBuilder> Prefabs { get; } = [];
+    internal List<SignalRegistration> Signals { get; } = [];
+
+    /// <summary>Groups independent output stacks into one reusable signal block. Outputs are native drivers.</summary>
+    public void Signal(string id, string label, params SignalOutput[] outputs) {
+        if (Published) throw new InvalidOperationException("Plugin registration is closed.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(label);
+        if (outputs.Length == 0 || outputs.Select(o => o.Key).Distinct().Count() != outputs.Length)
+            throw new ArgumentException("Expected distinct signal outputs.", nameof(outputs));
+        foreach (var output in outputs) {
+            ModelField.ValidateKey(output.Key);
+            ArgumentException.ThrowIfNullOrWhiteSpace(output.Label);
+        }
+        Signals.Add(new(Qualify(id), label, [.. outputs]));
+    }
 
     PrefabBuilder AddPrefab(PrefabEntryInfo info, Func<PluginRegistry, PrefabDocument> create) {
         var builder = new PrefabBuilder(this, info, create);

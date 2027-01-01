@@ -190,7 +190,7 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
                 continue;
             ordered.Add(doc);
             if (doc is ElementPrefabDocument element)
-                EnqueueNestedPrefabIds(element.Content.Root, visited, queue);
+                EnqueueNestedPrefabIds(element.Content, globalPrefabs.Registry, visited, queue);
         }
 
         // Save dependencies before parents so consumers never observe missing references.
@@ -212,7 +212,7 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
             return;
         var visited = new HashSet<Guid> { rootPrefab.Id };
         var queue = new Queue<Guid>();
-        EnqueueNestedPrefabIds(rootPrefab.Content.Root, visited, queue);
+        EnqueueNestedPrefabIds(rootPrefab.Content, globalPrefabs.Registry, visited, queue);
         while (queue.Count > 0) {
             var nestedId = queue.Dequeue();
             await PromotePrefabClosureToGlobalAsync(nestedId, bundle, globalAssets, globalPrefabs, token)
@@ -220,16 +220,11 @@ internal sealed class ScopedAssetServices : IServiceProvider, IFileResolver, IPr
         }
     }
 
-    static void EnqueueNestedPrefabIds(Desuwa.Framework.Elements.Element element, HashSet<Guid> visited, Queue<Guid> queue) {
-        if (element is PrefabElement pe && pe.PrefabId != Guid.Empty && visited.Add(pe.PrefabId))
-            queue.Enqueue(pe.PrefabId);
-        foreach (var modifier in element.Modifiers)
-            if (modifier is PrefabModifier link && link.PrefabId != Guid.Empty && visited.Add(link.PrefabId))
-                queue.Enqueue(link.PrefabId);
-        if (element is Desuwa.Framework.Elements.IContainer container) {
-            foreach (var child in container.Children)
-                EnqueueNestedPrefabIds(child, visited, queue);
-        }
+    static void EnqueueNestedPrefabIds(SceneDocument document, PluginRegistry registry, HashSet<Guid> visited, Queue<Guid> queue) {
+        ContentGraph.VisitReferences(document, registry, hit => {
+            if (hit.Reference is { Kind: ReferenceKind.Prefab, TargetId: { } id } && visited.Add(id))
+                queue.Enqueue(id);
+        });
     }
 
     /// <summary>

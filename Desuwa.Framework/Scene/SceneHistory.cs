@@ -36,6 +36,7 @@ public sealed class SceneHistory {
     }
 
     public event Action? Changed;
+    internal void ObserveBoard() => _observer.Arm();
     public bool CanUndo => _position > 0 || _pending != null;
     public bool CanRedo => _position < _edits.Count && _pending == null;
 
@@ -68,7 +69,10 @@ public sealed class SceneHistory {
             CaptureCollection(parent.Children);
         if (_pending?.Values.ContainsKey((sender, name)) == true)
             return;
-        if (sender.GetType().GetProperty(name) is { CanRead: true, SetMethod.IsPublic: true } property)
+        var property = sender is SceneDocument && name == nameof(SceneDocument.Board)
+            ? typeof(SceneDocument).GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)
+            : sender.GetType().GetProperty(name);
+        if (property is { CanRead: true, CanWrite: true } && (property.SetMethod!.IsPublic || sender is SceneDocument))
             (_pending ??= new State(_selection)).Values.Add((sender, name), (property, property.GetValue(sender)));
     }
 
@@ -121,7 +125,7 @@ public sealed class SceneHistory {
 
     // The editor owns selection and structural notifications. A rejected batch
     // must restore live references without consuming an undo or dropping redo.
-    internal void ApplyAtomic(Guid author, IReadOnlyList<Element> selection, Action apply) {
+    internal void ApplyAtomic(Guid? author, IReadOnlyList<Element> selection, Action apply, IReadOnlyList<Element>? selectAfter = null) {
         if (IsBusy) throw new InvalidOperationException("Editor is busy.");
         CommitCheckpoint(selection);
         _transactionDepth++;
@@ -141,7 +145,7 @@ public sealed class SceneHistory {
         } finally {
             _transactionDepth--;
         }
-        CommitCheckpoint(selection, author);
+        CommitCheckpoint(selectAfter ?? selection, author);
     }
 
     void CommitCheckpoint(IReadOnlyList<Element> selection, Guid? author = null) {

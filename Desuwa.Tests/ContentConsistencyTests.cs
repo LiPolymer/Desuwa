@@ -170,7 +170,7 @@ public class ContentConsistencyTests {
     [Theory]
     [InlineData(1)]
     [InlineData(12)]
-    [InlineData(14)]
+    [InlineData(SceneSerializer.CurrentVersion + 1)]
     public void UnsupportedScenesCannotBeOpenedForWriting(int version) {
         var registry = TestRegistry.CreateCore();
         var serializer = new SceneSerializer(registry);

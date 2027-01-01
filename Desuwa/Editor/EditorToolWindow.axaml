@@ -63,7 +63,7 @@
                     </ToggleButton>
                 </StackPanel>
             </Grid>
-            <Grid x:Name="PropertyHeader" Grid.Row="1" Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto">
+            <Grid x:Name="PropertyHeader" Grid.Row="1" Grid.Column="2" ColumnDefinitions="*,Auto,Auto,Auto,Auto">
                 <TextBlock x:Name="PropertyTitle" Margin="12,0" Text="属性" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                 <Border Background="Transparent" Cursor="SizeAll" PointerPressed="OnDrag" IsVisible="{Binding #SceneGrip.IsVisible}" />
                 <Button x:Name="CollaborationButton" IsVisible="False" HorizontalAlignment="Right" Margin="54,0,4,0"
@@ -90,15 +90,19 @@
                         </Flyout>
                     </Button.Flyout>
                 </Button>
-                <Button x:Name="UndoButton" Grid.Column="1" Classes="tool" Width="32" Height="32"
+                <ToggleButton x:Name="BlocksButton" Grid.Column="1" Classes="tool" Width="32" Height="32" IsVisible="False"
+                              AutomationProperties.Name="场景积木" ToolTip.Tip="场景积木">
+                    <icons:FluentIcon Icon="Cube" FontSize="16" />
+                </ToggleButton>
+                <Button x:Name="UndoButton" Grid.Column="2" Classes="tool" Width="32" Height="32"
                         AutomationProperties.Name="撤销" ToolTip.Tip="撤销 (Ctrl+Z)">
                     <icons:FluentIcon Icon="ArrowUndo" FontSize="16" />
                 </Button>
-                <Button x:Name="RedoButton" Grid.Column="2" Classes="tool" Width="32" Height="32"
+                <Button x:Name="RedoButton" Grid.Column="3" Classes="tool" Width="32" Height="32"
                         AutomationProperties.Name="重做" ToolTip.Tip="重做 (Ctrl+Y / Ctrl+Shift+Z)">
                     <icons:FluentIcon Icon="ArrowRedo" FontSize="16" />
                 </Button>
-                <Button Grid.Column="3" Margin="0,8,8,8" Classes="tool" Width="32" Height="32"
+                <Button Grid.Column="4" Margin="0,8,8,8" Classes="tool" Width="32" Height="32"
                         AutomationProperties.Name="收折编辑器" ToolTip.Tip="收折编辑器" Click="OnToggleCollapseClick">
                     <icons:FluentIcon Icon="ChevronUp" FontSize="16" />
                 </Button>

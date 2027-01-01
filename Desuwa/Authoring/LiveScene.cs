@@ -83,6 +83,13 @@ internal sealed class LiveScene : IDisposable {
         var root = scene["root"]!.AsObject();
         scene.Remove("root");
         Visit(root);
+        if (scene["blockBoard"]?["detached"] is JsonArray blocks) {
+            foreach (var block in blocks.OfType<JsonObject>()) {
+                if (block["element"] is not JsonObject element) continue;
+                block["element"] = element["id"]!.ToString();
+                Visit(element);
+            }
+        }
         records.Add("scene", scene);
         return records;
     }
@@ -103,14 +110,16 @@ internal sealed class LiveScene : IDisposable {
 
     internal object Tree(string query) {
         List<object> elements = [];
-        void Visit(Element element) {
+        void Visit(Element element, bool detached) {
             var type = _session.Registry[element].Id;
             if (element.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || type.Contains(query, StringComparison.OrdinalIgnoreCase))
                 elements.Add(new { element.Id, element.Name, type, parent = (element.Parent as Element)?.Id,
-                    element.IsEnabled, element.IsLocked, modifiers = element.Modifiers.Select(m => new { m.Id, type = _session.Registry[m].Id }).ToArray() });
-            if (element is IContainer container) foreach (var child in container.Children) Visit(child);
+                    detached, element.IsEnabled, element.IsLocked, modifiers = element.Modifiers.Select(m => new { m.Id, type = _session.Registry[m].Id }).ToArray() });
+            if (element is IContainer container) foreach (var child in container.Children) Visit(child, detached);
         }
-        Visit(Document.Root);
+        Visit(Document.Root, false);
+        foreach (var block in Document.Board.Detached)
+            if (block.Model is Element element) Visit(element, true);
         return new { revision = Revision, elements, variables = Document.Variables.Select(v => new { v.Id, v.Name, kind = v.Kind.ToString() }).ToArray() };
     }
 

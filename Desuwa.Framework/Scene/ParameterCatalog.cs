@@ -56,7 +56,7 @@ public static class ParameterCatalog {
 
     internal static IReadOnlyList<ParameterSource> Collect(PluginRegistry registry,
         IReadOnlyList<ParameterDefinition> parameters, IReadOnlyList<SceneVariable> variables,
-        Element? root, IReadOnlyList<Modifier> modifiers) {
+        Element? root, IReadOnlyList<Modifier> modifiers, IReadOnlyList<DetachedBlock>? detached = null) {
         var result = new List<ParameterSource>();
         var declared = parameters.Select(p => p.Target).ToHashSet(StringComparer.Ordinal);
         foreach (var v in variables) {
@@ -69,6 +69,13 @@ public static class ParameterCatalog {
             int index = 0;
             foreach (var modifier in modifiers)
                 Visit(modifier, null, null, $"modifier:{modifier.Id:D}", $"{++index}. {registry.ModifierName(modifier)}");
+        }
+        if (detached != null) {
+            foreach (var block in detached) {
+                if (block.Model is Element element) VisitElement(element);
+                else if (block.Model is Modifier modifier)
+                    Visit(modifier, null, null, $"modifier:{modifier.Id:D}", registry.ModifierName(modifier));
+            }
         }
         return result;
 
@@ -118,10 +125,10 @@ public static class ParameterCatalog {
 
     internal static IReadOnlyList<ExposedParameter> ResolveDefinitions(PluginRegistry registry,
         IReadOnlyList<ParameterDefinition> parameters, IReadOnlyList<SceneVariable> variables,
-        Element? root, IReadOnlyList<Modifier> modifiers) {
+        Element? root, IReadOnlyList<Modifier> modifiers, IReadOnlyList<DetachedBlock>? detached = null) {
         var result = new List<ExposedParameter>();
         if (parameters.Count > 0) {
-            var sources = Collect(registry, parameters, variables, root, modifiers).ToDictionary(s => s.Target, StringComparer.Ordinal);
+            var sources = Collect(registry, parameters, variables, root, modifiers, detached).ToDictionary(s => s.Target, StringComparer.Ordinal);
             foreach (var definition in parameters) {
                 if (!sources.TryGetValue(definition.Target, out var source) || source.Model is SceneVariable { IsExposed: false }) continue;
                 if (result.Any(p => p.Source.ConflictsWith(source)))

@@ -31,6 +31,12 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
         foreach (var variable in document.Variables)
             Watch(variable);
         WatchElement(document.Root);
+        foreach (var output in document.Board.Outputs) Watch(output);
+        foreach (var block in document.Board.Detached) {
+            if (block.Model is Element element) WatchElement(element);
+            else Watch(block.Model);
+            foreach (var placement in block.Placements) Watch(placement.Value);
+        }
         _rebuild = false;
     }
 
@@ -78,7 +84,8 @@ public sealed class SceneObserver(SceneDocument document, Action changed) : IDis
     void WatchPlacement(Placement placement) => Watch(placement);
 
     void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) {
-        if (sender is IContainer && (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(IContainer.Arrangement)))
+        if (sender == document && e.PropertyName == nameof(SceneDocument.Board) ||
+            sender is IContainer && (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(IContainer.Arrangement)))
             _rebuild = true;
         Changed();
     }

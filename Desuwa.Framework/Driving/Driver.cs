@@ -127,6 +127,7 @@ public sealed class VariableDriver : Driver {
         _variableId = variableId;
     }
     public override Guid? VariableId => _variableId;
+    internal DriverValueKind? PortKind { get; init; }
     internal void RemapVariableId(Guid newId) => _variableId = newId;
 }
 

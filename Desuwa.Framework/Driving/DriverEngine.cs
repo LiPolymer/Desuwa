@@ -111,7 +111,11 @@ internal static class DriverGraph {
 /// </summary>
 internal sealed partial class DriverEngine : IDisposable {
     readonly SceneSurface _surface;
-    readonly IReadOnlyList<SceneVariable> _variables;
+    IReadOnlyList<SceneVariable> _variables;
+    readonly SceneDocument? _document;
+    BlockBoard _board = BlockBoard.Empty;
+    readonly Dictionary<Guid, SignalNode> _ports = [];
+    readonly Dictionary<Guid, string> _portIssues = [];
     readonly VariableCollection? _sceneVariables;
     Dictionary<Modifier, DriverEngine>? _memberScopes;
     Action? _refreshInputs;
@@ -147,12 +151,15 @@ internal sealed partial class DriverEngine : IDisposable {
         _markDriver = MarkDriver;
 
         if (locals == null) {
+            _document = surface.Document;
+            _document.PropertyChanged += BoardChanged;
             _sceneVariables = surface.Document.Variables;
             _surface.Session.VariableOverrides.Changed += OnVariableOverridesChanged;
         }
         _variables = locals ?? _sceneVariables!;
         if (_variables is VariableCollection mutable)
             mutable.CollectionChanged += OnVariablesCollectionChanged;
+        if (_document != null) ReadBoard();
         foreach (var variable in _variables)
             Observe(variable);
         surface.PausedChanged += OnPausedChanged;
@@ -292,7 +299,28 @@ internal sealed partial class DriverEngine : IDisposable {
         variable.Drivers.Changed -= OnVariableDriversChanged;
     }
 
+    void ReadBoard() {
+        _board = _document!.Board;
+        _ports.Clear();
+        foreach (var node in _board.Nodes)
+            foreach (var output in node.Outputs) _ports.Add(output.Id, node);
+        _variables = _ports.Count == 0 ? _document.Variables : [.. _document.Variables, .. _board.Outputs];
+        UpdateHosts();
+    }
+
+    void BoardChanged(object? sender, PropertyChangedEventArgs e) {
+        if (e.PropertyName != nameof(SceneDocument.Board) || _disposed) return;
+        if (_board.Nodes == _document!.Board.Nodes) return;
+        foreach (var output in _board.Outputs) Unobserve(output);
+        ReadBoard();
+        foreach (var output in _board.Outputs) Observe(output);
+        RebuildGraph(typesChanged: true);
+        RefreshDemand();
+        Step(0);
+    }
+
     void OnVariablesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) {
+        if (_ports.Count > 0) _variables = [.. _document!.Variables, .. _board.Outputs];
         if (e.Action == NotifyCollectionChangedAction.Reset) {
             foreach (var v in _varById.Values) Unobserve(v);
             foreach (var v in _variables) Observe(v);
@@ -419,6 +447,7 @@ internal sealed partial class DriverEngine : IDisposable {
             return;
         _demandedVars.Clear();
         _wantedSources.Clear();
+        foreach (var host in _hosts.Values) host.Needed = false;
         bool hadPointer = _hasPointer;
         _hasPointer = false;
 
@@ -434,13 +463,17 @@ internal sealed partial class DriverEngine : IDisposable {
         for (int i = _varOrder.Count - 1; i >= 0; i--) {
             var variable = _varOrder[i];
             var plan = _varPlans[variable];
-            if (_demandedVars.Contains(variable.Id)) plan.Mark(_markDriver);
-            else if (plan.Demanded) {
+            if (_demandedVars.Contains(variable.Id) && Available(variable.Id)) {
+                if (_ports.TryGetValue(variable.Id, out var port) && port.HostId is { } host && _hosts.TryGetValue(host, out var observer))
+                    observer.Needed = true;
+                plan.Mark(_markDriver);
+            } else if (plan.Demanded) {
                 _varValues.Remove(variable.Id);
                 plan.Reset();
             }
         }
 
+        foreach (var host in _hosts.Values) host.Observe(host.Needed && !_surface.IsPaused);
         foreach (var (driver, state) in _sources) {
             if (!_wantedSources.Contains(driver) || !ReferenceEquals(driver.Parent, state.Parent)) {
                 _sources.Remove(driver);
@@ -543,6 +576,7 @@ internal sealed partial class DriverEngine : IDisposable {
 
     bool EvaluateVariables(double dtSeconds) {
         _pendingVars.Clear();
+        _portIssues.Clear();
         if (_demandedVars.Count == 0)
             return false;
         bool needsMore = false;
@@ -550,9 +584,15 @@ internal sealed partial class DriverEngine : IDisposable {
             if (!_demandedVars.Contains(variable.Id))
                 continue;
             var plan = _varPlans[variable];
-            plan.Run(false, dtSeconds);
+            if (!plan.Demanded) continue;
+            bool hovered = _ports.TryGetValue(variable.Id, out var port) && port.HostId is { } id && _hosts[id].Hovered;
+            plan.Run(hovered, dtSeconds);
             needsMore |= plan.NeedsMore;
             if (plan.Pending) _pendingVars.Add(variable.Id);
+            else if (port != null && plan.OutputIssue is { } issue) {
+                _varValues.Remove(variable.Id);
+                _portIssues[variable.Id] = issue;
+            }
             else _varValues[variable.Id] = ClampVariable(variable, plan.Get(SceneVariable.ValueTarget, ResolveVariableBase(variable)));
         }
         return needsMore;
@@ -608,9 +648,13 @@ internal sealed partial class DriverEngine : IDisposable {
             _surface.PointerChanged -= OnPointerChanged;
         }
         _surface.PausedChanged -= OnPausedChanged;
+        _surface.ChildrenChanged -= HostsChanged;
+        foreach (var observer in _hosts.Values) observer.Dispose();
+        _hosts.Clear();
         if (_sceneVariables != null)
             _surface.Session.VariableOverrides.Changed -= OnVariableOverridesChanged;
-        if (_variables is VariableCollection mutable)
+        if (_document != null) _document.PropertyChanged -= BoardChanged;
+        if ((_sceneVariables ?? _variables) is VariableCollection mutable)
             mutable.CollectionChanged -= OnVariablesCollectionChanged;
         foreach (var v in _variables)
             Unobserve(v);

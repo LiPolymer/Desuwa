@@ -74,8 +74,12 @@ internal sealed class HierarchyCommands(SceneSession scene, EditorWorkspace work
             return;
         var parent = Selection[0].Parent!;
         workspace.EditStructure(() => {
-            foreach (var element in Selection)
-                parent.Children.Remove(element);
+            if (scene.Document.Board.IsEmpty) {
+                foreach (var element in Selection) parent.Children.Remove(element);
+            } else {
+                var edits = new BlockEdits(scene);
+                foreach (var element in Selection) edits.RemoveElement(element);
+            }
         }, []);
     }
 

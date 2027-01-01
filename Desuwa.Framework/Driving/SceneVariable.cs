@@ -84,7 +84,8 @@ public sealed class VariableCollection : OwnedCollection<SceneVariable> {
     // Disabled drivers and inactive layouts are still saved and can be reactivated.
     public void VisitReferences(PluginRegistry registry, Action<Guid, IDrivable, Element?, string> visit) {
         VisitDrivers((driver, model, element, slot) => {
-            if (driver.VariableId is { } id) visit(id, model, element, slot);
+            if (driver is not VariableDriver { PortKind: not null } && driver.VariableId is { } id)
+                visit(id, model, element, slot);
         });
         ContentGraph.VisitReferences(_owner, registry, hit => {
             if (hit.Reference is { Kind: ReferenceKind.Variable, TargetId: { } id } && hit.Owner is not VariableDriver)
@@ -128,5 +129,12 @@ public sealed class VariableCollection : OwnedCollection<SceneVariable> {
         foreach (var variable in this)
             AddFrom(variable, null);
         Walk(_owner.Root);
+        foreach (var block in _owner.Board.Detached) {
+            if (block.Model is Element element) Walk(element);
+            else AddFrom(block.Model, null);
+            foreach (var saved in block.Placements) AddFrom(saved.Value, block.Model as Element);
+        }
+        foreach (var node in _owner.Board.Nodes)
+            foreach (var output in node.Outputs) AddFrom(output, null);
     }
 }

@@ -176,7 +176,10 @@ public sealed class DriverStateContext {
         if (driver is VariableDriver) {
             if (driver.Drivers.Count != 0 || driver.VariableId is not Guid variableId || variableId == Guid.Empty)
                 throw new JsonException("Invalid variable operation.");
-            record["variableId"] = variableId;
+            if (driver is VariableDriver { PortKind: { } kind }) {
+                record["outputId"] = variableId;
+                record["portKind"] = DriverCodec.GetKindName(kind);
+            } else record["variableId"] = variableId;
         } else {
             var entry = Registration(driver.SourceId);
             if (driver is MissingDriver missing) {
@@ -209,10 +212,11 @@ public sealed class DriverStateContext {
         Enter(id, operation);
         Driver driver;
         if (operation == DriverSources.Variable) {
-            var variableId = Take<Guid>(record, "variableId");
+            bool wire = record.ContainsKey("outputId");
+            var variableId = Take<Guid>(record, wire ? "outputId" : "variableId");
             if (variableId == Guid.Empty)
                 throw new JsonException("Invalid variable reference.");
-            driver = new VariableDriver(variableId);
+            driver = new VariableDriver(variableId) { PortKind = wire ? DriverCodec.ParseValueKind(Take<string>(record, "portKind")) : null };
         } else {
             var entry = Registration(operation);
             var state = record.Remove("state", out var data) ? Object(data) : new JsonObject();

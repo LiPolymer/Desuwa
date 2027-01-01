@@ -14,6 +14,10 @@ public sealed partial class SceneDocument : ObservableObject {
     internal ConditionalWeakTable<object, JsonObject> Extensions { get; init; } = new();
     public Element Root { get; }
     public VariableCollection Variables { get; }
+    internal BlockBoard Board {
+        get;
+        set => SetProperty(ref field, value);
+    } = BlockBoard.Empty;
 
     public SceneDocument(Element root) {
         if (root is not IContainer)

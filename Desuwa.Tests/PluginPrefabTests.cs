@@ -97,6 +97,40 @@ public sealed class PluginPrefabTests : IDisposable {
     }
 
     [Fact]
+    public void MusicCardUnpacksAndReopensWithOneSharedSmoothedSignal() {
+        var registry = TestRegistry.CreateCore();
+        var library = new PrefabLibrary(_dir, registry);
+        using var services = new ScopedAssetServices(null, new AssetLibrary(_dir, registry), library);
+        var id = PluginPrefab.IdFor("desuwa.core:music-card");
+        var definition = Assert.IsType<ElementPrefabDocument>(services.Resolve(id));
+        var original = definition.Content.Board.Outputs.Select(p => p.Id).ToHashSet();
+        var doc = TestRegistry.CreateDocument(registry);
+        var (card, variables) = library.Serializer.UnpackInto(definition, new PrefabElement().Overrides, doc);
+        Assert.Empty(variables);
+        ((Desuwa.Framework.Elements.IContainer)doc.Root).Children.Add(card);
+        var saved = new SceneLibrary(_dir, registry);
+        using var overrides = saved.Overrides;
+        var item = saved.Add("音乐", doc);
+        var reopened = saved.OpenScene(item.Id).Load(out _)!;
+        var content = library.Serializer.ExtractContainerDocument(reopened,
+            (Desuwa.Framework.Elements.IContainer)((Desuwa.Framework.Elements.IContainer)reopened.Root).Children.Single());
+        Assert.Empty(content.Variables);
+        var player = Assert.Single(content.Board.Nodes, n => n.Outputs.Length == 4);
+        Assert.Equal([DriverValueKind.Resource, DriverValueKind.String, DriverValueKind.String, DriverValueKind.Number],
+            player.Outputs.Select(o => o.Kind));
+        var shared = Assert.Single(content.Board.Nodes, n => n.Outputs.Length == 1).Outputs.Single();
+        Assert.Equal(["desuwa.core:audio", "desuwa.core:smooth"], shared.Drivers.Get("value").Select(d => d.SourceId));
+        var refs = new List<Guid>();
+        ContentGraph.VisitReferences(content, registry, hit => {
+            if (hit.Reference.Kind == ReferenceKind.Port) refs.Add(hit.Reference.TargetId!.Value);
+        });
+        Assert.Equal(2, refs.Count(v => v == shared.Id));
+        Assert.All(player.Outputs, output => Assert.Contains(output.Id, refs));
+        Assert.DoesNotContain(refs, original.Contains);
+        Assert.Equal(2, refs.Count(v => v == player.Outputs[3].Id));
+    }
+
+    [Fact]
     public async Task PackageEmbedsUserMasterButOnlyLinksNestedPluginDefinitions() {
         var loader = new PluginLoader();
         App.LoadBuiltIns(loader);

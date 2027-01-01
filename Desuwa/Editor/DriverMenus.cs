@@ -60,6 +60,8 @@ internal sealed partial class DriverSlotButton {
                 }
             });
             AddCommand(menu, "打开驱动器堆栈", () => OpenStack(slot));
+            if (_workspace.CanShowBlocks && _section?.ParameterVariables == null)
+                AddCommand(menu, "在场景积木中定位", () => _workspace.ShowBlocks(_model, slot.Id));
             if (!Embedded && (_model is SceneVariable || _section?.CanPublish(_model, slot.Id) == true))
                 AddCommand(menu, "公开参数或定位", () => _workspace.ShowParameters(_model, slot.Id));
             menu.Items.Add(new FAMenuFlyoutSeparator());

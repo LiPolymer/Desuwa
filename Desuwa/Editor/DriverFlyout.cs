@@ -153,13 +153,17 @@ internal sealed partial class DriverSlotButton : Button, IDisposable, IEmbeddedT
         RefreshStack();
     }
 
-    SceneVariable? Variable(Driver driver) => _variables.FirstOrDefault(v => v.Id == driver.VariableId);
+    SceneVariable? Variable(Driver driver) => driver is VariableDriver { PortKind: not null }
+        ? _surface.Document.Board.Outputs.FirstOrDefault(v => v.Id == driver.VariableId)
+        : _variables.FirstOrDefault(v => v.Id == driver.VariableId);
     bool Missing(Driver driver) => driver is VariableDriver
         ? Variable(driver) == null
         : Descriptor(driver) == null || driver.Stacks.Any(stack => stack.Value.Operations.Any(Missing));
 
     string OperationLabel(Driver driver) => driver is VariableDriver
-        ? Variable(driver) is { } v ? $"@{v.Name}" : "变量已缺失"
+        ? driver is VariableDriver { PortKind: not null }
+            ? Variable(driver) is { } port ? $"接线 · {port.Name}" : "信号端口已缺失"
+            : Variable(driver) is { } v ? $"@{v.Name}" : "变量已缺失"
         : Descriptor(driver)?.Label ?? $"来源缺失 · {driver.SourceId}";
 
     string Describe(Driver driver) => string.IsNullOrWhiteSpace(driver.Name) ? OperationLabel(driver) : driver.Name;
@@ -491,7 +495,7 @@ internal sealed partial class DriverSlotButton : Button, IDisposable, IEmbeddedT
         var upstream = ResourceTarget(slot, branch);
         for (int i = 0; i < list.Count && (replace < 0 || i < replace); i++) {
             if (!list[i].IsEnabled) continue;
-            if (list[i] is VariableDriver variable) upstream = _variables.FirstOrDefault(v => v.Id == variable.VariableId)?.Value.Constraint;
+            if (list[i] is VariableDriver variable) upstream = Variable(variable)?.Value.Constraint;
             else if (Descriptor(list[i]) is { OutputConstraint: { } output }) upstream = output;
         }
         void Offer(string source, string name, DriverValueKind kind, string category, Guid? variable = null, ResourceConstraint? output = null) {
