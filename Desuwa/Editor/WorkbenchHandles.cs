@@ -1,12 +1,11 @@
 using System;
 using Avalonia;
 using Avalonia.Media;
-using Desuwa.Editor;
 using Desuwa.Framework.Driving;
 
-namespace Desuwa.Ponder;
+namespace Desuwa.Editor;
 
-internal sealed class PonderHandles : IDisposable {
+internal sealed class WorkbenchHandles : IDisposable {
     readonly EditorWorkspace _workspace;
     readonly EditorLayer _layer;
     readonly InspectorSession _inspector;
@@ -14,7 +13,7 @@ internal sealed class PonderHandles : IDisposable {
     bool _outline, _interactive, _allowSelection;
     Matrix _surfaceTransform;
 
-    internal PonderHandles(EditorWorkspace workspace, EditorLayer layer, InspectorSession inspector) {
+    internal WorkbenchHandles(EditorWorkspace workspace, EditorLayer layer, InspectorSession inspector) {
         _workspace = workspace;
         _layer = layer;
         _inspector = inspector;
@@ -33,20 +32,31 @@ internal sealed class PonderHandles : IDisposable {
             return;
 
         Cancel();
-        var overlay = _layer.Overlay;
-        if (_target == null && target != null)
-            overlay.LayoutUpdated += OnLayoutUpdated;
-        else if (_target != null && target == null)
-            overlay.LayoutUpdated -= OnLayoutUpdated;
+        SetOverlay(target != null, interactive);
         _outline = outline;
         _interactive = interactive;
         _allowSelection = allowSelection;
-        overlay.IsHitTestVisible = interactive && target != null;
-        overlay.IsVisible = target != null;
         _layer.FilterGizmos(target, outline, allowSelection);
         if (changed && target != null)
             _inspector.FocusTarget(target);
         _target = target;
+    }
+
+    internal void Explore() {
+        Cancel();
+        _target = null;
+        SetOverlay(true, true);
+        _layer.ClearGizmoFilter();
+    }
+
+    void SetOverlay(bool visible, bool interactive) {
+        var overlay = _layer.Overlay;
+        if (visible != overlay.IsVisible) {
+            if (visible) overlay.LayoutUpdated += OnLayoutUpdated;
+            else overlay.LayoutUpdated -= OnLayoutUpdated;
+            overlay.IsVisible = visible;
+        }
+        overlay.IsHitTestVisible = visible && interactive;
     }
 
     void OnSelectionChanged() {
@@ -66,6 +76,7 @@ internal sealed class PonderHandles : IDisposable {
 
     public void Dispose() {
         _workspace.SelectionChanged -= OnSelectionChanged;
-        Configure(null, false, false, false);
+        Cancel();
+        SetOverlay(false, false);
     }
 }

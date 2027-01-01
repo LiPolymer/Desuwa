@@ -1,0 +1,97 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+        xmlns:editing="using:Desuwa.Framework.Editing"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FluentAvalonia.UI.Controls"
+        xmlns:icons="using:FluentIcons.Avalonia.Fluent"
+        xmlns:icx="using:FluentIcons.Avalonia.Fluent.Markup"
+        x:Class="Desuwa.Editor.SceneWorkbench" x:ClassModifier="internal">
+    <Grid RowDefinitions="*,Auto">
+        <Grid x:Name="WorkspaceGrid" ColumnDefinitions="0,0,*,12,412">
+            <GridSplitter Grid.Column="1" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent"
+                          IsVisible="{Binding #TreeBorder.IsVisible}" AutomationProperties.Name="调整场景树宽度" />
+            <GridSplitter Grid.Column="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent"
+                          IsVisible="{Binding #InspectorBorder.IsVisible}" AutomationProperties.Name="调整属性栏宽度" />
+            <!-- 左栏：主编辑器原版 HierarchyTree -->
+            <Border x:Name="TreeBorder" Grid.Column="0" IsVisible="False" CornerRadius="8" ClipToBounds="True"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Grid RowDefinitions="Auto,*">
+                    <Border Padding="14,10" BorderThickness="0,0,0,1"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <TextBlock x:Name="TreeTitle" Text="场景树" FontSize="14" FontWeight="SemiBold" />
+                    </Border>
+                    <Decorator x:Name="TreeHost" Grid.Row="1" Margin="6,6,4,6" />
+                </Grid>
+            </Border>
+
+            <!-- 中栏：实时舞台（全幅铺满、中性 Fluent 底色、无渐变） -->
+            <Border x:Name="StageBorder" Grid.Column="2" CornerRadius="8" ClipToBounds="True"
+                    Background="{DynamicResource SolidBackgroundFillColorBaseAltBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Grid x:Name="StageGrid">
+                    <Viewbox x:Name="StageViewbox" Stretch="Uniform" IsHitTestVisible="False">
+                        <Border x:Name="StageSurfaceHost" ClipToBounds="True" />
+                    </Viewbox>
+
+                    <!-- A stable hit surface even when a theme has no stage background brush. -->
+                    <Border Background="Transparent" />
+
+                    <!-- Keep overlay coordinates in display DIP, independent of the stage's Viewbox. -->
+                    <Canvas x:Name="EditorOverlay" IsVisible="False" IsHitTestVisible="False" />
+                    <Grid x:Name="FixtureLayer" />
+                    <Decorator x:Name="StageAdorner" />
+                </Grid>
+            </Border>
+
+            <!-- 右栏：主编辑器原版 FANavigationView + InspectorHeader + ModifierStack / Inspector -->
+            <Border x:Name="InspectorBorder" Grid.Column="4" CornerRadius="8" ClipToBounds="True"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Grid RowDefinitions="Auto,*">
+                    <Border Padding="14,10" BorderThickness="0,0,0,1"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <TextBlock x:Name="InspectorTitle" Text="属性" FontSize="14" FontWeight="SemiBold" />
+                    </Border>
+                    <Decorator x:Name="RightHost" Grid.Row="1">
+                        <Grid x:Name="InspectorContent">
+                            <TextBlock x:Name="EmptyHint" Text="选择组件以查看属性" TextWrapping="Wrap"
+                                       Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <ui:FANavigationView x:Name="InspectorNav" IsVisible="False"
+                                                 PaneDisplayMode="LeftCompact" CompactPaneLength="48"
+                                                 IsPaneOpen="False" IsPaneToggleButtonVisible="False"
+                                                 IsBackButtonVisible="False" IsSettingsVisible="False"
+                                                 AlwaysShowHeader="False" Background="Transparent">
+                                <ui:FANavigationView.MenuItems>
+                                    <ui:FANavigationViewItem x:Name="PlacementTab" Content="位置与尺寸" IconSource="{icx:FluentIconSource Icon=ArrowMove}" IsVisible="False" />
+                                    <ui:FANavigationViewItemSeparator x:Name="PlacementSeparator" IsVisible="False" />
+                                    <ui:FANavigationViewItem x:Name="ComponentTab" Content="组件设置" IsVisible="False" />
+                                    <ui:FANavigationViewItem x:Name="LayoutTab" Content="容器布局" IconSource="{icx:FluentIconSource Icon=LayoutCellFour}" IsVisible="False" />
+                                    <ui:FANavigationViewItem x:Name="ModifiersTab" Content="修饰器" IconSource="{icx:FluentIconSource Icon=Layer}" IsVisible="False" />
+                                    <ui:FANavigationViewItem x:Name="DeveloperTab" Content="元素检查" IconSource="{icx:FluentIconSource Icon=Code}" IsVisible="False" />
+                                </ui:FANavigationView.MenuItems>
+                                <Grid RowDefinitions="Auto,*">
+                                    <Border x:Name="InspectorHeaderHost" Padding="12,8,14,10"
+                                            BorderThickness="0,0,0,1"
+                                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" />
+                                    <ScrollViewer Grid.Row="1" x:Name="SectionScroll" HorizontalScrollBarVisibility="Disabled">
+                                        <Grid x:Name="SectionsContainer" Margin="12,12,14,16">
+                                            <Grid x:Name="Sections" />
+                                            <Decorator x:Name="FieldAdorner" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </ScrollViewer>
+                                    <Decorator Grid.Row="1" x:Name="InspectorAdorner" IsHitTestVisible="False" />
+                                </Grid>
+                            </ui:FANavigationView>
+                        </Grid>
+                    </Decorator>
+                </Grid>
+            </Border>
+            <Decorator x:Name="StageCue" Grid.Column="2" IsHitTestVisible="False" />
+            <Decorator x:Name="InspectorCue" Grid.Column="4" IsHitTestVisible="False" />
+        </Grid>
+        <Decorator x:Name="BottomHost" Grid.Row="1" />
+    </Grid>
+</UserControl>

@@ -22,6 +22,28 @@ public sealed class TargetIndicatorTests {
     }
 
     [Fact]
+    public void FieldPulseOutlastsTravelAndDoesNotDriftWhenPausedOrSeeked() {
+        var cue = new TargetIndicator();
+        var first = new Rect(10, 10, 150, 40);
+        var next = new Rect(10, 110, 150, 40);
+        cue.FocusField("angle", first, 0);
+        Assert.Equal(first, cue.FocusField("origin", next, 1));
+        var paused = cue.FocusField("origin", next, 1.05);
+        Assert.InRange(paused.Top, 11, 109);
+        Assert.Equal(paused, cue.FocusField("origin", next, 1.05));
+        Assert.Equal(next, cue.FocusField("origin", next, 1.13));
+        Assert.True(cue.Moving);
+        Assert.Equal(first, cue.FocusField("origin", first, 1.5));
+        Assert.False(cue.Moving);
+        Assert.Equal(next, cue.FocusField("angle", next, 0, snap: true));
+        Assert.False(cue.Moving);
+        cue.PracticeScope(true, 1);
+        Assert.True(cue.Moving);
+        cue.PracticeScope(false, 1.1);
+        Assert.False(cue.IsVisible);
+    }
+
+    [Fact]
     public void SeekingClearingOrDisablingMotionDoesNotResumeAnOldTransition() {
         var cue = new TargetIndicator();
         var a = new Rect(80, 60, 30, 30);

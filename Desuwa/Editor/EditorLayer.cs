@@ -212,6 +212,16 @@ internal sealed class EditorLayer : IDisposable {
         UpdateSelection();
     }
 
+    internal void ClearGizmoFilter() {
+        _filtered = false;
+        _target = null;
+        _owner = null;
+        AllowSelection = true;
+        _outline.IsVisible = true;
+        _hover = null;
+        UpdateSelection();
+    }
+
     bool InScope(ElementHost host) => !_filtered ||
         _workspace.SelectionCount == 1 && host.Context.Element == _owner && _workspace.Selection[0] == _owner;
 
@@ -381,8 +391,12 @@ internal sealed class EditorLayer : IDisposable {
         return false;
     }
 
+    // Embedded previews route hover through their host, which knows the Viewbox
+    // transform and excludes tool panels and active drags from the preview.
+    bool RoutesPreviewInput => _coordinateRoot != Overlay;
+
     void OnWheel(object? sender, PointerWheelEventArgs e) {
-        if (_filtered || _workspace.IsDragging)
+        if (!RoutesPreviewInput || _workspace.IsDragging)
             return;
         var point = e.GetPosition(Overlay);
         var delta = e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Delta.X == 0
@@ -404,13 +418,13 @@ internal sealed class EditorLayer : IDisposable {
 
     void OnPressed(object? sender, PointerPressedEventArgs e) => _workspace.Press(this, e);
     void OnMoved(object? sender, PointerEventArgs e) {
-        if (!_filtered) _surface.PreviewPointer(e.GetPosition(Overlay));
+        if (RoutesPreviewInput) _surface.PreviewPointer(e.GetPosition(Overlay));
         _workspace.Move(this, e);
     }
     void OnReleased(object? sender, PointerReleasedEventArgs e) => _workspace.Release(this, e);
     void OnCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _workspace.LostCapture(e.Pointer);
     void OnExited(object? sender, PointerEventArgs e) {
-        if (!_filtered) _surface.PreviewPointer(null);
+        if (RoutesPreviewInput) _surface.PreviewPointer(null);
         if (!_workspace.IsDragging)
             Hover(null);
     }

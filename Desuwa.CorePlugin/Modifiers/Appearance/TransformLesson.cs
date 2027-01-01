@@ -55,10 +55,10 @@ internal static class TransformLesson {
                 .Animate(transform, RotationField, -16d, 0d, .6)
                 .HideGizmos().FocusField(transform, RotationXYField)
                 .ShowTip("X 轴 · 上下翻", "沿水平轴翻动，卡片看起来变矮。")
-                .Animate(transform, RotationXYField, default, new Vector(60, 0), 1).Idle(1)
+                .Animate(transform, RotationXYField, default, new Vector(60, 0), 1, label: "绕 X 轴旋转").Idle(1)
                 .Animate(transform, RotationXYField, new Vector(60, 0), default, .6)
                 .ShowTip("Y 轴 · 左右翻", "沿竖直轴翻动，卡片看起来变窄。留意两条竖边的长度。")
-                .Animate(transform, RotationXYField, default, new Vector(0, 48), 1).Idle(1.5))
+                .Animate(transform, RotationXYField, default, new Vector(0, 48), 1, label: "绕 Y 轴旋转").Idle(1.5))
             .Section("2. 近大远小", s => s
                 .FocusField(transform, PerspectiveField)
                 .ShowTip("保持角度，只改透视", "从 0% 开始，两条竖边一样长。逐渐加强透视，靠近你的那条边会变长。")
@@ -72,7 +72,7 @@ internal static class TransformLesson {
                 .FocusField(transform, RotationXYField)
                 .Animate(transform, RotationXYField, default, new Vector(0, 65), 1.6, PonderEasing.CubicInOut).Idle(1)
                 .Animate(transform, RotationXYField, new Vector(0, 65), new Vector(0, 25), 1).Idle(.6))
-            .Section("4. 试一试", s => s.HideTip().FocusField(transform, RotationXYField)
+            .Section("4. 试一试", s => s.HideTip().FocusField(transform, RotationXYField, "将 Y 调到 45°")
                 .AllowInteractionUntil(() => Math.Abs(transform.RotationXY.Y - 45) <= 1,
                     "调节「旋转 XY」的 Y 分量，让卡片绕门轴转到 45°。", PonderInteractionScope.InspectorOnly));
     }

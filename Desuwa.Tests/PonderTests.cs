@@ -250,7 +250,7 @@ public sealed class PonderTests {
                 .Inspect(shadow)
                 .Section("S1", s => {
                     s.Animate(shadow, ShadowModifier.BlurRadiusField, 5, 30, 1.0, PonderEasing.Linear)
-                        .AllowInteraction(2.0, "调整试试");
+                        .AllowInteraction(2.0, "调整试试").Idle(1);
                 });
         });
 
@@ -264,7 +264,7 @@ public sealed class PonderTests {
         shadow.BlurRadius = 123;
         runner.Tick(TimeSpan.FromSeconds(2.5));
 
-        Assert.Equal(PonderPlaybackState.Completed, runner.State);
+        Assert.Equal(PonderPlaybackState.Playing, runner.State);
         Assert.Null(runner.Interaction);
         var restored = Assert.IsType<ShadowModifier>(runner.InspectTarget);
         Assert.Equal(30, restored.BlurRadius);
@@ -303,6 +303,53 @@ public sealed class PonderTests {
     }
 
     [Fact]
+    public void ActionFollowsFocusedParallelTrackAndUsesDisplayUnits() {
+        var runner = new PonderRunner(new PonderDefinition("label", "操作标签", p => {
+            var model = new TransformModifier();
+            var root = new ContainerElement();
+            root.Modifiers.Add(model);
+            p.Stage(root).Inspect(model).Section("演示", s => s.FocusField(model, TransformModifier.RotationXYField)
+                .Parallel(t => t.Animate(model, TransformModifier.RotationXYField, default, new Vector(0, 48), 1)
+                    .Animate(model, TransformModifier.RotationField, 0, 90, 2))
+                .Animate(model, TransformModifier.RotationXYField, new Vector(0, 48), default, 1, label: "复位")
+                .FocusField(model, TransformModifier.PerspectiveField)
+                .Set(model, TransformModifier.PerspectiveField, .65).Idle(1));
+        }));
+        runner.Tick(TimeSpan.FromSeconds(.25));
+        Assert.Equal("旋转 XY · Y　0° → 48°", runner.FieldAction!.Caption);
+        runner.Pause();
+        runner.Tick(TimeSpan.FromSeconds(1));
+        Assert.Equal(.25, runner.FieldAction.Progress);
+        runner.Play();
+        runner.Tick(TimeSpan.FromSeconds(1));
+        Assert.Equal(1d, runner.FieldAction.Progress);
+        runner.Tick(TimeSpan.FromSeconds(1));
+        Assert.Equal("复位　48° → 0°", runner.FieldAction.Caption);
+        runner.Tick(TimeSpan.FromSeconds(1));
+        Assert.Equal("透视强度　65%", runner.FieldAction.Caption);
+        Assert.Null(runner.FieldAction.Progress);
+        runner.Replay();
+        Assert.Null(runner.FieldAction);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FinalCountdownKeepsLearnerChangesUntilReplay(bool skip) {
+        var runner = new PonderRunner(new PonderDefinition("last", "倒计时", p =>
+            p.Stage(new ContainerElement { Name = "Original" }).Section("练习", s => s.AllowInteraction(2, "Try"))));
+        var root = runner.Scene.Root;
+        root.Name = "Edited";
+        if (skip) runner.ResumeInteraction();
+        else runner.Tick(TimeSpan.FromSeconds(3));
+        Assert.Equal(PonderPlaybackState.Completed, runner.State);
+        Assert.Same(root, runner.Scene.Root);
+        Assert.Equal("Edited", root.Name);
+        runner.Replay();
+        Assert.Equal("Original", runner.Scene.Root.Name);
+    }
+
+    [Fact]
     public void GoalWaitsForReleaseThenKeepsLearnersFinalPoseAndAllowsSkip() {
         var registry = CreateCoreRegistry();
         var runner = new PonderRunner(Assert.Single(registry[typeof(TransformModifier)].Ponders));
@@ -324,9 +371,12 @@ public sealed class PonderTests {
         Assert.Equal(new Vector(-10, 45), model.RotationXY);
         Assert.Equal(1, successes);
         runner.SeekToSection(3);
+        var skipped = Assert.IsType<TransformModifier>(runner.InspectTarget);
+        skipped.RotationXY = new Vector(0, 35);
         runner.ResumeInteraction();
         Assert.Equal(PonderPlaybackState.Completed, runner.State);
-        Assert.Equal(new Vector(0, 25), ((TransformModifier)runner.InspectTarget!).RotationXY);
+        Assert.Same(skipped, runner.InspectTarget);
+        Assert.Equal(new Vector(0, 35), skipped.RotationXY);
         Assert.Equal(1, successes);
     }
 

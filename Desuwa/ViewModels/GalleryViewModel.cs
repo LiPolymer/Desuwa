@@ -459,18 +459,6 @@ public sealed partial class GalleryViewModel : ViewModelBase, IDisposable {
         }
     }
 
-    internal string CreateFromLesson(string title, Framework.Runtime.SceneSurface surface) {
-        var created = _library.Add(title, surface.Document);
-        Refresh();
-        NotifyLibraryChanged();
-        try {
-            _library.Covers.Seed(created.Id, SceneCoverService.Capture(surface));
-        } catch (Exception ex) when (SceneCoverService.ImageError(ex)) {
-            // An asynchronous preview may not have a frame yet. Desktop playback will supply it.
-        }
-        return created.Name;
-    }
-
     [RelayCommand]
     void CreateTemplate(SceneTemplate template) {
         Notice = null;

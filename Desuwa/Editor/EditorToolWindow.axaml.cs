@@ -84,7 +84,6 @@ public partial class EditorToolWindow : FloatingToolWindow, IInspectorHost {
 
     internal void Initialize(Window main, HierarchyCommands commands, int targetDisplayCount,
         string? prefabBreadcrumb = null, Action<bool>? onDimBackgroundChanged = null) {
-        _ponderHost.Gallery = (main.DataContext as ViewModels.MainViewModel)?.Gallery;
         if (!string.IsNullOrWhiteSpace(prefabBreadcrumb)) {
             PrefabBreadcrumb.Text = prefabBreadcrumb;
             SceneGrip.IsVisible = false;

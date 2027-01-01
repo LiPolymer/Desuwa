@@ -6,7 +6,7 @@ using FluentAvalonia.UI.Controls;
 
 namespace Desuwa.Editor;
 
-/// <summary>Minimal window surface required by <see cref="InspectorSession"/> and <see cref="ModifierStack"/> so both the main editor and <see cref="Ponder.PonderWindow"/> share the exact same inspector UI.</summary>
+/// <summary>Shared inspector surface for the desktop editor and the scene workbench.</summary>
 internal interface IInspectorHost {
     Window HostWindow { get; }
     FANavigationView InspectorNav { get; }

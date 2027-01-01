@@ -52,29 +52,29 @@ internal static class GradientLesson {
             .Section("1. 画刷", s => s.ShowGizmos(tile)
                 .ShowTip("从一块纯色开始", "图形上的小手柄可以调整圆角。接下来打开填充画刷，改用线性渐变。")
                 .Animate(tile, ShapeElement.CornerRadiusField, 32, 72, 1.2).Idle(.8)
-                .HideGizmos().Do(Gradient).Show(brush).Focus(stops).MovePointer(stops)
+                .HideGizmos().Do(Gradient).Show(brush).Focus(stops, "点击色带添加色标").MovePointer(stops)
                 .ShowTip("在两种颜色之间加一站", "色带上每个标记都存着颜色和位置。点击中间的空白，就能插入一个色标。")
-                .Idle(2).LeavePointer().ClearFocus()
+                .Idle(2).LeavePointer()
                 .AllowInteractionUntil(() => fill.IsGradient && fill.Stops.Items.Count > 2,
                     "在画刷的色带中加一个色标。下一步用粉色示范。", PonderInteractionScope.Fixtures))
-            .Section("2. 方向", s => s.Do(AddMiddle).ShowGizmos(fill).Show(pointerHint)
+            .Section("2. 方向", s => s.ClearFocus().Do(AddMiddle).ShowGizmos(fill).Show(pointerHint)
                 .ShowTip("起点与终点", "拖动渐变线的右端，色带会跟着旋转。带颜色的小圆点能移动各自的色标。")
                 .MovePointer(PonderAnchor.Element(tile, end.X, end.Y), .25).MovePointer(destination, .8).Idle(1)
                 .AllowInteractionUntil(() => fill.End.Y < .32 && fill.End.X > .6,
                     "把右端手柄拖到右上角的标记附近，再松开。", PonderInteractionScope.Gizmos))
             .Section("3. 色彩分布", s => s.Hide(pointerHint).HideGizmos().Hide(brush).Show(track)
                 .ShowTip("让紫色多占一点", "移动中间的粉色色标，可以改变三种颜色占据的范围。下方是一把练习用的标尺。")
-                .MovePointer(midpoint).Idle(1.6)
+                .Focus(midpoint, "向右拖到 70% 以外").MovePointer(midpoint).Idle(1.6)
                 .AllowInteractionUntil(() => fill.Stops.Items[1].Offset >= .7,
                     "拖动标尺上的圆点，把粉色色标移到 70% 以右。", PonderInteractionScope.Guides))
-            .Section("4. 跟随鼠标", s => s.Hide(track).Do(() => { fill.Stops.Items[1].Offset = .7; Follow(); })
-                .Show(stack).Focus(output).ShowTip("让终点动起来", "鼠标提供方向，数乘控制幅度，叠加偏移后再平滑。观察实时输出与渐变的变化。")
+            .Section("4. 跟随鼠标", s => s.ClearFocus().Hide(track).Do(() => { fill.Stops.Items[1].Offset = .7; Follow(); })
+                .Show(stack).Focus(output, "观察渐变终点的实时输出").ShowTip("让终点动起来", "鼠标提供方向，数乘控制幅度，叠加偏移后再平滑。观察实时输出与渐变的变化。")
                 .MovePointer(new Point(.1, .1), .6).MovePointer(new Point(.9, .85), 1.8).Idle(.6).ClearFocus()
                 .AllowInteraction(12, "在左侧移动鼠标，或展开「数乘」调整幅度。可点「多玩会儿」暂停倒计时。",
                     PonderInteractionScope.StageOnly | PonderInteractionScope.Fixtures))
-            .Section("5. 自己配色", s => s.Hide(stack).Show(brush)
+            .Section("5. 自己配色", s => s.Hide(stack).Show(brush).Focus(stops, "选中第一个色标")
                 .AllowInteractionUntil(() => fill.IsGradient && fill.Stops.Items.Count >= 2 && fill.Stops.Items[0].Color != violet,
-                    "选中第一个色标，换一个颜色。保存示例即可带走这份动态渐变。", PonderInteractionScope.Fixtures));
+                    "选中第一个色标，换一个颜色。完成后可以继续调整渐变。", PonderInteractionScope.Fixtures));
     }
 
     sealed class StopGuide(BrushModel fill, PonderAnchor left, PonderAnchor right) : PonderGuide {

@@ -16,7 +16,7 @@ internal enum PonderPlaybackState {
 }
 
 internal sealed record PonderTipState(string Title, string Body, Element? Anchor, PonderTipPlacement Placement);
-internal sealed record PonderFieldFocusState(IDrivable Target, string FieldId);
+internal sealed record PonderFieldFocusState(IDrivable Target, string FieldId, string? Prompt);
 internal sealed record PonderInteractionState(string Hint, PonderInteractionScope Scope, double RemainingSeconds, double TotalSeconds, bool IsHeld);
 
 internal sealed record PonderProgressSnapshot(
@@ -43,6 +43,8 @@ internal sealed class PonderRunner {
     internal IReadOnlyList<PonderGuide> Guides => _guides;
     internal NativeHandlesStep? Handles { get; private set; }
     internal PonderAnchor? FocusAnchor { get; private set; }
+    internal string? AnchorCaption { get; private set; }
+    internal PonderAction? FieldAction { get; private set; }
     internal PonderAnchor? PointerAnchor { get; private set; }
     internal PonderAnchor? PointerFrom { get; private set; }
     internal double PointerFraction { get; private set; }
@@ -136,6 +138,16 @@ internal sealed class PonderRunner {
     public void ResumeInteraction() {
         if (_state is not (PonderPlaybackState.Interacting or PonderPlaybackState.InteractionHeld))
             return;
+        // A final exercise hands the live example to the learner, including edits made
+        // during a countdown or before pressing Skip. Only later steps need a reset.
+        if (_sectionIndex + 1 == _scene.Sections.Count && _stepIndex + 1 == _scene.Sections[_sectionIndex].Steps.Count) {
+            _activeInteraction = null;
+            Interaction = null;
+            _state = PonderPlaybackState.Completed;
+            InteractionChanged?.Invoke(null);
+            EmitProgress();
+            return;
+        }
         // Restore scripted values deterministically by rebuilding and fast-forwarding right past this interaction step.
         int nextSection = _sectionIndex;
         int nextStep = _stepIndex + 1;
@@ -169,15 +181,7 @@ internal sealed class PonderRunner {
                 return;
             if (_activeInteraction.Completed is { } completed) {
                 if (!completed()) return;
-                if (_sectionIndex + 1 < _scene.Sections.Count || _stepIndex + 1 < _scene.Sections[_sectionIndex].Steps.Count) {
-                    ResumeInteraction();
-                } else {
-                    _activeInteraction = null;
-                    Interaction = null;
-                    _state = PonderPlaybackState.Completed;
-                    InteractionChanged?.Invoke(null);
-                    EmitProgress();
-                }
+                ResumeInteraction();
                 GoalReached?.Invoke();
                 return;
             }
@@ -289,6 +293,8 @@ internal sealed class PonderRunner {
         InspectTitle = _scene.InitialInspectTitle;
         FocusedElement = null;
         FocusedField = null;
+        FieldAction = null;
+        AnchorCaption = null;
         Tip = null;
         Pointer = null;
         Interaction = null;
@@ -369,6 +375,7 @@ internal sealed class PonderRunner {
 
     void EnterInteraction(AllowInteractionStep step) {
         _activeInteraction = step;
+        FieldAction = null;
         _interactionTotal = step.Duration;
         _interactionRemaining = step.Duration;
         _stepElapsed = 0;
@@ -403,9 +410,12 @@ internal sealed class PonderRunner {
         switch (step) {
             case SetFieldStep s:
                 s.Field.WriteObject(s.Target, s.Value);
+                if (Matches(s.Target, s.Field.Id))
+                    FieldAction = new(s, PonderAction.Describe(s.Field, null, s.Value, s.Label, false));
                 break;
             case AnimateFieldStep a:
                 a.Apply(1);
+                DescribeAnimation(a, 1);
                 break;
             case ActionStep act:
                 act.Action();
@@ -424,8 +434,9 @@ internal sealed class PonderRunner {
                 if (notify) ElementFocusChanged?.Invoke(FocusedElement);
                 break;
             case FocusFieldStep ff:
+                FieldAction = null;
                 FocusedField = ff.Target != null && ff.FieldId != null
-                    ? new PonderFieldFocusState(ff.Target, ff.FieldId)
+                    ? new PonderFieldFocusState(ff.Target, ff.FieldId, ff.Prompt)
                     : null;
                 if (notify) FieldFocusChanged?.Invoke(FocusedField);
                 break;
@@ -453,6 +464,7 @@ internal sealed class PonderRunner {
                 break;
             case AnchorFocusStep focus:
                 FocusAnchor = focus.Anchor;
+                AnchorCaption = focus.Label;
                 StageVersion++;
                 break;
             case AnchorPointerStep anchored:
@@ -485,11 +497,22 @@ internal sealed class PonderRunner {
         } else ApplyTimedStep(step, 0, notify);
     }
 
+    bool Matches(IDrivable target, string id) => FocusedField is { } focus &&
+        ReferenceEquals(focus.Target, target) && focus.FieldId == id;
+
+    void DescribeAnimation(AnimateFieldStep step, double progress) {
+        if (!Matches(step.Target, step.Field.Id)) return;
+        if (!ReferenceEquals(FieldAction?.Step, step))
+            FieldAction = new(step, PonderAction.Describe(step.Field, step.From, step.To, step.Label, true));
+        FieldAction!.Progress = progress;
+    }
+
     void ApplyTimedStep(PonderStep step, double elapsed, bool notify = true) {
         switch (step) {
             case AnimateFieldStep a: {
                 double linear = a.Duration > 0 ? Math.Clamp(elapsed / a.Duration, 0, 1) : 1;
                 a.Apply(PonderEasingMath.Evaluate(a.Easing, linear));
+                DescribeAnimation(a, linear);
                 break;
             }
             case AnchorPointerStep anchored: {

@@ -13,12 +13,15 @@ public sealed class PonderScript {
     internal PonderScript() { }
 
     /// <summary>Immediately sets a model field value on both the sandbox stage and synced inspector.</summary>
-    public PonderScript Set<TValue>(IDrivable target, ModelField<TValue> field, TValue value) {
+    public PonderScript Set<TValue>(IDrivable target, ModelField<TValue> field, TValue value) => Set(target, field, value, null);
+
+    /// <summary>Overrides the verb shown beside the focused field.</summary>
+    public PonderScript Set<TValue>(IDrivable target, ModelField<TValue> field, TValue value, string? label) {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(field);
         if (!field.IsWritable)
             throw new ArgumentException($"Field '{field.Id}' is not writable.", nameof(field));
-        _steps.Add(new SetFieldStep(target, field, value));
+        _steps.Add(new SetFieldStep(target, field, value, label));
         return this;
     }
 
@@ -29,7 +32,11 @@ public sealed class PonderScript {
         TValue from,
         TValue to,
         double duration,
-        PonderEasing easing = PonderEasing.CubicOut) {
+        PonderEasing easing = PonderEasing.CubicOut) => Animate(target, field, from, to, duration, null, easing);
+
+    /// <summary>Overrides the action caption while retaining the field's units and value range.</summary>
+    public PonderScript Animate<TValue>(IDrivable target, ModelField<TValue> field, TValue from, TValue to,
+        double duration, string? label, PonderEasing easing = PonderEasing.CubicOut) {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(field);
         if (!field.IsWritable)
@@ -41,7 +48,7 @@ public sealed class PonderScript {
             field,
             duration,
             easing,
-            t => field.WriteObject(target, PonderInterpolator.Lerp(from, to, t))));
+            t => field.WriteObject(target, PonderInterpolator.Lerp(from, to, t)), from, to, label));
         return this;
     }
 
@@ -102,10 +109,13 @@ public sealed class PonderScript {
     }
 
     /// <summary>Highlights the matching <see cref="Editing.FieldHost"/> row in the synced inspector and scrolls it into view.</summary>
-    public PonderScript FocusField(IDrivable target, ModelField field) {
+    public PonderScript FocusField(IDrivable target, ModelField field) => FocusField(target, field, null);
+
+    /// <summary>Supply a short localized prompt while this field is editable during an exercise.</summary>
+    public PonderScript FocusField(IDrivable target, ModelField field, string? prompt) {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(field);
-        _steps.Add(new FocusFieldStep(target, field.Id));
+        _steps.Add(new FocusFieldStep(target, field.Id, prompt));
         return this;
     }
 
@@ -171,8 +181,11 @@ public sealed class PonderScript {
     }
 
     /// <summary>Focus a control by stable key, or a point of interest on an element or guide.</summary>
-    public PonderScript Focus(PonderAnchor? anchor) {
-        _steps.Add(new AnchorFocusStep(anchor));
+    public PonderScript Focus(PonderAnchor? anchor) => Focus(anchor, null);
+
+    /// <summary>Keep a short action prompt on a tool, guide or stage anchor until focus changes.</summary>
+    public PonderScript Focus(PonderAnchor? anchor, string? label) {
+        _steps.Add(new AnchorFocusStep(anchor, label));
         return this;
     }
 
@@ -203,7 +216,7 @@ public sealed class PonderScript {
 
     /// <summary>
     /// Temporarily hands control to the user for <paramref name="duration"/> seconds.
-    /// When the countdown expires or the user resumes, the sandbox restores the scripted state before continuing.
+    /// Subsequent steps restore the scripted state. The final exercise keeps the learner's edits for exploration.
     /// </summary>
     public PonderScript AllowInteraction(
         double duration,
@@ -242,14 +255,15 @@ internal abstract record PonderStep(double Duration) {
     }
 }
 
-internal sealed record SetFieldStep(IDrivable Target, ModelField Field, object? Value) : PonderStep(0);
-internal sealed record AnimateFieldStep(IDrivable Target, ModelField Field, double Duration, PonderEasing Easing, Action<double> Apply) : PonderStep(Duration);
+internal sealed record SetFieldStep(IDrivable Target, ModelField Field, object? Value, string? Label) : PonderStep(0);
+internal sealed record AnimateFieldStep(IDrivable Target, ModelField Field, double Duration, PonderEasing Easing,
+    Action<double> Apply, object? From, object? To, string? Label) : PonderStep(Duration);
 internal sealed record ActionStep(Action Action) : PonderStep(0);
 internal sealed record IdleStep(double Duration) : PonderStep(Duration);
 internal sealed record ParallelStep(IReadOnlyList<PonderStep> Tracks) : PonderStep(Tracks.Count == 0 ? 0 : Tracks.Max(static s => s.Duration));
 internal sealed record InspectTargetStep(IDrivable Target, string? Title) : PonderStep(0);
 internal sealed record FocusElementStep(Element? Element) : PonderStep(0);
-internal sealed record FocusFieldStep(IDrivable? Target, string? FieldId) : PonderStep(0);
+internal sealed record FocusFieldStep(IDrivable? Target, string? FieldId, string? Prompt = null) : PonderStep(0);
 internal sealed record ShowTipStep(string Title, string Body, Element? Anchor, PonderTipPlacement Placement) : PonderStep(0);
 internal sealed record HideTipStep() : PonderStep(0);
 internal sealed record MovePointerStep(Point TargetNormalized, double Duration, PonderEasing Easing) : PonderStep(Duration);
@@ -257,7 +271,7 @@ internal sealed record LeavePointerStep() : PonderStep(0);
 internal sealed record NativeHandlesStep(IDrivable? Target, bool Outline, bool AllowSelection) : PonderStep(0);
 internal sealed record FixtureStep(PonderFixture Fixture, PonderDock? Dock) : PonderStep(0);
 internal sealed record GuideStep(PonderGuide Guide, bool Visible) : PonderStep(0);
-internal sealed record AnchorFocusStep(PonderAnchor? Anchor) : PonderStep(0);
+internal sealed record AnchorFocusStep(PonderAnchor? Anchor, string? Label = null) : PonderStep(0);
 internal sealed record AnchorPointerStep(PonderAnchor Anchor, double Duration, PonderEasing Easing) : PonderStep(Duration);
 internal sealed record AllowInteractionStep(double Duration, string Hint, PonderInteractionScope Scope, Func<bool>? Completed = null) : PonderStep(Duration);
 

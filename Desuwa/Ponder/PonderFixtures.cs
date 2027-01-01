@@ -15,7 +15,7 @@ using Desuwa.Framework.Ponder;
 namespace Desuwa.Ponder;
 
 // Only the timeline owns scripted mounts. Opening an optional panel never changes lesson state.
-internal sealed class PonderFixtures(Grid layer, Control inspector, IServiceProvider services) : IDisposable {
+internal sealed class PonderFixtures(Grid layer, Control inspector, IServiceProvider services, Action refreshClock) : IDisposable {
     readonly Stack<Mount> _manual = [];
     readonly List<Mount> _exiting = [];
     double _seconds;
@@ -144,8 +144,9 @@ internal sealed class PonderFixtures(Grid layer, Control inspector, IServiceProv
         return mount;
     }
 
-    internal void Sync(IReadOnlyDictionary<PonderFixture, PonderDock> fixtures, bool interactive, bool allowOpen) {
-        CloseManual();
+    internal void Sync(IReadOnlyDictionary<PonderFixture, PonderDock> fixtures, bool interactive, bool allowOpen,
+        bool keepManual = false) {
+        if (!keepManual) CloseManual();
         _interactive = allowOpen;
         layer.IsHitTestVisible = interactive || allowOpen;
         // Release dependents before their sources, including on a direct chapter jump.
@@ -156,7 +157,7 @@ internal sealed class PonderFixtures(Grid layer, Control inspector, IServiceProv
         }
         foreach (var (fixture, dock) in fixtures) Ensure(fixture).Dock(dock);
         foreach (var (fixture, mounted) in _sources) {
-            mounted.Show(_seconds, fixtures.ContainsKey(fixture), interactive, covered: true);
+            mounted.Show(_seconds, mounted != _covered && fixtures.ContainsKey(fixture), interactive, covered: true);
         }
     }
 
@@ -192,6 +193,7 @@ internal sealed class PonderFixtures(Grid layer, Control inspector, IServiceProv
         mount.Dock(PonderDock.Right);
         mount.Present(null, services);
         mount.Show(_seconds, true, true);
+        refreshClock();
         return true;
     }
 
@@ -199,6 +201,7 @@ internal sealed class PonderFixtures(Grid layer, Control inspector, IServiceProv
         Exit(_manual.Pop());
         if (_manual.TryPeek(out var previous)) previous.Show(_seconds, true, true);
         else RestoreCovered();
+        refreshClock();
     }
 
     internal bool HasManual => _manual.Count != 0;

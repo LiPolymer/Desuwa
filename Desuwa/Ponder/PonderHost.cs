@@ -16,7 +16,6 @@ internal sealed class PonderHost(Window owner) : IDisposable {
     readonly MotionTrack _attention = new(owner, amount => {
         if (owner is FloatingToolWindow { Body: { } body }) body.Opacity = 1 - amount * .24;
     });
-    internal ViewModels.GalleryViewModel? Gallery { get; set; }
 
     public void Open(PonderDefinition definition, PluginRegistry registry, IServiceProvider services) {
         ArgumentNullException.ThrowIfNull(definition);
@@ -24,7 +23,7 @@ internal sealed class PonderHost(Window owner) : IDisposable {
         ArgumentNullException.ThrowIfNull(services);
 
         if (_window == null) {
-            var window = new PonderWindow { Gallery = Gallery };
+            var window = new PonderWindow();
             var theme = window.Bind(Window.RequestedThemeVariantProperty, owner.GetObservable(Window.ActualThemeVariantProperty));
             window.Topmost = owner.Topmost;
             // Non-modal: return contrast as soon as the user goes back to editing.
